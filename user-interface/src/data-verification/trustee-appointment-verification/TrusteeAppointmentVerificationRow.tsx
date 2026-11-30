@@ -235,7 +235,12 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
       refreshStatusRef.current?.focus();
     } else if (wasRefreshingRef.current) {
       wasRefreshingRef.current = false;
-      document.getElementById(`refresh-trustee-appointments-${order.id}`)?.focus();
+      // Only steal focus back to the button if the user's focus is still on this row's progress
+      // message. If they've moved focus elsewhere (e.g. to check on another row that's still
+      // refreshing), leave it where they put it.
+      if (refreshStatusRef.current?.contains(document.activeElement)) {
+        document.getElementById(`refresh-trustee-appointments-${order.id}`)?.focus();
+      }
     }
   }, [isRefreshing, order.id]);
 
