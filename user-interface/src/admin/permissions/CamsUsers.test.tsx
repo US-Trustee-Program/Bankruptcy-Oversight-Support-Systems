@@ -472,6 +472,24 @@ describe('CamsUsers', () => {
     },
   );
 
+  test("should move focus to the user's Add Permission again after a second removal from them", async () => {
+    const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX, SARAH]));
+    render(<CamsUsers />);
+    await waitFor(() => expect(table()).toBeInTheDocument());
+    spy.mockResolvedValueOnce(
+      usersResponse([ALEX, { ...SARAH, permissions: SARAH.permissions.slice(1) }]),
+    );
+    await act(async () => removeModalProps!.onSuccess(SARAH.id));
+    (heading() as HTMLElement).focus();
+
+    spy.mockResolvedValueOnce(
+      usersResponse([ALEX, { ...SARAH, permissions: SARAH.permissions.slice(2) }]),
+    );
+    await act(async () => removeModalProps!.onSuccess(SARAH.id));
+
+    expect(document.querySelector(`#add-permission-${SARAH.id}`)).toHaveFocus();
+  });
+
   test.each([
     // The last row survives, so its button does too.
     { case: 'the first', remaining: SARAH.permissions.slice(1) },
@@ -702,6 +720,43 @@ describe('CamsUsers', () => {
 
       expect(table()).toBeInTheDocument();
       expect(nameFilter()).toHaveFocus();
+    });
+
+    /** Holds the next getCamsUsers call open until the returned function resolves it. */
+    function holdNextLoad(spy: Awaited<ReturnType<typeof showUsers>>) {
+      let resolve!: (response: ReturnType<typeof usersResponse>) => void;
+      spy.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+      return resolve;
+    }
+
+    test('should leave focus in the filter when it loads before a pending removal reload', async () => {
+      const spy = await showUsers();
+      const finishRemovalReload = holdNextLoad(spy);
+      act(() => void removeModalProps!.onSuccess(SARAH.id));
+      spy.mockResolvedValue(usersResponse([SARAH]));
+      nameFilter().focus();
+
+      typeInto(nameFilter(), 'sarah');
+      await settle();
+
+      expect(userRows(SARAH)).toHaveLength(SARAH.permissions.length);
+      expect(nameFilter()).toHaveFocus();
+      await act(async () => finishRemovalReload(usersResponse([ALEX, SARAH, MIA])));
+      expect(nameFilter()).toHaveFocus();
+    });
+
+    test('should focus the Add Permission of the latest removal when an earlier reload is overtaken', async () => {
+      const spy = await showUsers();
+      const finishFirstReload = holdNextLoad(spy);
+      act(() => void removeModalProps!.onSuccess(SARAH.id));
+      const finishSecondReload = holdNextLoad(spy);
+      act(() => void removeModalProps!.onSuccess(ALEX.id));
+
+      await act(async () => finishFirstReload(usersResponse([ALEX, SARAH, MIA])));
+      await act(async () => finishSecondReload(usersResponse([ALEX, SARAH, MIA])));
+      await settle(0);
+
+      expect(document.querySelector(`#add-permission-${ALEX.id}`)).toHaveFocus();
     });
 
     test('should label the CAMS User Name and Email filters', async () => {
