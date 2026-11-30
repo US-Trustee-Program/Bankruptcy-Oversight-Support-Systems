@@ -142,15 +142,20 @@ describe('Case Detail Header tests', () => {
     expect(screen.getByTestId('tag-court-name-and-district')).toBeInTheDocument();
   });
 
-  test('renders only the parts of chapter info that are present', () => {
-    const noChapterInfoCaseDetail = MockData.getCaseDetail({
-      override: { petitionLabel: undefined, chapter: undefined },
-    });
+  test.each([
+    ['neither petitionLabel nor chapter', undefined, undefined, ''],
+    ['only petitionLabel', 'Voluntary', undefined, 'Voluntary'],
+    ['only chapter', undefined, '11', 'Chapter 11'],
+  ])(
+    'renders only the parts of chapter info that are present: %s',
+    (_label, petitionLabel, chapter, expected) => {
+      const caseDetail = MockData.getCaseDetail({ override: { petitionLabel, chapter } });
 
-    basicRender(noChapterInfoCaseDetail, false);
+      basicRender(caseDetail, false);
 
-    expect(screen.getByTestId('tag-case-chapter').innerHTML).toEqual('');
-  });
+      expect(screen.getByTestId('tag-case-chapter').innerHTML).toEqual(expected);
+    },
+  );
 
   test('should display tooltip for lead case icon with consolidation type', () => {
     const leadCaseDetail = MockData.getCaseDetail({
