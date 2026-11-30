@@ -171,6 +171,7 @@ describe('RegionOfficeFilter', () => {
   test("should not show the combobox's own clear-all button", () => {
     renderFilter([REGION_2]);
 
-    expect(document.querySelector(`#${ID}-clear-all`)).not.toBeInTheDocument();
+    // The filter's Clear is the only clear control; ComboBox's would be a second ("Clear all ...").
+    expect(screen.getAllByRole('button', { name: /clear/i })).toEqual([clearLink()]);
   });
 });

@@ -26,7 +26,7 @@ export type RegionOfficeFilterRef = { focus: () => void };
 export const RegionOfficeFilter = forwardRef<RegionOfficeFilterRef, RegionOfficeFilterProps>(
   function RegionOfficeFilter({ id, offices, selections, onChange, disabled }, ref) {
     const comboBoxRef = useRef<ComboBoxRef>(null);
-    useImperativeHandle(ref, () => ({ focus: () => comboBoxRef.current!.focusInput() }), []);
+    useImperativeHandle(ref, () => ({ focus: () => comboBoxRef.current?.focusInput() }), []);
     const options = useMemo(() => toScopeOptions(offices), [offices]);
     const selectedOptions = useMemo(() => optionsFor(selections, options), [options, selections]);
 
@@ -49,7 +49,7 @@ export const RegionOfficeFilter = forwardRef<RegionOfficeFilterRef, RegionOffice
               onClick={() => {
                 onChange([]);
                 // The button unmounts once nothing is selected, so keep focus in the filter.
-                comboBoxRef.current!.focusInput();
+                comboBoxRef.current?.focusInput();
               }}
             >
               Clear

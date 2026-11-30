@@ -1,9 +1,9 @@
 import {
   activeKeyFor,
   inactiveKeyFor,
-  matchesScopeFilter,
   PermissionScope,
   RoleAssignmentAuditEntry,
+  scopesEqual,
   UserRoleAssignment,
 } from '@common/cams/user-access';
 import { RoleAssignmentAuditSearchPredicate } from '@common/api/search';
@@ -362,7 +362,8 @@ export class MockMongoRepository
     }
     const audits = MockMongoRepository.roleAssignmentAudits;
     const inScopes = (scope: PermissionScope) =>
-      !predicate.scopes || predicate.scopes.some((filter) => matchesScopeFilter(scope, filter));
+      !predicate.scopes?.length ||
+      predicate.scopes.some((selected) => scopesEqual(scope, selected));
     // A replacement also matches by its replacing permission's grant. Only CREATED records, as in
     // the Mongo repository; a permission's later records share its scope, so the result is the same.
     const grantsInScopes = new Set(

@@ -1,6 +1,8 @@
 import { CamsRole } from '@common/cams/roles';
 import {
+  ALL_SCOPE,
   CamsUserWithPermissions,
+  parseScopeFilters,
   PermissionChange,
   RoleAssignmentGrantRequest,
   RoleAssignmentGrantResult,
@@ -34,25 +36,30 @@ function optionalTrimmedString(value: unknown): string | undefined {
   return typeof first === 'string' ? first.trim() || undefined : undefined;
 }
 
-const SCOPE_PAIR = /^([^:,\s]+):([^:,\s]+)$/;
+// Every Region and Offices option at once is about 110 selections.
+const MAX_SCOPE_FILTERS = 200;
+
+function badScopes(message: string) {
+  return new BadRequestError(MODULE_NAME, { message });
+}
 
 /**
  * The Region and Offices filter: comma-separated regionId:officeCode pairs, ALL_SCOPE for "every"
- * (e.g. `all:all,02:all,02:<officeCode>`). Absent or blank means no filter; a malformed pair is a
- * 400.
+ * (e.g. `all:all,2:all,2:<officeCode>`; see formatScopeFilters). Absent or blank means no filter;
+ * a malformed pair, an office without its region, or too many selections is a 400.
  */
 function optionalScopes(value: unknown): ScopeFilter[] | undefined {
   const text = optionalTrimmedString(value);
   if (text === undefined) return undefined;
-  return text.split(',').map((pair) => {
-    const match = SCOPE_PAIR.exec(pair);
-    if (!match) {
-      throw new BadRequestError(MODULE_NAME, {
-        message: 'Scopes must be comma-separated regionId:officeCode pairs.',
-      });
-    }
-    return { regionId: match[1], officeCode: match[2] };
-  });
+  const scopes = parseScopeFilters(text);
+  if (!scopes) throw badScopes('Scopes must be comma-separated regionId:officeCode pairs.');
+  if (scopes.some((scope) => scope.regionId === ALL_SCOPE && scope.officeCode !== ALL_SCOPE)) {
+    throw badScopes('An office needs its region.');
+  }
+  if (scopes.length > MAX_SCOPE_FILTERS) {
+    throw badScopes(`Choose at most ${MAX_SCOPE_FILTERS} regions and offices.`);
+  }
+  return scopes;
 }
 
 function pagingFrom(context: ApplicationContext) {

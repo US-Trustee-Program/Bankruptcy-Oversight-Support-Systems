@@ -1,4 +1,4 @@
-import { ALL_SCOPE, RoleAssignmentAuditEntry, ScopeFilter } from '@common/cams/user-access';
+import { PermissionScope, RoleAssignmentAuditEntry } from '@common/cams/user-access';
 import { RoleAssignmentAuditSearchPredicate } from '@common/api/search';
 import { getCamsError } from '../../../common-errors/error-utilities';
 import QueryBuilder, { ConditionOrConjunction, pick } from '../../../query/query-builder';
@@ -17,18 +17,11 @@ const { and, or, using } = QueryBuilder;
 const doc = using<RoleAssignmentAuditEntry>();
 const { descending, match, paginate, pipeline, sort, source } = QueryPipeline;
 
-/**
- * A record's own scope is exactly one of the selections; the query form of matchesScopeFilter.
- * ALL_SCOPE is stored as null: no region for All Regions, no office for a whole region.
- */
-function storedScopeMatches(scopes: ScopeFilter[]) {
-  const stored = (value: string) => (value === ALL_SCOPE ? null : value);
+/** A record's own scope is exactly one of the scopes; the query form of scopesEqual. */
+function storedScopeMatches(scopes: PermissionScope[]) {
   return or(
     ...scopes.map((scope) =>
-      and(
-        doc('regionId').equals(stored(scope.regionId)),
-        doc('officeCode').equals(stored(scope.officeCode)),
-      ),
+      and(doc('regionId').equals(scope.regionId), doc('officeCode').equals(scope.officeCode)),
     ),
   );
 }
@@ -99,7 +92,7 @@ export class RoleAssignmentAuditMongoRepository
       if (predicate.userIds) {
         conditions.push(doc('userId').contains(predicate.userIds));
       }
-      if (predicate.scopes) {
+      if (predicate.scopes?.length) {
         conditions.push(await this.scopeCondition(conditions, predicate.scopes));
       }
       const spec = pipeline(
@@ -126,7 +119,7 @@ export class RoleAssignmentAuditMongoRepository
    */
   private async scopeCondition(
     baseConditions: ConditionOrConjunction<RoleAssignmentAuditEntry>[],
-    scopes: ScopeFilter[],
+    scopes: PermissionScope[],
   ) {
     const byScope = storedScopeMatches(scopes);
     const grants = await this.getAdapter<RoleAssignmentAuditEntry>().find(

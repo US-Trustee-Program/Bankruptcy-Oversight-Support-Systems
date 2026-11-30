@@ -152,7 +152,7 @@ export function ChangeHistory() {
     changeScopes((remaining as ScopeOption[]).map((option) => option.scope));
     // PillBox moves focus to a neighbouring pill; with none left, return it to the filter.
     if (remaining.length === 0) {
-      scopeFilterRef.current!.focus();
+      scopeFilterRef.current?.focus();
     }
   }
 

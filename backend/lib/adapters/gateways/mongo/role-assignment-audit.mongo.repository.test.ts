@@ -6,7 +6,7 @@ import QueryBuilder, { Conjunction, pick, using } from '../../../query/query-bui
 import { CamsPaginationResponse } from '../../../use-cases/gateways.types';
 import { MongoCollectionAdapter } from './utils/mongo-adapter';
 import { RoleAssignmentAuditMongoRepository } from './role-assignment-audit.mongo.repository';
-import { ALL_SCOPE, RoleAssignmentAuditEntry } from '@common/cams/user-access';
+import { RoleAssignmentAuditEntry } from '@common/cams/user-access';
 import { CamsRole } from '@common/cams/roles';
 
 describe('RoleAssignmentAuditMongoRepository', () => {
@@ -152,16 +152,16 @@ describe('RoleAssignmentAuditMongoRepository', () => {
       const { and, or } = QueryBuilder;
       const doc = using<RoleAssignmentAuditEntry>();
       const MANHATTAN = 'USTP_CAMS_Region_2_Office_Manhattan';
+      // As permissions store them: All Regions is no region and no office; a region, no office.
       const scopes = [
-        { regionId: ALL_SCOPE, officeCode: ALL_SCOPE },
-        { regionId: '03', officeCode: ALL_SCOPE },
-        { regionId: '02', officeCode: MANHATTAN },
+        { regionId: null, officeCode: null },
+        { regionId: '3', officeCode: null },
+        { regionId: '2', officeCode: MANHATTAN },
       ];
-      // Exact scopes: All Regions is no region and no office; a region is that region and no office.
       const storedScopeMatches = or(
         and(doc('regionId').equals(null), doc('officeCode').equals(null)),
-        and(doc('regionId').equals('03'), doc('officeCode').equals(null)),
-        and(doc('regionId').equals('02'), doc('officeCode').equals(MANHATTAN)),
+        and(doc('regionId').equals('3'), doc('officeCode').equals(null)),
+        and(doc('regionId').equals('2'), doc('officeCode').equals(MANHATTAN)),
       );
 
       // The page query's MATCH conditions. Their order is the order search builds them in.
@@ -216,6 +216,21 @@ describe('RoleAssignmentAuditMongoRepository', () => {
         expect(matchValues(paginate)).toEqual([
           doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
           storedScopeMatches,
+        ]);
+      });
+
+      // An empty selection list is no filter, as when scopes is absent (an empty $or is an error).
+      test('should not filter by scope or look up grants when scopes is empty', async () => {
+        const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find');
+        const paginate = vi
+          .spyOn(MongoCollectionAdapter.prototype, 'paginate')
+          .mockResolvedValue(expectedPage);
+
+        await repo.search({ offset: 0, limit: 20, scopes: [] });
+
+        expect(find).not.toHaveBeenCalled();
+        expect(matchValues(paginate)).toEqual([
+          doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
         ]);
       });
 

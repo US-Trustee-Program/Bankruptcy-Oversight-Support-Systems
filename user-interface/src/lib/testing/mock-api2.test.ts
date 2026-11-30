@@ -131,6 +131,15 @@ describe('MockApi2.getPermissionChanges', () => {
     const rows = (data: { userName: string; kind: string }[]) =>
       data.map((change) => [change.userName, change.kind]);
 
+    // As on the server: an empty selection list is no filter.
+    test('should not filter by scope when nothing is selected', async () => {
+      const every = await MockApi2.getPermissionChanges({ limit: 100, offset: 0 });
+      const none = await MockApi2.getPermissionChanges({ limit: 100, offset: 0, scopes: [] });
+
+      expect(none.data).toEqual(every.data);
+      expect(none.data.length).toBeGreaterThan(0);
+    });
+
     test("should match Devon Adams's replacement by its New scope as well as its Previous one", async () => {
       const wilmington = await MockApi2.getPermissionChanges({
         limit: 100,

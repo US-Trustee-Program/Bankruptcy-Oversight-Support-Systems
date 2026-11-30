@@ -1,5 +1,5 @@
 import { CamsUserReference } from '../cams/users';
-import { ScopeFilter } from '../cams/user-access';
+import { PermissionScope } from '../cams/user-access';
 import { PaginationParameters } from './pagination';
 
 export const DEFAULT_SEARCH_LIMIT = 25;
@@ -70,10 +70,11 @@ export type OfficeUserRolesPredicate = {
 
 /**
  * userIds absent returns every record; userIds present but empty returns an empty page without
- * querying (see RoleAssignmentAuditRepository.search). scopes, when non-empty, keeps records whose
- * own scope, or whose replacing permission's scope, matches any selection (matchesScopeFilter).
+ * querying (see RoleAssignmentAuditRepository.search). scopes, as permissions store them (null for
+ * "every"), keeps records whose own scope, or whose replacing permission's scope, is any of them;
+ * absent or empty, it keeps every record.
  */
 export type RoleAssignmentAuditSearchPredicate = Required<PaginationParameters> & {
   userIds?: string[];
-  scopes?: ScopeFilter[];
+  scopes?: PermissionScope[];
 };

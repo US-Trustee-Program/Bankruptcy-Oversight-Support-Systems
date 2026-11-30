@@ -1,4 +1,4 @@
-import { ALL_SCOPE, RoleAssignmentAuditEntry, ScopeFilter } from '@common/cams/user-access';
+import { PermissionScope, RoleAssignmentAuditEntry } from '@common/cams/user-access';
 import { CamsRole } from '@common/cams/roles';
 import { MockMongoRepository } from './mock-mongo.repository';
 
@@ -86,8 +86,8 @@ describe('MockMongoRepository role-assignment audit search', () => {
   describe('by Region and Offices', () => {
     const MANHATTAN = 'USTP_CAMS_Region_2_Office_Manhattan';
     const moment = '2026-11-05T10:00:00.000Z';
-    const manhattanState = { role: CamsRole.Auditor, regionId: '02', officeCode: MANHATTAN };
-    const region3State = { role: CamsRole.Auditor, regionId: '03', officeCode: null };
+    const manhattanState = { role: CamsRole.Auditor, regionId: '2', officeCode: MANHATTAN };
+    const region3State = { role: CamsRole.Auditor, regionId: '3', officeCode: null };
 
     beforeEach(async () => {
       await repo.create({
@@ -105,11 +105,12 @@ describe('MockMongoRepository role-assignment audit search', () => {
       });
     });
 
-    const ALL_REGIONS: ScopeFilter = { regionId: ALL_SCOPE, officeCode: ALL_SCOPE };
-    const REGION_3: ScopeFilter = { regionId: '03', officeCode: ALL_SCOPE };
-    const MANHATTAN_OFFICE: ScopeFilter = { regionId: '02', officeCode: MANHATTAN };
+    // As permissions store them: null for "every".
+    const ALL_REGIONS: PermissionScope = { regionId: null, officeCode: null };
+    const REGION_3: PermissionScope = { regionId: '3', officeCode: null };
+    const MANHATTAN_OFFICE: PermissionScope = { regionId: '2', officeCode: MANHATTAN };
 
-    const idsFor = async (scopes: ScopeFilter[], userIds?: string[]) =>
+    const idsFor = async (scopes?: PermissionScope[], userIds?: string[]) =>
       (await repo.search({ limit: 20, offset: 0, userIds, scopes })).data.map(
         (entry: RoleAssignmentAuditEntry) => entry.id,
       );
@@ -126,11 +127,17 @@ describe('MockMongoRepository role-assignment audit search', () => {
     // Exact, not hierarchical: Region 2 - All Offices is not Manhattan, and Manhattan's grant (m1)
     // is what replaced r1.
     test('should not match an office permission when its whole region is selected', async () => {
-      expect(await idsFor([{ regionId: '02', officeCode: ALL_SCOPE }])).toEqual([]);
+      expect(await idsFor([{ regionId: '2', officeCode: null }])).toEqual([]);
     });
 
     test('should match any of several selections', async () => {
       expect(await idsFor([ALL_REGIONS, REGION_3])).toEqual(['r1', 'a3', 'b2', 'a1']);
+    });
+
+    // As in the Mongo repository: an empty selection list is no filter.
+    test('should not filter by scope when scopes is empty', async () => {
+      expect(await idsFor([])).toEqual(await idsFor(undefined));
+      expect(await idsFor([])).toContain('r1');
     });
 
     test('should keep only records that match both the scopes and the userIds', async () => {

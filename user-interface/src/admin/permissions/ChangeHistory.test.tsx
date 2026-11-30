@@ -593,8 +593,14 @@ describe('ChangeHistory', () => {
     ];
     const pills = () => pillButtons().map((pill) => pill.textContent);
     const clearLink = () => document.querySelector<HTMLButtonElement>(`#${FILTER_ID}-clear`)!;
+    const pillRow = () => document.querySelector('#change-history-scope-pills');
     const pagination = () => screen.queryByRole('navigation', { name: 'Pagination' });
-    const pick = (...values: string[]) => pickComboOptions(FILTER_ID, ...values);
+    // Opening the list queues a focusInput on the next animation frame; let it land before a test
+    // checks where focus goes, or it can put focus on the input on its own.
+    const pick = async (...values: string[]) => {
+      await pickComboOptions(FILTER_ID, ...values);
+      await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    };
 
     async function showScopeFilterable(totalCount = SCENARIO.length) {
       vi.spyOn(Api2, 'getOffices').mockResolvedValue({ data: [SEATTLE, MANHATTAN, BUFFALO] });
@@ -611,6 +617,8 @@ describe('ChangeHistory', () => {
 
     test('should load page 1 for a selection and show it as a pill below the filters', async () => {
       const spy = await showScopeFilterable(45);
+      // No selections, no (empty) pill list.
+      expect(pillRow()).not.toBeInTheDocument();
       fireEvent.click(nextPage());
       await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 }));
 
@@ -620,10 +628,12 @@ describe('ChangeHistory', () => {
         expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, scopes: [REGION_2] }),
       );
       expect(pills()).toEqual(['Region 2 - All Offices']);
+      expect(pillButtons()[0]).toHaveAccessibleName(
+        'Region and Offices - Region 2 - All Offices selected. Click to deselect.',
+      );
       // One pill row, after every filter.
-      const pillRow = document.querySelector('#change-history-scope-pills')!;
       const filters = document.querySelector('.change-history__filters')!;
-      expect(filters.compareDocumentPosition(pillRow)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(filters.compareDocumentPosition(pillRow()!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
     test('should send every selection, and keep them while paging', async () => {
@@ -650,9 +660,11 @@ describe('ChangeHistory', () => {
       );
     });
 
-    test('should remove a selection when its pill is removed', async () => {
+    test('should remove a selection when its pill is removed, leaving focus on the next pill', async () => {
       const spy = await showScopeFilterable();
       await pick(REGION_2_OPTION, MANHATTAN_OPTION);
+      const filterFocused = vi.fn();
+      scopeInput().addEventListener('focus', filterFocused);
 
       await userEvent.click(pillButtons()[0]);
 
@@ -660,6 +672,11 @@ describe('ChangeHistory', () => {
         expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, scopes: [MANHATTAN_SCOPE] }),
       );
       expect(pills()).toEqual(['Region 2 - Manhattan']);
+      // Pills remain, so PillBox keeps focus in the pill row. The filter focuses its input on the
+      // next animation frame, so wait one before checking it never took focus.
+      await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+      expect(pillButtons()[0]).toHaveFocus();
+      expect(filterFocused).not.toHaveBeenCalled();
     });
 
     test('should show every change again, and focus the filter, when the last pill is removed', async () => {
@@ -670,7 +687,7 @@ describe('ChangeHistory', () => {
       await userEvent.click(pillButtons()[0]);
 
       await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0 }));
-      expect(pills()).toEqual([]);
+      expect(pillRow()).not.toBeInTheDocument();
       // The pill is gone; focus returns to the filter it came from rather than the page.
       await waitFor(() => expect(scopeInput()).toHaveFocus());
     });
@@ -684,7 +701,26 @@ describe('ChangeHistory', () => {
       await userEvent.click(clearLink());
 
       await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0 }));
-      expect(pills()).toEqual([]);
+      expect(pillRow()).not.toBeInTheDocument();
+    });
+
+    // A selection applies at once with the name already applied; a name still waiting for typing
+    // to stop joins the selections when it applies.
+    test('should add a name still being typed to a selection once typing stops', async () => {
+      const spy = await showScopeFilterable();
+
+      fireEvent.change(nameFilter(), { target: { value: 'Sarah' } });
+      await pick(MANHATTAN_OPTION);
+
+      expect(spy).toHaveBeenCalledWith({ limit: 20, offset: 0, scopes: [MANHATTAN_SCOPE] });
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({
+          limit: 20,
+          offset: 0,
+          name: 'Sarah',
+          scopes: [MANHATTAN_SCOPE],
+        }),
+      );
     });
 
     test('should combine a name typed before the selections with them', async () => {

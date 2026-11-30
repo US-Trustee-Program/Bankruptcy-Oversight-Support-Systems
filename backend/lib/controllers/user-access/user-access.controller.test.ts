@@ -285,7 +285,7 @@ describe('UserAccessController', () => {
 
     test('should pass the Region and Offices filter to the use case', async () => {
       context.request.query = {
-        scopes: 'all:all,02:all,02:USTP_CAMS_Region_2_Office_Manhattan',
+        scopes: 'all:all,2:all,2:USTP_CAMS_Region_2_Office_Manhattan',
       };
       const spy = spyOnChanges();
 
@@ -296,8 +296,8 @@ describe('UserAccessController', () => {
         offset: 0,
         scopes: [
           { regionId: 'all', officeCode: 'all' },
-          { regionId: '02', officeCode: 'all' },
-          { regionId: '02', officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' },
+          { regionId: '2', officeCode: 'all' },
+          { regionId: '2', officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' },
         ],
       });
     });
@@ -312,7 +312,7 @@ describe('UserAccessController', () => {
     });
 
     // The UI joins pairs with no spaces; anything else is malformed, not tidied up.
-    test.each(['02', '02:', ':all', '02:all:extra', '02:all,,03:all', '02:all,', '02:all, 03:all'])(
+    test.each(['2', '2:', ':all', '2:all:extra', '2:all,,3:all', '2:all,', '2:all, 3:all'])(
       'should return 400 for malformed scopes %j',
       async (scopes) => {
         context.request.query = { scopes };
@@ -329,6 +329,56 @@ describe('UserAccessController', () => {
         expect(spy).not.toHaveBeenCalled();
       },
     );
+
+    test('should pass a selection given more than once once', async () => {
+      context.request.query = { scopes: '2:all,18:all,2:all' };
+      const spy = spyOnChanges();
+
+      await handle();
+
+      expect(spy).toHaveBeenCalledWith(context, {
+        limit: 20,
+        offset: 0,
+        scopes: [
+          { regionId: '2', officeCode: 'all' },
+          { regionId: '18', officeCode: 'all' },
+        ],
+      });
+    });
+
+    // As for a grant: no permission names an office without its region, so this could match nothing.
+    test('should return 400 for an office without its region', async () => {
+      context.request.query = { scopes: '2:all,all:USTP_CAMS_Region_2_Office_Manhattan' };
+      const spy = vi.spyOn(UserAccessUseCase.prototype, 'getPermissionChanges');
+
+      const error = await getTheThrownError(handle);
+
+      expect(error).toEqual(
+        expect.objectContaining({ status: 400, message: 'An office needs its region.' }),
+      );
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    // Every Region and Offices option at once is about 110 selections.
+    test('should return 400 for more than 200 selections', async () => {
+      const regions = (count: number) =>
+        Array.from({ length: count }, (_, i) => `${i + 1}:all`).join(',');
+      const spy = spyOnChanges();
+
+      context.request.query = { scopes: regions(200) };
+      await handle();
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      context.request.query = { scopes: regions(201) };
+      const error = await getTheThrownError(handle);
+      expect(error).toEqual(
+        expect.objectContaining({
+          status: 400,
+          message: 'Choose at most 200 regions and offices.',
+        }),
+      );
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
 
     test('should return the use case’s 400 for invalid paging', async () => {
       context.request.query = { limit: 'abc' };

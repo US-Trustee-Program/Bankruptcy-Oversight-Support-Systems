@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import {
   activeKeyFor,
   ALL_SCOPE,
+  filterScope,
   PermissionChange,
   PermissionScope,
   RoleAssignmentGrantResult,
@@ -309,7 +310,12 @@ export class UserAccessUseCase {
       });
     }
     const userIds = name ? await this.matchingMemberIds(context, name) : undefined;
-    const page = await this.auditRepository.search({ limit, offset, userIds, scopes });
+    const page = await this.auditRepository.search({
+      limit,
+      offset,
+      userIds,
+      scopes: scopes?.map(filterScope),
+    });
     const replacingRefs = page.data
       .filter((entry) => entry.replacedByAssignmentId)
       .map((entry) => ({ userId: entry.userId, id: entry.replacedByAssignmentId! }));

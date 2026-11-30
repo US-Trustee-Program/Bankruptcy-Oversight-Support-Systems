@@ -761,15 +761,24 @@ describe('_Api2 functions', async () => {
       limit: 20,
       offset: 0,
       scopes: [
-        { regionId: '02', officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' },
+        { regionId: '2', officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' },
         { regionId: '18', officeCode: 'USTP_CAMS_Region_18_Office_Seattle' },
       ],
     });
     expect(getSpy).toHaveBeenCalledWith('/user-access/changes', {
       limit: '20',
       offset: '0',
-      scopes: '02:USTP_CAMS_Region_2_Office_Manhattan,18:USTP_CAMS_Region_18_Office_Seattle',
+      scopes: '2:USTP_CAMS_Region_2_Office_Manhattan,18:USTP_CAMS_Region_18_Office_Seattle',
     });
+  });
+
+  test('should leave out the Region and Offices filter when nothing is selected', () => {
+    const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: [] });
+    api2.default.getPermissionChanges({ limit: 20, offset: 0, scopes: [] });
+    expect(getSpy.mock.calls[0]).toStrictEqual([
+      '/user-access/changes',
+      { limit: '20', offset: '0' },
+    ]);
   });
 
   test('should PUT the grant to the encoded permission path when calling grantPermission', () => {
