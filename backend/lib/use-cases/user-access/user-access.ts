@@ -286,7 +286,8 @@ export class UserAccessUseCase {
    * replaced it, read in one call; if that can't be read, the row's next side is null. A name keeps
    * only the changes to "USTP Cams Users" members whose name contains it, ignoring case, as the CAMS
    * Users list matches names. It never matches the Super User who made a change, and a former member
-   * can't be found by name.
+   * can't be found by name. It matches the member's current name, not the name saved on each row, so
+   * after a rename the user's older rows are found by the new name while still showing the old one.
    */
   async getPermissionChanges(
     context: ApplicationContext,

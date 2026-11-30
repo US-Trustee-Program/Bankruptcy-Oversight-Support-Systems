@@ -814,38 +814,23 @@ describe('CamsUsers', () => {
       expect(table()).not.toBeInTheDocument();
     });
 
+    // PermissionsTextFilter.test.tsx covers Clear itself (visibility, name, focus); here, only
+    // that each filter reaches the API and that clearing it reloads everyone.
     test.each([
-      {
-        filter: 'CAMS User Name',
-        input: nameFilter,
-        clearId: '#cams-users-name-filter-clear',
-        key: 'name',
-      },
-      {
-        filter: 'Email',
-        input: emailFilter,
-        clearId: '#cams-users-email-filter-clear',
-        key: 'email',
-      },
+      { filter: 'CAMS User Name', input: nameFilter, field: 'name' },
+      { filter: 'Email', input: emailFilter, field: 'email' },
     ])(
-      'should clear the $filter filter and reload everyone, showing Clear only while it has a value',
-      async ({ filter, input, clearId, key }) => {
-        const clear = () => document.querySelector<HTMLButtonElement>(clearId);
+      'should filter by $filter and reload everyone when it is cleared',
+      async ({ input, field }) => {
         const spy = await showUsers();
-        expect(clear()).not.toBeInTheDocument();
         typeInto(input(), 'sarah');
         await settle();
-        expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, [key]: 'sarah' });
-        expect(clear()).toBeVisible();
-        expect(clear()).toHaveAccessibleName(`Clear ${filter} filter`);
+        expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, [field]: 'sarah' });
 
-        fireEvent.click(clear()!);
+        fireEvent.click(document.querySelector(`#cams-users-${field}-filter-clear`)!);
         await settle();
 
-        expect(input()).toHaveValue('');
-        expect(input()).toHaveFocus();
         expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0 });
-        expect(clear()).not.toBeInTheDocument();
       },
     );
 

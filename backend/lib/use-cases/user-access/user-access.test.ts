@@ -1367,9 +1367,11 @@ describe('UserAccessUseCase', () => {
     // name, ignoring case), then the audit search keeps only those users' changes.
     test('should search only the changes of every CAMS user whose name matches, ignoring case', async () => {
       // "Alice Adams" and "Alicia Diaz" match "ALI"; "Charlie Carter" has "li" but not "ali".
+      // "Eve Evans" matches only by email, so a search on email would return three ids.
       spyOnMembers([
         ...members,
         { id: 'user-d', name: 'Alicia Diaz', email: 'alicia@example.com' },
+        { id: 'user-e', name: 'Eve Evans', email: 'ali.e@example.com' },
       ]);
       const searchSpy = spyOnAudits([]);
 
@@ -1398,12 +1400,29 @@ describe('UserAccessUseCase', () => {
       expect(searchSpy).not.toHaveBeenCalled();
     });
 
+    test('should search no users, not every user, when the name matches no CAMS user', async () => {
+      spyOnMembers();
+      const searchSpy = spyOnAudits([]);
+
+      const result = await useCase.getPermissionChanges(context, {
+        limit: 20,
+        offset: 0,
+        name: 'zz',
+      });
+
+      expect(searchSpy).toHaveBeenCalledWith({ limit: 20, offset: 0, userIds: [] });
+      expect(result).toEqual({ data: [], totalCount: 0 });
+    });
+
     test('should return the page of changes as the audit search orders it, with the total', async () => {
+      // Without a name, Change History never reads the CAMS users from Okta.
+      const groupSpy = spyOnMembers();
       const searchSpy = spyOnAudits([removed, granted], 41);
       vi.spyOn(MockMongoRepository.prototype, 'findByIds').mockResolvedValue([]);
 
       const result = await useCase.getPermissionChanges(context, { limit: 20, offset: 20 });
 
+      expect(groupSpy).not.toHaveBeenCalled();
       expect(searchSpy).toHaveBeenCalledWith({ limit: 20, offset: 20 });
       expect(result).toEqual({
         totalCount: 41,
