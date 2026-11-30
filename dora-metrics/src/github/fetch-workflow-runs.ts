@@ -53,7 +53,12 @@ export async function fetchWorkflowRuns({
         break;
       }
       if (run.head_branch === branch && run.status === 'completed') {
-        runs.push({ id: run.id, conclusion: run.conclusion, created_at: run.created_at });
+        runs.push({
+          id: run.id,
+          conclusion: run.conclusion,
+          created_at: run.created_at,
+          head_sha: run.head_sha,
+        });
       }
     }
 

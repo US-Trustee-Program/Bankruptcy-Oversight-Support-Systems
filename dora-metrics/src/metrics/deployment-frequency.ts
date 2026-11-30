@@ -4,6 +4,7 @@ export type WorkflowRun = {
   id: number;
   conclusion: string | null;
   created_at: string;
+  head_sha?: string;
 };
 
 export type PeriodBucket = {

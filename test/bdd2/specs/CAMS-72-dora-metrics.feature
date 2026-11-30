@@ -1,5 +1,5 @@
 # Ticket: CAMS-72
-# Total Slices: 8
+# Total Slices: 10
 Feature: DORA Metrics Capture
   As a CAMS engineering/release team member
   I want the four DORA metrics computed from data already in this repo
@@ -154,3 +154,41 @@ Feature: DORA Metrics Capture
     Given no stored run covers a particular week
     When the long-term trend is shown
     Then that week appears as a "no data" gap, not as 0
+
+  # SLICE 9: Lead Time per Pull Request (not yet built)
+  # Dependencies: Slice 5
+  # User Value: Lead time shows how long a change takes from its first commit until it is deployed, as DORA defines change lead time, instead of time from an issue being closed
+  Scenario: Lead time runs from a pull request's first commit to its deployment
+    Given a pull request was merged to main
+    And the Continuous Deployment run for its merge succeeded
+    When the weekly DORA Metrics run computes lead time
+    Then that pull request's lead time is the time from its first commit to that deployment
+
+  Scenario: A merged pull request whose own deployment did not succeed
+    Given a pull request was merged to main
+    And the Continuous Deployment run for its merge failed or did not run
+    When the weekly DORA Metrics run computes lead time
+    Then that pull request counts as deployed by the next successful Continuous Deployment run on main
+
+  Scenario: Lead time from issue close is not mixed with the new lead time
+    Given stored runs from before this change report lead time from issue close
+    When lead time is shown for weeks covered only by those runs
+    Then those weeks show no lead time data rather than the old measure
+
+  # SLICE 10: What the Numbers Mean (not yet built)
+  # Dependencies: Slice 9
+  # User Value: A team member can tell what each metric measures, how CAMS calculates it, and whether a value is good or needs attention, without leaving the page
+  Scenario: Team reads what each metric means
+    Given the DORA Metrics page shows the four metrics
+    When a team member reads the page
+    Then each metric has a plain-language description of what it measures and how CAMS calculates it
+
+  Scenario: Team judges a value against published benchmarks
+    Given the DORA Metrics page shows the four metrics
+    When a team member reads a metric's description
+    Then they see that metric's published DORA performance bands and the report year they come from
+
+  Scenario: Team sees how each metric compares with DORA's definition
+    Given the DORA Metrics page shows the four metrics
+    When a team member reads a metric's description
+    Then they see DORA's definition of that metric, where CAMS's calculation matches it, and where it differs

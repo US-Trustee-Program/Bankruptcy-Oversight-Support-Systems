@@ -192,4 +192,32 @@ describe('fetchWorkflowRuns', () => {
 
     expect(runs.map((run) => run.id)).toEqual([1]);
   });
+  test('keeps the head commit SHA of each run, so a deployment can be matched to its merge commit', async () => {
+    const { octokit } = mockOctokit([
+      {
+        total_count: 1,
+        workflow_runs: [
+          {
+            id: 1,
+            conclusion: 'success',
+            created_at: '2026-01-05T00:00:00.000Z',
+            head_branch: 'main',
+            head_sha: 'abc123',
+            status: 'completed',
+          },
+        ],
+      },
+    ]);
+
+    const runs = await fetchWorkflowRuns({
+      octokit,
+      owner: 'US-Trustee-Program',
+      repo: 'Bankruptcy-Oversight-Support-Systems',
+      workflowFileName: 'continuous-deployment.yml',
+      branch: 'main',
+      since: new Date('2026-01-01T00:00:00.000Z'),
+    });
+
+    expect(runs[0].head_sha).toBe('abc123');
+  });
 });
