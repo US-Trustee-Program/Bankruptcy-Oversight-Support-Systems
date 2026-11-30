@@ -1,10 +1,11 @@
 import { ReactNode, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import Api2 from '@/lib/models/api2';
 import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import { Pagination } from '@/lib/components/uswds/Pagination';
 import { BackLink } from '@/lib/components/cams/BackLink/BackLink';
+import { NewTabLink } from '@/lib/components/cams/NewTabLink/NewTabLink';
 import {
   CamsTable,
   CamsTableBody,
@@ -36,7 +37,11 @@ type Column = { header: string; value: (row: TrusteeDataDifference) => ReactNode
 const trustee: Column = {
   header: 'Trustee',
   value: ({ camsTrusteeId, trusteeName }) =>
-    camsTrusteeId ? <Link to={`/trustees/${camsTrusteeId}`}>{trusteeName}</Link> : trusteeName,
+    camsTrusteeId ? (
+      <NewTabLink to={`/trustees/${camsTrusteeId}`} label={trusteeName} />
+    ) : (
+      trusteeName
+    ),
 };
 const todIds: Column = { header: 'TOD ID', value: (row) => row.todIds.join(', ') };
 const camsValue: Column = { header: 'CAMS value', value: (row) => row.camsValue };

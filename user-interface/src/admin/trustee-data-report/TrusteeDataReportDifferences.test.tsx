@@ -91,10 +91,11 @@ describe('TrusteeDataReportDifferences', () => {
       '555-010-0101',
       '555-010-0199',
     ]);
-    expect(screen.getByRole('link', { name: 'Ann Able' })).toHaveAttribute(
-      'href',
-      '/trustees/trustee-1',
-    );
+    // The profile opens in a new tab, so the list stays where the administrator left it.
+    const profile = screen.getByRole('link', { name: 'Ann Able opens in a new tab' });
+    expect(profile).toHaveAttribute('href', '/trustees/trustee-1');
+    expect(profile).toHaveAttribute('target', '_blank');
+    expect(profile).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
   test('should show TOD-only trustees by name and TOD ID, with no CAMS link', async () => {
@@ -109,7 +110,7 @@ describe('TrusteeDataReportDifferences', () => {
     );
     expect(columnHeaders()).toEqual(['Trustee', 'TOD ID']);
     expect(cellsOf(dataRows()[0])).toEqual(['Tod Only', '204']);
-    expect(screen.queryByRole('link', { name: 'Tod Only' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Tod Only/ })).toBeNull();
   });
 
   const APPOINTMENT = {
