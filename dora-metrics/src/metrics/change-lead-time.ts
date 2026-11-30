@@ -67,8 +67,8 @@ export function computeChangeLeadTime(
     if (pr.commitAuthoredDates.length === 0) continue;
     const mergedAtMs = new Date(pr.mergedAt).getTime();
     const deployedAtMs =
-      successfulRuns.find((run) => pr.mergeCommitSha && run.headSha === pr.mergeCommitSha)
-        ?.createdAtMs ?? successfulRuns.find((run) => run.createdAtMs > mergedAtMs)?.createdAtMs;
+      successfulRuns.find((run) => run.headSha === pr.mergeCommitSha)?.createdAtMs ??
+      successfulRuns.find((run) => run.createdAtMs > mergedAtMs)?.createdAtMs;
     if (deployedAtMs === undefined) continue;
     if (deployedAtMs < startDate.getTime() || deployedAtMs >= endDate.getTime()) continue;
 

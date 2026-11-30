@@ -86,6 +86,16 @@ describe('renderSlackHeadline', () => {
       value: 'No data',
     },
     {
+      fixture: 'only bot pull requests',
+      label: 'Lead time for changes (dependency bots)',
+      value: '1.2 hours (mean 1.5 hours)',
+    },
+    {
+      fixture: 'no bot pull requests',
+      label: 'Lead time for changes',
+      value: '5.8 hours (mean 13.0 hours)',
+    },
+    {
       fixture: 'a lead time over 48 hours',
       label: 'Lead time for changes',
       value: '2.5 days (mean 3.0 days)',

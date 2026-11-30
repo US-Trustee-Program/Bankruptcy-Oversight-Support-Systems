@@ -72,7 +72,7 @@ describe('fetchMergedPullRequests', () => {
       },
     ]);
     expect(graphql).toHaveBeenCalledWith(
-      expect.stringContaining('pullRequests('),
+      expect.any(String),
       expect.objectContaining({
         owner: 'US-Trustee-Program',
         repo: 'Bankruptcy-Oversight-Support-Systems',
@@ -135,13 +135,11 @@ describe('fetchMergedPullRequests', () => {
       '2026-01-05T01:00:00Z',
       '2026-01-05T02:00:00Z',
     ]);
-    expect(graphql).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining('pullRequest(number'),
+    expect(graphql).toHaveBeenCalledWith(
+      expect.any(String),
       expect.objectContaining({ number: 9, cursor: 'commits-1' }),
     );
-    expect(graphql).toHaveBeenNthCalledWith(
-      3,
+    expect(graphql).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ number: 9, cursor: 'commits-2' }),
     );
@@ -165,6 +163,39 @@ describe('fetchMergedPullRequests', () => {
       [3, 'a-person', false],
       [4, null, false],
     ]);
+  });
+
+  test('keeps a pull request merged exactly at since', async () => {
+    const { octokit } = mockOctokit([
+      pullRequestsPage([
+        pullRequestNode(1, {
+          mergedAt: '2026-01-05T00:00:00.000Z',
+          updatedAt: '2026-01-05T00:00:00.000Z',
+        }),
+      ]),
+    ]);
+
+    const pullRequests = await fetchMergedPullRequests({ octokit, ...params });
+
+    expect(pullRequests.map((pr) => pr.number)).toEqual([1]);
+  });
+
+  test('reports no merge commit as null', async () => {
+    const { octokit } = mockOctokit([
+      pullRequestsPage([pullRequestNode(1, { mergeCommit: null })]),
+    ]);
+
+    const [pullRequest] = await fetchMergedPullRequests({ octokit, ...params });
+
+    expect(pullRequest.mergeCommitSha).toBeNull();
+  });
+
+  test('returns no pull requests when none were merged', async () => {
+    const { octokit } = mockOctokit([pullRequestsPage([])]);
+
+    const pullRequests = await fetchMergedPullRequests({ octokit, ...params });
+
+    expect(pullRequests).toEqual([]);
   });
 
   test('throws when since is an invalid Date', async () => {

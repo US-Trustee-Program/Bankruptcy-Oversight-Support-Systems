@@ -171,4 +171,45 @@ describe('computeChangeLeadTime', () => {
 
     expect(perPullRequest.map((pr) => pr.pullRequestNumber)).toEqual([3]);
   });
+  test('falls back to the next successful run when the merge commit is unknown', () => {
+    const pr = pullRequest({ mergeCommitSha: null, mergedAt: '2026-01-06T10:00:00.000Z' });
+    const runs = [
+      run({ id: 2, head_sha: 'sha-2', created_at: '2026-01-06T13:00:00.000Z' }),
+      run({ id: 1, head_sha: 'sha-1', created_at: '2026-01-06T09:00:00.000Z' }),
+    ];
+
+    const { perPullRequest } = computeChangeLeadTime([pr], runs, options);
+
+    expect(perPullRequest[0].deployedAt).toBe('2026-01-06T13:00:00.000Z');
+  });
+
+  test('leaves out a pull request with no commit dates', () => {
+    const pr = pullRequest({ commitAuthoredDates: [] });
+
+    const { perPullRequest } = computeChangeLeadTime([pr], [run()], options);
+
+    expect(perPullRequest).toEqual([]);
+  });
+
+  test("reports a week's mean and median lead time separately", () => {
+    // Lead times of 1, 2 and 9 hours: mean 4, median 2.
+    const prs = [1, 2, 9].map((hours, i) =>
+      pullRequest({
+        number: i + 1,
+        mergeCommitSha: `sha-${i + 1}`,
+        commitAuthoredDates: [new Date(Date.UTC(2026, 0, 6, 12 - hours)).toISOString()],
+      }),
+    );
+    const runs = prs.map((pr, i) =>
+      run({ id: i + 1, head_sha: pr.mergeCommitSha!, created_at: '2026-01-06T12:00:00.000Z' }),
+    );
+
+    const { byPeriod } = computeChangeLeadTime(prs, runs, options);
+
+    expect(byPeriod[0]).toMatchObject({
+      peopleCount: 3,
+      peopleMeanLeadTimeHours: 4,
+      peopleMedianLeadTimeHours: 2,
+    });
+  });
 });
