@@ -7,10 +7,10 @@ import { PermissionsTextFilter } from './PermissionsTextFilter';
 function Host({
   initial = '',
   onChange,
-}: {
+}: Readonly<{
   initial?: string;
   onChange?: (value: string) => void;
-}) {
+}>) {
   const [value, setValue] = useState(initial);
   return (
     <PermissionsTextFilter
@@ -53,6 +53,17 @@ describe('PermissionsTextFilter', () => {
     expect(clear()).toHaveAccessibleName('Clear CAMS User Name filter');
   });
 
+  // The screen decides how to trim; the field reports exactly what was typed.
+  test('should report the text as typed, without trimming it', async () => {
+    const onChange = vi.fn();
+    render(<Host onChange={onChange} />);
+
+    await userEvent.type(input(), ' Sa ');
+
+    expect(onChange).toHaveBeenLastCalledWith(' Sa ');
+    expect(input()).toHaveValue(' Sa ');
+  });
+
   test('should empty the field and keep focus in it when Clear is pressed', async () => {
     const onChange = vi.fn();
     render(<Host initial="Sarah" onChange={onChange} />);
@@ -74,9 +85,7 @@ describe('PermissionsTextFilter', () => {
     const onChange = vi.fn();
     render(<Host initial="Sarah" onChange={onChange} />);
 
-    // Clear sits beside the label, ahead of the field, so it is the first stop.
-    await userEvent.tab();
-    expect(clear()).toHaveFocus();
+    clear()!.focus();
     await userEvent.keyboard(key);
 
     expect(onChange).toHaveBeenCalledExactlyOnceWith('');

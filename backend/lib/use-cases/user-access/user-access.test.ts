@@ -1386,6 +1386,18 @@ describe('UserAccessUseCase', () => {
       expect(search.userIds).toEqual(expect.arrayContaining(['user-a', 'user-d']));
     });
 
+    test('should fail without searching when the CAMS users cannot be read for a name', async () => {
+      vi.spyOn(MockUserGroupGateway.prototype, 'getUserGroupWithUsers').mockRejectedValue(
+        new Error('Okta unavailable'),
+      );
+      const searchSpy = spyOnAudits([]);
+
+      await expect(
+        useCase.getPermissionChanges(context, { limit: 20, offset: 0, name: 'ALI' }),
+      ).rejects.toThrow('Okta unavailable');
+      expect(searchSpy).not.toHaveBeenCalled();
+    });
+
     test('should return the page of changes as the audit search orders it, with the total', async () => {
       const searchSpy = spyOnAudits([removed, granted], 41);
       vi.spyOn(MockMongoRepository.prototype, 'findByIds').mockResolvedValue([]);
@@ -1753,24 +1765,38 @@ describe('UserAccessUseCase', () => {
         expect(await rowsFor(self.name)).toEqual({ data: [], totalCount: 0 });
       });
 
+      test("filtered by name, a later page: the total counts only the matching user's changes", async () => {
+        await grant(manhattan, 'user-b');
+        await grant(seattle, 'user-b');
+        await grant(manhattan, 'user-a');
+
+        const page = await useCase.getPermissionChanges(context, {
+          limit: 1,
+          offset: 1,
+          name: 'baker',
+        });
+
+        expect(page.totalCount).toEqual(2);
+        expect(page.data.map((row) => row.userId)).toEqual(['user-b']);
+      });
+
       // Decision on bead cams-x52wz.1 (open question on cams-x52wz.6): names are matched against
       // the current "USTP Cams Users" members, not the names saved on audit records.
       test('filtered by the name of someone no longer a CAMS user: no rows', async () => {
         await grant(manhattan, 'user-b');
-        // A day later (past the cached member list's 15 minutes), Bob has left the group.
+        // Bob has since left the group.
         spyOnMembers(members.filter((member) => member.id !== 'user-b'));
-        nextDay();
+        resetCamsUsersCache();
 
         expect(await rowsFor('baker')).toEqual({ data: [], totalCount: 0 });
       });
 
-      // An empty name is no filter at all, so a former member's changes still appear.
-      test("an empty name: every change, including a former CAMS user's", async () => {
+      test("with no name filter: every change, including a former CAMS user's", async () => {
         await grant(manhattan, 'user-b');
         spyOnMembers(members.filter((member) => member.id !== 'user-b'));
-        nextDay();
+        resetCamsUsersCache();
 
-        expect((await rowsFor('')).data.map((row) => row.userId)).toEqual(['user-b']);
+        expect((await allRows()).map((row) => row.userId)).toEqual(['user-b']);
       });
 
       test('a new role: one row, (none) to the role and scope', async () => {

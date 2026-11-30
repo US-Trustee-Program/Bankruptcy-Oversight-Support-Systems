@@ -165,6 +165,12 @@ export type CamsUsersPredicate = {
   email?: string;
 };
 
+export type PermissionChangesPredicate = {
+  limit: number;
+  offset: number;
+  name?: string;
+};
+
 export type CamsUserWithPermissions = CamsUserReference & {
   permissions: UserRoleAssignment[];
 };
