@@ -77,6 +77,13 @@ export function filterAndSortOrders(
         return true;
       }
     })
+    .filter((o) => {
+      if (isTrusteeMatchVerification(o) || isTrusteeAppointmentVerification(o)) {
+        return featureFlags[TRUSTEE_VERIFICATION_ENABLED];
+      } else {
+        return true;
+      }
+    })
     .sort((a, b) => {
       // Records missing taskDate sort to the TOP of the list ('' < any ISO date).
       // To sort them to the BOTTOM instead, change '' to '9999-12-31'.

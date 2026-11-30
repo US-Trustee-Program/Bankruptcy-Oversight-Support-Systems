@@ -61,6 +61,48 @@ describe('filterAndSortOrders', () => {
     expect(orderedItems[0].isHidden).toBe(false);
     expect(visibleItemCount).toBe(1);
   });
+
+  test('excludes trustee-match and trustee-appointment items when trustee verification is disabled', () => {
+    const trusteeMatch: TrusteeMatchVerificationListItem = {
+      id: 'case-001:johndoe',
+      documentType: 'TRUSTEE_MATCH_VERIFICATION',
+      taskType: 'trustee-match',
+      caseId: '081-22-11111',
+      courtId: '0881',
+      status: 'pending',
+      mismatchReason: 'no match',
+      source: 'DXTR',
+      sourceTrustee: { fullName: 'John Doe' },
+      affectedCaseCount: 1,
+      affectedCaseIds: ['081-22-11111'],
+      taskDate: '2026-01-15T10:00:00.000Z',
+    };
+    const trusteeAppointment: TrusteeAppointmentVerificationListItem = {
+      id: 'appointment-task-1',
+      documentType: 'TRUSTEE_APPOINTMENT_VERIFICATION',
+      taskType: 'trustee-appointment',
+      trusteeId: 'trustee-1',
+      courtId: '091',
+      courtName: 'Eastern District of New York',
+      divisionCode: '081',
+      courtDivisionName: 'Brooklyn',
+      chapter: '7',
+      reason: 'no-appointment',
+      status: 'pending',
+      taskDate: '2026-01-15T10:00:00.000Z',
+      caseCount: 1,
+    };
+    const transferOrder = MockData.getTransferOrder();
+
+    const { orderedItems } = filterAndSortOrders(
+      [trusteeMatch, trusteeAppointment, transferOrder],
+      { ...allFlagsEnabled, 'trustee-verification-enabled': false },
+      [],
+      [],
+    );
+
+    expect(orderedItems.map((item) => item.order.id)).toEqual([transferOrder.id]);
+  });
 });
 
 describe('Review Orders screen', () => {
