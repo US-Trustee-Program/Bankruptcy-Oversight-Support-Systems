@@ -608,6 +608,25 @@ describe('TrusteeAppointmentVerificationRow', () => {
       await waitFor(() => expect(refreshButton()).toBeEnabled());
     });
 
+    test('does not steal focus back to the refresh button when the user has moved focus elsewhere before the refresh settles', async () => {
+      let finishRefresh: (value: unknown) => void = () => {};
+      vi.spyOn(Api2, 'refreshTrusteeAppointmentVerification').mockReturnValue(
+        new Promise((resolve) => (finishRefresh = resolve)) as never,
+      );
+      await expandAndLoad();
+
+      fireEvent.click(refreshButton());
+      await waitFor(() => expect(statusRegion()).toHaveFocus());
+
+      expandButton().focus();
+
+      finishRefresh({ data: stillUncovered });
+
+      await waitFor(() => expect(alertMessage()).toHaveTextContent(uncoveredMessage));
+      expect(refreshButton()).not.toHaveFocus();
+      expect(expandButton()).toHaveFocus();
+    });
+
     test('keeps the warning and the appointments already shown when the reload after a still-uncovered refresh fails', async () => {
       detailSpy
         .mockResolvedValueOnce({ data: detail } as never)
