@@ -38,6 +38,12 @@ $change-history-columns-min-width: 2 * $col-name-floor + 2 * $col-permission-flo
     gap: 1.5rem;
     margin-top: 1rem;
   }
+
+  // Figma "Change History - FIltering": one row of pills below all the filters. Spacing not yet
+  // measured against Figma.
+  .change-history__pills {
+    margin-top: 1rem;
+  }
 }
 
 // As on CAMS Users: the Admin side menu leaves the table narrower than the viewport, so the table

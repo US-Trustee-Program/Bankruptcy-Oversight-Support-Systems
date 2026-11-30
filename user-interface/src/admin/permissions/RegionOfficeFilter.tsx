@@ -12,6 +12,7 @@ type RegionOfficeFilterProps = Readonly<{
   offices: UstpOfficeDetails[];
   selections: Scope[];
   onChange: (selections: Scope[]) => void;
+  disabled?: boolean;
 }>;
 
 const sameScope = (a: Scope, b: Scope) =>
@@ -22,7 +23,13 @@ const sameScope = (a: Scope, b: Scope) =>
  * picker's options. It holds no selections of its own and renders no pills: the screen keeps the
  * selections and shows them in its one pill row below all of its filters.
  */
-export function RegionOfficeFilter({ id, offices, selections, onChange }: RegionOfficeFilterProps) {
+export function RegionOfficeFilter({
+  id,
+  offices,
+  selections,
+  onChange,
+  disabled,
+}: RegionOfficeFilterProps) {
   const comboBoxRef = useRef<ComboBoxRef>(null);
   const options = useMemo(() => toScopeOptions(offices), [offices]);
   const selectedOptions = useMemo(
@@ -66,6 +73,7 @@ export function RegionOfficeFilter({ id, offices, selections, onChange }: Region
         selections={selectedOptions}
         onUpdateSelection={reportSelections}
         multiSelect={true}
+        disabled={disabled}
         hideClearAllButton={true}
         singularLabel="item"
         pluralLabel="items"

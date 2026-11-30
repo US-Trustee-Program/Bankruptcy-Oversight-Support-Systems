@@ -7,6 +7,8 @@ import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices
 import { ChangeHistory } from './ChangeHistory';
 
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
+const BUFFALO = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Buffalo')!;
+const SEATTLE = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_18_Office_Seattle')!;
 
 const MANHATTAN_ATTORNEY: PermissionSnapshot = {
   role: CamsRole.TrialAttorney,
@@ -573,6 +575,176 @@ describe('ChangeHistory', () => {
 
       expect(spy).toHaveBeenCalledTimes(callsBeforeTryAgain + 1);
       expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, name: 'sarah' });
+    });
+  });
+
+  // CAMS-941 Slice 5. Selections load at once (no debounce), so these tests use real timers.
+  describe('filtering by Region and Offices', () => {
+    const FILTER_ID = 'change-history-region-office-filter';
+    const REGION_2 = { regionId: '2', officeCode: 'all' };
+    const MANHATTAN_SCOPE = { regionId: '2', officeCode: MANHATTAN.officeCode };
+
+    const scopeInput = () =>
+      document.querySelector<HTMLInputElement>(`#${FILTER_ID}-combo-box-input`)!;
+    const pills = () =>
+      [...document.querySelectorAll('#change-history-scope-pills [role="listitem"]')].map(
+        (pill) => pill.textContent,
+      );
+    const pill = (label: string) =>
+      screen.getByRole('button', { name: new RegExp(`^Region and Offices - ${label} selected`) });
+
+    async function showScopeFilterable(totalCount = SCENARIO.length) {
+      vi.spyOn(Api2, 'getOffices').mockResolvedValue({ data: [SEATTLE, MANHATTAN, BUFFALO] });
+      return showChanges(SCENARIO, totalCount);
+    }
+
+    async function pick(...labels: string[]) {
+      await userEvent.click(scopeInput());
+      for (const label of labels) {
+        const option = [
+          ...document.querySelectorAll<HTMLElement>(`#${FILTER_ID}-item-list [role="option"]`),
+        ].find((item) => item.textContent === label)!;
+        await userEvent.click(option);
+      }
+    }
+
+    test('should show a Region and Offices filter beside CAMS User Name', async () => {
+      await showScopeFilterable();
+
+      const filters = document.querySelector('.change-history__filters')!;
+      expect(within(filters as HTMLElement).getByLabelText('Region and Offices')).toBe(
+        scopeInput(),
+      );
+      expect(within(filters as HTMLElement).getByLabelText('CAMS User Name')).toBe(nameFilter());
+    });
+
+    test('should load page 1 for a selection and show it as a pill below the filters', async () => {
+      const spy = await showScopeFilterable(45);
+      fireEvent.click(nextPage());
+      await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 }));
+
+      await pick('Region 2 - All Offices');
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, scopes: [REGION_2] }),
+      );
+      expect(pills()).toEqual(['Region 2 - All Offices']);
+      // One pill row, after every filter.
+      const pillRow = document.querySelector('#change-history-scope-pills')!;
+      const filters = document.querySelector('.change-history__filters')!;
+      expect(filters.compareDocumentPosition(pillRow)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    test('should send every selection, and keep them while paging', async () => {
+      const spy = await showScopeFilterable(45);
+
+      await pick('Region 2 - All Offices', 'Region 2 - Manhattan');
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({
+          limit: 20,
+          offset: 0,
+          scopes: [REGION_2, MANHATTAN_SCOPE],
+        }),
+      );
+      expect(pills()).toEqual(['Region 2 - All Offices', 'Region 2 - Manhattan']);
+
+      fireEvent.click(nextPage());
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({
+          limit: 20,
+          offset: 20,
+          scopes: [REGION_2, MANHATTAN_SCOPE],
+        }),
+      );
+    });
+
+    test('should remove a selection when its pill is removed', async () => {
+      const spy = await showScopeFilterable();
+      await pick('Region 2 - All Offices', 'Region 2 - Manhattan');
+
+      await userEvent.click(pill('Region 2 - All Offices'));
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, scopes: [MANHATTAN_SCOPE] }),
+      );
+      expect(pills()).toEqual(['Region 2 - Manhattan']);
+    });
+
+    test('should show every change again, and focus the filter, when the last pill is removed', async () => {
+      const spy = await showScopeFilterable();
+      await pick('Region 2 - All Offices');
+      await waitFor(() => expect(pills()).toHaveLength(1));
+
+      await userEvent.click(pill('Region 2 - All Offices'));
+
+      await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0 }));
+      expect(pills()).toEqual([]);
+      // The pill is gone; focus returns to the filter it came from rather than the page.
+      expect(scopeInput()).toHaveFocus();
+    });
+
+    test('should show every change again when Clear is chosen', async () => {
+      const spy = await showScopeFilterable();
+      await pick('Region 2 - All Offices', 'Region 2 - Manhattan');
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Clear Region and Offices filter' }),
+      );
+
+      await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0 }));
+      expect(pills()).toEqual([]);
+    });
+
+    test('should combine the selections with the name', async () => {
+      const spy = await showScopeFilterable();
+
+      fireEvent.change(nameFilter(), { target: { value: 'Sarah' } });
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, name: 'Sarah' }),
+      );
+      await pick('Region 2 - Manhattan');
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({
+          limit: 20,
+          offset: 0,
+          name: 'Sarah',
+          scopes: [MANHATTAN_SCOPE],
+        }),
+      );
+    });
+
+    test('should say no CAMS users match when the selections match no changes', async () => {
+      const spy = await showScopeFilterable();
+      spy.mockResolvedValue(changesResponse([]));
+
+      await pick('Region 2 - Manhattan');
+
+      await waitFor(() =>
+        expect(emptyState()).toHaveTextContent('No CAMS users match your search criteria.'),
+      );
+    });
+
+    test('should hide the pagination from a selection until its results arrive', async () => {
+      const spy = await showScopeFilterable(45);
+      const filtered = pending<ReturnType<typeof changesResponse>>();
+      spy.mockReturnValueOnce(filtered.promise);
+      const pagination = () => screen.queryByRole('navigation', { name: 'Pagination' });
+
+      await pick('Region 2 - Manhattan');
+
+      expect(pagination()).not.toBeInTheDocument();
+      await act(async () => filtered.resolve(changesResponse(SCENARIO, 45)));
+      expect(pagination()).toBeInTheDocument();
+    });
+
+    test('should disable the filter when office names fail to load', async () => {
+      vi.spyOn(Api2, 'getOffices').mockRejectedValue(new Error('500'));
+      await showChanges(SCENARIO);
+
+      // ComboBox copies its disabled prop into state in an effect, a render after the table appears.
+      await waitFor(() => expect(scopeInput()).toBeDisabled());
     });
   });
 });

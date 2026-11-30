@@ -122,4 +122,63 @@ describe('MockApi2.getPermissionChanges', () => {
       expect.objectContaining({ totalCount: finleys.length, totalPages: finleys.length }),
     );
   });
+
+  // As the server does (matchesScopeFilter): a change matches when its Previous or New permission is
+  // in any selected scope.
+  describe('by Region and Offices', () => {
+    const WILMINGTON = 'USTP_CAMS_Region_3_Office_Wilmington';
+    const sideIn = (side: { regionId: string | null } | null, regionId: string | null) =>
+      side !== null && side.regionId === regionId;
+
+    test('should match a replacement by its New scope as well as its Previous one', async () => {
+      const wilmington = await MockApi2.getPermissionChanges({
+        limit: 100,
+        offset: 0,
+        scopes: [{ regionId: '3', officeCode: WILMINGTON }],
+      });
+      const national = await MockApi2.getPermissionChanges({
+        limit: 100,
+        offset: 0,
+        scopes: [{ regionId: 'all', officeCode: 'all' }],
+      });
+
+      const replacement = wilmington.data.find((change) => change.kind === 'replaced');
+      expect(replacement?.previous?.officeCode).toEqual(WILMINGTON);
+      expect(replacement?.next?.regionId).toBeNull();
+      expect(national.data).toContainEqual(replacement);
+    });
+
+    test('should keep the changes in any selected scope, and count only those', async () => {
+      const page = await MockApi2.getPermissionChanges({
+        limit: 100,
+        offset: 0,
+        scopes: [
+          { regionId: '3', officeCode: 'all' },
+          { regionId: '2', officeCode: 'USTP_CAMS_Region_2_Office_Buffalo' },
+        ],
+      });
+
+      expect(page.data.length).toBeGreaterThan(1);
+      for (const change of page.data) {
+        const inRegion3 = sideIn(change.previous, '3') || sideIn(change.next, '3');
+        const inBuffalo = [change.previous, change.next].some(
+          (side) => side?.officeCode === 'USTP_CAMS_Region_2_Office_Buffalo',
+        );
+        expect(inRegion3 || inBuffalo).toBe(true);
+      }
+      expect(page.pagination.totalCount).toEqual(page.data.length);
+    });
+
+    test('should combine with the name filter', async () => {
+      const page = await MockApi2.getPermissionChanges({
+        limit: 100,
+        offset: 0,
+        name: 'finley',
+        scopes: [{ regionId: '2', officeCode: 'all' }],
+      });
+
+      expect(page.data.length).toBeGreaterThan(0);
+      expect(page.data.every((change) => change.userName === 'Finley Adams')).toBe(true);
+    });
+  });
 });

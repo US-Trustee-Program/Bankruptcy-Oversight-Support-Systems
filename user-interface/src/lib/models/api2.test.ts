@@ -755,6 +755,32 @@ describe('_Api2 functions', async () => {
     });
   });
 
+  test('should send the Region and Offices filter as regionId:officeCode pairs', () => {
+    const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: [] });
+    api2.default.getPermissionChanges({
+      limit: 20,
+      offset: 0,
+      scopes: [
+        { regionId: 'all', officeCode: 'all' },
+        { regionId: '02', officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' },
+      ],
+    });
+    expect(getSpy).toHaveBeenCalledWith('/user-access/changes', {
+      limit: '20',
+      offset: '0',
+      scopes: 'all:all,02:USTP_CAMS_Region_2_Office_Manhattan',
+    });
+  });
+
+  test('should leave out an empty Region and Offices filter', () => {
+    const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: [] });
+    api2.default.getPermissionChanges({ limit: 20, offset: 0, scopes: [] });
+    expect(getSpy.mock.calls[0]).toStrictEqual([
+      '/user-access/changes',
+      { limit: '20', offset: '0' },
+    ]);
+  });
+
   test('should PUT the grant to the encoded permission path when calling grantPermission', () => {
     const putSpy = vi.spyOn(api.default, 'put').mockResolvedValue({ data: {} });
     api2.default.grantPermission({

@@ -52,6 +52,20 @@ describe('RegionOfficeFilter', () => {
     expect(document.querySelector(`#${ID}-label`)).toHaveAttribute('aria-hidden', 'true');
   });
 
+  test('should disable the combobox when disabled', () => {
+    render(
+      <RegionOfficeFilter
+        id={ID}
+        offices={OFFICES}
+        selections={[]}
+        onChange={vi.fn()}
+        disabled={true}
+      />,
+    );
+
+    expect(input()).toBeDisabled();
+  });
+
   test('should offer the same options, in the same order, as the Add Permission picker', async () => {
     renderFilter();
 

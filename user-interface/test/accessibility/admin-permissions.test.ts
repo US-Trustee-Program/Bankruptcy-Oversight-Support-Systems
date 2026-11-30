@@ -105,4 +105,20 @@ test.describe('Administration > Permissions > Change History', () => {
 
     await expectNoViolations(page);
   });
+
+  // CAMS-941 Slice 5: a Region and Offices selection, its pill and the filter's Clear link.
+  test('Region and Offices selection and its pill should not have accessibility issues', async ({
+    page,
+  }) => {
+    await page.locator('#change-history-region-office-filter-combo-box-input').click();
+    await page
+      .locator('#change-history-region-office-filter-item-list [role="option"]', {
+        hasText: 'All Regions',
+      })
+      .click();
+    await expect(page.locator('#change-history-scope-pills')).toContainText('All Regions');
+    await expect(page.locator('#change-history-table')).toBeVisible();
+
+    await expectNoViolations(page);
+  });
 });

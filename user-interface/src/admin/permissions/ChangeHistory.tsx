@@ -13,6 +13,7 @@ import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import { Pagination } from '@/lib/components/uswds/Pagination';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
+import PillBox, { PillBoxSelection } from '@/lib/components/PillBox';
 import useDebounce from '@/lib/hooks/UseDebounce';
 import { formatDate } from '@/lib/utils/datetime';
 import { Pagination as PaginationModel } from '@common/api/pagination';
@@ -27,15 +28,18 @@ import {
 } from '@common/cams/user-access';
 import { PagePredicate, PERMISSIONS_PAGE_SIZE } from './permissions-paging';
 import { PermissionsTextFilter } from './PermissionsTextFilter';
+import { RegionOfficeFilter } from './RegionOfficeFilter';
+import { Scope, ScopeOption, toScopeOptions } from './scope-options';
 
 // As on CAMS Users.
 const MIN_FILTER_LENGTH = 2;
 const FILTER_DEBOUNCE_MS = 300;
+const SCOPE_FILTER_ID = 'change-history-region-office-filter';
 
 // The changes endpoint always counts the rows and pages; the shared Pagination type leaves them optional.
 type ChangesPagination = PaginationModel &
   Required<Pick<PaginationModel, 'totalCount' | 'totalPages'>>;
-type Filters = Pick<PermissionChangesPredicate, 'name'>;
+type Filters = Pick<PermissionChangesPredicate, 'name' | 'scopes'>;
 // The filters a page was loaded with.
 type ChangesPage = { data: PermissionChange[]; pagination: ChangesPagination; filters: Filters };
 const NO_FILTERS: Filters = {};
@@ -60,6 +64,7 @@ export function ChangeHistory() {
   const [officesLoaded, setOfficesLoaded] = useState(false);
   const [officesFailed, setOfficesFailed] = useState(false);
   const [nameText, setNameText] = useState('');
+  const [scopes, setScopes] = useState<Scope[]>([]);
   // The latest filters applied; until a page loaded with them arrives, the old page's buttons are hidden.
   const [appliedFilters, setAppliedFilters] = useState<Filters>(NO_FILTERS);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -104,17 +109,30 @@ export function ChangeHistory() {
     }
   }, []);
 
+  const applyFilters = useCallback(
+    (filters: Filters) => {
+      filtersRef.current = filters;
+      setAppliedFilters(filters);
+      loadPage(0);
+    },
+    [loadPage],
+  );
+
   const nameFilter = effectiveFilter(nameText);
 
   useEffect(() => {
     // Re-arming cancels any pending change, including text deleted before typing stopped.
     debounce(() => {
       if (filtersRef.current.name === nameFilter) return;
-      filtersRef.current = { name: nameFilter };
-      setAppliedFilters(filtersRef.current);
-      loadPage(0);
+      applyFilters({ ...filtersRef.current, name: nameFilter });
     }, FILTER_DEBOUNCE_MS);
-  }, [nameFilter, debounce, loadPage]);
+  }, [nameFilter, debounce, applyFilters]);
+
+  // A selection applies at once; a name still waiting for typing to stop applies when it does.
+  function changeScopes(selected: Scope[]) {
+    setScopes(selected);
+    applyFilters({ ...filtersRef.current, scopes: selected.length ? selected : undefined });
+  }
 
   useEffect(() => {
     loadPage(0);
@@ -128,6 +146,30 @@ export function ChangeHistory() {
     () => new Map(offices.map((office) => [office.officeCode, office.officeName])),
     [offices],
   );
+
+  const scopeOptions = useMemo(() => toScopeOptions(offices), [offices]);
+  // One pill per selection, labelled as its option is.
+  const scopePills = useMemo(
+    () =>
+      scopes
+        .map((scope) =>
+          scopeOptions.find(
+            (option) =>
+              option.scope.regionId === scope.regionId &&
+              option.scope.officeCode === scope.officeCode,
+          ),
+        )
+        .filter((option): option is ScopeOption => option !== undefined),
+    [scopes, scopeOptions],
+  );
+
+  function removeScopePills(remaining: PillBoxSelection[]) {
+    changeScopes((remaining as ScopeOption[]).map((option) => option.scope));
+    // PillBox moves focus to a neighbouring pill; with none left, return it to the filter.
+    if (remaining.length === 0) {
+      document.querySelector<HTMLInputElement>(`#${SCOPE_FILTER_ID}-combo-box-input`)?.focus();
+    }
+  }
 
   // 'Trial Attorney,' 'Region 2 -' 'Manhattan': the pieces a permission may wrap between, so it
   // breaks only after its comma or a dash, never inside a role or office name. Super User has no
@@ -174,7 +216,23 @@ export function ChangeHistory() {
           value={nameText}
           onChange={setNameText}
         />
+        <RegionOfficeFilter
+          id={SCOPE_FILTER_ID}
+          offices={offices}
+          selections={scopes}
+          onChange={changeScopes}
+          disabled={officesFailed}
+        />
       </div>
+      {scopePills.length > 0 && (
+        <PillBox
+          id="change-history-scope-pills"
+          className="change-history__pills"
+          ariaLabelPrefix="Region and Offices"
+          selections={scopePills}
+          onSelectionChange={removeScopePills}
+        />
+      )}
       <div className="usa-sr-only" role="status" data-testid="change-history-status">
         {status}
       </div>
@@ -215,7 +273,7 @@ export function ChangeHistory() {
       )}
       {isReady && !loadFailed && page.data.length === 0 && (
         <p id="change-history-empty">
-          {page.filters.name
+          {page.filters.name || page.filters.scopes
             ? 'No CAMS users match your search criteria.'
             : 'No permission changes yet.'}
         </p>
