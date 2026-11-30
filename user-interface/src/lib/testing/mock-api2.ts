@@ -3551,7 +3551,7 @@ const MOCK_PERMISSION_CHANGES: PermissionChange[] = [
 // name saved on each row stands in for it. Scopes use the server's rule on either side of a change.
 async function getPermissionChanges(predicate: PermissionChangesPredicate) {
   const inScopes = (change: PermissionChange) =>
-    !predicate.scopes?.length ||
+    !predicate.scopes ||
     [change.previous, change.next].some(
       (side) => side !== null && predicate.scopes!.some((scope) => matchesScopeFilter(side, scope)),
     );

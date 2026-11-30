@@ -1,4 +1,4 @@
-import { RoleAssignmentAuditEntry } from '@common/cams/user-access';
+import { ALL_SCOPE, RoleAssignmentAuditEntry, ScopeFilter } from '@common/cams/user-access';
 import { CamsRole } from '@common/cams/roles';
 import { MockMongoRepository } from './mock-mongo.repository';
 
@@ -105,35 +105,31 @@ describe('MockMongoRepository role-assignment audit search', () => {
       });
     });
 
-    const idsFor = async (scopes: { regionId: string; officeCode: string }[]) =>
-      (await repo.search({ limit: 20, offset: 0, scopes })).data.map(
+    const ALL_REGIONS: ScopeFilter = { regionId: ALL_SCOPE, officeCode: ALL_SCOPE };
+    const REGION_3: ScopeFilter = { regionId: '03', officeCode: ALL_SCOPE };
+    const MANHATTAN_OFFICE: ScopeFilter = { regionId: '02', officeCode: MANHATTAN };
+
+    const idsFor = async (scopes: ScopeFilter[], userIds?: string[]) =>
+      (await repo.search({ limit: 20, offset: 0, userIds, scopes })).data.map(
         (entry: RoleAssignmentAuditEntry) => entry.id,
       );
 
     test('should match a replacement by its replacing grant as well as by its own scope', async () => {
-      expect(await idsFor([{ regionId: '02', officeCode: MANHATTAN }])).toEqual(['r1', 'm1']);
-      expect(await idsFor([{ regionId: '03', officeCode: 'all' }])).toEqual(['r1']);
+      expect(await idsFor([MANHATTAN_OFFICE])).toEqual(['r1', 'm1']);
+      expect(await idsFor([REGION_3])).toEqual(['r1']);
     });
 
-    test('should match any of several selections, and All Regions only national records', async () => {
-      expect(await idsFor([{ regionId: 'all', officeCode: 'all' }])).toEqual(['a3', 'b2', 'a1']);
-      expect(
-        await idsFor([
-          { regionId: 'all', officeCode: 'all' },
-          { regionId: '03', officeCode: 'all' },
-        ]),
-      ).toEqual(['r1', 'a3', 'b2', 'a1']);
+    test('should not match a replacement when neither its own scope nor its replacing grant is selected', async () => {
+      expect(await idsFor([ALL_REGIONS])).toEqual(['a3', 'b2', 'a1']);
     });
 
-    test('should combine scopes with userIds', async () => {
-      const page = await repo.search({
-        limit: 20,
-        offset: 0,
-        userIds: ['user-a'],
-        scopes: [{ regionId: 'all', officeCode: 'all' }],
-      });
+    test('should match any of several selections', async () => {
+      expect(await idsFor([ALL_REGIONS, REGION_3])).toEqual(['r1', 'a3', 'b2', 'a1']);
+    });
 
-      expect(page.data.map((entry: RoleAssignmentAuditEntry) => entry.id)).toEqual(['a3', 'a1']);
+    test('should keep only records that match both the scopes and the userIds', async () => {
+      // The scope rules out a1, a3 and m1; the users rule out b2.
+      expect(await idsFor([REGION_3], ['user-a', 'user-s'])).toEqual(['r1']);
     });
   });
 });

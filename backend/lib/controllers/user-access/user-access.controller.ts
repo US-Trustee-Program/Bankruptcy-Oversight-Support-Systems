@@ -34,7 +34,7 @@ function optionalTrimmedString(value: unknown): string | undefined {
   return typeof first === 'string' ? first.trim() || undefined : undefined;
 }
 
-const SCOPE_PAIR = /^([^:,]+):([^:,]+)$/;
+const SCOPE_PAIR = /^([^:,\s]+):([^:,\s]+)$/;
 
 /**
  * The Region and Offices filter: comma-separated regionId:officeCode pairs, ALL_SCOPE for "every"
@@ -45,7 +45,7 @@ function optionalScopes(value: unknown): ScopeFilter[] | undefined {
   const text = optionalTrimmedString(value);
   if (text === undefined) return undefined;
   return text.split(',').map((pair) => {
-    const match = SCOPE_PAIR.exec(pair.trim());
+    const match = SCOPE_PAIR.exec(pair);
     if (!match) {
       throw new BadRequestError(MODULE_NAME, {
         message: 'Scopes must be comma-separated regionId:officeCode pairs.',

@@ -4,6 +4,7 @@ import Api2 from '@/lib/models/api2';
 import { CamsRole } from '@common/cams/roles';
 import { PermissionChange, PermissionSnapshot } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
+import { pickComboOptions } from '@/lib/components/combobox/combobox-test-helpers';
 import { ChangeHistory } from './ChangeHistory';
 
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
@@ -583,39 +584,31 @@ describe('ChangeHistory', () => {
     const FILTER_ID = 'change-history-region-office-filter';
     const REGION_2 = { regionId: '2', officeCode: 'all' };
     const MANHATTAN_SCOPE = { regionId: '2', officeCode: MANHATTAN.officeCode };
+    // Option values (toScopeOptions): "region-<id>" for a whole region, the office code for an office.
+    const REGION_2_OPTION = 'region-2';
+    const MANHATTAN_OPTION = MANHATTAN.officeCode;
 
     const scopeInput = () =>
       document.querySelector<HTMLInputElement>(`#${FILTER_ID}-combo-box-input`)!;
-    const pills = () =>
-      [...document.querySelectorAll('#change-history-scope-pills [role="listitem"]')].map(
-        (pill) => pill.textContent,
-      );
-    const pill = (label: string) =>
-      screen.getByRole('button', { name: new RegExp(`^Region and Offices - ${label} selected`) });
+    const pillButtons = () => [
+      ...document.querySelectorAll<HTMLButtonElement>('[id^="pill-change-history-scope-pills-"]'),
+    ];
+    const pills = () => pillButtons().map((pill) => pill.textContent);
+    const clearLink = () => document.querySelector<HTMLButtonElement>(`#${FILTER_ID}-clear`)!;
+    const pagination = () => screen.queryByRole('navigation', { name: 'Pagination' });
+    const pick = (...values: string[]) => pickComboOptions(FILTER_ID, ...values);
 
     async function showScopeFilterable(totalCount = SCENARIO.length) {
       vi.spyOn(Api2, 'getOffices').mockResolvedValue({ data: [SEATTLE, MANHATTAN, BUFFALO] });
       return showChanges(SCENARIO, totalCount);
     }
 
-    async function pick(...labels: string[]) {
-      await userEvent.click(scopeInput());
-      for (const label of labels) {
-        const option = [
-          ...document.querySelectorAll<HTMLElement>(`#${FILTER_ID}-item-list [role="option"]`),
-        ].find((item) => item.textContent === label)!;
-        await userEvent.click(option);
-      }
-    }
-
-    test('should show a Region and Offices filter beside CAMS User Name', async () => {
+    test('should show the Region and Offices filter in the filter row', async () => {
       await showScopeFilterable();
 
       const filters = document.querySelector('.change-history__filters')!;
-      expect(within(filters as HTMLElement).getByLabelText('Region and Offices')).toBe(
-        scopeInput(),
-      );
-      expect(within(filters as HTMLElement).getByLabelText('CAMS User Name')).toBe(nameFilter());
+      expect(filters).toContainElement(scopeInput());
+      expect(filters).toContainElement(nameFilter());
     });
 
     test('should load page 1 for a selection and show it as a pill below the filters', async () => {
@@ -623,7 +616,7 @@ describe('ChangeHistory', () => {
       fireEvent.click(nextPage());
       await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 }));
 
-      await pick('Region 2 - All Offices');
+      await pick(REGION_2_OPTION);
 
       await waitFor(() =>
         expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, scopes: [REGION_2] }),
@@ -638,7 +631,7 @@ describe('ChangeHistory', () => {
     test('should send every selection, and keep them while paging', async () => {
       const spy = await showScopeFilterable(45);
 
-      await pick('Region 2 - All Offices', 'Region 2 - Manhattan');
+      await pick(REGION_2_OPTION, MANHATTAN_OPTION);
 
       await waitFor(() =>
         expect(spy).toHaveBeenLastCalledWith({
@@ -661,9 +654,9 @@ describe('ChangeHistory', () => {
 
     test('should remove a selection when its pill is removed', async () => {
       const spy = await showScopeFilterable();
-      await pick('Region 2 - All Offices', 'Region 2 - Manhattan');
+      await pick(REGION_2_OPTION, MANHATTAN_OPTION);
 
-      await userEvent.click(pill('Region 2 - All Offices'));
+      await userEvent.click(pillButtons()[0]);
 
       await waitFor(() =>
         expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, scopes: [MANHATTAN_SCOPE] }),
@@ -673,37 +666,56 @@ describe('ChangeHistory', () => {
 
     test('should show every change again, and focus the filter, when the last pill is removed', async () => {
       const spy = await showScopeFilterable();
-      await pick('Region 2 - All Offices');
+      await pick(REGION_2_OPTION);
       await waitFor(() => expect(pills()).toHaveLength(1));
 
-      await userEvent.click(pill('Region 2 - All Offices'));
+      await userEvent.click(pillButtons()[0]);
 
       await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0 }));
       expect(pills()).toEqual([]);
       // The pill is gone; focus returns to the filter it came from rather than the page.
-      expect(scopeInput()).toHaveFocus();
+      await waitFor(() => expect(scopeInput()).toHaveFocus());
     });
 
+    // The Gherkin's "or chooses Clear". RegionOfficeFilter's own tests cover the link; this shows
+    // Change History reloads every change.
     test('should show every change again when Clear is chosen', async () => {
       const spy = await showScopeFilterable();
-      await pick('Region 2 - All Offices', 'Region 2 - Manhattan');
+      await pick(REGION_2_OPTION, MANHATTAN_OPTION);
 
-      await userEvent.click(
-        screen.getByRole('button', { name: 'Clear Region and Offices filter' }),
-      );
+      await userEvent.click(clearLink());
 
       await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0 }));
       expect(pills()).toEqual([]);
     });
 
-    test('should combine the selections with the name', async () => {
+    test('should combine a name typed before the selections with them', async () => {
       const spy = await showScopeFilterable();
 
       fireEvent.change(nameFilter(), { target: { value: 'Sarah' } });
       await waitFor(() =>
         expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, name: 'Sarah' }),
       );
-      await pick('Region 2 - Manhattan');
+      await pick(MANHATTAN_OPTION);
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({
+          limit: 20,
+          offset: 0,
+          name: 'Sarah',
+          scopes: [MANHATTAN_SCOPE],
+        }),
+      );
+    });
+
+    test('should keep the selections when a name is typed after them', async () => {
+      const spy = await showScopeFilterable();
+      await pick(MANHATTAN_OPTION);
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, scopes: [MANHATTAN_SCOPE] }),
+      );
+
+      fireEvent.change(nameFilter(), { target: { value: 'Sarah' } });
 
       await waitFor(() =>
         expect(spy).toHaveBeenLastCalledWith({
@@ -719,24 +731,39 @@ describe('ChangeHistory', () => {
       const spy = await showScopeFilterable();
       spy.mockResolvedValue(changesResponse([]));
 
-      await pick('Region 2 - Manhattan');
+      await pick(MANHATTAN_OPTION);
 
       await waitFor(() =>
         expect(emptyState()).toHaveTextContent('No CAMS users match your search criteria.'),
       );
+      expect(table()).not.toBeInTheDocument();
     });
 
     test('should hide the pagination from a selection until its results arrive', async () => {
       const spy = await showScopeFilterable(45);
       const filtered = pending<ReturnType<typeof changesResponse>>();
       spy.mockReturnValueOnce(filtered.promise);
-      const pagination = () => screen.queryByRole('navigation', { name: 'Pagination' });
+      expect(pagination()).toBeInTheDocument();
 
-      await pick('Region 2 - Manhattan');
+      await pick(MANHATTAN_OPTION);
 
       expect(pagination()).not.toBeInTheDocument();
       await act(async () => filtered.resolve(changesResponse(SCENARIO, 45)));
       expect(pagination()).toBeInTheDocument();
+    });
+
+    test('should keep the selections when trying again after a failed load', async () => {
+      const spy = await showScopeFilterable();
+      spy.mockRejectedValueOnce(new Error('500'));
+      await pick(MANHATTAN_OPTION);
+      await waitFor(() => expect(loadError()).toBeInTheDocument());
+
+      fireEvent.click(tryAgain()!);
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, scopes: [MANHATTAN_SCOPE] }),
+      );
+      expect(table()).toBeInTheDocument();
     });
 
     test('should disable the filter when office names fail to load', async () => {

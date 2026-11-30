@@ -276,13 +276,18 @@ describe('UserAccessController', () => {
     });
 
     // CAMS-941 Slice 5: the Region and Offices filter, as comma-separated regionId:officeCode pairs.
+    // A repeated key takes the first value, as the name tests above show for the shared helper.
+    function spyOnChanges() {
+      return vi
+        .spyOn(UserAccessUseCase.prototype, 'getPermissionChanges')
+        .mockResolvedValue({ data: [], totalCount: 0 });
+    }
+
     test('should pass the Region and Offices filter to the use case', async () => {
       context.request.query = {
         scopes: 'all:all,02:all,02:USTP_CAMS_Region_2_Office_Manhattan',
       };
-      const spy = vi
-        .spyOn(UserAccessUseCase.prototype, 'getPermissionChanges')
-        .mockResolvedValue({ data: [], totalCount: 0 });
+      const spy = spyOnChanges();
 
       await handle();
 
@@ -297,35 +302,17 @@ describe('UserAccessController', () => {
       });
     });
 
-    test.each(['', '  '])('should not filter by scope when scopes is %j', async (scopes) => {
-      context.request.query = { scopes };
-      const spy = vi
-        .spyOn(UserAccessUseCase.prototype, 'getPermissionChanges')
-        .mockResolvedValue({ data: [], totalCount: 0 });
+    test('should not filter by scope when scopes is blank', async () => {
+      context.request.query = { scopes: '  ' };
+      const spy = spyOnChanges();
 
       await handle();
 
       expect(spy).toHaveBeenCalledWith(context, { limit: 20, offset: 0, scopes: undefined });
     });
 
-    test('should use the first scopes value when the key repeats in the query string', async () => {
-      context.request.query = {
-        scopes: ['03:all', '04:all'],
-      } as unknown as typeof context.request.query;
-      const spy = vi
-        .spyOn(UserAccessUseCase.prototype, 'getPermissionChanges')
-        .mockResolvedValue({ data: [], totalCount: 0 });
-
-      await handle();
-
-      expect(spy).toHaveBeenCalledWith(context, {
-        limit: 20,
-        offset: 0,
-        scopes: [{ regionId: '03', officeCode: 'all' }],
-      });
-    });
-
-    test.each(['02', '02:', ':all', '02:all:extra', '02:all,,03:all'])(
+    // The UI joins pairs with no spaces; anything else is malformed, not tidied up.
+    test.each(['02', '02:', ':all', '02:all:extra', '02:all,,03:all', '02:all,', '02:all, 03:all'])(
       'should return 400 for malformed scopes %j',
       async (scopes) => {
         context.request.query = { scopes };
@@ -333,7 +320,12 @@ describe('UserAccessController', () => {
 
         const error = await getTheThrownError(handle);
 
-        expect(error).toEqual(expect.objectContaining({ status: 400 }));
+        expect(error).toEqual(
+          expect.objectContaining({
+            status: 400,
+            message: 'Scopes must be comma-separated regionId:officeCode pairs.',
+          }),
+        );
         expect(spy).not.toHaveBeenCalled();
       },
     );

@@ -28,13 +28,12 @@ import {
 } from '@common/cams/user-access';
 import { PagePredicate, PERMISSIONS_PAGE_SIZE } from './permissions-paging';
 import { PermissionsTextFilter } from './PermissionsTextFilter';
-import { RegionOfficeFilter } from './RegionOfficeFilter';
-import { Scope, ScopeOption, toScopeOptions } from './scope-options';
+import { RegionOfficeFilter, RegionOfficeFilterRef } from './RegionOfficeFilter';
+import { optionsFor, Scope, ScopeOption, toScopeOptions } from './scope-options';
 
 // As on CAMS Users.
 const MIN_FILTER_LENGTH = 2;
 const FILTER_DEBOUNCE_MS = 300;
-const SCOPE_FILTER_ID = 'change-history-region-office-filter';
 
 // The changes endpoint always counts the rows and pages; the shared Pagination type leaves them optional.
 type ChangesPagination = PaginationModel &
@@ -68,6 +67,7 @@ export function ChangeHistory() {
   // The latest filters applied; until a page loaded with them arrives, the old page's buttons are hidden.
   const [appliedFilters, setAppliedFilters] = useState<Filters>(NO_FILTERS);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const scopeFilterRef = useRef<RegionOfficeFilterRef>(null);
   // Each load takes a ticket; only the latest load may update the table.
   const loadTicketRef = useRef(0);
   // The filters the current rows were loaded with; paging and Try Again reuse them.
@@ -149,25 +149,13 @@ export function ChangeHistory() {
 
   const scopeOptions = useMemo(() => toScopeOptions(offices), [offices]);
   // One pill per selection, labelled as its option is.
-  const scopePills = useMemo(
-    () =>
-      scopes
-        .map((scope) =>
-          scopeOptions.find(
-            (option) =>
-              option.scope.regionId === scope.regionId &&
-              option.scope.officeCode === scope.officeCode,
-          ),
-        )
-        .filter((option): option is ScopeOption => option !== undefined),
-    [scopes, scopeOptions],
-  );
+  const scopePills = useMemo(() => optionsFor(scopes, scopeOptions), [scopes, scopeOptions]);
 
   function removeScopePills(remaining: PillBoxSelection[]) {
     changeScopes((remaining as ScopeOption[]).map((option) => option.scope));
     // PillBox moves focus to a neighbouring pill; with none left, return it to the filter.
     if (remaining.length === 0) {
-      document.querySelector<HTMLInputElement>(`#${SCOPE_FILTER_ID}-combo-box-input`)?.focus();
+      scopeFilterRef.current!.focus();
     }
   }
 
@@ -217,7 +205,8 @@ export function ChangeHistory() {
           onChange={setNameText}
         />
         <RegionOfficeFilter
-          id={SCOPE_FILTER_ID}
+          ref={scopeFilterRef}
+          id="change-history-region-office-filter"
           offices={offices}
           selections={scopes}
           onChange={changeScopes}

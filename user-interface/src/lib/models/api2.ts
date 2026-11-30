@@ -672,7 +672,7 @@ async function getPermissionChanges(predicate: PermissionChangesPredicate) {
     offset: String(predicate.offset),
   };
   if (predicate.name) params.name = predicate.name;
-  if (predicate.scopes?.length) {
+  if (predicate.scopes) {
     params.scopes = predicate.scopes
       .map((scope) => `${scope.regionId}:${scope.officeCode}`)
       .join(',');

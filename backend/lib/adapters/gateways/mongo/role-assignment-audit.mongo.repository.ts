@@ -97,7 +97,7 @@ export class RoleAssignmentAuditMongoRepository
       if (predicate.userIds) {
         conditions.push(doc('userId').contains(predicate.userIds));
       }
-      if (predicate.scopes?.length) {
+      if (predicate.scopes) {
         conditions.push(await this.scopeCondition(conditions, predicate.scopes));
       }
       const spec = pipeline(

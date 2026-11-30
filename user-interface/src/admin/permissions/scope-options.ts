@@ -57,3 +57,18 @@ export function toScopeOptions(offices: UstpOfficeDetails[]): ScopeOption[] {
   }
   return options;
 }
+
+/**
+ * The option for each scope, in the order given. A scope with no option (an office no longer in the
+ * list, say) is left out.
+ */
+export function optionsFor(scopes: Scope[], options: ScopeOption[]): ScopeOption[] {
+  return scopes
+    .map((scope) =>
+      options.find(
+        (option) =>
+          option.scope.regionId === scope.regionId && option.scope.officeCode === scope.officeCode,
+      ),
+    )
+    .filter((option): option is ScopeOption => option !== undefined);
+}

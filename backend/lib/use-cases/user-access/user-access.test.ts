@@ -1388,30 +1388,28 @@ describe('UserAccessUseCase', () => {
       expect(search.userIds).toEqual(expect.arrayContaining(['user-a', 'user-d']));
     });
 
-    // CAMS-941 Slice 5: the audit search applies the Region and Offices filter; it combines with the
-    // name filter.
-    test('should search the selected scopes together with the users whose name matches', async () => {
-      spyOnMembers();
-      const searchSpy = spyOnAudits([]);
-      const scopes = [
-        { regionId: '02', officeCode: 'all' },
-        { regionId: MANHATTAN.regionId, officeCode: MANHATTAN.officeCode },
-      ];
+    // CAMS-941 Slice 5: the use case passes the Region and Offices selections to the audit search
+    // unchanged; the search applies them (and ANDs them with userIds; see its repository tests).
+    test.each([
+      { name: 'alice', userIds: ['user-a'] },
+      { name: undefined, userIds: undefined },
+    ])(
+      'should pass the selected scopes to the audit search, with name $name',
+      async ({ name, userIds }) => {
+        const groupSpy = spyOnMembers();
+        const searchSpy = spyOnAudits([]);
+        const scopes = [
+          { regionId: MANHATTAN.regionId, officeCode: 'all' },
+          { regionId: '18', officeCode: 'USTP_CAMS_Region_18_Office_Seattle' },
+        ];
 
-      await useCase.getPermissionChanges(context, {
-        limit: 20,
-        offset: 0,
-        name: 'alice',
-        scopes,
-      });
+        await useCase.getPermissionChanges(context, { limit: 20, offset: 0, name, scopes });
 
-      expect(searchSpy).toHaveBeenCalledWith({
-        limit: 20,
-        offset: 0,
-        userIds: ['user-a'],
-        scopes,
-      });
-    });
+        expect(searchSpy).toHaveBeenCalledWith({ limit: 20, offset: 0, userIds, scopes });
+        // Without a name, Okta is never read.
+        expect(groupSpy).toHaveBeenCalledTimes(name ? 1 : 0);
+      },
+    );
 
     test('should fail without searching when the CAMS users cannot be read for a name', async () => {
       vi.spyOn(MockUserGroupGateway.prototype, 'getUserGroupWithUsers').mockRejectedValue(

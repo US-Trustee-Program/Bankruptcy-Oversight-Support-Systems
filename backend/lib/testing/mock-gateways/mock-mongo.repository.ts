@@ -362,9 +362,9 @@ export class MockMongoRepository
     }
     const audits = MockMongoRepository.roleAssignmentAudits;
     const inScopes = (scope: PermissionScope) =>
-      !predicate.scopes?.length ||
-      predicate.scopes.some((filter) => matchesScopeFilter(scope, filter));
-    // A replacement also matches by its replacing permission's grant (see the Mongo repository).
+      !predicate.scopes || predicate.scopes.some((filter) => matchesScopeFilter(scope, filter));
+    // A replacement also matches by its replacing permission's grant. Only CREATED records, as in
+    // the Mongo repository; a permission's later records share its scope, so the result is the same.
     const grantsInScopes = new Set(
       audits
         .filter((entry) => entry.action === 'CREATED' && inScopes(entry))

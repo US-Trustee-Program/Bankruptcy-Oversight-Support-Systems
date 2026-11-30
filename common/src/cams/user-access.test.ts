@@ -336,6 +336,9 @@ describe('user-access', () => {
     const manhattan = { regionId: '02', officeCode: MANHATTAN };
     const buffalo = { regionId: '02', officeCode: BUFFALO };
     const philadelphia = { regionId: '03', officeCode: REGION_3_OFFICE };
+    // Not a real office: Manhattan's code in another region, to show an office checks its region too.
+    const manhattanCodeInRegion3 = { regionId: '03', officeCode: MANHATTAN };
+    const manhattanFilter = { regionId: '02', officeCode: MANHATTAN };
 
     test('All Regions should match only national permissions', () => {
       const allRegions = { regionId: ALL_SCOPE, officeCode: ALL_SCOPE };
@@ -348,12 +351,12 @@ describe('user-access', () => {
       const region2Filter = { regionId: '02', officeCode: ALL_SCOPE };
       expect(matchesScopeFilter(region2, region2Filter)).toBe(true);
       expect(matchesScopeFilter(manhattan, region2Filter)).toBe(true);
+      expect(matchesScopeFilter(buffalo, region2Filter)).toBe(true);
       expect(matchesScopeFilter(national, region2Filter)).toBe(false);
       expect(matchesScopeFilter(philadelphia, region2Filter)).toBe(false);
     });
 
     test('an office should match only that office', () => {
-      const manhattanFilter = { regionId: '02', officeCode: MANHATTAN };
       expect(matchesScopeFilter(manhattan, manhattanFilter)).toBe(true);
       expect(matchesScopeFilter(buffalo, manhattanFilter)).toBe(false);
       expect(matchesScopeFilter(region2, manhattanFilter)).toBe(false);
@@ -361,12 +364,7 @@ describe('user-access', () => {
     });
 
     test('an office should not match the same office code in another region', () => {
-      expect(
-        matchesScopeFilter(
-          { regionId: '03', officeCode: MANHATTAN },
-          { regionId: '02', officeCode: MANHATTAN },
-        ),
-      ).toBe(false);
+      expect(matchesScopeFilter(manhattanCodeInRegion3, manhattanFilter)).toBe(false);
     });
   });
 });
