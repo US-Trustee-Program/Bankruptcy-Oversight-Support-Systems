@@ -1432,7 +1432,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       expect(links.map((link) => link.textContent)).toEqual(['22-11111', '22-22222', '22-33333']);
     });
 
-    test('shows a loading indicator instead of the live count while detail is being fetched', async () => {
+    test('shows only the candidate-detail spinner, not a duplicate loading line, while detail is being fetched', async () => {
       let resolveDetail: (value: { data: EnrichedTrusteeMatchVerification }) => void;
       const detailPromise = new Promise<{ data: EnrichedTrusteeMatchVerification }>((resolve) => {
         resolveDetail = resolve;
@@ -1443,8 +1443,11 @@ describe('TrusteeMatchVerificationAccordion', () => {
       fireEvent.click(screen.getByTestId(`accordion-button-order-list-${sampleOrder.id}`));
 
       await waitFor(() => {
-        expect(screen.getByTestId('affected-cases-loading')).toBeInTheDocument();
+        expect(screen.getByText('Loading candidate details...')).toBeInTheDocument();
       });
+      // The single fetch is already announced by the spinner above; a second, spinner-less
+      // "Loading..." line for the same fetch would be a duplicate loading indicator.
+      expect(screen.queryByTestId('affected-cases-loading')).not.toBeInTheDocument();
       expect(
         screen.queryByRole('link', { name: /22-11111/, hidden: true }),
       ).not.toBeInTheDocument();

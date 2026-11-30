@@ -418,7 +418,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
             )
           ) : (
             <>
-              {explanation || detailLoadError ? (
+              {isLoadingDetail ? null : explanation || detailLoadError ? (
                 !order.caseId ? (
                   <p className="problem-statement" data-testid="problem-statement">
                     {explanation ? `${explanation.sentence} ` : ''}No cases yet.
