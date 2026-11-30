@@ -59,6 +59,19 @@ describe('parseCsv', () => {
     ]);
   });
 
+  test('rejects a header with the older column count but different names', () => {
+    expect(() =>
+      parseCsv(
+        'periodStart,count\n2026-11-02T00:00:00.000Z,24\n',
+        COLUMNS,
+        'deployment-frequency.csv',
+        ['periodStart', 'periodEnd'],
+      ),
+    ).toThrow(
+      'deployment-frequency.csv: expected header "periodStart,periodEnd,deploymentCount" but found "periodStart,count"',
+    );
+  });
+
   test('names the current header, not the older one, when neither matches', () => {
     expect(() =>
       parseCsv('periodStart,count\n', COLUMNS, 'deployment-frequency.csv', ['periodStart']),

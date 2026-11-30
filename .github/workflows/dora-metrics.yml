@@ -106,7 +106,8 @@ jobs:
           set -euo pipefail
           # Created up front so an empty container fails at the upload's if-no-files-found check.
           mkdir -p history/runs
-          # Same files as BY_PERIOD_REPORTS in dora-metrics/src/metrics/weekly-summary.ts.
+          # Same files as BY_PERIOD_REPORTS in dora-metrics/src/metrics/weekly-summary.ts; enforced by
+          # dora-metrics/src/metrics/by-period-workflow.test.ts.
           by_period=(deployment-frequency.csv lead-time-by-period.csv
             change-failure-rate-by-period.csv mttr-by-period.csv)
           not_by_period=()

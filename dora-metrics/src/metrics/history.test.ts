@@ -108,8 +108,8 @@ describe('combineHistory', () => {
 
   test('takes a restated week from the run with the later folder date', () => {
     const stored = [
-      storedRun('2026-10-27', 9, reports([week(OCT_05), 1])),
       storedRun('2026-10-28', 2, reports([week(OCT_05), 2])),
+      storedRun('2026-10-27', 9, reports([week(OCT_05), 1])),
     ];
 
     const weeks = combineHistory(stored, {
@@ -122,8 +122,8 @@ describe('combineHistory', () => {
 
   test('takes a restated week from the higher run id when two runs share a folder date', () => {
     const stored = [
-      storedRun('2026-10-27', 2, reports([week(OCT_05), 2])),
-      storedRun('2026-10-27', 1, reports([week(OCT_05), 1])),
+      storedRun('2026-10-27', 10, reports([week(OCT_05), 2])),
+      storedRun('2026-10-27', 9, reports([week(OCT_05), 1])),
     ];
 
     const weeks = combineHistory(stored, {
@@ -135,7 +135,7 @@ describe('combineHistory', () => {
   });
 
   test('takes a restated week from the current run over any stored run', () => {
-    const stored = [storedRun('2026-11-09', 1, reports([week(OCT_26), 1]))];
+    const stored = [storedRun('2026-11-11', 99, reports([week(OCT_26), 1]))];
 
     const weeks = combineHistory(stored, {
       reports: reports([week(OCT_26), 4]),
@@ -248,7 +248,7 @@ describe('combineHistory', () => {
     expect(shape(weeks)[0]).toEqual(['10-05', 1]);
   });
 
-  test('reads an mttr week stored without an open incident count as unknown', () => {
+  test('still supplies a week from an mttr row stored without an open incident count', () => {
     const older = reports([week(OCT_05), 1]);
     older.mttr = older.mttr.map(({ openIncidentCount: _, ...row }) => row);
 
@@ -257,6 +257,7 @@ describe('combineHistory', () => {
       generatedAt: CURRENT_GENERATED_AT,
     });
 
+    expect(first.summary).not.toBeNull();
     expect(first.summary?.openIncidents).toBeNull();
   });
 
@@ -290,6 +291,68 @@ describe('combineHistory', () => {
     });
 
     expect(shape(weeks)[0]).toEqual(['10-05', 1]);
+  });
+
+  test('drops a week that ended 6 days before the folder date', () => {
+    // OCT_05 ends 2026-10-12, one day after the 2026-10-11 cutoff for a run dated 2026-10-18.
+    const stored = [storedRun('2026-10-18', 1, reports([week(OCT_05), 1]))];
+
+    const weeks = combineHistory(stored, {
+      reports: reports([week(OCT_19), 4]),
+      generatedAt: CURRENT_GENERATED_AT,
+    });
+
+    expect(shape(weeks)).toEqual([['10-19', 4]]);
+  });
+
+  // A run cannot see deployments from before its oldest week, so a bug from a deploy the Sunday before can
+  // be pinned on the wrong deploy, or not counted as an incident, in that week.
+  test('takes a week from a stored run where it was not the oldest week, over a newer run where it was', () => {
+    const stored = [
+      storedRun('2026-11-02', 2, reports([week(OCT_12), 20], [week(OCT_19), 30])),
+      storedRun('2026-10-27', 1, reports([week(OCT_05), 1], [week(OCT_12), 2])),
+    ];
+
+    const weeks = combineHistory(stored, {
+      reports: reports([week(OCT_26), 4]),
+      generatedAt: CURRENT_GENERATED_AT,
+    });
+
+    expect(shape(weeks)).toEqual([
+      ['10-05', 1],
+      ['10-12', 2],
+      ['10-19', 30],
+      ['10-26', 4],
+    ]);
+  });
+
+  test('takes the current run’s oldest week over a stored run where it was not the oldest week', () => {
+    const stored = [storedRun('2026-11-02', 1, reports([week(OCT_12), 1], [week(OCT_19), 2]))];
+
+    const weeks = combineHistory(stored, {
+      reports: reports([week(OCT_19), 3], [week(OCT_26), 4]),
+      generatedAt: CURRENT_GENERATED_AT,
+    });
+
+    expect(shape(weeks)).toEqual([
+      ['10-12', 1],
+      ['10-19', 3],
+      ['10-26', 4],
+    ]);
+  });
+
+  test('fails naming the stored run when one of its weeks cannot be summarized', () => {
+    const broken = reports([week(OCT_05), 1]);
+    broken.mttr = [{ ...broken.mttr[0], incidentCount: '2', medianRestoreTimeHours: '' }];
+
+    expect(() =>
+      combineHistory([storedRun('2026-11-21', 44849948694, broken)], {
+        reports: reports([week(OCT_26), 4]),
+        generatedAt: CURRENT_GENERATED_AT,
+      }),
+    ).toThrow(
+      '2026-11-21-44849948694: mttr-by-period.csv: medianRestoreTimeHours is not a number: ""',
+    );
   });
 
   test('leaves out a current-run week that ended less than 7 days before generatedAt', () => {

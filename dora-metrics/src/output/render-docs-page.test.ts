@@ -399,7 +399,7 @@ describe('renderDocsPage long-term section', () => {
         '',
         '## Since Mon 2026-10-05',
         '',
-        'Every week since the first stored DORA Metrics run. Where runs disagree about a week, the newest run is shown.',
+        'Every week covered by this run and the stored DORA Metrics runs. Where they disagree about a week, this run is shown, then the newest stored run that also covered the week before.',
         '',
         '### Deployments per week',
         '',

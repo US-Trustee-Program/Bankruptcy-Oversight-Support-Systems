@@ -41,20 +41,28 @@ describe('readHistory', () => {
       ['2026-11-21', 44849948694],
       ['2026-11-24', 45000000001],
     ]);
-    expect(runs[0].reports.deploymentFrequency).toEqual([
-      {
-        periodStart: '2026-10-05T00:00:00.000Z',
-        periodEnd: '2026-10-12T00:00:00.000Z',
-        deploymentCount: '7',
-        deploymentsPerDay: '1.00',
-      },
-    ]);
-    expect(Object.keys(runs[0].reports).sort()).toEqual([
-      'changeFailureRate',
-      'deploymentFrequency',
-      'leadTime',
-      'mttr',
-    ]);
+    const period = {
+      periodStart: '2026-10-05T00:00:00.000Z',
+      periodEnd: '2026-10-12T00:00:00.000Z',
+    };
+    expect(runs[0].reports).toEqual({
+      deploymentFrequency: [{ ...period, deploymentCount: '7', deploymentsPerDay: '1.00' }],
+      leadTime: [
+        { ...period, issueCount: '1', meanLeadTimeHours: '2.00', medianLeadTimeHours: '2.00' },
+      ],
+      changeFailureRate: [
+        { ...period, totalDeployments: '7', failedDeployments: '0', changeFailureRate: '0.0000' },
+      ],
+      mttr: [
+        {
+          ...period,
+          incidentCount: '0',
+          meanRestoreTimeHours: '0.00',
+          medianRestoreTimeHours: '0.00',
+          openIncidentCount: '0',
+        },
+      ],
+    });
   });
 
   test('never reads a detail CSV, which holds issue text', async () => {
@@ -88,7 +96,15 @@ describe('readHistory', () => {
 
     const [run] = await readHistory(historyDir);
 
-    expect(run.reports.mttr?.[0]).not.toHaveProperty('openIncidentCount');
+    expect(run.reports.mttr).toEqual([
+      {
+        periodStart: '2026-10-05T00:00:00.000Z',
+        periodEnd: '2026-10-12T00:00:00.000Z',
+        incidentCount: '0',
+        meanRestoreTimeHours: '0.00',
+        medianRestoreTimeHours: '0.00',
+      },
+    ]);
   });
 
   test('ignores entries that are not run folders', async () => {
