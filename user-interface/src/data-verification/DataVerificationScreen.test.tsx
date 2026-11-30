@@ -107,6 +107,76 @@ describe('filterAndSortOrders', () => {
 
     expect(orderedItems.map((item) => item.order.id)).toEqual([transferOrder.id]);
   });
+
+  function trusteeMatchItem(overrides: Partial<TrusteeMatchVerificationListItem> = {}) {
+    const item: TrusteeMatchVerificationListItem = {
+      id: 'case-001:johndoe',
+      documentType: 'TRUSTEE_MATCH_VERIFICATION',
+      taskType: 'trustee-match',
+      caseId: '081-22-11111',
+      courtId: '0881',
+      status: 'pending',
+      mismatchReason: 'no match',
+      source: 'DXTR',
+      sourceTrustee: { fullName: 'John Doe' },
+      affectedCaseCount: 1,
+      affectedCaseIds: ['081-22-11111'],
+      taskDate: '2026-01-15T10:00:00.000Z',
+      ...overrides,
+    };
+    return item;
+  }
+
+  test('sorts by taskDate ascending, with a missing taskDate sorting to the top', () => {
+    const later = MockData.getTransferOrder({
+      override: { taskDate: '2026-02-01T10:00:00.000Z' },
+    });
+    const earlier = MockData.getTransferOrder({
+      override: { taskDate: '2026-01-01T10:00:00.000Z' },
+    });
+    const undated = MockData.getTransferOrder({ override: { taskDate: undefined } });
+
+    const { orderedItems } = filterAndSortOrders(
+      [later, earlier, undated],
+      allFlagsEnabled,
+      [],
+      [],
+    );
+
+    expect(orderedItems.map((item) => item.order.id)).toEqual([undated.id, earlier.id, later.id]);
+  });
+
+  test('exempts trustee-match items from the status filter, unlike other order types', () => {
+    const pendingMatch = trusteeMatchItem({ id: 'match-pending', status: 'pending' });
+    const pendingTransfer = MockData.getTransferOrder({ override: { status: 'pending' } });
+
+    const { orderedItems } = filterAndSortOrders(
+      [pendingMatch, pendingTransfer],
+      allFlagsEnabled,
+      [],
+      ['approved'], // Neither item's status is in this filter.
+    );
+
+    const hiddenById = new Map(orderedItems.map((item) => [item.order.id, item.isHidden]));
+    expect(hiddenById.get(pendingMatch.id)).toBe(false);
+    expect(hiddenById.get(pendingTransfer.id)).toBe(true);
+  });
+
+  test('counts only pending-status items in pendingItemCount, regardless of visibility', () => {
+    const pending = MockData.getTransferOrder({ override: { status: 'pending' } });
+    const approved = MockData.getTransferOrder({ override: { status: 'approved' } });
+    const rejected = MockData.getTransferOrder({ override: { status: 'rejected' } });
+
+    // Empty filters hide every item, but pendingItemCount counts status alone, not visibility.
+    const { pendingItemCount } = filterAndSortOrders(
+      [pending, approved, rejected],
+      allFlagsEnabled,
+      [],
+      [],
+    );
+
+    expect(pendingItemCount).toBe(1);
+  });
 });
 
 describe('Review Orders screen', () => {

@@ -1,5 +1,5 @@
 import './DataVerificationScreen.scss';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ComboBox, { ComboOption } from '@/lib/components/combobox/ComboBox';
 import { useSessionState } from '@/lib/hooks/UseSessionState';
 import { AccordionGroup } from '@/lib/components/uswds/Accordion';
@@ -129,8 +129,14 @@ export default function DataVerificationScreen() {
       { value: 'rejected', label: 'Rejected' },
     ],
   );
-  const typeFilter = typeSelections.map((s) => s.value as DataVerificationItemType);
-  const statusFilter = statusSelections.map((s) => s.value as OrderStatus);
+  const typeFilter = useMemo(
+    () => typeSelections.map((s) => s.value as DataVerificationItemType),
+    [typeSelections],
+  );
+  const statusFilter = useMemo(
+    () => statusSelections.map((s) => s.value as OrderStatus),
+    [statusSelections],
+  );
   const taskTypeOptions = getTaskTypeOptions(featureFlags);
   const typeSelectionsWithCurrentLabels = typeSelections.map((selection) => ({
     ...selection,
@@ -338,13 +344,14 @@ export default function DataVerificationScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [featureFlags[TRUSTEE_VERIFICATION_ENABLED], verificationStatusParam]);
 
-  const orderList = [...orders, ...verifications, ...appointmentTasks];
+  const orderList = useMemo(
+    () => [...orders, ...verifications, ...appointmentTasks],
+    [orders, verifications, appointmentTasks],
+  );
 
-  const { orderedItems, visibleItemCount, pendingItemCount } = filterAndSortOrders(
-    orderList,
-    featureFlags,
-    typeFilter,
-    statusFilter,
+  const { orderedItems, visibleItemCount, pendingItemCount } = useMemo(
+    () => filterAndSortOrders(orderList, featureFlags, typeFilter, statusFilter),
+    [orderList, featureFlags, typeFilter, statusFilter],
   );
   const accordionItems = orderedItems.map(({ order, isHidden }) => {
     if (isTransferOrder(order)) {

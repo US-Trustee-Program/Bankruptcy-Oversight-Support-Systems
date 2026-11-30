@@ -5,8 +5,6 @@ import { JSX } from 'react/jsx-runtime';
 import CaseDetailTrusteePanel from './CaseDetailTrusteePanel';
 import MockData from '@common/cams/test-utilities/mock-data';
 import { ZoomInfo } from '@common/cams/trustees';
-import { CamsRole } from '@common/cams/roles';
-import LocalStorage from '@/lib/utils/local-storage';
 import * as useTrusteeModule from './useTrustee';
 import * as useCaseAppointmentModule from './useCaseAppointment';
 import * as TrusteeOverviewCardModule from '@/trustees/panels/TrusteeOverviewCard';
@@ -24,8 +22,7 @@ let mockContactInformationCard: MockInstance<() => JSX.Element>;
 let mockMeetingOfCreditorsInfoCard: MockInstance<() => JSX.Element>;
 let mockTrusteeName: MockInstance<typeof TrusteeNameModule.TrusteeName>;
 
-function renderPanel() {
-  const caseDetail = MockData.getCaseDetail();
+function renderPanel(caseDetail = MockData.getCaseDetail()) {
   render(
     <BrowserRouter>
       <CaseDetailTrusteePanel caseDetail={caseDetail} />
@@ -50,8 +47,6 @@ describe('CaseDetailTrusteePanel', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     mockTrackEvent.mockClear();
-    const user = MockData.getCamsUser({ roles: [CamsRole.TrusteeAdmin] });
-    vi.spyOn(LocalStorage, 'getSession').mockReturnValue(MockData.getCamsSession({ user }));
     vi.spyOn(AppInsightsModule, 'getAppInsights').mockReturnValue({
       reactPlugin: {} as ReturnType<typeof AppInsightsModule.getAppInsights>['reactPlugin'],
       appInsights: { trackEvent: mockTrackEvent } as unknown as ReturnType<
@@ -81,6 +76,13 @@ describe('CaseDetailTrusteePanel', () => {
       loading: false,
     });
     mockUseTrustee.mockReturnValue({ trustee: null, loading: false });
+  });
+
+  test('fetches the case appointment for the given case', () => {
+    const caseDetail = MockData.getCaseDetail();
+    renderPanel(caseDetail);
+
+    expect(mockUseCaseAppointment).toHaveBeenCalledWith(caseDetail.caseId);
   });
 
   test('renders plain text message when no active appointment exists', () => {
@@ -308,6 +310,32 @@ describe('CaseDetailTrusteePanel', () => {
       );
       expect(document.querySelector('[data-cell="Appointment Ended"]')?.textContent?.trim()).toBe(
         'Appointment Ended:',
+      );
+    });
+
+    test('renders the started date and a blank ended cell when only appointedDate is present', () => {
+      setupLoadedTrustee({ history: [{ ...historyItem, unassignedOn: undefined }] });
+
+      renderPanel();
+
+      expect(document.querySelector('[data-cell="Appointment Started"]')?.textContent?.trim()).toBe(
+        'Appointment Started: 04/01/2025',
+      );
+      expect(document.querySelector('[data-cell="Appointment Ended"]')?.textContent?.trim()).toBe(
+        'Appointment Ended:',
+      );
+    });
+
+    test('renders a blank started cell and the ended date when only unassignedOn is present', () => {
+      setupLoadedTrustee({ history: [{ ...historyItem, appointedDate: undefined }] });
+
+      renderPanel();
+
+      expect(document.querySelector('[data-cell="Appointment Started"]')?.textContent?.trim()).toBe(
+        'Appointment Started:',
+      );
+      expect(document.querySelector('[data-cell="Appointment Ended"]')?.textContent?.trim()).toBe(
+        'Appointment Ended: 12/31/2025',
       );
     });
 
