@@ -33,21 +33,28 @@ function resolveEndDate(): Date {
   );
 }
 
+// A start must be a Monday so its weeks are calendar weeks the long-term trend keeps, and at least
+// two weeks before the end so the report has a week that has had a week to settle.
 function resolveStartDate(endDate: Date): Date {
   const raw = process.env.DORA_START_DATE;
-  if (raw) {
-    const startDate = new Date(raw);
-    if (Number.isNaN(startDate.getTime())) {
-      throw new Error(`Invalid DORA_START_DATE: ${raw}`);
-    }
-    if (startDate.getTime() > endDate.getTime()) {
-      throw new Error(
-        `DORA_START_DATE ${raw} is after the report end ${endDate.toISOString()} (most recent Monday 00:00 UTC)`,
-      );
-    }
-    return startDate;
+  if (!raw) {
+    return new Date(endDate.getTime() - DEFAULT_LOOKBACK_WEEKS * MS_PER_WEEK);
   }
-  return new Date(endDate.getTime() - DEFAULT_LOOKBACK_WEEKS * MS_PER_WEEK);
+  const startDate = new Date(`${raw}T00:00:00.000Z`);
+  const isMonday =
+    /^\d{4}-\d{2}-\d{2}$/.test(raw) &&
+    !Number.isNaN(startDate.getTime()) &&
+    startDate.toISOString().slice(0, 10) === raw &&
+    startDate.getUTCDay() === 1;
+  if (!isMonday) {
+    throw new Error(`Invalid DORA_START_DATE: ${raw} (must be a Monday written YYYY-MM-DD)`);
+  }
+  if (startDate.getTime() > endDate.getTime() - 2 * MS_PER_WEEK) {
+    throw new Error(
+      `DORA_START_DATE ${raw} must be at least two weeks before the report end ${endDate.toISOString()} (most recent Monday 00:00 UTC)`,
+    );
+  }
+  return startDate;
 }
 
 function resolvePeriodDays(): number {

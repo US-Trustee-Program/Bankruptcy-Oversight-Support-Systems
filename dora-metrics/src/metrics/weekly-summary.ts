@@ -17,8 +17,8 @@ export const BY_PERIOD_REPORTS: Record<ReportKey, ByPeriodReport> = {
     file: 'deployment-frequency.csv',
     columns: ['periodStart', 'periodEnd', 'deploymentCount', 'deploymentsPerDay'],
   },
-  // Per pull request, first commit to deployment. Replaced lead-time-by-period.csv (issue close to the
-  // next deployment); stored runs with only that file supply no weeks to the long-term trend.
+  // Per pull request, first commit to deployment. Stored runs with only the older
+  // lead-time-by-period.csv supply no weeks to the long-term trend.
   leadTime: {
     file: 'change-lead-time-by-period.csv',
     columns: [

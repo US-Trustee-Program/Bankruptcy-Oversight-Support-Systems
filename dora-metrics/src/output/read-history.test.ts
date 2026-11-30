@@ -76,7 +76,7 @@ describe('readHistory', () => {
   test('never reads a detail CSV, which holds issue text', async () => {
     await writeRun('2026-11-21-44849948694', {
       ...BY_PERIOD_FILES,
-      'change-lead-time-detail.csv': 'pullRequestNumber,authorLogin\n1,lead time issue title\n',
+      'change-lead-time-detail.csv': 'pullRequestNumber,title\n1,lead time issue title\n',
       'change-failure-detail.csv': 'issueNumber,title\n2,change failure issue title\n',
       'mttr-detail.csv': 'issueNumber,title\n3,mttr issue title\n',
     });

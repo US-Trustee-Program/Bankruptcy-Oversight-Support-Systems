@@ -4,7 +4,6 @@ import { mean, median, MS_PER_HOUR } from './stats.js';
 
 export type MergedPullRequest = {
   number: number;
-  authorLogin: string | null;
   isBot: boolean;
   mergedAt: string;
   mergeCommitSha: string | null;
@@ -13,7 +12,6 @@ export type MergedPullRequest = {
 
 type PullRequestLeadTime = {
   pullRequestNumber: number;
-  authorLogin: string | null;
   isBot: boolean;
   firstCommitAt: string;
   mergedAt: string;
@@ -45,7 +43,8 @@ type ComputeChangeLeadTimeResult = {
 
 // DORA change lead time, measured to the dev deployment: earliest commit author date of each pull
 // request merged into main, to the successful Continuous Deployment run for its merge commit (or
-// the first successful run after the merge when that one failed or never ran).
+// the first successful run after the merge when that one failed or never ran). Deployment time is
+// when the run was created, as in deployment frequency and change failure rate.
 export function computeChangeLeadTime(
   pullRequests: MergedPullRequest[],
   runs: WorkflowRun[],
@@ -75,7 +74,6 @@ export function computeChangeLeadTime(
     const firstCommitAtMs = Math.min(...pr.commitAuthoredDates.map((d) => new Date(d).getTime()));
     perPullRequest.push({
       pullRequestNumber: pr.number,
-      authorLogin: pr.authorLogin,
       isBot: pr.isBot,
       firstCommitAt: new Date(firstCommitAtMs).toISOString(),
       mergedAt: pr.mergedAt,

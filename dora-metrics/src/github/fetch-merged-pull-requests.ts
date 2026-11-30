@@ -117,6 +117,8 @@ export async function fetchMergedPullRequests({
   const sinceMs = since.getTime();
 
   const pullRequests: MergedPullRequest[] = [];
+  // Paging by update time can return a pull request twice if it is updated during the listing.
+  const seen = new Set<number>();
   let cursor: string | null = null;
   for (;;) {
     const response: PullRequestsResponse = await octokit.graphql<PullRequestsResponse>(
@@ -126,10 +128,10 @@ export async function fetchMergedPullRequests({
     const { pageInfo, nodes } = response.repository.pullRequests;
 
     for (const node of nodes) {
-      if (new Date(node.mergedAt).getTime() < sinceMs) continue;
+      if (new Date(node.mergedAt).getTime() < sinceMs || seen.has(node.number)) continue;
+      seen.add(node.number);
       pullRequests.push({
         number: node.number,
-        authorLogin: node.author?.login ?? null,
         isBot: isBotAuthor(node.author),
         mergedAt: node.mergedAt,
         mergeCommitSha: node.mergeCommit?.oid ?? null,

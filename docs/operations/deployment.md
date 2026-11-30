@@ -290,28 +290,37 @@ publish job does not hold it back.
 
 Below the 12-week trend, the page charts every week covered by that run and the runs stored before
 it (from Mon 2026-08-17), read back from storage. The workflow's history job downloads each stored
-run's four by-period CSVs (never the detail CSVs, which hold issue text and author logins) with the
-publish job's identity, so no other role is needed. A week counts only once it had settled at its
-run (ended at least 7 days before). Where several runs cover a week, the current run's numbers are
-used; for older weeks, the newest stored run that also covered the week before. A run cannot see
-deployments from before its oldest week, so its copy of that week is used only when no other run has
-the week. Runs from before the calendar-week change are left out. On `main`, a failed read fails the
-run without a page, so the site keeps the previous page; runs off `main` skip the history job and
-render the page without the long-term section.
+run's four by-period CSVs (never the detail CSVs, which hold issue text) with the publish job's
+identity, so no other role is needed. A week counts only once it had settled at its run (ended at
+least 7 days before). Where several runs cover a week, the current run's numbers are used; for older
+weeks, the newest stored run that also covered the week before. A run cannot see deployments from
+before its oldest week, so its copy of that week is used only when no other run has the week. Runs
+from before the calendar-week change are left out. On `main`, a failed read fails the run without a
+page, so the site keeps the previous page; runs off `main` skip the history job and render the page
+without the long-term section.
 
 Lead time is measured per pull request merged into `main`, from its earliest commit to the
 Continuous Deployment run for its merge (`change-lead-time-by-period.csv`, with people's and
 dependency bots' pull requests in separate columns, and `change-lead-time-detail.csv`). Runs stored
 before this measure replaced lead time from issue close (`lead-time-by-period.csv`) don't have the
-new file, so the long-term trend shows no weeks from them; a backfill restores those weeks.
+new file, so the long-term trend shows no weeks from them; a backfill restores those weeks. As in
+the other reports, a deployment's time is when its Continuous Deployment run started, not when it
+finished.
 
 To backfill, run DORA Metrics on `main` from the Actions tab (Run workflow) with a start date: a
 Monday written YYYY-MM-DD, for example
-`gh workflow run dora-metrics.yml --ref main -f start-date=2026-01-05`. Any other value fails the
-run. The reports then cover every week from that Monday, and the run is stored like any other, so
-the long-term trend uses it from then on. The headline and the 12-week trend are unchanged. GitHub
-returned Continuous Deployment runs on `main` only back to 2026-01-02 when checked on 2026-11-25, so
-an earlier start date adds no deployment data.
+`gh workflow run dora-metrics.yml --ref main -f start-date=2026-02-09`. Any other value, or a Monday
+less than two weeks before the report end, fails the run. The reports then cover every week from
+that Monday, and the run is stored like any other, so the long-term trend uses it from then on. The
+headline and the 12-week trend are unchanged, and the run does not post to Slack.
+
+GitHub deletes old workflow runs, so the oldest Continuous Deployment run keeps moving later (on
+2026-11-30 it was 2026-01-28 on `main`). The lead time report also reads runs from the 7 days before
+the start date. If the runs don't reach back that far, the reports fail and name the oldest run
+available instead of reporting the missing weeks as weeks with no deployments; dispatch again with a
+later Monday. To check first, this should print a number above 0 (replace the dates with the 8 days
+up to your start date):
+`gh api "repos/US-Trustee-Program/Bankruptcy-Oversight-Support-Systems/actions/workflows/continuous-deployment.yml/runs?branch=main&created=2026-02-01..2026-02-09" --jq .total_count`.
 
 If a stored CSV can't be read or summarized, every later run on `main` fails the same way until it
 is fixed. The error in the Render docs page step names the run folder and file (for example
@@ -320,9 +329,9 @@ is fixed. The error in the Render docs page step names the run folder and file (
 
 Once the page from a run is live, the Pages build posts that week's headline values and a link to
 the page to the team Slack channel (`SLACK_WEBHOOK_URL`, the channel workflow failure alerts go to).
-Docs pushes and manual Pages runs don't post, nor does a build that fell back to an older run's
-page. A failed Pages build, including a failed post, alerts that channel and tags the DORA Metrics
-owner.
+Only scheduled DORA Metrics runs post: docs pushes, manual Pages runs and dispatched DORA Metrics
+runs don't, nor does a build that fell back to an older run's page. A failed Pages build, including
+a failed post, alerts that channel and tags the DORA Metrics owner.
 
 ### One-time setup
 

@@ -148,14 +148,15 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   # Posts the weekly DORA headline once the page it describes is live. Only for a build triggered by a
-  # DORA Metrics run that published its own page: docs pushes and manual Pages runs never post, and a
-  # build that fell back to an older run's page would post a stale week.
+  # scheduled DORA Metrics run that published its own page: docs pushes, manual Pages runs and
+  # dispatched DORA Metrics runs (backfills) never post, and a build that fell back to an older run's
+  # page would post a stale week.
   post-headline:
     name: Post DORA headline to Slack
     needs: [build, deploy]
     if: >-
-      github.event_name == 'workflow_run' && needs.build.outputs.dora_run_id == format('{0}',
-      github.event.workflow_run.id)
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'schedule' &&
+      needs.build.outputs.dora_run_id == format('{0}', github.event.workflow_run.id)
     runs-on: ubuntu-latest
     permissions:
       actions: read

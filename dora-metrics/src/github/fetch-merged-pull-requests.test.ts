@@ -52,7 +52,7 @@ const params = {
 };
 
 describe('fetchMergedPullRequests', () => {
-  test('returns each merged pull request with its merge commit, author and commit author dates', async () => {
+  test('returns each merged pull request with its merge commit, bot flag and commit author dates', async () => {
     const { octokit, graphql } = mockOctokit([
       pullRequestsPage([
         pullRequestNode(7, { commits: commits(['2026-01-06T08:00:00Z', '2026-01-05T09:00:00Z']) }),
@@ -64,7 +64,6 @@ describe('fetchMergedPullRequests', () => {
     expect(pullRequests).toEqual([
       {
         number: 7,
-        authorLogin: 'a-person',
         isBot: false,
         mergedAt: '2026-01-06T10:00:00Z',
         mergeCommitSha: 'sha-7',
@@ -157,12 +156,24 @@ describe('fetchMergedPullRequests', () => {
 
     const pullRequests = await fetchMergedPullRequests({ octokit, ...params });
 
-    expect(pullRequests.map((pr) => [pr.number, pr.authorLogin, pr.isBot])).toEqual([
-      [1, 'renovate', true],
-      [2, 'dependabot[bot]', true],
-      [3, 'a-person', false],
-      [4, null, false],
+    expect(pullRequests.map((pr) => [pr.number, pr.isBot])).toEqual([
+      [1, true],
+      [2, true],
+      [3, false],
+      [4, false],
     ]);
+    expect(pullRequests[0]).not.toHaveProperty('authorLogin');
+  });
+
+  test('returns a pull request once when an update moves it onto the next page mid-listing', async () => {
+    const { octokit } = mockOctokit([
+      pullRequestsPage([pullRequestNode(6), pullRequestNode(5)], 'cursor-1'),
+      pullRequestsPage([pullRequestNode(5), pullRequestNode(4)]),
+    ]);
+
+    const pullRequests = await fetchMergedPullRequests({ octokit, ...params });
+
+    expect(pullRequests.map((pr) => pr.number)).toEqual([6, 5, 4]);
   });
 
   test('keeps a pull request merged exactly at since', async () => {

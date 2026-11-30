@@ -28,6 +28,7 @@ export async function fetchWorkflowRuns({
   let page = 1;
   let fetchedCount = 0;
   let totalCount = Infinity;
+  let oldestCreatedAt: string | undefined;
 
   while (fetchedCount < totalCount) {
     const response = await octokit.rest.actions.listWorkflowRuns({
@@ -48,6 +49,7 @@ export async function fetchWorkflowRuns({
 
     let hitSinceBoundary = false;
     for (const run of workflow_runs) {
+      oldestCreatedAt = run.created_at;
       if (new Date(run.created_at) < since) {
         hitSinceBoundary = true;
         break;
@@ -64,10 +66,19 @@ export async function fetchWorkflowRuns({
 
     fetchedCount += workflow_runs.length;
     if (hitSinceBoundary) {
-      break;
+      return runs;
     }
 
     page += 1;
+  }
+
+  // GitHub deletes old workflow runs, so a listing can end after since. Weeks before the oldest run
+  // would then look like weeks with no deployments, and the long-term trend would keep them.
+  if (oldestCreatedAt === undefined || new Date(oldestCreatedAt) > since) {
+    throw new Error(
+      `fetchWorkflowRuns: no ${workflowFileName} runs reach back to ${since.toISOString()}; ` +
+        `the oldest run available is ${oldestCreatedAt ?? 'none'}. Use a later start date.`,
+    );
   }
 
   return runs;

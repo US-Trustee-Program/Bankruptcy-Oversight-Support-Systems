@@ -115,7 +115,7 @@ jobs:
           source ops/scripts/pipeline/_kv-to-env.sh
           kv_to_env AZ_DORA_METRICS_STORAGE_NAME kv-ustp-cams AZ-DORA-METRICS-STORAGE-NAME
 
-      # Only the by-period CSVs: the detail CSVs hold issue text and author logins, and the docs page is public.
+      # Only the by-period CSVs: the detail CSVs hold issue text, and the docs page is public.
       - name: Download by-period CSVs
         run: |
           set -euo pipefail

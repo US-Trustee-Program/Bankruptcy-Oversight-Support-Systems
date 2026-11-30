@@ -33,20 +33,11 @@ async function main(): Promise<void> {
   await writeCsv(
     perPullRequest.map((pr) => ({
       ...pr,
-      authorLogin: pr.authorLogin ?? '',
       isBot: String(pr.isBot),
       leadTimeHours: pr.leadTimeHours.toFixed(2),
     })),
     DETAIL_OUTPUT_PATH,
-    [
-      'pullRequestNumber',
-      'authorLogin',
-      'isBot',
-      'firstCommitAt',
-      'mergedAt',
-      'deployedAt',
-      'leadTimeHours',
-    ],
+    ['pullRequestNumber', 'isBot', 'firstCommitAt', 'mergedAt', 'deployedAt', 'leadTimeHours'],
   );
   await writeCsv(
     byPeriod.map((bucket) => ({

@@ -10,7 +10,6 @@ const options = { startDate, periodDays: 7, endDate };
 function pullRequest(overrides: Partial<MergedPullRequest> = {}): MergedPullRequest {
   return {
     number: 1,
-    authorLogin: 'a-person',
     isBot: false,
     mergedAt: '2026-01-06T10:00:00.000Z',
     mergeCommitSha: 'sha-1',
@@ -45,7 +44,6 @@ describe('computeChangeLeadTime', () => {
     expect(perPullRequest).toEqual([
       {
         pullRequestNumber: 1,
-        authorLogin: 'a-person',
         isBot: false,
         firstCommitAt: '2026-01-05T22:00:00.000Z',
         mergedAt: '2026-01-06T10:00:00.000Z',
@@ -103,7 +101,6 @@ describe('computeChangeLeadTime', () => {
       pullRequest({ number: 1, mergeCommitSha: 'sha-1' }),
       pullRequest({
         number: 2,
-        authorLogin: 'renovate',
         isBot: true,
         mergeCommitSha: 'sha-2',
         commitAuthoredDates: ['2026-01-06T09:00:00.000Z'],
@@ -129,7 +126,7 @@ describe('computeChangeLeadTime', () => {
   });
 
   test('reports zero people for a week with only bot pull requests', () => {
-    const pr = pullRequest({ isBot: true, authorLogin: 'renovate' });
+    const pr = pullRequest({ isBot: true });
 
     const { byPeriod } = computeChangeLeadTime([pr], [run()], options);
 

@@ -17,11 +17,28 @@ function mockOctokit(pages: Array<{ workflow_runs: unknown[]; total_count: numbe
   return { octokit, listWorkflowRuns };
 }
 
+// A run created before every test's since, so the listing reaches back past the report start.
+const runBeforeSince = {
+  id: 99,
+  conclusion: 'success',
+  created_at: '2025-12-31T00:00:00.000Z',
+  head_branch: 'main',
+  status: 'completed',
+};
+
+const params = {
+  owner: 'US-Trustee-Program',
+  repo: 'Bankruptcy-Oversight-Support-Systems',
+  workflowFileName: 'continuous-deployment.yml',
+  branch: 'main',
+  since: new Date('2026-01-01T00:00:00.000Z'),
+};
+
 describe('fetchWorkflowRuns', () => {
   test('excludes runs not on the main branch and runs that are not completed', async () => {
     const { octokit, listWorkflowRuns } = mockOctokit([
       {
-        total_count: 3,
+        total_count: 5,
         workflow_runs: [
           {
             id: 1,
@@ -51,6 +68,7 @@ describe('fetchWorkflowRuns', () => {
             head_branch: 'main',
             status: 'completed',
           },
+          runBeforeSince,
         ],
       },
     ]);
@@ -150,19 +168,47 @@ describe('fetchWorkflowRuns', () => {
     expect(listWorkflowRuns).toHaveBeenNthCalledWith(2, expect.objectContaining({ page: 2 }));
   });
 
-  test('returns an empty array when there are no matching runs', async () => {
-    const { octokit } = mockOctokit([{ total_count: 0, workflow_runs: [] }]);
+  test('returns an empty array when no run falls on or after since', async () => {
+    const { octokit } = mockOctokit([{ total_count: 1, workflow_runs: [runBeforeSince] }]);
 
-    const runs = await fetchWorkflowRuns({
-      octokit,
-      owner: 'US-Trustee-Program',
-      repo: 'Bankruptcy-Oversight-Support-Systems',
-      workflowFileName: 'continuous-deployment.yml',
-      branch: 'main',
-      since: new Date('2026-01-01T00:00:00.000Z'),
-    });
+    const runs = await fetchWorkflowRuns({ octokit, ...params });
 
     expect(runs).toEqual([]);
+  });
+
+  test('throws, naming the oldest run, when the listing ends before reaching since', async () => {
+    const { octokit } = mockOctokit([
+      {
+        total_count: 1,
+        workflow_runs: [{ ...runBeforeSince, created_at: '2026-01-28T15:55:27Z' }],
+      },
+    ]);
+
+    await expect(fetchWorkflowRuns({ octokit, ...params })).rejects.toThrow(
+      'oldest run available is 2026-01-28T15:55:27Z',
+    );
+  });
+
+  test('throws when the listing ends on an empty page before reaching since', async () => {
+    const { octokit } = mockOctokit([
+      {
+        total_count: 500,
+        workflow_runs: [{ ...runBeforeSince, created_at: '2026-01-28T15:55:27Z' }],
+      },
+      { total_count: 0, workflow_runs: [] },
+    ]);
+
+    await expect(fetchWorkflowRuns({ octokit, ...params })).rejects.toThrow(
+      'oldest run available is 2026-01-28T15:55:27Z',
+    );
+  });
+
+  test('throws when the workflow has no runs at all', async () => {
+    const { octokit } = mockOctokit([{ total_count: 0, workflow_runs: [] }]);
+
+    await expect(fetchWorkflowRuns({ octokit, ...params })).rejects.toThrow(
+      'oldest run available is none',
+    );
   });
 
   test('includes a run whose created_at exactly equals since', async () => {
@@ -192,10 +238,11 @@ describe('fetchWorkflowRuns', () => {
 
     expect(runs.map((run) => run.id)).toEqual([1]);
   });
+
   test('keeps the head commit SHA of each run, so a deployment can be matched to its merge commit', async () => {
     const { octokit } = mockOctokit([
       {
-        total_count: 1,
+        total_count: 2,
         workflow_runs: [
           {
             id: 1,
@@ -205,6 +252,7 @@ describe('fetchWorkflowRuns', () => {
             head_sha: 'abc123',
             status: 'completed',
           },
+          runBeforeSince,
         ],
       },
     ]);
