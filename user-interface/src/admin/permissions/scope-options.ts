@@ -37,9 +37,9 @@ export function toScopeOptions(offices: UstpOfficeDetails[]): ScopeOption[] {
     },
   ];
   for (const regionId of regionIds) {
-    const regionOffices = [...byRegion.get(regionId)!].sort((a, b) =>
-      a.officeName.localeCompare(b.officeName),
-    );
+    const regionOffices = byRegion
+      .get(regionId)!
+      .sort((a, b) => a.officeName.localeCompare(b.officeName));
     if (regionOffices.length > 1) {
       options.push({
         value: `region-${regionId}`,

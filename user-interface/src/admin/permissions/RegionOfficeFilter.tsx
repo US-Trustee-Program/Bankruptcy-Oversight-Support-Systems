@@ -33,11 +33,10 @@ export function RegionOfficeFilter({ id, offices, selections, onChange }: Region
     [options, selections],
   );
 
+  // ComboBox only reports options it was given, so every pick has a scope.
   const reportSelections = (picked: ComboOption[]) =>
     onChange(
-      picked
-        .map((choice) => options.find((option) => option.value === choice.value)?.scope)
-        .filter((scope): scope is Scope => scope !== undefined),
+      picked.map((choice) => options.find((option) => option.value === choice.value)!.scope),
     );
 
   return (
@@ -53,7 +52,7 @@ export function RegionOfficeFilter({ id, offices, selections, onChange }: Region
             onClick={() => {
               onChange([]);
               // The button unmounts once nothing is selected, so keep focus in the filter.
-              comboBoxRef.current?.focusInput();
+              comboBoxRef.current!.focusInput();
             }}
           >
             Clear

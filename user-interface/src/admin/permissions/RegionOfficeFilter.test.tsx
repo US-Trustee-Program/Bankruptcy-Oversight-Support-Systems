@@ -3,7 +3,7 @@ import { userEvent } from '@testing-library/user-event';
 import { ALL_SCOPE } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
 import { RegionOfficeFilter } from './RegionOfficeFilter';
-import { Scope } from './scope-options';
+import { Scope, toScopeOptions } from './scope-options';
 
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
 const BUFFALO = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Buffalo')!;
@@ -16,14 +16,14 @@ const MANHATTAN_SCOPE: Scope = { regionId: '2', officeCode: MANHATTAN.officeCode
 
 const ID = 'region-office-filter';
 
-function renderFilter(selections: Scope[] = []) {
+function renderFilter(selections: Scope[] = [], offices = OFFICES) {
   const onChange = vi.fn();
   const view = render(
-    <RegionOfficeFilter id={ID} offices={OFFICES} selections={selections} onChange={onChange} />,
+    <RegionOfficeFilter id={ID} offices={offices} selections={selections} onChange={onChange} />,
   );
-  const rerender = (next: Scope[]) =>
+  const rerender = (next: Scope[], nextOffices = OFFICES) =>
     view.rerender(
-      <RegionOfficeFilter id={ID} offices={OFFICES} selections={next} onChange={onChange} />,
+      <RegionOfficeFilter id={ID} offices={nextOffices} selections={next} onChange={onChange} />,
     );
   return { onChange, rerender };
 }
@@ -54,13 +54,7 @@ describe('RegionOfficeFilter', () => {
 
     await userEvent.click(input());
 
-    expect(optionLabels()).toEqual([
-      'All Regions',
-      'Region 2 - All Offices',
-      'Region 2 - Buffalo',
-      'Region 2 - Manhattan',
-      'Region 18 - Seattle',
-    ]);
+    expect(optionLabels()).toEqual(toScopeOptions(OFFICES).map((o) => o.label));
   });
 
   test('should report the selected scopes when an option is selected', async () => {
@@ -90,6 +84,16 @@ describe('RegionOfficeFilter', () => {
 
     rerender([]);
     await waitFor(() => expect(input()).toHaveValue(''));
+  });
+
+  // A screen can render the filter before its offices load, with selections already chosen.
+  test('should show selections given before the offices load once they arrive', async () => {
+    const { rerender } = renderFilter([MANHATTAN_SCOPE], []);
+    expect(input()).toHaveValue('');
+
+    rerender([MANHATTAN_SCOPE], OFFICES);
+
+    await waitFor(() => expect(input()).toHaveValue('Region 2 - Manhattan'));
   });
 
   test('should not report a change when only the given selections change', () => {

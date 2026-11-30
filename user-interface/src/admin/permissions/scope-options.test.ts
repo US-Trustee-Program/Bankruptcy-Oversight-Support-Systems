@@ -8,6 +8,7 @@ const SEATTLE = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_18_Office_Seat
 
 describe('toScopeOptions', () => {
   test('should list All Regions, then each region in number order with its offices by name', () => {
+    // Region 18 has one office, so it gets no "All Offices" option; region 2 has two, so it does.
     const options = toScopeOptions([SEATTLE, MANHATTAN, BUFFALO]);
 
     expect(options).toEqual([
@@ -36,6 +37,13 @@ describe('toScopeOptions', () => {
         label: 'Region 18 - Seattle',
         scope: { regionId: '18', officeCode: SEATTLE.officeCode },
       },
+    ]);
+  });
+
+  test('should leave out "All Offices" for a region with only one office', () => {
+    expect(toScopeOptions([SEATTLE]).map((option) => option.label)).toEqual([
+      'All Regions',
+      'Region 18 - Seattle',
     ]);
   });
 

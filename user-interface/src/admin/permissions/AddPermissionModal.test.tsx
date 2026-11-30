@@ -7,6 +7,7 @@ import { CamsRole } from '@common/cams/roles';
 import { RoleAssignmentGrantResult, UserRoleAssignment } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
 import { AddPermissionModal, AddPermissionModalRef } from './AddPermissionModal';
+import { toScopeOptions } from './scope-options';
 
 const MODAL_ID = 'add-permission-modal';
 const MODAL_WRAPPER = `modal-${MODAL_ID}`;
@@ -18,18 +19,12 @@ const OFFICE_ID = `${MODAL_ID}-office`;
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
 const BUFFALO = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Buffalo')!;
 const SEATTLE = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_18_Office_Seattle')!;
+const OFFICES = [SEATTLE, MANHATTAN, BUFFALO];
 
 const SARAH = { id: 'okta-sarah', name: 'Sarah Williams' };
 
-// Scopes in the order the modal should list them: every region, then each region in number order
-// with "All offices" (only when it has more than one office) before its offices by name.
-const SCOPE_LABELS_IN_ORDER = [
-  'All Regions',
-  'Region 2 - All Offices',
-  'Region 2 - Buffalo',
-  'Region 2 - Manhattan',
-  'Region 18 - Seattle',
-];
+// scope-options.test.ts pins the order; the modal offers whatever toScopeOptions builds.
+const SCOPE_LABELS_IN_ORDER = toScopeOptions(OFFICES).map((option) => option.label);
 const MANHATTAN_INDEX = SCOPE_LABELS_IN_ORDER.indexOf('Region 2 - Manhattan');
 const REGION_2_INDEX = SCOPE_LABELS_IN_ORDER.indexOf('Region 2 - All Offices');
 const NATIONAL_INDEX = SCOPE_LABELS_IN_ORDER.indexOf('All Regions');
@@ -69,7 +64,7 @@ describe('AddPermissionModal', () => {
       <AddPermissionModal
         ref={modalRef}
         modalId={MODAL_ID}
-        offices={[SEATTLE, MANHATTAN, BUFFALO]}
+        offices={OFFICES}
         onSuccess={onSuccess}
       />,
     );
@@ -113,7 +108,7 @@ describe('AddPermissionModal', () => {
     expect(optionLabels(ROLE_ID)).toEqual(ROLE_LABELS_IN_ORDER);
   });
 
-  test('should offer every region, each region with more than one office, and each office', async () => {
+  test('should offer the scope options for the given offices', async () => {
     await openFor();
 
     expect(optionLabels(OFFICE_ID)).toEqual(SCOPE_LABELS_IN_ORDER);
