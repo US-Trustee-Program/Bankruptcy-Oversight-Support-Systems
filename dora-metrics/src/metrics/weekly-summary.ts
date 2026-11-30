@@ -11,15 +11,26 @@ type ByPeriodReport = {
 };
 
 // The four by-period CSVs the weekly summary is built from. Detail CSVs are deliberately
-// excluded: they hold issue text, and the summary is rendered onto a public page.
+// excluded: they hold issue text and author logins, and the summary is rendered onto a public page.
 export const BY_PERIOD_REPORTS: Record<ReportKey, ByPeriodReport> = {
   deploymentFrequency: {
     file: 'deployment-frequency.csv',
     columns: ['periodStart', 'periodEnd', 'deploymentCount', 'deploymentsPerDay'],
   },
+  // Per pull request, first commit to deployment. Stored runs with only the older
+  // lead-time-by-period.csv supply no weeks to the long-term trend.
   leadTime: {
-    file: 'lead-time-by-period.csv',
-    columns: ['periodStart', 'periodEnd', 'issueCount', 'meanLeadTimeHours', 'medianLeadTimeHours'],
+    file: 'change-lead-time-by-period.csv',
+    columns: [
+      'periodStart',
+      'periodEnd',
+      'peopleCount',
+      'peopleMeanLeadTimeHours',
+      'peopleMedianLeadTimeHours',
+      'botCount',
+      'botMeanLeadTimeHours',
+      'botMedianLeadTimeHours',
+    ],
   },
   changeFailureRate: {
     file: 'change-failure-rate-by-period.csv',
@@ -54,7 +65,7 @@ export const BY_PERIOD_REPORTS: Record<ReportKey, ByPeriodReport> = {
 
 export type ByPeriodReports = Record<ReportKey, CsvRow[]>;
 
-// null means nothing was measured that week (zero issues or incidents), which is not the same as zero hours.
+// null means nothing was measured that week (no pull requests or incidents), which is not the same as zero hours.
 export type DurationSummary = { medianHours: number; meanHours: number } | null;
 
 export type WeeklySummary = {
@@ -62,7 +73,9 @@ export type WeeklySummary = {
   periodEnd: Date;
   deploymentCount: number;
   deploymentsPerDay: number;
+  // People's pull requests; dependency bots' (e.g. Renovate) are reported apart in botLeadTime.
   leadTime: DurationSummary;
+  botLeadTime: DurationSummary;
   // rate is null when there were no deployments; 0 when deployments happened and none failed.
   changeFailure: { failedDeployments: number; totalDeployments: number; rate: number | null };
   restoreTime: DurationSummary;
@@ -71,7 +84,7 @@ export type WeeklySummary = {
   openIncidents: number | null;
 };
 
-// A week is shown only once it ended at least this long ago. Lead time skips issues not yet deployed,
+// A week is shown only once it ended at least this long ago. Lead time skips pull requests not yet deployed,
 // and time to restore skips incidents not yet closed, so a just-ended week reads too fast.
 export const SETTLING_MS = 7 * MS_PER_DAY;
 
@@ -114,6 +127,15 @@ function assertSameWeeks(settled: Record<ReportKey, CsvRow[]>): void {
   }
 }
 
+function leadTimeFor(row: CsvRow, who: 'people' | 'bot'): DurationSummary {
+  return numberFrom('leadTime', row, `${who}Count`) === 0
+    ? null
+    : {
+        medianHours: numberFrom('leadTime', row, `${who}MedianLeadTimeHours`),
+        meanHours: numberFrom('leadTime', row, `${who}MeanLeadTimeHours`),
+      };
+}
+
 export function summarizeWeek(week: Record<ReportKey, CsvRow>): WeeklySummary {
   const { deploymentFrequency, leadTime, changeFailureRate, mttr } = week;
   const totalDeployments = numberFrom('changeFailureRate', changeFailureRate, 'totalDeployments');
@@ -123,13 +145,8 @@ export function summarizeWeek(week: Record<ReportKey, CsvRow>): WeeklySummary {
     periodEnd: new Date(deploymentFrequency.periodEnd),
     deploymentCount: numberFrom('deploymentFrequency', deploymentFrequency, 'deploymentCount'),
     deploymentsPerDay: numberFrom('deploymentFrequency', deploymentFrequency, 'deploymentsPerDay'),
-    leadTime:
-      numberFrom('leadTime', leadTime, 'issueCount') === 0
-        ? null
-        : {
-            medianHours: numberFrom('leadTime', leadTime, 'medianLeadTimeHours'),
-            meanHours: numberFrom('leadTime', leadTime, 'meanLeadTimeHours'),
-          },
+    leadTime: leadTimeFor(leadTime, 'people'),
+    botLeadTime: leadTimeFor(leadTime, 'bot'),
     changeFailure: {
       failedDeployments: numberFrom('changeFailureRate', changeFailureRate, 'failedDeployments'),
       totalDeployments,

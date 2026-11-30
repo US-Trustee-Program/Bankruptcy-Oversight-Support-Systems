@@ -6,6 +6,8 @@ const HOURS_PER_DAY = 24;
 const DAYS_THRESHOLD_HOURS = 48;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const NO_DATA = 'No data';
+// The recent trend's length. A backfill run covers many more settled weeks; the long-term section shows those.
+const TREND_WEEKS = 12;
 const NO_DATA_IN_WEEKS = 'No data in these weeks';
 const NO_CLOSED_INCIDENTS = 'No closed incidents in these weeks';
 // gaps is the caption under a chart that leaves out some weeks, given those weeks' start dates.
@@ -201,11 +203,12 @@ function renderCharts(
   ];
 }
 
-function renderTrend(weeks: WeeklySummary[]): string[] {
+function renderTrend(allWeeks: WeeklySummary[]): string[] {
+  const weeks = allWeeks.slice(-TREND_WEEKS);
   const rows = weeks.map((week) => {
     const rate =
       week.changeFailure.rate === null ? NO_DATA : `${formatPercent(week.changeFailure.rate)}%`;
-    return `| ${formatDate(week.periodStart)} | ${week.deploymentCount} | ${formatMedian(week.leadTime)} | ${rate} | ${formatRestoreTime(week, formatMedian)} |`;
+    return `| ${formatDate(week.periodStart)} | ${week.deploymentCount} | ${formatMedian(week.leadTime)} | ${formatMedian(week.botLeadTime)} | ${rate} | ${formatRestoreTime(week, formatMedian)} |`;
   });
   return [
     `## Last ${weeks.length} ${weeks.length === 1 ? 'week' : 'weeks'}`,
@@ -214,8 +217,8 @@ function renderTrend(weeks: WeeklySummary[]): string[] {
       weeks.map((week) => ({ periodStart: week.periodStart, summary: week })),
       { data: DATA_NOTES, restore: RESTORE_NOTES },
     ),
-    '| Week of | Deployments | Lead time (median) | Change failure rate | Time to restore (median) |',
-    '| --- | --- | --- | --- | --- |',
+    '| Week of | Deployments | Lead time (median) | Bot lead time (median) | Change failure rate | Time to restore (median) |',
+    '| --- | --- | --- | --- | --- | --- |',
     ...rows,
     '',
   ];
@@ -251,7 +254,12 @@ export function weekHeadline(summary: WeeklySummary): WeekHeadline {
         label: 'Deployment frequency',
         value: `${deployments(summary.deploymentCount)} (${summary.deploymentsPerDay.toFixed(1)} per day)`,
       },
+      // People's pull requests. Dependency bots' merge within hours and would pull the median down.
       { label: 'Lead time for changes', value: formatDurationSummary(summary.leadTime) },
+      {
+        label: 'Lead time for changes (dependency bots)',
+        value: formatDurationSummary(summary.botLeadTime),
+      },
       { label: 'Change failure rate', value: formatChangeFailure(summary) },
       {
         label: 'Time to restore service',
@@ -261,7 +269,7 @@ export function weekHeadline(summary: WeeklySummary): WeekHeadline {
   };
 }
 
-// weeks are the settled weeks, oldest first; the newest is the headline. history, when given, is every
+// weeks are the settled weeks, oldest first; the newest is the headline and the newest TREND_WEEKS are the trend. history, when given, is every
 // week combined from the stored runs (see combineHistory), oldest first.
 export function renderDocsPage(
   weeks: WeeklySummary[],
@@ -273,7 +281,7 @@ export function renderDocsPage(
     '# DORA Metrics',
     '',
     'These numbers update weekly, after the Tuesday DORA Metrics run. They cover the week before last,',
-    'so changes closed late in the week have time to deploy and incidents have time to close.',
+    "so its incidents have had time to close and its deployments' change failures time to show.",
     '',
     `## Week of ${headline.week}`,
     '',

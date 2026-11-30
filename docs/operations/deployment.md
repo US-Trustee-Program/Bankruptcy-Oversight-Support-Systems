@@ -283,10 +283,10 @@ week, so weekly buckets and detail CSVs from the two eras don't line up and the 
 activity since that Monday.
 
 The week before last is shown on the [DORA Metrics](/operations/dora-metrics.md) page; the most
-recent week is left out until its changes have had time to deploy and its incidents to close. The
-site is rebuilt after each weekly run on `main` (Tuesday 01:00 UTC) and shows the page from the
-newest scheduled or manually dispatched run that rendered one, so a failed publish job does not hold
-it back.
+recent week is left out until its incidents have had time to close and its deployments' change
+failures time to show. The site is rebuilt after each weekly run on `main` (Tuesday 01:00 UTC) and
+shows the page from the newest scheduled or manually dispatched run that rendered one, so a failed
+publish job does not hold it back.
 
 Below the 12-week trend, the page charts every week covered by that run and the runs stored before
 it (from Mon 2026-08-17), read back from storage. The workflow's history job downloads each stored
@@ -299,16 +299,39 @@ from before the calendar-week change are left out. On `main`, a failed read fail
 page, so the site keeps the previous page; runs off `main` skip the history job and render the page
 without the long-term section.
 
+Lead time is measured per pull request merged into `main`, from its earliest commit to the
+Continuous Deployment run for its merge (`change-lead-time-by-period.csv`, with people's and
+dependency bots' pull requests in separate columns, and `change-lead-time-detail.csv`). Runs stored
+before this measure replaced lead time from issue close (`lead-time-by-period.csv`) don't have the
+new file, so the long-term trend shows no weeks from them; a backfill restores those weeks. As in
+the other reports, a deployment's time is when its Continuous Deployment run started, not when it
+finished.
+
+To backfill, run DORA Metrics on `main` from the Actions tab (Run workflow) with a start date: a
+Monday written YYYY-MM-DD, for example
+`gh workflow run dora-metrics.yml --ref main -f start-date=2026-02-09`. Any other value, or a Monday
+less than two weeks before the report end, fails the run. The reports then cover every week from
+that Monday, and the run is stored like any other, so the long-term trend uses it from then on. The
+headline and the 12-week trend are unchanged, and the run does not post to Slack.
+
+GitHub deletes old workflow runs, so the oldest Continuous Deployment run keeps moving later (on
+2026-11-30 it was 2026-01-28 on `main`). The lead time report also reads runs from the 7 days before
+the start date. If the runs don't reach back that far, the reports fail and name the oldest run
+available instead of reporting the missing weeks as weeks with no deployments; dispatch again with a
+later Monday. To check first, this should print a number above 0 (replace the dates with the 8 days
+up to your start date):
+`gh api "repos/US-Trustee-Program/Bankruptcy-Oversight-Support-Systems/actions/workflows/continuous-deployment.yml/runs?branch=main&created=2026-02-01..2026-02-09" --jq .total_count`.
+
 If a stored CSV can't be read or summarized, every later run on `main` fails the same way until it
 is fixed. The error in the Render docs page step names the run folder and file (for example
 `2026-11-21-44849948694: mttr-by-period.csv: ...`). Fix or delete that folder's by-period CSV in the
 `dora-metrics` container, then re-run DORA Metrics. Deleted blobs can be restored for 30 days.
 
-Once the page from a run is live, the Pages build posts that week's four headline values and a link
-to the page to the team Slack channel (`SLACK_WEBHOOK_URL`, the channel workflow failure alerts go
-to). Docs pushes and manual Pages runs don't post, nor does a build that fell back to an older run's
-page. A failed Pages build, including a failed post, alerts that channel and tags the DORA Metrics
-owner.
+Once the page from a run is live, the Pages build posts that week's headline values and a link to
+the page to the team Slack channel (`SLACK_WEBHOOK_URL`, the channel workflow failure alerts go to).
+Only scheduled DORA Metrics runs post: docs pushes, manual Pages runs and dispatched DORA Metrics
+runs don't, nor does a build that fell back to an older run's page. A failed Pages build, including
+a failed post, alerts that channel and tags the DORA Metrics owner.
 
 ### One-time setup
 

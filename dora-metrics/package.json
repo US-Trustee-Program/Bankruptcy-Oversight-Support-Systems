@@ -8,7 +8,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "report:deployment-frequency": "tsx src/report-deployment-frequency.ts",
-    "report:lead-time": "tsx src/report-lead-time.ts",
+    "report:change-lead-time": "tsx src/report-change-lead-time.ts",
     "report:change-failure-rate": "tsx src/report-change-failure-rate.ts",
     "report:mttr": "tsx src/report-mttr.ts",
     "report:docs-page": "tsx src/report-docs-page.ts",
