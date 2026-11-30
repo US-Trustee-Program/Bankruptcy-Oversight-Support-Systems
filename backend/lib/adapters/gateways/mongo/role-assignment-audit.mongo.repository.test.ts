@@ -157,9 +157,10 @@ describe('RoleAssignmentAuditMongoRepository', () => {
         { regionId: '03', officeCode: ALL_SCOPE },
         { regionId: '02', officeCode: MANHATTAN },
       ];
+      // Exact scopes: All Regions is no region and no office; a region is that region and no office.
       const storedScopeMatches = or(
-        doc('regionId').equals(null),
-        doc('regionId').equals('03'),
+        and(doc('regionId').equals(null), doc('officeCode').equals(null)),
+        and(doc('regionId').equals('03'), doc('officeCode').equals(null)),
         and(doc('regionId').equals('02'), doc('officeCode').equals(MANHATTAN)),
       );
 

@@ -330,12 +330,11 @@ describe('user-access', () => {
   });
 
   describe('matchesScopeFilter', () => {
-    const REGION_3_OFFICE = 'USTP_CAMS_Region_3_Office_Philadelphia';
     const national = { regionId: null, officeCode: null };
     const region2 = { regionId: '02', officeCode: null };
     const manhattan = { regionId: '02', officeCode: MANHATTAN };
     const buffalo = { regionId: '02', officeCode: BUFFALO };
-    const philadelphia = { regionId: '03', officeCode: REGION_3_OFFICE };
+    const region3 = { regionId: '03', officeCode: null };
     // Not a real office: Manhattan's code in another region, to show an office checks its region too.
     const manhattanCodeInRegion3 = { regionId: '03', officeCode: MANHATTAN };
     const manhattanFilter = { regionId: '02', officeCode: MANHATTAN };
@@ -347,13 +346,15 @@ describe('user-access', () => {
       expect(matchesScopeFilter(manhattan, allRegions)).toBe(false);
     });
 
-    test('a region should match that region and every office in it', () => {
+    // Exact, not hierarchical (decided by Matt Stankey, 2026-11-30): "Region 2 - All Offices" is the
+    // region-wide permission only, not the permissions in its offices.
+    test('a region should match only permissions for the whole region, not its offices', () => {
       const region2Filter = { regionId: '02', officeCode: ALL_SCOPE };
       expect(matchesScopeFilter(region2, region2Filter)).toBe(true);
-      expect(matchesScopeFilter(manhattan, region2Filter)).toBe(true);
-      expect(matchesScopeFilter(buffalo, region2Filter)).toBe(true);
+      expect(matchesScopeFilter(manhattan, region2Filter)).toBe(false);
+      expect(matchesScopeFilter(buffalo, region2Filter)).toBe(false);
       expect(matchesScopeFilter(national, region2Filter)).toBe(false);
-      expect(matchesScopeFilter(philadelphia, region2Filter)).toBe(false);
+      expect(matchesScopeFilter(region3, region2Filter)).toBe(false);
     });
 
     test('an office should match only that office', () => {

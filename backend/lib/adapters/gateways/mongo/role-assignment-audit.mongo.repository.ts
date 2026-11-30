@@ -17,17 +17,19 @@ const { and, or, using } = QueryBuilder;
 const doc = using<RoleAssignmentAuditEntry>();
 const { descending, match, paginate, pipeline, sort, source } = QueryPipeline;
 
-/** A record's own scope in any of the selections; the query form of matchesScopeFilter. */
+/**
+ * A record's own scope is exactly one of the selections; the query form of matchesScopeFilter.
+ * ALL_SCOPE is stored as null: no region for All Regions, no office for a whole region.
+ */
 function storedScopeMatches(scopes: ScopeFilter[]) {
+  const stored = (value: string) => (value === ALL_SCOPE ? null : value);
   return or(
-    ...scopes.map((scope): ConditionOrConjunction<RoleAssignmentAuditEntry> => {
-      if (scope.regionId === ALL_SCOPE) return doc('regionId').equals(null);
-      if (scope.officeCode === ALL_SCOPE) return doc('regionId').equals(scope.regionId);
-      return and(
-        doc('regionId').equals(scope.regionId),
-        doc('officeCode').equals(scope.officeCode),
-      );
-    }),
+    ...scopes.map((scope) =>
+      and(
+        doc('regionId').equals(stored(scope.regionId)),
+        doc('officeCode').equals(stored(scope.officeCode)),
+      ),
+    ),
   );
 }
 

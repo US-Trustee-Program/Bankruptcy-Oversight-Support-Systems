@@ -257,7 +257,8 @@ Feature: Super User removes a permission and reviews permission change history
     Given Maria is on the Change History tab
     When Maria selects "Region 1 - All Offices" in "Region and Offices"
     Then a "Region 1 - All Offices" pill appears below the filters
-    And only changes whose Previous or New scope is in region 1 are shown (assumption)
+    And only changes whose Previous or New permission is for "Region 1 - All Offices" are shown
+    And changes for a single office in region 1, such as "Region 1 - Portland", are not shown
 
   Scenario: Several regions and offices can be selected
     When Maria selects "Region 1 - All Offices" and "Region 2 - Manhattan"

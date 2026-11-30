@@ -155,16 +155,17 @@ describe('MockApi2.getPermissionChanges', () => {
         limit: 100,
         offset: 0,
         scopes: [
-          { regionId: '3', officeCode: 'all' },
+          { regionId: '2', officeCode: 'all' },
           { regionId: '2', officeCode: BUFFALO },
         ],
       });
 
-      // Region 3: Devon's two Wilmington rows. Buffalo: Finley's removal and grant, Blair's grant.
+      // Region 2 - All Offices: Casey's region-wide replacement and grant only, not the Manhattan
+      // or Buffalo rows (exact, not hierarchical). Buffalo: Finley's removal and grant, Blair's grant.
       expect(rows(page.data)).toEqual([
         ['Finley Adams', 'removed'],
-        ['Devon Adams', 'replaced'],
-        ['Devon Adams', 'granted'],
+        ['Casey Adams', 'replaced'],
+        ['Casey Adams', 'granted'],
         ['Finley Adams', 'granted'],
         ['Blair Adams', 'granted'],
       ]);
@@ -172,12 +173,12 @@ describe('MockApi2.getPermissionChanges', () => {
     });
 
     test('should keep only the named user’s changes in the selected scopes', async () => {
-      // Devon has three changes; the national grant is outside Region 3.
+      // Devon has three changes; the national grant is outside Wilmington.
       const page = await MockApi2.getPermissionChanges({
         limit: 100,
         offset: 0,
         name: 'devon',
-        scopes: [{ regionId: '3', officeCode: 'all' }],
+        scopes: [{ regionId: '3', officeCode: WILMINGTON }],
       });
 
       expect(rows(page.data)).toEqual([

@@ -230,14 +230,15 @@ export function scopeContains(outer: PermissionScope, inner: PermissionScope): b
 export type ScopeFilter = { regionId: string; officeCode: string };
 
 /**
- * Whether a permission's scope is in a filter selection. "All Regions" matches national
- * permissions (including Super User); a region matches the region and every office in it; an
- * office matches only that office (decided by Matt Stankey, 2026-11-30).
+ * Whether a permission's scope is exactly a filter selection: "All Regions" matches national
+ * permissions (including Super User), "Region N - All Offices" matches permissions for the whole
+ * region (not those for one of its offices), and an office matches only that office. Exact, not
+ * hierarchical (decided by Matt Stankey, 2026-11-30).
  */
 export function matchesScopeFilter(scope: PermissionScope, filter: ScopeFilter): boolean {
-  if (filter.regionId === ALL_SCOPE) return scope.regionId === null;
-  if (scope.regionId !== filter.regionId) return false;
-  return filter.officeCode === ALL_SCOPE || scope.officeCode === filter.officeCode;
+  const regionId = filter.regionId === ALL_SCOPE ? null : filter.regionId;
+  const officeCode = filter.officeCode === ALL_SCOPE ? null : filter.officeCode;
+  return scope.regionId === regionId && scope.officeCode === officeCode;
 }
 
 /**

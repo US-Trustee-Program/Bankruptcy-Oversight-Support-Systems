@@ -123,6 +123,12 @@ describe('MockMongoRepository role-assignment audit search', () => {
       expect(await idsFor([ALL_REGIONS])).toEqual(['a3', 'b2', 'a1']);
     });
 
+    // Exact, not hierarchical: Region 2 - All Offices is not Manhattan, and Manhattan's grant (m1)
+    // is what replaced r1.
+    test('should not match an office permission when its whole region is selected', async () => {
+      expect(await idsFor([{ regionId: '02', officeCode: ALL_SCOPE }])).toEqual([]);
+    });
+
     test('should match any of several selections', async () => {
       expect(await idsFor([ALL_REGIONS, REGION_3])).toEqual(['r1', 'a3', 'b2', 'a1']);
     });
