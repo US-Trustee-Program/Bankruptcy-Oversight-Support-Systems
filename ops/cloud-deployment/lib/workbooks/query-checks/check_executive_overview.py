@@ -320,6 +320,83 @@ check("cohort retention, ignores other events and no-email sign-ins",
       run("people-retention-cohort-trend", FILTERED, now=NOW), cohorts)
 check("cohort note, ignores other events", run("PeopleCohortNote", FILTERED, now=NOW), [{"Show": "yes"}])
 
+# --- Who is using CAMS: active people by region, role, and office ----------------------------------
+# Sign-in properties are built like buildSignInEventProperties in
+# backend/lib/use-cases/user-session/user-session.ts: roles, officeCodes, officeNames, regionIds and
+# regionNames are JSON arrays stored as strings, offices sorted by code, each region listed once.
+# regionIds says which regions a person held but not which office is in which region, so the office
+# query reads each office's region from its code (USTP_CAMS_Region_<n>_Office_<name>, built by
+# buildOfficeCode in backend/lib/use-cases/offices/offices.ts).
+MAN = ("USTP_CAMS_Region_2_Office_Manhattan", "Manhattan", "2", "NEW YORK")
+BUF = ("USTP_CAMS_Region_2_Office_Buffalo", "Buffalo", "2", "NEW YORK")
+WIL = ("USTP_CAMS_Region_3_Office_Wilmington", "Wilmington", "3", "PHILADELPHIA")
+SEA = ("USTP_CAMS_Region_18_Office_Seattle", "Seattle", "18", "SEATTLE")
+
+
+def signin(email, roles, offices):
+    offices = sorted(offices)
+    regions = dict(sorted({(o[2], o[3]) for o in offices}, key=lambda r: int(r[0])))
+    props = {"roles": sorted(set(roles)), "officeCodes": [o[0] for o in offices],
+             "officeNames": [o[1] for o in offices], "regionIds": list(regions), "regionNames": list(regions.values())}
+    dims = {k: json.dumps(v) for k, v in props.items()}
+    if email is not None:
+        dims = {"email": email, **dims}
+    return json.dumps(dims)
+
+
+# Range 12-01..12-08 (end exclusive). Counted:
+#   ann at exactly the range start: Paralegal, Manhattan.
+#   lee twice (12-02, 12-04): Trial Attorney and Data Verifier, Manhattan (Region 2) and Wilmington (Region 3).
+#   sam: Trial Attorney plus temporarily granted (PIM) access to Buffalo: PrivilegedIdentityUser, Manhattan, Buffalo.
+#   bo: a role CAMS doesn't label yet, Seattle (Region 18, to prove numeric order: 18 after 3).
+# Not counted (each would add an Auditor row and raise Wilmington or Seattle or Buffalo): a sign-in with
+# an empty email, one with no email key, one just before the range, one exactly at the range end, and a
+# non-sign-in event.
+GROUPS = ev([
+    ("2026-11-30T23:59:59Z", S, signin("early@example.gov", ["Auditor"], [WIL])),
+    ("2026-12-01T00:00:00Z", S, signin("ann@example.gov", ["Paralegal"], [MAN])),
+    ("2026-12-02T09:00:00Z", S, signin("lee@example.gov", ["TrialAttorney", "DataVerifier"], [MAN, WIL])),
+    ("2026-12-02T10:00:00Z", S, signin("", ["Auditor"], [WIL])),
+    ("2026-12-02T11:00:00Z", S, signin(None, ["Auditor"], [SEA])),
+    ("2026-12-02T12:00:00Z", "Other Event", signin("zed@example.gov", ["Auditor"], [WIL])),
+    ("2026-12-03T09:00:00Z", S, signin("sam@example.gov", ["TrialAttorney", "PrivilegedIdentityUser"], [MAN, BUF])),
+    ("2026-12-04T09:00:00Z", S, signin("lee@example.gov", ["TrialAttorney", "DataVerifier"], [MAN, WIL])),
+    ("2026-12-05T09:00:00Z", S, signin("bo@example.gov", ["FutureRole"], [SEA])),
+    ("2026-12-08T00:00:00Z", S, signin("late@example.gov", ["Auditor"], [BUF])),
+])
+# Region 2: ann, lee, sam = 3. Region 3: lee = 1. Region 18: bo = 1.
+check("people by region", run("people-by-region", GROUPS), [
+    {"Region": "Region 2 (NEW YORK)", "People": 3},
+    {"Region": "Region 3 (PHILADELPHIA)", "People": 1},
+    {"Region": "Region 18 (SEATTLE)", "People": 1},
+])
+# Trial Attorney: lee, sam = 2; one each for the rest, by label. FutureRole has no label, so it shows as is.
+check("people by role", run("people-by-role", GROUPS), [
+    {"Role": "Trial Attorney", "People": 2},
+    {"Role": "Data Verifier", "People": 1},
+    {"Role": "FutureRole", "People": 1},
+    {"Role": "Paralegal", "People": 1},
+    {"Role": "Privileged Identity Management", "People": 1},
+])
+# Manhattan: ann, lee, sam = 3. Buffalo (sam's PIM office), Seattle, Wilmington: 1 each, by name.
+check("people by office", run("people-by-office", GROUPS), [
+    {"Office": "Manhattan (Region 2)", "People": 3},
+    {"Office": "Buffalo (Region 2)", "People": 1},
+    {"Office": "Seattle (Region 18)", "People": 1},
+    {"Office": "Wilmington (Region 3)", "People": 1},
+])
+# Lee counts once overall too: ann, lee, sam, bo = 4.
+check("people by group, overall total counts each person once", run("people-growth-kpis", GROUPS)[0],
+      {"Metric": "Active People (selected period)", "Value": 4.0, "Note": "2 sign-ins had no work email and are not counted"})
+# An office code not in the USTP_CAMS_Region_<n>_Office_ form shows its name alone; a region with no
+# name shows its number alone.
+ODD = ev([("2026-12-02T09:00:00Z", S, signin("odd@example.gov", ["Auditor"], [("LegacyGroup", "Legacy", "7", "")]))])
+check("people by office, code without a region", run("people-by-office", ODD), [{"Office": "Legacy", "People": 1}])
+check("people by region, region without a name", run("people-by-region", ODD), [{"Region": "Region 7", "People": 1}])
+for name in ("people-by-region", "people-by-role", "people-by-office"):
+    check(f"{name}, no data", run(name, EMPTY), [])
+    check(f"{name}, no sign-ins in range", run(name, GROUPS, "2026-12-10T00:00:00Z", "2026-12-17T00:00:00Z"), [])
+
 # --- Browser versions (Browser-based history group) ----------------------------------------------
 # Same timeline keyed by user_Id. pat used two browsers (b-pat-1, b-pat-2); the empty user_Id row
 # is ignored; rows are split across pageViews and customEvents to prove the union.
