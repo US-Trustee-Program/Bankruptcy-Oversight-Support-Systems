@@ -60,7 +60,7 @@ describe('TrusteeInformationReceivedTable', () => {
     expect(row).toHaveTextContent('jane@example.com');
   });
 
-  test('shows "Not Provided" for missing values', () => {
+  test('shows "Not provided" for missing values', () => {
     render(
       <TrusteeInformationReceivedTable
         comparison={{
@@ -74,10 +74,10 @@ describe('TrusteeInformationReceivedTable', () => {
     const [addressCell, , emailCell] = within(row).getAllByRole('cell');
     expect(addressCell).toHaveTextContent('Albany, NY 12207');
     expect(addressCell).not.toHaveTextContent('1 Main St');
-    expect(emailCell).toHaveTextContent('Not Provided');
+    expect(emailCell).toHaveTextContent('Not provided');
   });
 
-  test('shows "Not Provided" for the address when every part is missing', () => {
+  test('shows "Not provided" for the address when every part is missing', () => {
     render(
       <TrusteeInformationReceivedTable
         comparison={{
@@ -95,17 +95,17 @@ describe('TrusteeInformationReceivedTable', () => {
 
     const row = screen.getByRole('rowheader', { name: 'Jane Q. Doe' }).closest('tr')!;
     const [addressCell] = within(row).getAllByRole('cell');
-    expect(addressCell).toHaveTextContent('Not Provided');
+    expect(addressCell).toHaveTextContent('Not provided');
   });
 
-  test('shows "Not Provided" for the name when it is missing', () => {
+  test('shows "Not provided" for the name when it is missing', () => {
     render(
       <TrusteeInformationReceivedTable
         comparison={{ ...comparison, source: { ...comparison.source, name: undefined } }}
       />,
     );
 
-    expect(screen.getByRole('rowheader', { name: 'Not Provided' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Not provided' })).toBeInTheDocument();
   });
 
   test('takes its accessible name from the heading it is labelled by', () => {
@@ -175,7 +175,7 @@ describe('TrusteeInformationReceivedTable', () => {
     });
   });
 
-  test('shows "Not Provided" for phone when it is missing', () => {
+  test('shows "Not provided" for phone when it is missing', () => {
     render(
       <TrusteeInformationReceivedTable
         comparison={{ ...comparison, source: { ...comparison.source, phone: undefined } }}
@@ -184,6 +184,6 @@ describe('TrusteeInformationReceivedTable', () => {
 
     const row = screen.getByRole('rowheader', { name: 'Jane Q. Doe' }).closest('tr')!;
     const phoneCell = within(row).getAllByRole('cell')[1];
-    expect(phoneCell).toHaveTextContent('Not Provided');
+    expect(phoneCell).toHaveTextContent('Not provided');
   });
 });

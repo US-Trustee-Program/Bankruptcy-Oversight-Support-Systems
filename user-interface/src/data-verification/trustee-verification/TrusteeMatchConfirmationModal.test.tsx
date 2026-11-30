@@ -175,18 +175,37 @@ describe('TrusteeMatchConfirmationModal', () => {
     expect(selectedColumn().textContent).not.toContain('jane@example.com');
   });
 
-  test('shows Not Provided for a missing value', () => {
+  test('shows Not provided for a missing value', () => {
     renderModal();
     showSelected();
 
-    expect(within(selectedColumn()).getByText('Not Provided')).toBeInTheDocument();
+    expect(within(selectedColumn()).getByText('Not provided')).toBeInTheDocument();
   });
 
-  test('shows Not Provided in the source column for a missing source value', () => {
+  test('shows Not provided in the source column for a missing source value', () => {
     renderModal({ source: { ...source, phone: undefined } });
     showSelected();
 
-    expect(within(sourceColumn()).getByText('Not Provided')).toBeInTheDocument();
+    expect(within(sourceColumn()).getByText('Not provided')).toBeInTheDocument();
+  });
+
+  test('shows "Email not provided" instead of the generic placeholder for a missing source email', () => {
+    renderModal({ source: { ...source, email: undefined } });
+    showSelected();
+
+    expect(within(sourceColumn()).getByText('Email not provided')).toBeInTheDocument();
+  });
+
+  test('shows "Email not provided" instead of the generic placeholder for a missing selected email', () => {
+    renderModal();
+    act(() =>
+      modalRef.current?.show({
+        ...selected,
+        cells: { ...selected.cells, email: { value: undefined, differs: false } },
+      }),
+    );
+
+    expect(within(selectedColumn()).getByText('Email not provided')).toBeInTheDocument();
   });
 
   test('marks only the selected trustee fields that differ and have a value', () => {
