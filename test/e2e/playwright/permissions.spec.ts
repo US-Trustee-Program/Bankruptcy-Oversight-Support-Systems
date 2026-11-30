@@ -401,18 +401,16 @@ test.describe('Administration > Permissions', () => {
       const offices = [change.previous?.officeCode, change.next?.officeCode];
       expect(offices, `change ${change.auditId}`).toContain(permission.officeCode);
     }
-    // Tests run one at a time (workers: 1), so the removal and its grant are the newest changes.
-    const [removal, grant] = changes;
-    expect(removal).toEqual(
-      expect.objectContaining({ kind: 'removed', assignmentId: permission.id }),
-    );
-    expect(grant).toEqual(
-      expect.objectContaining({ kind: 'granted', assignmentId: permission.id }),
-    );
-    const rows = page.locator('#change-history-table .cams-table__body .cams-table__row');
-    await expect(rows.first()).toHaveAttribute('data-testid', `change-row-${removal.auditId}`, {
-      timeout: timeoutOption.timeout,
-    });
+    // Other changes in this office (another user, a parallel run) may be newer, so find this test's
+    // removal and grant by assignment rather than by position; newest first puts the removal ahead.
+    const indexOf = (kind: PermissionChange['kind']) =>
+      changes.findIndex((change) => change.kind === kind && change.assignmentId === permission.id);
+    const removalIndex = indexOf('removed');
+    const grantIndex = indexOf('granted');
+    expect(removalIndex, 'removal in the filtered changes').toBeGreaterThanOrEqual(0);
+    expect(grantIndex, 'grant in the filtered changes').toBeGreaterThan(removalIndex);
+    const removal = changes[removalIndex];
+    await expect(page.getByTestId(`change-row-${removal.auditId}`)).toBeVisible(timeoutOption);
 
     // Removing the pill reloads every change.
     const cleared = page.waitForResponse(
