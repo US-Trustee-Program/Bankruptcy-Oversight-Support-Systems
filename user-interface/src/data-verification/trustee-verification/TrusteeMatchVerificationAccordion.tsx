@@ -166,10 +166,10 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     justApprovedRef.current = true;
     const approvalMessage =
       affectedCaseCount === 0
-        ? `Trustee ${trusteeName} appointed. No cases affected.`
+        ? `Trustee ${trusteeName} matched. No cases affected.`
         : affectedCaseCount > 1
-          ? `Trustee ${trusteeName} appointed to ${affectedCaseCount} cases.`
-          : `Trustee ${trusteeName} appointed to case ${getCaseNumber(affectedCaseIds[0])}.`;
+          ? `Trustee ${trusteeName} matched to ${affectedCaseCount} cases.`
+          : `Trustee ${trusteeName} matched to case ${getCaseNumber(affectedCaseIds[0])}.`;
     onOrderUpdate(
       {
         message: approvalMessage,

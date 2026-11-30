@@ -844,7 +844,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       await waitFor(() => {
         expect(onOrderUpdate).toHaveBeenCalledWith(
           {
-            message: 'Trustee Jane Smith appointed to case 22-11111.',
+            message: 'Trustee Jane Smith matched to case 22-11111.',
             type: UswdsAlertStyle.Success,
             timeOut: 8,
           },
@@ -905,7 +905,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
       await waitFor(() => {
         expect(onOrderUpdate).toHaveBeenCalledWith(
-          expect.objectContaining({ message: 'Trustee Jane Smith appointed to 2 cases.' }),
+          expect.objectContaining({ message: 'Trustee Jane Smith matched to 2 cases.' }),
           expect.objectContaining({ status: 'approved' }),
         );
       });
@@ -928,7 +928,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
       await waitFor(() => {
         expect(onOrderUpdate).toHaveBeenCalledWith(
-          expect.objectContaining({ message: 'Trustee Jane Smith appointed. No cases affected.' }),
+          expect.objectContaining({ message: 'Trustee Jane Smith matched. No cases affected.' }),
           expect.objectContaining({ status: 'approved' }),
         );
       });
