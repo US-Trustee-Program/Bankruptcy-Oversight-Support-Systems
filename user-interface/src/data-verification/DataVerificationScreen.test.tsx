@@ -153,14 +153,16 @@ describe('Review Orders screen', () => {
    * Mocks an order-list accordion component so it never renders its own tree; instead it records
    * the exact props the screen passed it, keyed by order id, so a test can assert directly on
    * what the screen computed (hidden, order, taskType, ...) instead of depending on any child's
-   * internal markup or test-ids. When `renderOrder` is given, each render also appends its order
-   * id there, in mount order - letting a test that spans more than one mocked component type
-   * assert relative sort order across them.
+   * internal markup or test-ids. When `renderOrder` is given, each render also adds its order id
+   * there, in mount order - letting a test that spans more than one mocked component type assert
+   * relative sort order across them. It's a Set rather than an array so a rerender re-adding an
+   * id already seen (e.g. a second commit after the data for other order types arrives
+   * separately) doesn't change its position or duplicate it in the final assertion.
    */
   function mockAccordionCapturingProps<P extends { order: { id?: string }; hidden?: boolean }>(
     accordionModule: object,
     componentName: string,
-    renderOrder?: string[],
+    renderOrder?: Set<string>,
   ): Map<string, P> {
     const captured = new Map<string, P>();
     const spy = vi.spyOn(accordionModule as never, componentName as never) as unknown as {
@@ -168,7 +170,7 @@ describe('Review Orders screen', () => {
     };
     spy.mockImplementation((props: P) => {
       captured.set(props.order.id!, props);
-      renderOrder?.push(props.order.id!);
+      renderOrder?.add(props.order.id!);
       return <></>;
     });
     return captured;
@@ -911,7 +913,7 @@ describe('Review Orders screen', () => {
     vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockResolvedValue({
       data: [secondVerification, firstVerification],
     });
-    const renderOrder: string[] = [];
+    const renderOrder = new Set<string>();
     mockAccordionCapturingProps<trusteeVerificationAccordionModule.TrusteeMatchVerificationAccordionProps>(
       trusteeVerificationAccordionModule,
       'TrusteeMatchVerificationAccordion',
@@ -926,7 +928,7 @@ describe('Review Orders screen', () => {
 
     // Earlier taskDate renders (and so sorts) before later taskDate.
     await waitFor(() => {
-      expect(renderOrder).toEqual([firstVerification.id, secondVerification.id]);
+      expect([...renderOrder]).toEqual([firstVerification.id, secondVerification.id]);
     });
   });
 
@@ -948,7 +950,7 @@ describe('Review Orders screen', () => {
     vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockResolvedValue({
       data: [verificationWithTaskDate, verificationWithoutTaskDate],
     });
-    const renderOrder: string[] = [];
+    const renderOrder = new Set<string>();
     mockAccordionCapturingProps<trusteeVerificationAccordionModule.TrusteeMatchVerificationAccordionProps>(
       trusteeVerificationAccordionModule,
       'TrusteeMatchVerificationAccordion',
@@ -963,7 +965,10 @@ describe('Review Orders screen', () => {
 
     // Missing taskDate sorts to top (MISSING_TASK_DATE_SORT_KEY = '' < any ISO date).
     await waitFor(() => {
-      expect(renderOrder).toEqual([verificationWithoutTaskDate.id, verificationWithTaskDate.id]);
+      expect([...renderOrder]).toEqual([
+        verificationWithoutTaskDate.id,
+        verificationWithTaskDate.id,
+      ]);
     });
   });
 
@@ -1489,9 +1494,9 @@ describe('Review Orders screen', () => {
       vi.spyOn(Api2, 'getTrusteeAppointmentVerifications').mockResolvedValue({
         data: [appointmentTask], // 2026-01-15, between the two
       });
-      // One shared array: both mocked component types push into it in mount order, so the
-      // assertion can check their relative order even though they're different components.
-      const renderOrder: string[] = [];
+      // One shared set: both mocked component types add to it in mount order, so the assertion
+      // can check their relative order even though they're different components.
+      const renderOrder = new Set<string>();
       mockAccordionCapturingProps<trusteeVerificationAccordionModule.TrusteeMatchVerificationAccordionProps>(
         trusteeVerificationAccordionModule,
         'TrusteeMatchVerificationAccordion',
@@ -1506,7 +1511,7 @@ describe('Review Orders screen', () => {
       renderScreen();
 
       await waitFor(() => {
-        expect(renderOrder).toEqual([earlier.id, appointmentTask.id, later.id]);
+        expect([...renderOrder]).toEqual([earlier.id, appointmentTask.id, later.id]);
       });
     });
 
