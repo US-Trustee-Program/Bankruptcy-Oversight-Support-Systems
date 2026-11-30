@@ -783,38 +783,12 @@ describe('Review Orders screen', () => {
     });
   });
 
-  test('should keep trustee verification items visible when the status filter excludes their status', async () => {
-    setupFeatureFlags({ 'trustee-verification-enabled': true });
-    vi.spyOn(Api2, 'getOrders').mockResolvedValue({ data: [] });
-    vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockResolvedValue({
-      data: [sampleVerificationOrder], // status: 'pending'
-    });
-    const trusteeProps =
-      mockAccordionCapturingProps<trusteeVerificationAccordionModule.TrusteeMatchVerificationAccordionProps>(
-        trusteeVerificationAccordionModule,
-        'TrusteeMatchVerificationAccordion',
-      );
-
-    render(
-      <BrowserRouter>
-        <DataVerificationScreen />
-      </BrowserRouter>,
-    );
-
-    await waitFor(() => {
-      expect(trusteeProps.get(sampleVerificationOrder.id)?.hidden).toBe(false);
-    });
-
-    // Deselect 'Pending Review'. A normal order with status 'pending' would now be
-    // hidden by the status filter, but trustee-match-verification items are exempt.
-    const statusExpandBtn = document.getElementById('task-status-filter-expand');
-    fireEvent.click(statusExpandBtn!);
-    fireEvent.click(screen.getByTestId('task-status-filter-option-item-0'));
-
-    await waitFor(() => {
-      expect(trusteeProps.get(sampleVerificationOrder.id)?.hidden).toBe(false);
-    });
-  });
+  // The trustee-verification status-filter exemption itself is covered directly, at the pure
+  // filterAndSortOrders level, by 'exempts trustee-match items from the status filter, unlike
+  // other order types' above - a render-based version of this test previously lived here, but
+  // once deselecting the only status hid the item, the AccordionGroup unmounted and the
+  // prop-capturing mock never cleared its last-seen value, so the assertion kept passing even
+  // with the exemption removed.
 
   test('should still render orders when getCourts API fails', async () => {
     setupFeatureFlags();
