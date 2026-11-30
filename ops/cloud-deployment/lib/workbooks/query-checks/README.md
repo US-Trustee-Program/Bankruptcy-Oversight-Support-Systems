@@ -7,6 +7,7 @@ expected results. Run it after changing any of these queries:
 - Hidden parameters `PeopleCountedFrom`, `PeopleRangeNote` and `PeopleCohortNote`
 - Growth Summary, DAU / WAU / MAU, Engaged vs. Occasional, New vs. Returning and Weekly Cohort
   Retention, in both the people version and the _Browser-based history_ version
+- _Who is using CAMS_: active people by region, by role, and by office
 
 Not covered yet: the browser Engaged vs. Occasional pie, and `PeopleCohortNote` dropping its
 `isnotempty(who)` filter.
