@@ -26,7 +26,7 @@ async function readRunReports(runDir: string): Promise<Partial<ByPeriodReports>>
 }
 
 // Reads stored runs laid out as <historyDir>/<YYYY-MM-DD>-<run id>/, oldest folder name first. Only the
-// four by-period CSVs are read: the detail CSVs hold issue text, and the page is public.
+// four by-period CSVs are read: the detail CSVs hold issue text and author logins, and the page is public.
 export async function readHistory(historyDir: string): Promise<StoredRun[]> {
   const entries = await readdir(historyDir, { withFileTypes: true });
   const runFolders = entries

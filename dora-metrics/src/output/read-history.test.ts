@@ -8,7 +8,7 @@ const WEEK = '2026-10-05T00:00:00.000Z,2026-10-12T00:00:00.000Z';
 
 const BY_PERIOD_FILES: Record<string, string> = {
   'deployment-frequency.csv': `periodStart,periodEnd,deploymentCount,deploymentsPerDay\n${WEEK},7,1.00\n`,
-  'lead-time-by-period.csv': `periodStart,periodEnd,issueCount,meanLeadTimeHours,medianLeadTimeHours\n${WEEK},1,2.00,2.00\n`,
+  'change-lead-time-by-period.csv': `periodStart,periodEnd,peopleCount,peopleMeanLeadTimeHours,peopleMedianLeadTimeHours,botCount,botMeanLeadTimeHours,botMedianLeadTimeHours\n${WEEK},1,2.00,2.00,0,0.00,0.00\n`,
   'change-failure-rate-by-period.csv': `periodStart,periodEnd,totalDeployments,failedDeployments,changeFailureRate\n${WEEK},7,0,0.0000\n`,
   'mttr-by-period.csv': `periodStart,periodEnd,incidentCount,meanRestoreTimeHours,medianRestoreTimeHours,openIncidentCount\n${WEEK},0,0.00,0.00,0\n`,
 };
@@ -48,7 +48,15 @@ describe('readHistory', () => {
     expect(runs[0].reports).toEqual({
       deploymentFrequency: [{ ...period, deploymentCount: '7', deploymentsPerDay: '1.00' }],
       leadTime: [
-        { ...period, issueCount: '1', meanLeadTimeHours: '2.00', medianLeadTimeHours: '2.00' },
+        {
+          ...period,
+          peopleCount: '1',
+          peopleMeanLeadTimeHours: '2.00',
+          peopleMedianLeadTimeHours: '2.00',
+          botCount: '0',
+          botMeanLeadTimeHours: '0.00',
+          botMedianLeadTimeHours: '0.00',
+        },
       ],
       changeFailureRate: [
         { ...period, totalDeployments: '7', failedDeployments: '0', changeFailureRate: '0.0000' },
@@ -68,7 +76,7 @@ describe('readHistory', () => {
   test('never reads a detail CSV, which holds issue text', async () => {
     await writeRun('2026-11-21-44849948694', {
       ...BY_PERIOD_FILES,
-      'lead-time-detail.csv': 'issueNumber,title\n1,lead time issue title\n',
+      'change-lead-time-detail.csv': 'pullRequestNumber,authorLogin\n1,lead time issue title\n',
       'change-failure-detail.csv': 'issueNumber,title\n2,change failure issue title\n',
       'mttr-detail.csv': 'issueNumber,title\n3,mttr issue title\n',
     });
@@ -85,6 +93,19 @@ describe('readHistory', () => {
     const [run] = await readHistory(historyDir);
 
     expect(run.reports.mttr).toBeUndefined();
+    expect(run.reports.deploymentFrequency).toHaveLength(1);
+  });
+
+  test('leaves out lead time for a run stored before pull request lead time, which has only the issue-close file', async () => {
+    const { 'change-lead-time-by-period.csv': _, ...issueCloseRun } = BY_PERIOD_FILES;
+    await writeRun('2026-11-24-45700598890', {
+      ...issueCloseRun,
+      'lead-time-by-period.csv': `periodStart,periodEnd,issueCount,meanLeadTimeHours,medianLeadTimeHours\n${WEEK},1,2.00,2.00\n`,
+    });
+
+    const [run] = await readHistory(historyDir);
+
+    expect(run.reports.leadTime).toBeUndefined();
     expect(run.reports.deploymentFrequency).toHaveLength(1);
   });
 
@@ -132,11 +153,11 @@ describe('readHistory', () => {
   test('fails naming the file when a stored CSV cannot be parsed', async () => {
     await writeRun('2026-11-21-44849948694', {
       ...BY_PERIOD_FILES,
-      'lead-time-by-period.csv': 'periodStart,count\n',
+      'change-lead-time-by-period.csv': 'periodStart,count\n',
     });
 
     await expect(readHistory(historyDir)).rejects.toThrow(
-      join(historyDir, '2026-11-21-44849948694', 'lead-time-by-period.csv'),
+      join(historyDir, '2026-11-21-44849948694', 'change-lead-time-by-period.csv'),
     );
   });
 });

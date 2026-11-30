@@ -2,7 +2,6 @@ const DEFAULT_OWNER = 'US-Trustee-Program';
 const DEFAULT_REPO = 'Bankruptcy-Oversight-Support-Systems';
 const DEFAULT_WORKFLOW_FILE_NAME = 'continuous-deployment.yml';
 const DEFAULT_BRANCH = 'main';
-const DEFAULT_TICKET_LABEL_PATTERN = '^CAMS-\\d+$';
 // Buckets line up with calendar weeks (Monday 00:00 UTC) only at 7. Other DORA_PERIOD_DAYS values
 // still end on the snapped Monday but their bucket starts are not calendar-aligned.
 const DEFAULT_PERIOD_DAYS = 7;
@@ -15,7 +14,6 @@ export type ReportOptions = {
   repo: string;
   workflowFileName: string;
   branch: string;
-  ticketLabelPattern: RegExp;
   startDate: Date;
   periodDays: number;
   endDate: Date;
@@ -57,15 +55,6 @@ function resolvePeriodDays(): number {
   return raw ? Number(raw) : DEFAULT_PERIOD_DAYS;
 }
 
-function resolveTicketLabelPattern(): RegExp {
-  const source = resolveEnvVar('DORA_TICKET_LABEL_PATTERN', DEFAULT_TICKET_LABEL_PATTERN);
-  try {
-    return new RegExp(source);
-  } catch {
-    throw new Error(`Invalid DORA_TICKET_LABEL_PATTERN: ${source}`);
-  }
-}
-
 export function resolveReportOptions(): ReportOptions {
   const endDate = resolveEndDate();
   return {
@@ -73,7 +62,6 @@ export function resolveReportOptions(): ReportOptions {
     repo: resolveEnvVar('DORA_REPO', DEFAULT_REPO),
     workflowFileName: resolveEnvVar('DORA_WORKFLOW_FILE_NAME', DEFAULT_WORKFLOW_FILE_NAME),
     branch: resolveEnvVar('DORA_BRANCH', DEFAULT_BRANCH),
-    ticketLabelPattern: resolveTicketLabelPattern(),
     startDate: resolveStartDate(endDate),
     periodDays: resolvePeriodDays(),
     endDate,

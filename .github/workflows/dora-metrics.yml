@@ -3,8 +3,8 @@ name: DORA Metrics
 on:
   schedule:
     # Tuesday 01:00 UTC: the reports cover weeks ending Monday 00:00 UTC. The docs page shows the
-    # week before last, so that week's changes have had over a week to deploy, its incidents to
-    # close, and its deployments' 24-hour change-failure windows to end.
+    # week before last, so that week's incidents have had over a week to close and its
+    # deployments' 24-hour change-failure windows have ended.
     - cron: '0 1 * * 2'
   workflow_dispatch:
 
@@ -24,19 +24,19 @@ jobs:
     secrets:
       github-token: ${{ secrets.GITHUB_TOKEN }}
 
-  lead-time:
-    name: Report lead time for changes
+  change-lead-time:
+    name: Report change lead time
     permissions:
       contents: read
       actions: read
-      issues: read
+      pull-requests: read
     uses: ./.github/workflows/reusable-dora-metrics-report.yml
     with:
-      npm-script: report:lead-time
-      artifact-name: dora-metrics-lead-time
+      npm-script: report:change-lead-time
+      artifact-name: dora-metrics-change-lead-time
       artifact-path: |
-        dora-metrics/data/lead-time-detail.csv
-        dora-metrics/data/lead-time-by-period.csv
+        dora-metrics/data/change-lead-time-detail.csv
+        dora-metrics/data/change-lead-time-by-period.csv
     secrets:
       github-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -100,7 +100,7 @@ jobs:
           source ops/scripts/pipeline/_kv-to-env.sh
           kv_to_env AZ_DORA_METRICS_STORAGE_NAME kv-ustp-cams AZ-DORA-METRICS-STORAGE-NAME
 
-      # Only the by-period CSVs: the detail CSVs hold issue text, and the docs page is public.
+      # Only the by-period CSVs: the detail CSVs hold issue text and author logins, and the docs page is public.
       - name: Download by-period CSVs
         run: |
           set -euo pipefail
@@ -108,7 +108,7 @@ jobs:
           mkdir -p history/runs
           # Same files as BY_PERIOD_REPORTS in dora-metrics/src/metrics/weekly-summary.ts; enforced by
           # dora-metrics/src/metrics/by-period-workflow.test.ts.
-          by_period=(deployment-frequency.csv lead-time-by-period.csv
+          by_period=(deployment-frequency.csv change-lead-time-by-period.csv
             change-failure-rate-by-period.csv mttr-by-period.csv)
           not_by_period=()
           for file in "${by_period[@]}"; do
@@ -144,11 +144,12 @@ jobs:
     name: Render docs page
     # Independent of publish: either can fail without blocking the other. On main, a failed history
     # job fails the run with no page, so Deploy GitHub Pages keeps serving the previous run's page.
-    needs: [deployment-frequency, lead-time, change-failure-rate, mttr, history]
+    needs: [deployment-frequency, change-lead-time, change-failure-rate, mttr, history]
     if: >-
-      !cancelled() && needs.deployment-frequency.result == 'success' && needs.lead-time.result ==
-      'success' && needs.change-failure-rate.result == 'success' && needs.mttr.result == 'success'
-      && (needs.history.result == 'success' || github.ref != 'refs/heads/main')
+      !cancelled() && needs.deployment-frequency.result == 'success' &&
+      needs.change-lead-time.result == 'success' && needs.change-failure-rate.result == 'success' &&
+      needs.mttr.result == 'success' && (needs.history.result == 'success' || github.ref !=
+      'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -216,7 +217,7 @@ jobs:
 
   publish:
     name: Publish reports to storage
-    needs: [deployment-frequency, lead-time, change-failure-rate, mttr]
+    needs: [deployment-frequency, change-lead-time, change-failure-rate, mttr]
     runs-on: ubuntu-latest
     # The federated credential's subject names this workflow and environment;
     # renaming either breaks Azure login until

@@ -519,7 +519,7 @@ flowchart LR
     dora_metrics_yml_deployment_frequency["Report deployment frequency"]
     reusable_dora_metrics_report_yml["reusable-dora-metrics-report.yml"]
     reusable_dora_metrics_report_yml_report["report"]
-    dora_metrics_yml_lead_time["Report lead time for changes"]
+    dora_metrics_yml_change_lead_time["Report change lead time"]
     dora_metrics_yml_change_failure_rate["Report change failure rate"]
     dora_metrics_yml_mttr["Report mean time to restore"]
     dora_metrics_yml_history["Download stored runs"]
@@ -554,8 +554,8 @@ flowchart LR
     dora_metrics_yml --> dora_metrics_yml_deployment_frequency
     reusable_dora_metrics_report_yml --> reusable_dora_metrics_report_yml_report
     dora_metrics_yml_deployment_frequency --> reusable_dora_metrics_report_yml
-    dora_metrics_yml --> dora_metrics_yml_lead_time
-    dora_metrics_yml_lead_time --> reusable_dora_metrics_report_yml
+    dora_metrics_yml --> dora_metrics_yml_change_lead_time
+    dora_metrics_yml_change_lead_time --> reusable_dora_metrics_report_yml
     dora_metrics_yml --> dora_metrics_yml_change_failure_rate
     dora_metrics_yml_change_failure_rate --> reusable_dora_metrics_report_yml
     dora_metrics_yml --> dora_metrics_yml_mttr
@@ -598,7 +598,7 @@ flowchart LR
     class dora_metrics_yml_deployment_frequency job
     class reusable_dora_metrics_report_yml reusable
     class reusable_dora_metrics_report_yml_report job
-    class dora_metrics_yml_lead_time job
+    class dora_metrics_yml_change_lead_time job
     class dora_metrics_yml_change_failure_rate job
     class dora_metrics_yml_mttr job
     class dora_metrics_yml_history job
@@ -1242,7 +1242,7 @@ flowchart LR
     dora_metrics_yml_deployment_frequency["Report deployment frequency"]
     reusable_dora_metrics_report_yml["reusable-dora-metrics-report.yml"]
     reusable_dora_metrics_report_yml_report["report"]
-    dora_metrics_yml_lead_time["Report lead time for changes"]
+    dora_metrics_yml_change_lead_time["Report change lead time"]
     dora_metrics_yml_change_failure_rate["Report change failure rate"]
     dora_metrics_yml_mttr["Report mean time to restore"]
     dora_metrics_yml_history["Download stored runs"]
@@ -1253,8 +1253,8 @@ flowchart LR
     dora_metrics_yml --> dora_metrics_yml_deployment_frequency
     reusable_dora_metrics_report_yml --> reusable_dora_metrics_report_yml_report
     dora_metrics_yml_deployment_frequency --> reusable_dora_metrics_report_yml
-    dora_metrics_yml --> dora_metrics_yml_lead_time
-    dora_metrics_yml_lead_time --> reusable_dora_metrics_report_yml
+    dora_metrics_yml --> dora_metrics_yml_change_lead_time
+    dora_metrics_yml_change_lead_time --> reusable_dora_metrics_report_yml
     dora_metrics_yml --> dora_metrics_yml_change_failure_rate
     dora_metrics_yml_change_failure_rate --> reusable_dora_metrics_report_yml
     dora_metrics_yml --> dora_metrics_yml_mttr
@@ -1273,7 +1273,7 @@ flowchart LR
     class dora_metrics_yml_deployment_frequency job
     class reusable_dora_metrics_report_yml reusable
     class reusable_dora_metrics_report_yml_report job
-    class dora_metrics_yml_lead_time job
+    class dora_metrics_yml_change_lead_time job
     class dora_metrics_yml_change_failure_rate job
     class dora_metrics_yml_mttr job
     class dora_metrics_yml_history job

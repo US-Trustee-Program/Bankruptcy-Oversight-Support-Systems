@@ -283,30 +283,37 @@ week, so weekly buckets and detail CSVs from the two eras don't line up and the 
 activity since that Monday.
 
 The week before last is shown on the [DORA Metrics](/operations/dora-metrics.md) page; the most
-recent week is left out until its changes have had time to deploy and its incidents to close. The
-site is rebuilt after each weekly run on `main` (Tuesday 01:00 UTC) and shows the page from the
-newest scheduled or manually dispatched run that rendered one, so a failed publish job does not hold
-it back.
+recent week is left out until its incidents have had time to close and its deployments' change
+failures time to show. The site is rebuilt after each weekly run on `main` (Tuesday 01:00 UTC) and
+shows the page from the newest scheduled or manually dispatched run that rendered one, so a failed
+publish job does not hold it back.
 
 Below the 12-week trend, the page charts every week covered by that run and the runs stored before
 it (from Mon 2026-08-17), read back from storage. The workflow's history job downloads each stored
-run's four by-period CSVs (never the detail CSVs, which hold issue text) with the publish job's
-identity, so no other role is needed. A week counts only once it had settled at its run (ended at
-least 7 days before). Where several runs cover a week, the current run's numbers are used; for older
-weeks, the newest stored run that also covered the week before. A run cannot see deployments from
-before its oldest week, so its copy of that week is used only when no other run has the week. Runs
-from before the calendar-week change are left out. On `main`, a failed read fails the run without a
-page, so the site keeps the previous page; runs off `main` skip the history job and render the page
-without the long-term section.
+run's four by-period CSVs (never the detail CSVs, which hold issue text and author logins) with the
+publish job's identity, so no other role is needed. A week counts only once it had settled at its
+run (ended at least 7 days before). Where several runs cover a week, the current run's numbers are
+used; for older weeks, the newest stored run that also covered the week before. A run cannot see
+deployments from before its oldest week, so its copy of that week is used only when no other run has
+the week. Runs from before the calendar-week change are left out. On `main`, a failed read fails the
+run without a page, so the site keeps the previous page; runs off `main` skip the history job and
+render the page without the long-term section.
+
+Lead time is measured per pull request merged into `main`, from its earliest commit to the
+Continuous Deployment run for its merge (`change-lead-time-by-period.csv`, with people's and
+dependency bots' pull requests in separate columns, and `change-lead-time-detail.csv`). Runs stored
+before this measure replaced lead time from issue close (`lead-time-by-period.csv`) don't have the
+new file, so the long-term trend shows no weeks from them; a run dispatched with an early start date
+restores those weeks.
 
 If a stored CSV can't be read or summarized, every later run on `main` fails the same way until it
 is fixed. The error in the Render docs page step names the run folder and file (for example
 `2026-11-21-44849948694: mttr-by-period.csv: ...`). Fix or delete that folder's by-period CSV in the
 `dora-metrics` container, then re-run DORA Metrics. Deleted blobs can be restored for 30 days.
 
-Once the page from a run is live, the Pages build posts that week's four headline values and a link
-to the page to the team Slack channel (`SLACK_WEBHOOK_URL`, the channel workflow failure alerts go
-to). Docs pushes and manual Pages runs don't post, nor does a build that fell back to an older run's
+Once the page from a run is live, the Pages build posts that week's headline values and a link to
+the page to the team Slack channel (`SLACK_WEBHOOK_URL`, the channel workflow failure alerts go to).
+Docs pushes and manual Pages runs don't post, nor does a build that fell back to an older run's
 page. A failed Pages build, including a failed post, alerts that channel and tags the DORA Metrics
 owner.
 

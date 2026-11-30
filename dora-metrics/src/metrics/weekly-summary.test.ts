@@ -12,12 +12,26 @@ function deploymentRow(week: Week, deploymentCount: number, deploymentsPerDay: s
   return { ...week, deploymentCount: String(deploymentCount), deploymentsPerDay };
 }
 
-function leadTimeRow(week: Week, issueCount: number, mean: string, median: string) {
+// Pull request lead time: people's columns, then dependency bots' (none unless given).
+function leadTimeRow(
+  week: Week,
+  peopleCount: number,
+  mean: string,
+  median: string,
+  bots: { count: number; mean: string; median: string } = {
+    count: 0,
+    mean: '0.00',
+    median: '0.00',
+  },
+) {
   return {
     ...week,
-    issueCount: String(issueCount),
-    meanLeadTimeHours: mean,
-    medianLeadTimeHours: median,
+    peopleCount: String(peopleCount),
+    peopleMeanLeadTimeHours: mean,
+    peopleMedianLeadTimeHours: median,
+    botCount: String(bots.count),
+    botMeanLeadTimeHours: bots.mean,
+    botMedianLeadTimeHours: bots.median,
   };
 }
 
@@ -97,6 +111,7 @@ describe('summarizeSettledWeeks', () => {
         deploymentCount: 10,
         deploymentsPerDay: 1.43,
         leadTime: { medianHours: 1, meanHours: 1 },
+        botLeadTime: null,
         changeFailure: { failedDeployments: 0, totalDeployments: 10, rate: 0 },
         restoreTime: { medianHours: 8, meanHours: 10 },
         openIncidents: 0,
@@ -107,6 +122,7 @@ describe('summarizeSettledWeeks', () => {
         deploymentCount: 23,
         deploymentsPerDay: 3.29,
         leadTime: { medianHours: 3.6, meanHours: 3.2 },
+        botLeadTime: null,
         changeFailure: { failedDeployments: 2, totalDeployments: 24, rate: 0.0833 },
         restoreTime: { medianHours: 284.75, meanHours: 300.25 },
         openIncidents: 0,
@@ -117,6 +133,7 @@ describe('summarizeSettledWeeks', () => {
         deploymentCount: 14,
         deploymentsPerDay: 2,
         leadTime: { medianHours: 6, meanHours: 6.5 },
+        botLeadTime: null,
         changeFailure: { failedDeployments: 1, totalDeployments: 14, rate: 0.0714 },
         restoreTime: { medianHours: 4, meanHours: 4 },
         openIncidents: 0,
@@ -206,12 +223,39 @@ describe('summarizeSettledWeeks', () => {
     expect(summary.changeFailure).toEqual({ failedDeployments: 0, totalDeployments: 13, rate: 0 });
   });
 
-  test('reports lead time as no data when no issues were measured', () => {
+  test('reports lead time as no data when no pull requests were deployed', () => {
     const reports = reportsFor(WEEK_2, { leadTime: [leadTimeRow(WEEK_2, 0, '0.00', '0.00')] });
 
     const [summary] = summarizeSettledWeeks(reports, GENERATED_AT);
 
     expect(summary.leadTime).toBeNull();
+    expect(summary.botLeadTime).toBeNull();
+  });
+
+  test("reports dependency bots' lead time separately from people's", () => {
+    const reports = reportsFor(WEEK_2, {
+      leadTime: [
+        leadTimeRow(WEEK_2, 5, '30.00', '22.50', { count: 4, mean: '2.00', median: '1.50' }),
+      ],
+    });
+
+    const [summary] = summarizeSettledWeeks(reports, GENERATED_AT);
+
+    expect(summary.leadTime).toEqual({ medianHours: 22.5, meanHours: 30 });
+    expect(summary.botLeadTime).toEqual({ medianHours: 1.5, meanHours: 2 });
+  });
+
+  test("reports people's lead time as no data in a week with only bot pull requests", () => {
+    const reports = reportsFor(WEEK_2, {
+      leadTime: [
+        leadTimeRow(WEEK_2, 0, '0.00', '0.00', { count: 3, mean: '1.00', median: '1.00' }),
+      ],
+    });
+
+    const [summary] = summarizeSettledWeeks(reports, GENERATED_AT);
+
+    expect(summary.leadTime).toBeNull();
+    expect(summary.botLeadTime).toEqual({ medianHours: 1, meanHours: 1 });
   });
 
   test('reports time to restore as no data when there were no incidents', () => {
@@ -255,7 +299,7 @@ describe('summarizeSettledWeeks', () => {
     const reports = reportsFor(WEEK_2, { leadTime: [leadTimeRow(shifted, 5, '3.20', '3.60')] });
 
     expect(() => summarizeSettledWeeks(reports, GENERATED_AT)).toThrow(
-      'By-period reports disagree on the week: deployment-frequency.csv has 2026-11-02T00:00:00.000Z–2026-11-09T00:00:00.000Z but lead-time-by-period.csv has 2026-11-02T00:00:03.000Z–2026-11-09T00:00:03.000Z',
+      'By-period reports disagree on the week: deployment-frequency.csv has 2026-11-02T00:00:00.000Z–2026-11-09T00:00:00.000Z but change-lead-time-by-period.csv has 2026-11-02T00:00:03.000Z–2026-11-09T00:00:03.000Z',
     );
   });
 
@@ -305,7 +349,7 @@ describe('summarizeSettledWeeks', () => {
     };
 
     expect(() => summarizeSettledWeeks(reports, GENERATED_AT)).toThrow(
-      'By-period reports disagree on the week: deployment-frequency.csv has no week but lead-time-by-period.csv has 2026-11-02T00:00:00.000Z–2026-11-09T00:00:00.000Z',
+      'By-period reports disagree on the week: deployment-frequency.csv has no week but change-lead-time-by-period.csv has 2026-11-02T00:00:00.000Z–2026-11-09T00:00:00.000Z',
     );
   });
 
@@ -325,7 +369,7 @@ describe('summarizeSettledWeeks', () => {
     const reports = reportsFor(WEEK_2, { leadTime: [leadTimeRow(WEEK_2, 5, '3.20', 'abc')] });
 
     expect(() => summarizeSettledWeeks(reports, GENERATED_AT)).toThrow(
-      'lead-time-by-period.csv: medianLeadTimeHours is not a number: "abc"',
+      'change-lead-time-by-period.csv: peopleMedianLeadTimeHours is not a number: "abc"',
     );
   });
 });
