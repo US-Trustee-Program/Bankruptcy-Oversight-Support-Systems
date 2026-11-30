@@ -49,6 +49,7 @@ function setupLoadedTrustee(overrides = {}) {
 describe('CaseDetailTrusteePanel', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    mockTrackEvent.mockClear();
     const user = MockData.getCamsUser({ roles: [CamsRole.TrusteeAdmin] });
     vi.spyOn(LocalStorage, 'getSession').mockReturnValue(MockData.getCamsSession({ user }));
     vi.spyOn(AppInsightsModule, 'getAppInsights').mockReturnValue({
