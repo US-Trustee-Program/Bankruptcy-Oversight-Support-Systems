@@ -402,17 +402,18 @@ describe('TrusteeMatchVerificationAccordion', () => {
       expect(within(legend).getByRole('img', { name: 'warning' })).toBeInTheDocument();
     });
 
-    test('shows every candidate for a no-match task', async () => {
+    // mismatchReason isn't read anywhere in this component or buildTrusteeComparison - it has no
+    // bearing on how many candidates render. This only guards against the UI ever imposing its
+    // own cap on a longer candidate list.
+    test('shows more than two candidates without truncation', async () => {
       const candidates = [
         candidate('trustee-1', 'Jane Smith', exactScores),
         candidate('trustee-2', 'Janet Smith', exactScores),
         candidate('trustee-3', 'June Smith', exactScores),
       ];
-      const order = { ...sampleOrder, mismatchReason: 'no match' as const };
-      renderWithProps({ order });
+      renderWithProps();
       await mockDetailAndExpand({
         ...sampleOrderDetail,
-        mismatchReason: 'no match',
         findings: findings(candidates),
       });
 
@@ -717,6 +718,29 @@ describe('TrusteeMatchVerificationAccordion', () => {
         expect(accordionButton(sampleOrder.id)).toHaveAttribute('aria-expanded', 'true'),
       );
 
+      expect(detailSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('does not refetch detail on collapse and re-expand after a failed load', async () => {
+      const detailSpy = vi
+        .spyOn(Api2, 'getTrusteeMatchVerificationDetail')
+        .mockRejectedValue(new Error('Network error'));
+      renderWithProps();
+      await expandAccordion(sampleOrder.id);
+      await screen.findByText('Failed to load candidate details. Please try again later.');
+      expect(detailSpy).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(accordionButton(sampleOrder.id));
+      await waitFor(() =>
+        expect(accordionButton(sampleOrder.id)).toHaveAttribute('aria-expanded', 'false'),
+      );
+      fireEvent.click(accordionButton(sampleOrder.id));
+      await waitFor(() =>
+        expect(accordionButton(sampleOrder.id)).toHaveAttribute('aria-expanded', 'true'),
+      );
+
+      // detailLoadError alone (no isLoadingDetail, no detail) must still guard fetchDetail -
+      // otherwise every re-expand after a failure would retry forever.
       expect(detailSpy).toHaveBeenCalledTimes(1);
     });
   });
@@ -1417,6 +1441,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       expect(
         screen.queryByRole('link', { name: /22-11111/, hidden: true }),
       ).not.toBeInTheDocument();
+      expect(screen.getByTestId('affected-cases-loading')).toHaveTextContent('Loading…');
     });
 
     test('renders a link per affected case, sorted ascending, once detail loads', async () => {
