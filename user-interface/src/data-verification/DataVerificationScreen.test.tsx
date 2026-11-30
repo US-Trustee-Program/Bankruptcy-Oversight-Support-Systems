@@ -44,6 +44,10 @@ describe('filterAndSortOrders', () => {
       [],
     );
 
+    expect(orderedItems).toHaveLength(2);
+    expect(orderedItems.map((item) => item.order.id)).toEqual(
+      expect.arrayContaining([pendingOrder.id, approvedOrder.id]),
+    );
     expect(orderedItems.every((item) => item.isHidden)).toBe(true);
     expect(visibleItemCount).toBe(0);
   });
