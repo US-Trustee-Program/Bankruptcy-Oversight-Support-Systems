@@ -1472,6 +1472,9 @@ describe('TrusteeMatchVerificationAccordion', () => {
         // this fails if the spinner graphic is ever dropped in favor of bare text.
         expect(screen.getByRole('status')).toHaveTextContent('Loading candidate details...');
       });
+      // A stable, order-scoped id - not LoadingSpinner's Date.now() fallback - so two rows
+      // loading in the same millisecond never collide on the same generated DOM id.
+      expect(screen.getByTestId(`candidate-detail-progress-${sampleOrder.id}`)).toBeInTheDocument();
       // The single fetch is already announced by the spinner above; a second, spinner-less
       // "Loading..." line for the same fetch would be a duplicate loading indicator.
       expect(screen.queryByTestId('affected-cases-loading')).not.toBeInTheDocument();

@@ -274,7 +274,12 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
 
   function renderDetailSection() {
     if (isLoadingDetail) {
-      return <LoadingSpinner caption="Loading candidate details..." />;
+      return (
+        <LoadingSpinner
+          id={`candidate-detail-progress-${order.id}`}
+          caption="Loading candidate details..."
+        />
+      );
     }
     if (detailLoadError) {
       return (
