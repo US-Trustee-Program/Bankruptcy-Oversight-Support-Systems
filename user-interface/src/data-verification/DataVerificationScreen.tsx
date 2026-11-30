@@ -42,7 +42,7 @@ export const TYPE_FILTER_SESSION_KEY = 'cams:filter:data-verification:type';
 
 type FilteredOrder = { order: DataVerificationItem; isHidden: boolean };
 
-export type FilterAndSortResult = {
+type FilterAndSortResult = {
   orderedItems: FilteredOrder[];
   visibleItemCount: number;
   pendingItemCount: number;

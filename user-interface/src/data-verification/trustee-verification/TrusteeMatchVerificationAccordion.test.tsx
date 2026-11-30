@@ -542,7 +542,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
       const resolved = screen.getByTestId('resolved-statement');
       expect(resolved.textContent).toContain('Jane Smith');
-      expect(resolved.textContent).toContain('was appointed to case');
+      expect(resolved.textContent).toContain('was matched to case');
       const link = screen.getByRole('link', { name: /22-11111/, hidden: true });
       expect(link).toHaveAttribute('href', `/case-detail/${sampleOrder.caseId}`);
       expect(link).toHaveAttribute('target', '_blank');
@@ -568,7 +568,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       });
 
       expect(screen.getByTestId('resolved-statement').textContent).toBe(
-        'Trustee  was approved. No cases affected.',
+        'Trustee  was matched. No cases affected.',
       );
     });
 
@@ -592,7 +592,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       renderWithProps({ order: { ...resolvedOrder, affectedCaseCount: 0, affectedCaseIds: [] } });
 
       expect(screen.getByTestId('resolved-statement').textContent).toBe(
-        'Trustee Jane Smith was approved. No cases affected.',
+        'Trustee Jane Smith was matched. No cases affected.',
       );
       expect(
         screen.queryByRole('link', { name: /22-11111/, hidden: true }),
@@ -611,7 +611,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       });
 
       expect(screen.getByTestId('resolved-statement').textContent).toBe(
-        'Trustee Jane Smith was approved. No cases affected.',
+        'Trustee Jane Smith was matched. No cases affected.',
       );
     });
 
@@ -1468,13 +1468,16 @@ describe('TrusteeMatchVerificationAccordion', () => {
       fireEvent.click(screen.getByTestId(`accordion-button-order-list-${sampleOrder.id}`));
 
       await waitFor(() => {
+        // A stable, order-scoped id - not LoadingSpinner's Date.now() fallback - so two rows
+        // loading in the same millisecond never collide on the same generated DOM id. Scoped
+        // to this element (rather than a document-wide getByRole('status')) so the query can't
+        // throw if another status region happens to render nearby.
+        const spinner = screen.getByTestId(`candidate-detail-progress-${sampleOrder.id}`);
         // role="status" is LoadingSpinner's own external contract, not its internal markup -
         // this fails if the spinner graphic is ever dropped in favor of bare text.
-        expect(screen.getByRole('status')).toHaveTextContent('Loading candidate details...');
+        expect(spinner).toHaveAttribute('role', 'status');
+        expect(spinner).toHaveTextContent('Loading candidate details...');
       });
-      // A stable, order-scoped id - not LoadingSpinner's Date.now() fallback - so two rows
-      // loading in the same millisecond never collide on the same generated DOM id.
-      expect(screen.getByTestId(`candidate-detail-progress-${sampleOrder.id}`)).toBeInTheDocument();
       // The single fetch is already announced by the spinner above; a second, spinner-less
       // "Loading..." line for the same fetch would be a duplicate loading indicator.
       expect(screen.queryByTestId('affected-cases-loading')).not.toBeInTheDocument();

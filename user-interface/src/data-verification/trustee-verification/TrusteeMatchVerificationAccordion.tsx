@@ -397,7 +397,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
                 ref={resolvedStatementRef}
                 tabIndex={-1}
               >
-                Trustee {getResolvedTrusteeDisplayName()} was approved. No cases affected.
+                Trustee {getResolvedTrusteeDisplayName()} was matched. No cases affected.
               </p>
             ) : (
               <p
@@ -407,7 +407,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
                 tabIndex={-1}
               >
                 <span>
-                  Trustee {getResolvedTrusteeDisplayName()} was appointed to{' '}
+                  Trustee {getResolvedTrusteeDisplayName()} was matched to{' '}
                   {affectedCaseCount > 1 ? '' : 'case: '}
                 </span>
                 {caseLink}
