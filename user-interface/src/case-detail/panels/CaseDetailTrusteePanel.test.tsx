@@ -12,6 +12,7 @@ import * as useCaseAppointmentModule from './useCaseAppointment';
 import * as TrusteeOverviewCardModule from '@/trustees/panels/TrusteeOverviewCard';
 import * as ContactInformationCardModule from '@/trustees/panels/ContactInformationCard';
 import * as MeetingOfCreditorsInfoCardModule from '@/trustees/panels/MeetingOfCreditorsInfoCard';
+import * as TrusteeNameModule from './TrusteeName';
 import * as AppInsightsModule from '@/lib/hooks/UseApplicationInsights';
 
 const mockTrackEvent = vi.fn();
@@ -21,6 +22,7 @@ let mockUseCaseAppointment: MockInstance<typeof useCaseAppointmentModule.useCase
 let mockTrusteeOverviewCard: MockInstance<() => JSX.Element>;
 let mockContactInformationCard: MockInstance<() => JSX.Element>;
 let mockMeetingOfCreditorsInfoCard: MockInstance<() => JSX.Element>;
+let mockTrusteeName: MockInstance<typeof TrusteeNameModule.TrusteeName>;
 
 function renderPanel() {
   const caseDetail = MockData.getCaseDetail();
@@ -47,7 +49,6 @@ function setupLoadedTrustee(overrides = {}) {
 describe('CaseDetailTrusteePanel', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.resetAllMocks();
     const user = MockData.getCamsUser({ roles: [CamsRole.TrusteeAdmin] });
     vi.spyOn(LocalStorage, 'getSession').mockReturnValue(MockData.getCamsSession({ user }));
     vi.spyOn(AppInsightsModule, 'getAppInsights').mockReturnValue({
@@ -68,6 +69,9 @@ describe('CaseDetailTrusteePanel', () => {
     mockMeetingOfCreditorsInfoCard = vi
       .spyOn(MeetingOfCreditorsInfoCardModule, 'default')
       .mockImplementation(() => <div data-testid="mock-meeting-of-creditors-info-card" />);
+    mockTrusteeName = vi
+      .spyOn(TrusteeNameModule, 'TrusteeName')
+      .mockImplementation(({ trusteeName }) => <span>{trusteeName}</span>);
 
     mockUseCaseAppointment.mockReturnValue({
       appointedDate: null,
@@ -104,8 +108,10 @@ describe('CaseDetailTrusteePanel', () => {
     renderPanel();
 
     const loading = screen.getByTestId('case-detail-trustee-panel-loading');
-    expect(loading).toBeInTheDocument();
-    expect(loading.querySelector('svg.animate-spin')).toBeInTheDocument();
+    // role="status" is part of LoadingSpinner's own external contract, not its internal
+    // markup - verifying the panel renders LoadingSpinner, not how LoadingSpinner itself
+    // draws its spinner.
+    expect(loading).toHaveAttribute('role', 'status');
     expect(screen.queryByTestId('mock-trustee-overview-card')).not.toBeInTheDocument();
   });
 
@@ -286,7 +292,22 @@ describe('CaseDetailTrusteePanel', () => {
       renderPanel();
 
       expect(screen.getByText('trustee-past-1')).toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: /view trustee profile/i })).not.toBeInTheDocument();
+      expect(mockTrusteeName).not.toHaveBeenCalled();
+    });
+
+    test('renders blank appointment-started/ended cells when a history row has neither date', () => {
+      setupLoadedTrustee({
+        history: [{ ...historyItem, appointedDate: undefined, unassignedOn: undefined }],
+      });
+
+      renderPanel();
+
+      expect(document.querySelector('[data-cell="Appointment Started"]')?.textContent?.trim()).toBe(
+        'Appointment Started:',
+      );
+      expect(document.querySelector('[data-cell="Appointment Ended"]')?.textContent?.trim()).toBe(
+        'Appointment Ended:',
+      );
     });
 
     test('does not render past trustees section when history is empty', () => {
@@ -297,32 +318,23 @@ describe('CaseDetailTrusteePanel', () => {
       expect(screen.queryByTestId('past-trustees-section')).not.toBeInTheDocument();
     });
 
-    test('renders past trustee name as link opening in new tab', () => {
+    // What TrusteeName does with these props (link vs. plain text, telemetry on click,
+    // target="_blank" wiring) is TrusteeName's own contract, covered by TrusteeName.test.tsx -
+    // this only confirms the panel hands it the right data for a past-trustee row.
+    test('passes the past trustee name, id, and source to TrusteeName for a new-tab link', () => {
       setupLoadedTrustee({ history: [historyItem] });
 
       renderPanel();
 
-      const link = screen.getByRole('link', {
-        name: 'View trustee profile for Past Trustee One (opens in new tab)',
-      });
-      expect(link).toHaveAttribute('href', '/trustees/trustee-past-1');
-      expect(link).toHaveAttribute('target', '_blank');
-    });
-
-    test('fires telemetry event when past trustee link is clicked', () => {
-      setupLoadedTrustee({ history: [historyItem] });
-
-      renderPanel();
-
-      const link = screen.getByRole('link', {
-        name: 'View trustee profile for Past Trustee One (opens in new tab)',
-      });
-      link.click();
-
-      expect(mockTrackEvent).toHaveBeenCalledWith({
-        name: 'Trustee Profile Navigated',
-        properties: { source: 'case-detail-past' },
-      });
+      expect(mockTrusteeName).toHaveBeenCalledWith(
+        expect.objectContaining({
+          trusteeName: 'Past Trustee One',
+          trusteeId: 'trustee-past-1',
+          openNewTab: true,
+          source: 'case-detail-past',
+        }),
+        undefined,
+      );
     });
   });
 });
