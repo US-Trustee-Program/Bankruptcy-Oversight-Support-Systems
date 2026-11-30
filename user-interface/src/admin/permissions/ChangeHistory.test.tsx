@@ -526,6 +526,22 @@ describe('ChangeHistory', () => {
       expect(table()).not.toBeInTheDocument();
     });
 
+    // The pages shown belong to the old results; a click there would page the new results.
+    test('should hide the pagination from a name change until its results arrive', async () => {
+      const spy = await showFilterable(45);
+      const filtered = pending<ReturnType<typeof changesResponse>>();
+      spy.mockReturnValueOnce(filtered.promise);
+      const pagination = () => screen.queryByRole('navigation', { name: 'Pagination' });
+      expect(pagination()).toBeInTheDocument();
+
+      typeInto(nameFilter(), 'sarah');
+      await settle();
+
+      expect(pagination()).not.toBeInTheDocument();
+      await act(async () => filtered.resolve(changesResponse(SCENARIO, 45)));
+      expect(pagination()).toBeInTheDocument();
+    });
+
     test('should return to page 1 on a name change and keep the name while paging', async () => {
       const spy = await showFilterable(45);
       fireEvent.click(nextPage());

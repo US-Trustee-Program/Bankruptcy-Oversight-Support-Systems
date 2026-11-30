@@ -35,8 +35,10 @@ const FILTER_DEBOUNCE_MS = 300;
 // The changes endpoint always counts the rows and pages; the shared Pagination type leaves them optional.
 type ChangesPagination = PaginationModel &
   Required<Pick<PaginationModel, 'totalCount' | 'totalPages'>>;
-type ChangesPage = { data: PermissionChange[]; pagination: ChangesPagination; filtered: boolean };
 type Filters = Pick<PermissionChangesPredicate, 'name'>;
+// The filters a page was loaded with.
+type ChangesPage = { data: PermissionChange[]; pagination: ChangesPagination; filters: Filters };
+const NO_FILTERS: Filters = {};
 
 /** The text a filter applies: trimmed, and nothing until it is long enough. */
 function effectiveFilter(text: string): string | undefined {
@@ -58,11 +60,13 @@ export function ChangeHistory() {
   const [officesLoaded, setOfficesLoaded] = useState(false);
   const [officesFailed, setOfficesFailed] = useState(false);
   const [nameText, setNameText] = useState('');
+  // The latest filters applied; until a page loaded with them arrives, the old page's buttons are hidden.
+  const [appliedFilters, setAppliedFilters] = useState<Filters>(NO_FILTERS);
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Each load takes a ticket; only the latest load may update the table.
   const loadTicketRef = useRef(0);
   // The filters the current rows were loaded with; paging and Try Again reuse them.
-  const filtersRef = useRef<Filters>({});
+  const filtersRef = useRef<Filters>(NO_FILTERS);
   const debounce = useDebounce();
 
   const loadPage = useCallback(async (pageOffset: number, focusHeading = false) => {
@@ -84,7 +88,7 @@ export function ChangeHistory() {
       setPage({
         data: response.data,
         pagination: response.pagination as ChangesPagination,
-        filtered: !!filters.name,
+        filters,
       });
       // A page change replaces the rows the user was on; start them at the top of the new page.
       if (focusHeading) headingRef.current?.focus();
@@ -107,6 +111,7 @@ export function ChangeHistory() {
     debounce(() => {
       if (filtersRef.current.name === nameFilter) return;
       filtersRef.current = { name: nameFilter };
+      setAppliedFilters(filtersRef.current);
       loadPage(0);
     }, FILTER_DEBOUNCE_MS);
   }, [nameFilter, debounce, loadPage]);
@@ -210,7 +215,7 @@ export function ChangeHistory() {
       )}
       {isReady && !loadFailed && page.data.length === 0 && (
         <p id="change-history-empty">
-          {page.filtered
+          {page.filters.name
             ? 'No CAMS users match your search criteria.'
             : 'No permission changes yet.'}
         </p>
@@ -251,7 +256,7 @@ export function ChangeHistory() {
               ))}
             </CamsTableBody>
           </CamsTable>
-          {page.pagination.totalPages > 1 && (
+          {page.pagination.totalPages > 1 && page.filters === appliedFilters && (
             <Pagination<PagePredicate>
               paginationValues={page.pagination}
               searchPredicate={{ limit: PERMISSIONS_PAGE_SIZE, offset }}
