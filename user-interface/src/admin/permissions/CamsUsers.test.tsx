@@ -473,9 +473,10 @@ describe('CamsUsers', () => {
   );
 
   test.each([
+    // The last row survives, so its button does too.
     { case: 'the first', remaining: SARAH.permissions.slice(1) },
-    // The last row goes away, so its button does too; focus must land on the one the reloaded
-    // page shows on the new last row, not the one about to be removed.
+    // The regression: the last row goes away, so its button does too; focus must land on the one
+    // the reloaded page shows on the new last row, not the one about to be removed.
     { case: 'the last', remaining: SARAH.permissions.slice(0, -1) },
   ])(
     "should move focus to the stacked layout's Add Permission after removing $case of a user's permissions",
@@ -490,6 +491,7 @@ describe('CamsUsers', () => {
       spy.mockResolvedValueOnce(usersResponse([ALEX, { ...SARAH, permissions: remaining }]));
       await act(async () => removeModalProps!.onSuccess(SARAH.id));
 
+      expect(userRows(SARAH)).toHaveLength(remaining.length);
       expect(document.querySelector(`#add-permission-${SARAH.id}-last`)).toHaveFocus();
     },
   );
@@ -686,6 +688,21 @@ describe('CamsUsers', () => {
       expect(table()).toBeInTheDocument();
       return spy;
     }
+
+    test('should leave focus in the filter when it loads after a removal reload failed', async () => {
+      const spy = await showUsers();
+      spy.mockRejectedValueOnce(new Error('500'));
+      await act(async () => removeModalProps!.onSuccess(SARAH.id));
+      expect(heading()).toHaveFocus();
+      spy.mockResolvedValue(usersResponse([SARAH]));
+      nameFilter().focus();
+
+      typeInto(nameFilter(), 'sarah');
+      await settle();
+
+      expect(table()).toBeInTheDocument();
+      expect(nameFilter()).toHaveFocus();
+    });
 
     test('should label the CAMS User Name and Email filters', async () => {
       await showUsers();
