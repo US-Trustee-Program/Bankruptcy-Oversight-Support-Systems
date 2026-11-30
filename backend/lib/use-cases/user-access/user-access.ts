@@ -8,6 +8,7 @@ import {
   scopesOverlap,
   toPermissionChange,
   CamsUsersPredicate,
+  PermissionChangesPredicate,
   CamsUserWithPermissions,
   isUnscopedRole,
   RoleAssignmentAuditEntry,
@@ -18,7 +19,6 @@ import {
   UserRoleAssignment,
 } from '@common/cams/user-access';
 import { CamsRole } from '@common/cams/roles';
-import { PaginationParameters } from '@common/api/pagination';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { CamsUserReference } from '@common/cams/users';
 import { getCamsUserReference } from '@common/cams/session';
@@ -283,13 +283,17 @@ export class UserAccessUseCase {
 
   /**
    * Change History: one row per audit record, newest first. A replacement shows the permission that
-   * replaced it, read in one call; if that can't be read, the row's next side is null.
+   * replaced it, read in one call; if that can't be read, the row's next side is null. A name keeps
+   * only the changes to "USTP Cams Users" members whose name contains it, ignoring case, as the CAMS
+   * Users list matches names. It never matches the Super User who made a change, and a former member
+   * can't be found by name. It matches the member's current name, not the name saved on each row, so
+   * after a rename the user's older rows are found by the new name while still showing the old one.
    */
   async getPermissionChanges(
-    _context: ApplicationContext,
-    paging: Required<PaginationParameters>,
+    context: ApplicationContext,
+    predicate: PermissionChangesPredicate,
   ): Promise<{ data: PermissionChange[]; totalCount: number }> {
-    const { limit, offset } = paging;
+    const { limit, offset, name } = predicate;
     if (
       !Number.isInteger(offset) ||
       offset < 0 ||
@@ -301,7 +305,8 @@ export class UserAccessUseCase {
         message: `Offset must be a whole number of 0 or more, and limit a whole number from 1 to ${MAX_CHANGES_PAGE_LIMIT}.`,
       });
     }
-    const page = await this.auditRepository.search({ limit, offset });
+    const userIds = name ? await this.matchingMemberIds(context, name) : undefined;
+    const page = await this.auditRepository.search({ limit, offset, userIds });
     const replacingRefs = page.data
       .filter((entry) => entry.replacedByAssignmentId)
       .map((entry) => ({ userId: entry.userId, id: entry.replacedByAssignmentId! }));
@@ -441,6 +446,12 @@ export class UserAccessUseCase {
       });
     }
     this.trackAudit(context, audit, saved);
+  }
+
+  private async matchingMemberIds(context: ApplicationContext, name: string): Promise<string[]> {
+    return (await this.getMembers(context))
+      .filter((member) => includesIgnoringCase(member.name, name))
+      .map((member) => member.id);
   }
 
   private async getMembers(context: ApplicationContext): Promise<CamsUserReference[]> {

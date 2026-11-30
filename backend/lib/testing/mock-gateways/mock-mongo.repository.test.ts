@@ -3,7 +3,7 @@ import { CamsRole } from '@common/cams/roles';
 import { MockMongoRepository } from './mock-mongo.repository';
 
 // The DATABASE_MOCK store stands in for RoleAssignmentAuditMongoRepository.search: these cover its
-// ordering and the userIds filter no use case sends yet; the use-case tests cover paging.
+// ordering and the userIds filter; the use-case tests cover paging.
 describe('MockMongoRepository role-assignment audit search', () => {
   const repo = new MockMongoRepository();
 
