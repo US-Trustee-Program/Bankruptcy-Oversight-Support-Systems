@@ -269,14 +269,14 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
       return (
         <LoadingSpinner
           id={`candidate-detail-progress-${order.id}`}
-          caption="Loading candidate details..."
+          caption="Loading task details..."
         />
       );
     }
     if (detailLoadError) {
       return (
         <p className="text-error" role="alert">
-          Failed to load candidate details. Please try again later.
+          Unable to load task details. Please try again.
         </p>
       );
     }
@@ -416,11 +416,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
           ) : (
             <>
               {isLoadingDetail ? null : explanation || detailLoadError ? (
-                !order.caseId ? (
-                  <p className="problem-statement" data-testid="problem-statement">
-                    {explanation ? `${explanation.sentence} ` : ''}No cases yet.
-                  </p>
-                ) : affectedCaseCount === 0 ? (
+                !order.caseId || affectedCaseCount === 0 ? (
                   <p className="problem-statement" data-testid="problem-statement">
                     {explanation ? `${explanation.sentence} ` : ''}No cases affected yet.
                   </p>

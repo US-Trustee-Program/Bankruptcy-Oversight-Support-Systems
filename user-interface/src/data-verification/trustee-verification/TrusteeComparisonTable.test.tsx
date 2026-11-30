@@ -196,16 +196,16 @@ describe('TrusteeComparisonTable', () => {
     expect(screen.getByLabelText('Name differs from the source record')).toBeInTheDocument();
   });
 
-  test('shows "Not Provided" without a marker for a missing value', () => {
+  test('shows "Not provided" without a marker for a missing value', () => {
     renderTable();
 
     const row = within(candidateRow('Janet Doe'));
     const emailCell = row.getAllByRole('cell')[2];
-    expect(emailCell).toHaveTextContent('Not Provided');
+    expect(emailCell).toHaveTextContent('Not provided');
     expect(emailCell.querySelector('svg')).toBeNull();
   });
 
-  test('shows "Not Provided" in the Address cell when street, city, state and zip are all missing', () => {
+  test('shows "Not provided" in the Address cell when street, city, state and zip are all missing', () => {
     const withNoAddress = {
       ...comparison,
       candidates: [
@@ -221,7 +221,7 @@ describe('TrusteeComparisonTable', () => {
 
     const row = within(candidateRow('Jane Doe'));
     const addressCell = row.getAllByRole('cell')[0];
-    expect(addressCell).toHaveTextContent('Not Provided');
+    expect(addressCell).toHaveTextContent('Not provided');
     expect(addressCell.querySelector('svg')).toBeNull();
   });
 
