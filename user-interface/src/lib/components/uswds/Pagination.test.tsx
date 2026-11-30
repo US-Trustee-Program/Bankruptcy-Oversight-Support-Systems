@@ -442,7 +442,7 @@ describe('Pagination tests', () => {
   );
 
   test.each(pageCountCases)(
-    'should show each page number once with $totalPages total pages on page $currentPage',
+    'should not repeat any page number with $totalPages total pages on page $currentPage',
     ({ totalPages, currentPage }) => {
       renderWithProps({
         paginationValues: {
@@ -462,6 +462,11 @@ describe('Pagination tests', () => {
       expect(pageNumbers).toContain('1');
       expect(pageNumbers).toContain(String(totalPages));
       expect(pageNumbers).toContain(String(currentPage));
+
+      if (totalPages <= 6) {
+        expect(pageNumbers).toEqual(Array.from({ length: totalPages }, (_, i) => String(i + 1)));
+        expect(document.querySelectorAll('.usa-pagination__overflow')).toHaveLength(0);
+      }
     },
   );
 });
