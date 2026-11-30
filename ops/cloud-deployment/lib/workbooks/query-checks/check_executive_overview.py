@@ -1,15 +1,9 @@
 """Check the people and browser queries in executive-overview.json against fixture data.
 
-Each query is read straight from the workbook JSON by item or parameter name, so these checks
-test what ships. The App Insights tables are swapped for inline `datatable` fixtures, and the
-portal's time-range tokens are replaced with the KQL expressions the portal produces
-(`datetime(...)`, or `ago(30d)` / `now()`). Queries run on the dev API App Insights only because
-`az monitor app-insights query` needs a resource to run KQL; they read no real data.
+Usage: python3 -I check_executive_overview.py [--resource-group RG] [--app APP_INSIGHTS_NAME]
 
-Usage (Azure Government cloud, signed in with read access to the resource):
-    python3 -I check_executive_overview.py [--resource-group RG] [--app APP_INSIGHTS_NAME]
-
-Expected values are worked out by hand in the comments next to each check.
+Exits 0 if every check passes, 1 if any check fails, 2 if the script can't run a check.
+See README.md in this directory for how it works and how to add a check.
 """
 import argparse
 import json
@@ -45,8 +39,22 @@ def load_queries():
     return queries
 
 
+def die(message):
+    """Stop with exit code 2: the script couldn't run a check, as opposed to a check failing."""
+    print(message, file=sys.stderr)
+    sys.exit(2)
+
+
 QUERIES = load_queries()
 failures = []
+
+# The portal expands {TimeRange:start} / {TimeRange:end} to KQL expressions such as ago(30d) or
+# datetime(...), so a quoted token (e.g. todatetime("{TimeRange:start}")) is null for relative
+# ranges (the bug fixed in PR #3372). A quoted absolute value still parses, so the fixture checks
+# below only catch this for relative ranges; this check catches it in every query.
+for query_name, query_text in QUERIES.items():
+    if '"{TimeRange:' in query_text or "'{TimeRange:" in query_text:
+        die(f"Query {query_name} quotes a {{TimeRange:...}} token; use it bare: let RangeStart = {{TimeRange:start}};")
 
 
 def run(name, events, start="2026-12-01T00:00:00Z", end="2026-12-08T00:00:00Z", now=None):
@@ -57,22 +65,29 @@ def run(name, events, start="2026-12-01T00:00:00Z", end="2026-12-08T00:00:00Z", 
     """
     text = QUERIES[name]
     if isinstance(events, tuple):
-        assert BROWSER_TABLES in text, f"{name} does not read {BROWSER_TABLES}"
+        if BROWSER_TABLES not in text:
+            die(f"Query {name} does not read {BROWSER_TABLES}; update the fixture substitution.")
         text = text.replace(BROWSER_TABLES, f"union ({events[0]}), ({events[1]})")
     else:
-        assert PEOPLE_TABLE in text, f"{name} does not read {PEOPLE_TABLE}"
+        if PEOPLE_TABLE not in text:
+            die(f"Query {name} does not read {PEOPLE_TABLE}; update the fixture substitution.")
         text = text.replace(PEOPLE_TABLE, f"({events})")
     kql = lambda v: v if "(" in v else f"datetime({v})"
     text = text.replace("{TimeRange:start}", kql(start)).replace("{TimeRange:end}", kql(end))
     if now:
+        if "now()" not in text or "ago(" in text:
+            die(f"Query {name} no longer looks back from now() alone, so pinning now() would not fix its clock.")
         text = text.replace("now()", f"datetime({now})")
-    out = subprocess.run(
-        ["az", "monitor", "app-insights", "query", "-g", args.resource_group, "--app", args.app,
-         "--analytics-query", text, "--offset", "1h", "-o", "json"],
-        capture_output=True, text=True,
-    )
+    try:
+        out = subprocess.run(
+            ["az", "monitor", "app-insights", "query", "-g", args.resource_group, "--app", args.app,
+             "--analytics-query", text, "--offset", "1h", "-o", "json"],
+            capture_output=True, text=True, timeout=120,
+        )
+    except subprocess.TimeoutExpired:
+        die(f"Query {name} timed out after 120 seconds.")
     if out.returncode != 0:
-        raise SystemExit(f"Query {name} failed:\n{text}\n{out.stderr}")
+        die(f"Query {name} failed:\n{text}\n{out.stderr}")
     table = json.loads(out.stdout)["tables"][0]
     cols = [c["name"] for c in table["columns"]]
     return [dict(zip(cols, row)) for row in table["rows"]]
@@ -160,6 +175,31 @@ check("growth, no data", run("people-growth-kpis", EMPTY), [
     {"Metric": "Growth % (vs. prior period)", "Value": None,
      "Note": "Not available: the prior period starts before people were counted"},
 ])
+# Range 11-20..11-27: prior 11-13..11-20 starts after counting started (11-01T10) but has no sign-ins.
+# Active: kim (11-25) = 1, New: kim = 1 (overstated, range starts before 12-01T10). Growth not available.
+check("growth, no one active in prior period", run("people-growth-kpis", EVENTS, "2026-11-20T00:00:00Z", "2026-11-27T00:00:00Z"), [
+    {"Metric": "Active People (selected period)", "Value": 1.0, "Note": ""},
+    {"Metric": "New People (selected period)", "Value": 1.0,
+     "Note": "Overstated: anyone active before 2026-11-01 counts as new"},
+    {"Metric": "Growth % (vs. prior period)", "Value": None,
+     "Note": "Not available: no one was active in the prior period"},
+])
+# Range edges (range 12-01..12-08, prior 11-24..12-01). Each person signs in once, exactly on an edge:
+# ann at RangeStart counts as active and new; ben at PriorStart counts in the prior period; cy sets
+# the counting start (11-01T10) and is in neither period. Active 1, Prior 1 -> Growth 0%.
+EDGES = ev([
+    ("2026-11-01T10:00:00Z", S, who("cy@example.gov")),
+    ("2026-11-24T00:00:00Z", S, who("ben@example.gov")),
+    ("2026-12-01T00:00:00Z", S, who("ann@example.gov")),
+])
+check("growth, sign-ins exactly at the range and prior-period starts", run("people-growth-kpis", EDGES), [
+    {"Metric": "Active People (selected period)", "Value": 1.0, "Note": ""},
+    {"Metric": "New People (selected period)", "Value": 1.0,
+     "Note": "Overstated: anyone active before 2026-11-01 counts as new"},
+    {"Metric": "Growth % (vs. prior period)", "Value": 0.0, "Note": ""},
+])
+check("new vs returning, first sign-in exactly at the range start", run("people-new-returning-pie", EDGES),
+      [{"Status": "New", "People": 1}])
 
 # --- DAU / WAU / MAU (people) ---------------------------------------------------------------------
 # Active days: pat 11-01, kim 11-25, lee 11-27, pat 12-01, sam 12-03, kim 12-05.
@@ -180,6 +220,13 @@ check("dau/wau/mau, no back-fill before counting started",
     {"Day": day("11-02"), "DAU": 0, "WAU": 1, "MAU": 1, "Stickiness": 0.0},
 ])
 check("dau/wau/mau, no data", run("people-dau-wau-mau-trend", EMPTY), [])
+# MAU window edge: one sign-in on 11-02. 12-01 is 29 days later (inside MAU), 12-02 is 30 (outside).
+check("dau/wau/mau, MAU window edge",
+      run("people-dau-wau-mau-trend", ev([("2026-11-02T12:00:00Z", S, who("max@example.gov"))]),
+          "2026-12-01T00:00:00Z", "2026-12-03T00:00:00Z"), [
+    {"Day": day("12-01"), "DAU": 0, "WAU": 0, "MAU": 1, "Stickiness": 0.0},
+    {"Day": day("12-02"), "DAU": 0, "WAU": 0, "MAU": 0, "Stickiness": 0.0},
+])
 
 # --- Engaged vs. Occasional (people; range 12-01..12-09, end exclusive) -------------------------
 # eve: 12-01..12-08 = 8 distinct days (twice on 12-04, still 8) -> Engaged.
@@ -214,9 +261,12 @@ check("range note, 10 days after counting started",
 check("range note, start 12-01T00 (just inside 30 days)", run("PeopleRangeNote", EVENTS), [{"Show": "yes"}])
 check("range note, 40 days after counting started",
       run("PeopleRangeNote", EVENTS, "2026-12-11T00:00:00Z", "2027-01-10T00:00:00Z"), [{"Show": "no"}])
-# The portal's relative form, ago(30d), uses the real clock. This proves the expression parses.
-relative = "yes" if datetime.now(timezone.utc) - timedelta(days=30) < datetime(2026, 12, 1, 10, tzinfo=timezone.utc) else "no"
-check("range note, relative range (portal form)", run("PeopleRangeNote", EVENTS, "ago(30d)", "now()"), [{"Show": relative}])
+# The portal's relative form, ago(30d), uses the real clock, so this fixture is built from it too:
+# counting starts yesterday, so the answer is always "yes". A query that quotes the token
+# (the bug fixed in PR #3372) gets null for ago(30d) and answers "no".
+yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+check("range note, relative range (portal form)",
+      run("PeopleRangeNote", ev([(yesterday, S, who("pat@example.gov"))]), "ago(30d)", "now()"), [{"Show": "yes"}])
 check("range note, no data", run("PeopleRangeNote", EMPTY), [{"Show": "no"}])
 
 # --- Weekly Cohort Retention (people; now = 2026-12-20T12, cohorts must start after 10-11T12) --
@@ -239,6 +289,12 @@ cohorts = [
 check("cohort retention", run("people-retention-cohort-trend", EVENTS, now=NOW), cohorts)
 check("cohort retention, older cohort not shown", run("people-retention-cohort-trend", EVENTS_OLD, now=NOW), cohorts)
 check("cohort retention, no data", run("people-retention-cohort-trend", EMPTY, now=NOW), [])
+# 70-day window edge: dee's cohort week starts 2026-10-11T00. With now 12-19T23, now - 70d is
+# 10-10T23, so the cohort is shown; with now 12-20T01, now - 70d is 10-11T01, so it is not.
+DEE = ev([("2026-10-12T09:00:00Z", S, who("dee@example.gov"))])
+check("cohort retention, cohort just inside 70 days", run("people-retention-cohort-trend", DEE, now="2026-12-19T23:00:00Z"),
+      [{"CohortWeek": "2026-10-11", "WeekNumber": 0, "RetentionPercent": 100.0}])
+check("cohort retention, cohort just outside 70 days", run("people-retention-cohort-trend", DEE, now="2026-12-20T01:00:00Z"), [])
 
 # --- PeopleCohortNote: "yes" while the earliest cohort shown starts before counting start + 30d --
 check("cohort note, early cohort", run("PeopleCohortNote", EVENTS, now=NOW), [{"Show": "yes"}])
@@ -247,6 +303,22 @@ check("cohort note, cohorts 30+ days after counting started", run("PeopleCohortN
 # now 2027-02-20: window starts 12-12; no cohorts in window -> no note.
 check("cohort note, no cohorts in window", run("PeopleCohortNote", EVENTS, now="2027-02-20T12:00:00Z"), [{"Show": "no"}])
 check("cohort note, no data", run("PeopleCohortNote", EMPTY, now=NOW), [{"Show": "no"}])
+
+# --- Only sign-ins with a work email count ----------------------------------------------------------
+# EVENTS plus a non-sign-in event on 09-20 (before counting started), and a non-sign-in event and a
+# no-email sign-in on 11-10 (their own cohort week, 11-08). Every result matches EVENTS; if a query
+# stopped filtering, counting would start 09-20 or a new 11-08 cohort would appear.
+# Not covered: PeopleCohortNote dropping isnotempty(who), which needs a fixture of its own.
+FILTERED = ev([
+    ("2026-09-20T10:00:00Z", "Other Event", who("zed@example.gov")),
+    ("2026-11-10T09:00:00Z", "Other Event", who("nia@example.gov")),
+    ("2026-11-10T10:00:00Z", S, who("")),
+] + TIMELINE)
+check("counted-from, ignores other events", run("PeopleCountedFrom", FILTERED), [{"CountedFrom": "People counted from 2026-11-01."}])
+check("range note, ignores other events", run("PeopleRangeNote", FILTERED), [{"Show": "yes"}])
+check("cohort retention, ignores other events and no-email sign-ins",
+      run("people-retention-cohort-trend", FILTERED, now=NOW), cohorts)
+check("cohort note, ignores other events", run("PeopleCohortNote", FILTERED, now=NOW), [{"Show": "yes"}])
 
 # --- Browser versions (Browser-based history group) ----------------------------------------------
 # Same timeline keyed by user_Id. pat used two browsers (b-pat-1, b-pat-2); the empty user_Id row
@@ -289,6 +361,15 @@ check("browser growth, no data", run("growth-kpis", EMPTY_B), [
     {"Metric": "Growth % (vs. prior period)", "Value": None,
      "Note": "Not available: the prior period starts before the oldest telemetry still kept"},
 ])
+# Range 11-20..11-27: prior 11-13..11-20 is covered but empty. Active: b-kim (11-25) = 1, New 1;
+# b-lee's 11-27T12 visit is after the range end.
+check("browser growth, no one active in prior period", run("growth-kpis", BROWSERS, "2026-11-20T00:00:00Z", "2026-11-27T00:00:00Z"), [
+    {"Metric": "Active Users (selected period)", "Value": 1.0, "Note": ""},
+    {"Metric": "New Users (selected period)", "Value": 1.0,
+     "Note": "Overstated: any browser active before 2026-11-01 counts as new"},
+    {"Metric": "Growth % (vs. prior period)", "Value": None,
+     "Note": "Not available: no one was active in the prior period"},
+])
 # Browser active days: b-pat-1 11-01, b-kim 11-25, b-lee 11-27, b-pat-1 + b-pat-2 12-01, b-sam 12-03, b-kim 12-05.
 #   12-01: DAU 2; WAU kim,lee,pat-1,pat-2 = 4; MAU 4    12-02: 0; WAU lee,pat-1,pat-2 = 3; MAU 4
 #   12-03: 1; WAU 4; MAU 5    12-04: 0; 3; 5    12-05: 1; 4; 5    12-06: 0; 4; 5    12-07: 0; 4; 5
@@ -303,6 +384,12 @@ check("browser new vs returning", run("new-returning-pie", BROWSERS), [
 ])
 # Cohorts: 11-01 {b-pat-1}: w0, w4. 11-22 {b-kim, b-lee}: w0 100, w1 50. 11-29 {b-pat-2, b-sam}: w0. 12-06 {b-late}: w0.
 check("browser cohort retention", run("retention-cohort-trend", BROWSERS, now=NOW), cohorts)
+# An empty user_Id on 11-10 would form its own 11-08 cohort if it were counted.
+PV_EMPTY_ID = PV.replace("[\n", '[\n    datetime(2026-11-10T09:00:00Z), "",\n', 1)
+check("browser cohort retention, ignores empty user_Id", run("retention-cohort-trend", (PV_EMPTY_ID, CE), now=NOW), cohorts)
+check("browser dau/wau/mau, no data", run("dau-wau-mau-trend", EMPTY_B), [])
+check("browser new vs returning, no data", run("new-returning-pie", EMPTY_B), [])
+check("browser cohort retention, no data", run("retention-cohort-trend", EMPTY_B, now=NOW), [])
 
 print("\nAll fixture checks passed." if not failures else f"\n{len(failures)} failed: {failures}")
 sys.exit(1 if failures else 0)
