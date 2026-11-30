@@ -35,11 +35,7 @@ describe('Case Detail Header tests', () => {
   test('should fix header in place when screen is scrolled and header hits the top of the screen', async () => {
     const rectSpy = vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect');
 
-    // CaseDetailHeader reads document.querySelector('.cams-header') synchronously during render,
-    // so (as in the real app, where it's only ever mounted after an async case-load effect) it
-    // must first render while loading - so the sibling header below has already committed to the
-    // real DOM - then rerender once loaded, same as CaseDetailScreen's own two-pass mount.
-    const scaffold = (isLoading: boolean) => (
+    render(
       <BrowserRouter>
         <div className="App" data-testid="app-component-test-id">
           <header
@@ -49,15 +45,13 @@ describe('Case Detail Header tests', () => {
           ></header>
           <CaseDetailHeader
             caseDetail={testCaseDetail}
-            isLoading={isLoading}
+            isLoading={false}
             caseId={testCaseDetail.caseId}
           />
           <div style={{ minHeight: '2000px', height: '2000px' }}></div>
         </div>
-      </BrowserRouter>
+      </BrowserRouter>,
     );
-    const { rerender } = render(scaffold(true));
-    rerender(scaffold(false));
 
     const app = await screen.findByTestId('app-component-test-id');
     const heading = await screen.findByTestId('case-detail-heading-title');

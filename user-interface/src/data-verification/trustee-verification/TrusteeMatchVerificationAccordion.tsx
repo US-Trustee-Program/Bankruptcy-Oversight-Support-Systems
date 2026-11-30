@@ -1,6 +1,8 @@
 import './TrusteeMatchVerificationAccordion.scss';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Accordion } from '@/lib/components/uswds/Accordion';
+import useReentrancyGuard from '@/lib/hooks/UseReentrancyGuard';
+import useFocusAfterOwnAction from '@/lib/hooks/UseFocusAfterOwnAction';
 import { NewTabLink } from '@/lib/components/cams/NewTabLink/NewTabLink';
 import Icon from '@/lib/components/uswds/Icon';
 import {
@@ -91,11 +93,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   // The Search for a trustee button. Named explicitly as the return target of both the search
   // modal and any preview opened from its results, so focus comes back here on Cancel.
   const searchButtonRef = useRef<HTMLButtonElement>(null);
-  // isProcessing (state) drives the disabled/spinner UI but only takes effect once React commits
-  // a re-render - it can't stop a second invocation that reaches a handler before that commit
-  // (e.g. a rapid repeat event, or two calls in the same tick). This ref is mutated synchronously
-  // so it blocks re-entrancy immediately, regardless of render timing.
-  const isSubmittingRef = useRef(false);
+  const submittingGuard = useReentrancyGuard();
   // Approving swaps the pending view for the resolved one, unmounting the button that opened the
   // modal, so focus is moved to the resolved statement instead of falling to <body>. Set only by
   // an approval made here, so a task that loads already approved never takes focus.
@@ -140,12 +138,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   const isResolved = order.status === 'approved';
   const canApprove = order.status === 'pending';
 
-  useEffect(() => {
-    if (isResolved && justApprovedRef.current) {
-      justApprovedRef.current = false;
-      resolvedStatementRef.current?.focus();
-    }
-  }, [isResolved]);
+  useFocusAfterOwnAction(isResolved, justApprovedRef, resolvedStatementRef);
 
   const { legacy } = order.sourceTrustee;
   const addressLines = [
@@ -186,8 +179,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   }
 
   async function handleApprove(selected: SelectedTrustee) {
-    if (isSubmittingRef.current) return;
-    isSubmittingRef.current = true;
+    if (!submittingGuard.tryEnter()) return;
     setIsProcessing(true);
     try {
       await approveTrustee({ trusteeId: selected.trusteeId, trusteeName: selected.trusteeName });
@@ -203,7 +195,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     } finally {
       confirmationModalRef.current?.hide();
       setIsProcessing(false);
-      isSubmittingRef.current = false;
+      submittingGuard.exit();
     }
   }
 

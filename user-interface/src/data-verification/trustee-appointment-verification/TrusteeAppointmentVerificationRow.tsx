@@ -1,6 +1,9 @@
 import './TrusteeAppointmentVerificationRow.scss';
 import { useEffect, useRef, useState } from 'react';
 import { Accordion } from '@/lib/components/uswds/Accordion';
+import useReentrancyGuard from '@/lib/hooks/UseReentrancyGuard';
+import useFocusAfterOwnAction from '@/lib/hooks/UseFocusAfterOwnAction';
+import useFocusDuringOperation from '@/lib/hooks/UseFocusDuringOperation';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import { NewTabLink } from '@/lib/components/cams/NewTabLink/NewTabLink';
 import { getCaseNumber } from '@common/cams/cases';
@@ -103,20 +106,13 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
   const [detailLoadError, setDetailLoadError] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshAlert, setRefreshAlert] = useState<RefreshAlert | null>(null);
-  // isRefreshing (state) drives the disabled/spinner UI but only takes effect once React commits
-  // a re-render - it can't stop a second invocation that reaches refresh() before that commit
-  // (e.g. two clicks in the same tick). This ref is mutated synchronously so it blocks
-  // re-entrancy immediately, regardless of render timing.
-  const isRefreshingRef = useRef(false);
+  const loadingDetailGuard = useReentrancyGuard();
+  const refreshingGuard = useReentrancyGuard();
   // Resolving unmounts the Refresh button, so focus moves to the statement that replaces it. Only
   // a refresh made here hands off focus on resolve.
   const justResolvedRef = useRef(false);
   const resolvedStatementRef = useRef<HTMLParagraphElement>(null);
   const refreshAlertRef = useRef<AlertRefType>(null);
-  // Refreshing unmounts the guidance (and its button), so focus moves to the progress message
-  // that replaces it, then back to the button once the guidance remounts after a non-resolving
-  // refresh. Guarded so only a refresh made here moves focus, not an incidental re-render.
-  const wasRefreshingRef = useRef(false);
   const refreshStatusRef = useRef<HTMLDivElement>(null);
 
   /**
@@ -130,7 +126,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
   }
 
   async function fetchDetail() {
-    if (isLoadingDetail) return;
+    if (!loadingDetailGuard.tryEnter()) return;
     setIsLoadingDetail(true);
     setDetailLoadError(false);
     try {
@@ -138,6 +134,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
     } catch {
       setDetailLoadError(true);
     } finally {
+      loadingDetailGuard.exit();
       setIsLoadingDetail(false);
     }
   }
@@ -148,8 +145,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
    * stays here in the inline alert, and the task stays open.
    */
   async function refresh() {
-    if (isRefreshingRef.current) return;
-    isRefreshingRef.current = true;
+    if (!refreshingGuard.tryEnter()) return;
     setIsRefreshing(true);
     setRefreshAlert(null);
     let result: TrusteeAppointmentRefreshResult;
@@ -157,7 +153,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
       const response = await Api2.refreshTrusteeAppointmentVerification(order.id, order.trusteeId);
       result = (response as ResponseBody<TrusteeAppointmentRefreshResult>).data;
     } catch {
-      isRefreshingRef.current = false;
+      refreshingGuard.exit();
       setIsRefreshing(false);
       setRefreshAlert({
         type: UswdsAlertStyle.Error,
@@ -167,7 +163,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
     }
     // The call has settled, so end the progress state now. The reload below runs silently and
     // must not hold the spinner or the button.
-    isRefreshingRef.current = false;
+    refreshingGuard.exit();
     setIsRefreshing(false);
     if (result.outcome === 'resolved') {
       justResolvedRef.current = true;
@@ -211,12 +207,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
   const statusLabel = statusType.get(order.status);
   const isResolved = order.status === 'approved';
 
-  useEffect(() => {
-    if (isResolved && justResolvedRef.current) {
-      justResolvedRef.current = false;
-      resolvedStatementRef.current?.focus();
-    }
-  }, [isResolved]);
+  useFocusAfterOwnAction(isResolved, justResolvedRef, resolvedStatementRef);
 
   // The alert region is mounted once and only its content changes, so assistive technology
   // announces each warning or error as it arrives.
@@ -228,20 +219,14 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
     }
   }, [refreshAlert]);
 
-  useEffect(() => {
-    if (isRefreshing) {
-      wasRefreshingRef.current = true;
-      refreshStatusRef.current?.focus();
-    } else if (wasRefreshingRef.current) {
-      wasRefreshingRef.current = false;
-      // Only steal focus back to the button if the user's focus is still on this row's progress
-      // message. If they've moved focus elsewhere (e.g. to check on another row that's still
-      // refreshing), leave it where they put it.
-      if (refreshStatusRef.current?.contains(document.activeElement)) {
-        document.getElementById(`refresh-trustee-appointments-${order.id}`)?.focus();
-      }
-    }
-  }, [isRefreshing, order.id]);
+  // Only restores focus to the button if the user's focus is still on this row's progress
+  // message when the refresh ends - if they moved it elsewhere (e.g. to check on another row
+  // that's still refreshing), it's left where they put it.
+  useFocusDuringOperation(
+    isRefreshing,
+    refreshStatusRef,
+    `refresh-trustee-appointments-${order.id}`,
+  );
 
   function renderContent() {
     return (
