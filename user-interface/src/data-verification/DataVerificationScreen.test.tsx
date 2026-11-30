@@ -1,6 +1,9 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import DataVerificationScreen, { TYPE_FILTER_SESSION_KEY } from './DataVerificationScreen';
+import DataVerificationScreen, {
+  TYPE_FILTER_SESSION_KEY,
+  filterAndSortOrders,
+} from './DataVerificationScreen';
 import { BrowserRouter } from 'react-router-dom';
 import {
   isTransferOrder,
@@ -22,6 +25,43 @@ import * as trusteeAppointmentRowModule from './trustee-appointment-verification
 import { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import { CourtDivisionDetails } from '@common/cams/courts';
 import { TrusteeAppointmentVerificationListItem } from '@common/cams/trustee-appointment-verification';
+
+const allFlagsEnabled = {
+  'transfer-orders-enabled': true,
+  'consolidations-enabled': true,
+  'trustee-verification-enabled': true,
+};
+
+describe('filterAndSortOrders', () => {
+  test('hides every item when both the type and status filters are empty', () => {
+    const pendingOrder = MockData.getTransferOrder({ override: { status: 'pending' } });
+    const approvedOrder = MockData.getTransferOrder({ override: { status: 'approved' } });
+
+    const { orderedItems, visibleItemCount } = filterAndSortOrders(
+      [pendingOrder, approvedOrder],
+      allFlagsEnabled,
+      [],
+      [],
+    );
+
+    expect(orderedItems.every((item) => item.isHidden)).toBe(true);
+    expect(visibleItemCount).toBe(0);
+  });
+
+  test('shows items once either filter has a selection', () => {
+    const pendingOrder = MockData.getTransferOrder({ override: { status: 'pending' } });
+
+    const { orderedItems, visibleItemCount } = filterAndSortOrders(
+      [pendingOrder],
+      allFlagsEnabled,
+      ['transfer'],
+      [],
+    );
+
+    expect(orderedItems[0].isHidden).toBe(false);
+    expect(visibleItemCount).toBe(1);
+  });
+});
 
 describe('Review Orders screen', () => {
   function setupFeatureFlags(overrides: Record<string, boolean> = {}) {
@@ -885,7 +925,8 @@ describe('Review Orders screen', () => {
     });
   });
 
-  test('should not render a list if an API error is encountered', async () => {
+  test('falls back to an empty list, not a stuck loading state, when getOrders fails', async () => {
+    setupFeatureFlags();
     const mock = vi.spyOn(Api2, 'getOrders');
     mock.mockRejectedValue(new Error('Network error'));
 
@@ -895,10 +936,13 @@ describe('Review Orders screen', () => {
       </BrowserRouter>,
     );
 
-    await waitFor(async () => {
-      const alertContainer = document.querySelector('.usa-alert-container');
-      expect(alertContainer).toBeInTheDocument();
+    // The catch sets orders to [] and lets the rest of the load (courts, isOrderListLoading)
+    // continue, rather than leaving the screen stuck on the spinner - distinct from the
+    // already-empty-API-response case covered by 'should show "no tasks" alert...' above.
+    await waitFor(() => {
+      expect(document.querySelector('.loading-spinner')).not.toBeInTheDocument();
     });
+    expect(screen.getByTestId('alert-no-pending-orders')).toBeInTheDocument();
   });
 
   test('should filter on type when clicking type filter', async () => {
