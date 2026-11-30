@@ -436,4 +436,37 @@ describe('Pagination tests', () => {
     fireEvent.click(previousPageButton!);
     expect(retrievePageSpy).toHaveBeenCalledWith({ offset: -25 });
   });
+
+  const pageCountCases = Array.from({ length: 8 }, (_, i) => i + 1).flatMap((totalPages) =>
+    Array.from({ length: totalPages }, (_, i) => ({ totalPages, currentPage: i + 1 })),
+  );
+
+  test.each(pageCountCases)(
+    'should not repeat any page number with $totalPages total pages on page $currentPage',
+    ({ totalPages, currentPage }) => {
+      renderWithProps({
+        paginationValues: {
+          ...defaultPagination,
+          currentPage,
+          totalPages,
+          totalCount: totalPages * 25,
+        },
+        searchPredicate: { limit: 25, offset: (currentPage - 1) * 25 },
+      });
+
+      const pageNumbers = Array.from(
+        document.querySelectorAll('.usa-pagination__page-no'),
+        (item) => item.textContent,
+      );
+      expect(new Set(pageNumbers).size).toEqual(pageNumbers.length);
+      expect(pageNumbers).toContain('1');
+      expect(pageNumbers).toContain(String(totalPages));
+      expect(pageNumbers).toContain(String(currentPage));
+
+      if (totalPages <= 6) {
+        expect(pageNumbers).toEqual(Array.from({ length: totalPages }, (_, i) => String(i + 1)));
+        expect(document.querySelectorAll('.usa-pagination__overflow')).toHaveLength(0);
+      }
+    },
+  );
 });
