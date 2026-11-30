@@ -145,8 +145,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
   /**
    * "Refresh Trustee Appointments": the backend decides whether an active covering appointment now
    * exists. Resolved goes up to the queue (row status + top alert); still uncovered or a failure
-   * stays here in the inline alert, and the task stays open. The button is never disabled, so
-   * focus stays on it and the verifier can retry at once.
+   * stays here in the inline alert, and the task stays open.
    */
   async function refresh() {
     if (isRefreshingRef.current) return;
