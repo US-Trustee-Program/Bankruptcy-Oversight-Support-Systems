@@ -3,7 +3,7 @@ import { userEvent } from '@testing-library/user-event';
 import { ALL_SCOPE } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
 import { RegionOfficeFilter } from './RegionOfficeFilter';
-import { Scope, toScopeOptions } from './scope-options';
+import { Scope } from './scope-options';
 
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
 const BUFFALO = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Buffalo')!;
@@ -57,7 +57,13 @@ describe('RegionOfficeFilter', () => {
 
     await userEvent.click(input());
 
-    expect(optionLabels()).toEqual(toScopeOptions(OFFICES).map((o) => o.label));
+    expect(optionLabels()).toEqual([
+      'All Regions',
+      'Region 2 - All Offices',
+      'Region 2 - Buffalo',
+      'Region 2 - Manhattan',
+      'Region 18 - Seattle',
+    ]);
   });
 
   test('should report the selected scopes when an option is selected', async () => {

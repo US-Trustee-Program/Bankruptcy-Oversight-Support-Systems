@@ -1,4 +1,4 @@
-import './PermissionsTextFilter.scss';
+import './PermissionsFilter.scss';
 import { useMemo, useRef } from 'react';
 import ComboBox, { ComboOption } from '@/lib/components/combobox/ComboBox';
 import { ComboBoxRef } from '@/lib/type-declarations/input-fields';
@@ -33,11 +33,9 @@ export function RegionOfficeFilter({ id, offices, selections, onChange }: Region
     [options, selections],
   );
 
-  // ComboBox only reports options it was given, so every pick has a scope.
+  // ComboBox reports back the option objects it was given, so every pick is a ScopeOption.
   const reportSelections = (picked: ComboOption[]) =>
-    onChange(
-      picked.map((choice) => options.find((option) => option.value === choice.value)!.scope),
-    );
+    onChange((picked as ScopeOption[]).map((option) => option.scope));
 
   return (
     <div className="permissions-filter permissions-filter--multi-select">

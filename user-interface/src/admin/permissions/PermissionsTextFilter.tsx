@@ -1,4 +1,4 @@
-import './PermissionsTextFilter.scss';
+import './PermissionsFilter.scss';
 import { useRef } from 'react';
 
 type PermissionsTextFilterProps = Readonly<{
