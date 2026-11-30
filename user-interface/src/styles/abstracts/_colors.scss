@@ -2,7 +2,13 @@ $primary: #005ea2;
 $primary-dark: #1a4480;
 $ink: #1b1b1b;
 $navy: #162e51;
-$gold: #ffbe2e;
+// Named for their USWDS gold-family tokens (see @uswds/uswds's gold.json token package) since this
+// project hardcodes its palette rather than pulling colors live from USWDS's Sass API.
+$gold-vivid-20: #ffbe2e; // USWDS gold-vivid-20 (= color('warning'))
+// gold-vivid-20 fails WCAG 1.4.11 (non-text contrast, ~1.66:1) against white/light backgrounds.
+// Use gold-vivid-50 for any warning icon/graphic rendered on a light background instead;
+// gold-vivid-20 stays reserved for use against the dark $navy header, where it already clears 8:1.
+$gold-vivid-50: #936f38; // USWDS gold-vivid-50 (= color('warning-darker')), ~4.6:1 against white
 $yellow-20: #e6c74c;
 $success: #ecf3ec;
 $success-vivid: #00a91c;

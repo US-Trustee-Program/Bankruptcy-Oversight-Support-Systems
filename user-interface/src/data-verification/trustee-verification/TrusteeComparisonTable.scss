@@ -16,7 +16,10 @@
   width: 1.1rem;
   height: 1.1rem;
   vertical-align: middle;
-  fill: colors.$gold;
+  // gold-vivid-50, not gold-vivid-20: this icon is the sole visual signal (independent of color)
+  // that a value differs, so it needs WCAG 1.4.11's 3:1 non-text contrast against the white table
+  // background. gold-vivid-20 only reaches ~1.66:1 there.
+  fill: colors.$gold-vivid-50;
 }
 
 // vertical-align: middle centers the icon on the text's x-height, which still reads as slightly
