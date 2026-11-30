@@ -10,6 +10,8 @@ import { TrusteeDataReportPageMessage } from '@common/cams/dataflow-events';
 import TrusteeDataReportLock from '../../../lib/use-cases/trustee-data-report/trustee-data-report-lock';
 import { MockMongoRepository } from '../../../lib/testing/mock-gateways/mock-mongo.repository';
 import { handlePage, handleStart } from './trustee-data-report';
+import { TrusteeDataReportController } from '../../../lib/controllers/admin/trustee-data-report.controller';
+import { CamsRole } from '@common/cams/roles';
 
 // With dbMock=true: the real handlers, use case, in-memory repositories and MockAtsGateway,
 // chained the way the page queue chains them. The queued run and its lock are seeded rather than
@@ -120,5 +122,45 @@ describe('trustee-data-report dataflow with dbMock', () => {
     expect(
       notTranslated.filter((row) => row.reason !== 'Skipped by the override file'),
     ).toHaveLength(7);
+
+    // The drill-in read: the field differences for phone are the seeded phone difference.
+    context.session.user.roles = [CamsRole.SuperUser];
+    context.request.method = 'GET';
+    context.request.params = { resource: 'differences' };
+    context.request.query = { kind: 'field', field: 'phone' };
+    const response = await new TrusteeDataReportController().handleRequest(context);
+    expect(response.body).toEqual(
+      expect.objectContaining({
+        pagination: expect.objectContaining({ count: 1, totalCount: 1, limit: 25 }),
+        data: {
+          runId,
+          finishedAt: run?.finishedAt,
+          rows: [
+            expect.objectContaining({
+              kind: 'field',
+              field: 'phone',
+              camsTrusteeId: 'mock-tdr-changed-phone',
+              todIds: ['2'],
+              camsValue: '555-010-0199',
+            }),
+          ],
+        },
+      }),
+    );
+
+    // Paging by trustee name: the 2 CAMS-only trustees, one per page.
+    const names: string[] = [];
+    for (const offset of ['0', '1']) {
+      context.request.query = { kind: 'cams-only', offset, limit: '1' };
+      const page = await new TrusteeDataReportController().handleRequest(context);
+      const body = page.body as {
+        pagination: { count: number; totalCount: number };
+        data: { rows: { trusteeName: string }[] };
+      };
+      expect(body.pagination).toEqual(expect.objectContaining({ count: 1, totalCount: 2 }));
+      names.push(...body.data.rows.map((row) => row.trusteeName));
+    }
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+    expect(new Set(names).size).toBe(2);
   });
 });

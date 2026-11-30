@@ -68,6 +68,9 @@ class InMemoryReportRepository implements TrusteeDataReportRepository {
     ];
     this.pages = [...this.pages.filter(otherPage), { runId, pageKey, summary }];
   }
+  async readDifferences(): Promise<{ rows: TrusteeDataDifference[]; totalCount: number }> {
+    throw new Error('Not used by the dataflow.');
+  }
   async readPageSummaries(runId: string) {
     return this.pages.filter((page) => page.runId === runId).map((page) => page.summary);
   }

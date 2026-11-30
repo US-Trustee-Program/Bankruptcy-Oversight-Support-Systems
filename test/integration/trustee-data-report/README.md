@@ -139,6 +139,7 @@ ones with their values.
 | S57 | Merged from two TOD records; both have chapter 7 panel                            | The first record's (in `truIds` order) is compared; nothing reported        | Pass            |
 | S58 | The whole run                                                                     | Appointment, narrowed-division and not-translated counts add up             | Pass            |
 | S59 | The whole run                                                                     | One not-translated row with a reason per untranslated appointment counted   | Pass            |
+| S60 | The drill-in read, two rows at a time                                             | Every field difference once, sorted by trustee name; phone filter narrows   | Pass            |
 | L1  | A run started through the start use case                                          | Completes on real infrastructure                                            | Pass            |
 | L2  | A run completes                                                                   | The lock is released                                                        | Pass            |
 | L3  | A second start while a run is active                                              | Refused with 409                                                            | Pass            |

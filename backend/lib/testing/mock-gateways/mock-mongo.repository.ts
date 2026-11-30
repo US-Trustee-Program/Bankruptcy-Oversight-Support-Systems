@@ -54,6 +54,7 @@ import {
 import { TrusteeNote } from '@common/cams/trustee-notes';
 import {
   TrusteeDataDifference,
+  TrusteeDataDifferenceCategory,
   TrusteeDataReportRun,
   TrusteeDataReportSummary,
   StoredTrusteeDataReportSummary,
@@ -1074,6 +1075,28 @@ export class MockMongoRepository
     return MockMongoRepository.trusteeDataReportPages
       .filter((page) => page.runId === runId)
       .map((page) => page.summary);
+  }
+
+  async readDifferences(
+    runId: string,
+    { kind, field, statusMissing }: TrusteeDataDifferenceCategory,
+    { offset, limit }: { offset: number; limit: number },
+  ): Promise<{ rows: TrusteeDataDifference[]; totalCount: number }> {
+    const matching = MockMongoRepository.trusteeDataReportDifferences
+      .filter(
+        (row) =>
+          row.runId === runId &&
+          row.kind === kind &&
+          (!field || row.field === field) &&
+          (!statusMissing || row.todStatusMissing === true),
+      )
+      .sort(
+        (a, b) =>
+          a.trusteeName.localeCompare(b.trusteeName) ||
+          (a.camsTrusteeId ?? '').localeCompare(b.camsTrusteeId ?? ''),
+      )
+      .map(({ runId: _runId, pageKey: _pageKey, ...row }) => row);
+    return { rows: matching.slice(offset, offset + limit), totalCount: matching.length };
   }
 
   async deleteRunResults(runId: string): Promise<void> {

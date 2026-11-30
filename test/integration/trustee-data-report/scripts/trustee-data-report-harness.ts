@@ -335,6 +335,7 @@ async function seedSql() {
 async function createIndexes(db: Db) {
   await db.collection(REPORT_COLLECTION).createIndex({ documentType: 1, runId: 1 });
   await db.collection(REPORT_COLLECTION).createIndex({ runId: 1, pageKey: 1 });
+  await db.collection(REPORT_COLLECTION).createIndex({ trusteeName: 1, _id: 1 });
   await db.collection('trustees').createIndex({ 'legacy.truIds': 1 });
   info('Created the bicep-declared indexes');
 }
@@ -601,6 +602,47 @@ async function assertSummary(summary: RunDocument['summary'], rows: DifferenceDo
   );
 }
 
+/**
+ * Reads the run's field differences through the drill-in use case two rows at a time, against
+ * real Mongo: every row once, sorted by trustee name, and the phone filter returns only phone rows.
+ */
+async function assertDrillIn(runId: string, differences: DifferenceDocument[]) {
+  startContext ??= await buildStartContext();
+  const { listTrusteeDataReportRows } =
+    await import('../../../../backend/lib/use-cases/trustee-data-report/list-trustee-data-report-rows');
+  const read = [];
+  let runRead: string | undefined;
+  for (let offset = 0; ; offset += 2) {
+    const { report, totalCount } = await listTrusteeDataReportRows(
+      startContext,
+      { kind: 'field' },
+      { offset, limit: 2 },
+    );
+    runRead = report.runId;
+    read.push(...report.rows);
+    if (offset + 2 >= totalCount) break;
+  }
+  const names = read.map((row) => row.trusteeName);
+  const stored = differences.filter((d) => d.kind === 'field');
+  const phone = await listTrusteeDataReportRows(
+    startContext,
+    { kind: 'field', field: 'phone' },
+    { offset: 0, limit: 25 },
+  );
+  const storedPhone = stored.filter((d) => d.field === 'phone');
+  record(
+    'S60',
+    'The drill-in reads every field difference once, sorted by trustee name, and narrows to one field',
+    runRead === runId &&
+      JSON.stringify(sortedJson(read.map((row) => comparable(row as DifferenceDocument)))) ===
+        JSON.stringify(sortedJson(stored.map(comparable))) &&
+      names.every((name, index) => index === 0 || names[index - 1].localeCompare(name) <= 0) &&
+      phone.totalCount === storedPhone.length &&
+      phone.report.rows.every((row) => row.field === 'phone'),
+    `run ${runRead} (expected ${runId}); read ${read.length} of ${stored.length} field rows in order ${JSON.stringify(names)}; phone ${phone.totalCount} of ${storedPhone.length}`,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // run
 // ---------------------------------------------------------------------------
@@ -634,6 +676,7 @@ async function run() {
     const firstDifferences = await readDifferences(db, firstRunId);
     assertScenarios(firstDifferences);
     await assertSummary(first.summary, firstDifferences);
+    await assertDrillIn(firstRunId, firstDifferences);
     record(
       'L2',
       'The lock is released when a run completes',
