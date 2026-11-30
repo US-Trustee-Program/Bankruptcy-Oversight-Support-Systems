@@ -50,7 +50,7 @@ async function main(): Promise<void> {
   await writeFile(HEADLINE_PATH, renderSlackHeadline(headline), 'utf8');
 
   console.log(
-    `DORA docs page: week starting ${headline.periodStart.toISOString()}, ${weeks.length} weeks in the trend, ${history.length} in the long-term trend. Wrote ${OUTPUT_PATH} and ${HEADLINE_PATH}`,
+    `DORA docs page: week starting ${headline.periodStart.toISOString()}, ${weeks.length} settled weeks (the trend shows up to 12), ${history.length} in the long-term trend. Wrote ${OUTPUT_PATH} and ${HEADLINE_PATH}`,
   );
 }
 

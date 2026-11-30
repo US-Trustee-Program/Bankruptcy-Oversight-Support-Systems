@@ -155,7 +155,7 @@ Feature: DORA Metrics Capture
     When the long-term trend is shown
     Then that week appears as a "no data" gap, not as 0
 
-  # SLICE 9: Lead Time per Pull Request (not yet built)
+  # SLICE 9: Lead Time per Pull Request
   # Dependencies: Slice 5
   # User Value: Lead time shows how long a change takes from its first commit until it is deployed, as DORA defines change lead time, instead of time from an issue being closed
   Scenario: Lead time runs from a pull request's first commit to its deployment

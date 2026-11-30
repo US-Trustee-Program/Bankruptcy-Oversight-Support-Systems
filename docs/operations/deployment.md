@@ -303,8 +303,15 @@ Lead time is measured per pull request merged into `main`, from its earliest com
 Continuous Deployment run for its merge (`change-lead-time-by-period.csv`, with people's and
 dependency bots' pull requests in separate columns, and `change-lead-time-detail.csv`). Runs stored
 before this measure replaced lead time from issue close (`lead-time-by-period.csv`) don't have the
-new file, so the long-term trend shows no weeks from them; a run dispatched with an early start date
-restores those weeks.
+new file, so the long-term trend shows no weeks from them; a backfill restores those weeks.
+
+To backfill, run DORA Metrics on `main` from the Actions tab (Run workflow) with a start date: a
+Monday written YYYY-MM-DD, for example
+`gh workflow run dora-metrics.yml --ref main -f start-date=2026-01-05`. Any other value fails the
+run. The reports then cover every week from that Monday, and the run is stored like any other, so
+the long-term trend uses it from then on. The headline and the 12-week trend are unchanged. GitHub
+returned Continuous Deployment runs on `main` only back to 2026-01-02 when checked on 2026-11-25, so
+an earlier start date adds no deployment data.
 
 If a stored CSV can't be read or summarized, every later run on `main` fails the same way until it
 is fixed. The error in the Render docs page step names the run folder and file (for example

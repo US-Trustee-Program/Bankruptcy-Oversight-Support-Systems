@@ -7,6 +7,13 @@ on:
     # deployments' 24-hour change-failure windows have ended.
     - cron: '0 1 * * 2'
   workflow_dispatch:
+    inputs:
+      start-date:
+        description:
+          Backfill from this Monday (YYYY-MM-DD, UTC). Leave blank for the usual 13 weeks.
+        required: false
+        type: string
+        default: ''
 
 permissions: read-all
 
@@ -19,6 +26,8 @@ jobs:
     uses: ./.github/workflows/reusable-dora-metrics-report.yml
     with:
       npm-script: report:deployment-frequency
+      # Blank except on a dispatched backfill.
+      start-date: ${{ inputs.start-date }}
       artifact-name: dora-metrics-deployment-frequency
       artifact-path: dora-metrics/data/deployment-frequency.csv
     secrets:
@@ -33,6 +42,8 @@ jobs:
     uses: ./.github/workflows/reusable-dora-metrics-report.yml
     with:
       npm-script: report:change-lead-time
+      # Blank except on a dispatched backfill.
+      start-date: ${{ inputs.start-date }}
       artifact-name: dora-metrics-change-lead-time
       artifact-path: |
         dora-metrics/data/change-lead-time-detail.csv
@@ -49,6 +60,8 @@ jobs:
     uses: ./.github/workflows/reusable-dora-metrics-report.yml
     with:
       npm-script: report:change-failure-rate
+      # Blank except on a dispatched backfill.
+      start-date: ${{ inputs.start-date }}
       artifact-name: dora-metrics-change-failure-rate
       artifact-path: |
         dora-metrics/data/change-failure-detail.csv
@@ -65,6 +78,8 @@ jobs:
     uses: ./.github/workflows/reusable-dora-metrics-report.yml
     with:
       npm-script: report:mttr
+      # Blank except on a dispatched backfill.
+      start-date: ${{ inputs.start-date }}
       artifact-name: dora-metrics-mttr
       artifact-path: |
         dora-metrics/data/mttr-detail.csv
