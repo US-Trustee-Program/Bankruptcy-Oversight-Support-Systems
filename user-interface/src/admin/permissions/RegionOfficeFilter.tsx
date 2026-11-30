@@ -37,7 +37,9 @@ export const RegionOfficeFilter = forwardRef<RegionOfficeFilterRef, RegionOffice
     return (
       <div className="permissions-filter permissions-filter--multi-select">
         <div className="permissions-filter__header">
-          <span className="usa-label permissions-filter__label">{LABEL}</span>
+          <label className="usa-label permissions-filter__label" htmlFor={`${id}-combo-box-input`}>
+            {LABEL}
+          </label>
           {selectedOptions.length > 0 && (
             <button
               id={`${id}-clear`}

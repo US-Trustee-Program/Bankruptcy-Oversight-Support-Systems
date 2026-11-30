@@ -57,6 +57,11 @@ describe('RegionOfficeFilter', () => {
       screen.getByText('Region and Offices', { selector: '.permissions-filter__label' }),
     ).toBeInTheDocument();
     expect(input()).toHaveAccessibleName('Region and Offices');
+    // The header text is the input's visible label (axe label-title-only fails on a hidden label
+    // alone), not just text beside it.
+    expect(
+      document.querySelector(`label.permissions-filter__label[for="${ID}-combo-box-input"]`),
+    ).toHaveTextContent('Region and Offices');
     // The header shows the label, so the combobox's own copy is hidden from screen readers too;
     // otherwise they read "Region and Offices" twice.
     expect(document.querySelector(`#${ID}-label`)).toHaveAttribute('aria-hidden', 'true');
