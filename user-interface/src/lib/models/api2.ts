@@ -46,11 +46,11 @@ import {
   CamsUsersPredicate,
   CamsUserWithPermissions,
   PermissionChange,
+  PermissionChangesPredicate,
   PermissionRemovalRequest,
   RoleAssignmentGrantRequest,
   RoleAssignmentGrantResult,
 } from '@common/cams/user-access';
-import { PaginationParameters } from '@common/api/pagination';
 import LocalCache from '../utils/local-cache';
 import DateTimeUtils from '../utils/datetime';
 import { sanitizeText } from '../utils/sanitize-text';
@@ -662,12 +662,14 @@ async function getCamsUsers(predicate: CamsUsersPredicate) {
   return api().get<CamsUserWithPermissions[]>('/user-access/users', params);
 }
 
-/** Change History, newest first. */
-async function getPermissionChanges(predicate: Required<PaginationParameters>) {
-  return api().get<PermissionChange[]>('/user-access/changes', {
+/** Change History, newest first; a name keeps only the changes to users whose name matches. */
+async function getPermissionChanges(predicate: PermissionChangesPredicate) {
+  const params: Record<string, string> = {
     limit: String(predicate.limit),
     offset: String(predicate.offset),
-  });
+  };
+  if (predicate.name) params.name = predicate.name;
+  return api().get<PermissionChange[]>('/user-access/changes', params);
 }
 
 /** users/:userId/permissions/:role/:regionId/:officeCode, each segment encoded. */

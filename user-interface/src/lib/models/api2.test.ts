@@ -741,6 +741,16 @@ describe('_Api2 functions', async () => {
     expect(getSpy).toHaveBeenCalledWith('/user-access/changes', { limit: '20', offset: '40' });
   });
 
+  test('should send the name filter when calling getPermissionChanges with one', () => {
+    const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: [] });
+    api2.default.getPermissionChanges({ limit: 20, offset: 0, name: 'sarah' });
+    expect(getSpy).toHaveBeenCalledWith('/user-access/changes', {
+      limit: '20',
+      offset: '0',
+      name: 'sarah',
+    });
+  });
+
   test('should PUT the grant to the encoded permission path when calling grantPermission', () => {
     const putSpy = vi.spyOn(api.default, 'put').mockResolvedValue({ data: {} });
     api2.default.grantPermission({

@@ -13,6 +13,7 @@ import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import { Pagination } from '@/lib/components/uswds/Pagination';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
+import useDebounce from '@/lib/hooks/UseDebounce';
 import { formatDate } from '@/lib/utils/datetime';
 import { Pagination as PaginationModel } from '@common/api/pagination';
 import { CamsRoleLabels } from '@common/cams/roles';
@@ -20,15 +21,28 @@ import { UstpOfficeDetails } from '@common/cams/offices';
 import {
   isUnscopedRole,
   PermissionChange,
+  PermissionChangesPredicate,
   PermissionSnapshot,
   scopeLabel,
 } from '@common/cams/user-access';
 import { PagePredicate, PERMISSIONS_PAGE_SIZE } from './permissions-paging';
+import { PermissionsTextFilter } from './PermissionsTextFilter';
+
+// As on CAMS Users.
+const MIN_FILTER_LENGTH = 2;
+const FILTER_DEBOUNCE_MS = 300;
 
 // The changes endpoint always counts the rows and pages; the shared Pagination type leaves them optional.
 type ChangesPagination = PaginationModel &
   Required<Pick<PaginationModel, 'totalCount' | 'totalPages'>>;
-type ChangesPage = { data: PermissionChange[]; pagination: ChangesPagination };
+type ChangesPage = { data: PermissionChange[]; pagination: ChangesPagination; filtered: boolean };
+type Filters = Pick<PermissionChangesPredicate, 'name'>;
+
+/** The text a filter applies: trimmed, and nothing until it is long enough. */
+function effectiveFilter(text: string): string | undefined {
+  const trimmed = text.trim();
+  return trimmed.length >= MIN_FILTER_LENGTH ? trimmed : undefined;
+}
 
 function countLabel(totalCount: number) {
   return `${totalCount} ${totalCount === 1 ? 'permission change' : 'permission changes'}`;
@@ -43,24 +57,35 @@ export function ChangeHistory() {
   // Office names label each permission, so the table waits for them rather than flashing codes.
   const [officesLoaded, setOfficesLoaded] = useState(false);
   const [officesFailed, setOfficesFailed] = useState(false);
+  const [nameText, setNameText] = useState('');
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Each load takes a ticket; only the latest load may update the table.
   const loadTicketRef = useRef(0);
+  // The filters the current rows were loaded with; paging and Try Again reuse them.
+  const filtersRef = useRef<Filters>({});
+  const debounce = useDebounce();
 
   const loadPage = useCallback(async (pageOffset: number, focusHeading = false) => {
     const ticket = ++loadTicketRef.current;
+    const filters = filtersRef.current;
     setIsLoading(true);
     // The requested page, not the last loaded one: a second Next before the first page arrives
     // moves on from the requested page, and Try Again asks for the page that failed.
     setOffset(pageOffset);
     setLoadFailed(false);
     try {
-      const response = await Api2.getPermissionChanges({
+      const predicate: PermissionChangesPredicate = {
         limit: PERMISSIONS_PAGE_SIZE,
         offset: pageOffset,
-      });
+      };
+      if (filters.name) predicate.name = filters.name;
+      const response = await Api2.getPermissionChanges(predicate);
       if (ticket !== loadTicketRef.current) return;
-      setPage({ data: response.data, pagination: response.pagination as ChangesPagination });
+      setPage({
+        data: response.data,
+        pagination: response.pagination as ChangesPagination,
+        filtered: !!filters.name,
+      });
       // A page change replaces the rows the user was on; start them at the top of the new page.
       if (focusHeading) headingRef.current?.focus();
     } catch {
@@ -73,6 +98,17 @@ export function ChangeHistory() {
       if (ticket === loadTicketRef.current) setIsLoading(false);
     }
   }, []);
+
+  const nameFilter = effectiveFilter(nameText);
+
+  useEffect(() => {
+    // Re-arming cancels any pending change, including text deleted before typing stopped.
+    debounce(() => {
+      if (filtersRef.current.name === nameFilter) return;
+      filtersRef.current = { name: nameFilter };
+      loadPage(0);
+    }, FILTER_DEBOUNCE_MS);
+  }, [nameFilter, debounce, loadPage]);
 
   useEffect(() => {
     loadPage(0);
@@ -124,6 +160,15 @@ export function ChangeHistory() {
       >
         Change History
       </h2>
+      <div className="change-history__filters">
+        <PermissionsTextFilter
+          id="change-history-name-filter"
+          label="CAMS User Name"
+          placeholder="Search by name"
+          value={nameText}
+          onChange={setNameText}
+        />
+      </div>
       <div className="usa-sr-only" role="status" data-testid="change-history-status">
         {status}
       </div>
@@ -163,7 +208,11 @@ export function ChangeHistory() {
         />
       )}
       {isReady && !loadFailed && page.data.length === 0 && (
-        <p id="change-history-empty">No permission changes yet.</p>
+        <p id="change-history-empty">
+          {page.filtered
+            ? 'No CAMS users match your search criteria.'
+            : 'No permission changes yet.'}
+        </p>
       )}
       {isReady && !loadFailed && page.data.length > 0 && (
         <>
