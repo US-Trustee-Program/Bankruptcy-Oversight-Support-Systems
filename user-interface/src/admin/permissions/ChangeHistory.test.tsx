@@ -566,10 +566,12 @@ describe('ChangeHistory', () => {
       expect(loadError()).toBeInTheDocument();
       // The table unmounts; the heading sits just above the error and Try Again.
       expect(heading()).toHaveFocus();
+      const callsBeforeTryAgain = spy.mock.calls.length;
 
       fireEvent.click(tryAgain()!);
       await settle(0);
 
+      expect(spy).toHaveBeenCalledTimes(callsBeforeTryAgain + 1);
       expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, name: 'sarah' });
     });
   });

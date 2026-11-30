@@ -78,11 +78,11 @@ export function ChangeHistory() {
     setOffset(pageOffset);
     setLoadFailed(false);
     try {
-      // Api2 leaves out a name that isn't set.
+      // Api2 leaves out a filter that isn't set.
       const response = await Api2.getPermissionChanges({
         limit: PERMISSIONS_PAGE_SIZE,
         offset: pageOffset,
-        name: filters.name,
+        ...filters,
       });
       if (ticket !== loadTicketRef.current) return;
       setPage({

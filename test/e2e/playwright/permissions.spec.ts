@@ -302,11 +302,12 @@ test.describe('Administration > Permissions', () => {
     await expect(cell(1, 'new')).toContainText(scope, innerText);
   });
 
-  // CAMS-941 Slice 4: "Filter by CAMS User Name as you type" and "The filter matches the affected
-  // user, not the Super User who made the change". The e2e account made every change, so a filter
-  // that matched the performer would return other users' rows too. Retry-safe like Slice 3: a retry
-  // picks a user who still has no permissions. Filters on the full name, so another Okta user who
-  // shares part of it can't appear.
+  // CAMS-941 Slice 4: "Filter by CAMS User Name as you type". Filters by the affected user's name and
+  // checks every returned row is theirs. That the filter ignores the Super User who made a change is
+  // proven in backend/lib/use-cases/user-access/user-access.test.ts ("filtered by name"). Retry-safe
+  // like Slice 3: a retry picks a user who still has no permissions. Filters on the full name to make
+  // a match on another Okta user unlikely; matching is by substring, so a name that contains this one
+  // would still match.
   test("filters Change History to the affected user's changes by name", async ({ page }) => {
     const user = userWithoutPermissions(users);
     const { permission } = await grantTrialAttorneyInAnOffice(page, user);

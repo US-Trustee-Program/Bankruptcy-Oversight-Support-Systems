@@ -738,7 +738,11 @@ describe('_Api2 functions', async () => {
   test('should call api.get with the paging predicate when calling getPermissionChanges', () => {
     const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: [] });
     api2.default.getPermissionChanges({ limit: 20, offset: 40 });
-    expect(getSpy).toHaveBeenCalledWith('/user-access/changes', { limit: '20', offset: '40' });
+    // Strict: an unset name must be left out, not sent as name=undefined.
+    expect(getSpy.mock.calls[0]).toStrictEqual([
+      '/user-access/changes',
+      { limit: '20', offset: '40' },
+    ]);
   });
 
   test('should send the name filter when calling getPermissionChanges with one', () => {
