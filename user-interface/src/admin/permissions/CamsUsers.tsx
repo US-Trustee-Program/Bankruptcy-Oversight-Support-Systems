@@ -76,6 +76,9 @@ export function CamsUsers() {
   const [offset, setOffset] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  // The user whose Add Permission takes focus once the reload after a removal is on screen. A new
+  // object for each removal, so removing from the same user again still moves focus.
+  const [focusAfterRemoval, setFocusAfterRemoval] = useState<{ userId: string } | null>(null);
   const [offices, setOffices] = useState<UstpOfficeDetails[]>([]);
   // Office names label each permission, so the table waits for them rather than flashing codes.
   const [officesLoaded, setOfficesLoaded] = useState(false);
@@ -181,17 +184,26 @@ export function CamsUsers() {
   }
 
   async function afterRemoval(userId: string) {
+    // Only when this reload's page is the one shown. If it failed, loadPage has already moved focus
+    // to the heading; if a newer load replaced it, that load decides where focus goes.
+    if (await loadPage(offset)) setFocusAfterRemoval({ userId });
+  }
+
+  useEffect(() => {
+    // Runs once the reloaded page is on screen. Looking any earlier finds the buttons of the page
+    // being replaced: removing a user's last row takes its stacked Add Permission away with it.
+    if (!focusAfterRemoval) return;
+    const { userId } = focusAfterRemoval;
     // The Remove button that opened the modal is gone; focus the user's Add Permission shown in
-    // this layout, or the heading when adding is unavailable. If the reload fails, loadPage has
-    // already moved focus to the heading. The other layout's button is `display: none`, so it has
-    // no boxes (getClientRects, unlike checkVisibility, works in every supported browser).
-    if (!(await loadPage(offset))) return;
+    // this layout, or the heading when adding is unavailable. The other layout's button is
+    // `display: none`, so it has no boxes (getClientRects, unlike checkVisibility, works in every
+    // supported browser).
     const add = [`add-permission-${userId}`, `add-permission-${userId}-last`]
       .map((id) => document.getElementById(id) as HTMLButtonElement | null)
       .find((button) => !!button && button.getClientRects().length > 0);
     if (add && !add.disabled) add.focus();
     else headingRef.current?.focus();
-  }
+  }, [focusAfterRemoval]);
 
   // Add Permission sits on a user's first row in columns (Figma) and after their last permission
   // in the stacked layout. A user with several rows gets one button for each layout; the stylesheet
