@@ -13,6 +13,9 @@ import { formatPhoneWithExtension } from '@/lib/utils/phone-extension.utils';
 
 export type ComparisonRowKey = 'name' | 'phone' | 'street' | 'city' | 'state' | 'zip' | 'email';
 
+/** The placeholder shown wherever a comparison field has no value. */
+export const NOT_PROVIDED = 'Not provided';
+
 export type ComparisonRow = { key: ComparisonRowKey; label: string };
 
 /** A candidate's value for one row; differs is true only when the stored findings show the field
@@ -37,11 +40,11 @@ export type TrusteeComparison = {
 
 const ROWS: ComparisonRow[] = [
   { key: 'name', label: 'Name' },
-  { key: 'phone', label: 'Phone' },
   { key: 'street', label: 'Street' },
   { key: 'city', label: 'City' },
   { key: 'state', label: 'State' },
   { key: 'zip', label: 'Zip' },
+  { key: 'phone', label: 'Phone' },
   { key: 'email', label: 'Email' },
 ];
 

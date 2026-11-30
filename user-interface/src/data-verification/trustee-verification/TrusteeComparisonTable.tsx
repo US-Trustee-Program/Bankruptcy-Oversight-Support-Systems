@@ -8,6 +8,7 @@ import {
   candidateAddress,
   ComparisonCandidate,
   ComparisonCell,
+  NOT_PROVIDED,
   TrusteeComparison,
 } from './trustee-comparison';
 
@@ -61,7 +62,7 @@ function FieldCell({ cell, label }: { cell: ComparisonCell; label: string }) {
         {cell.value !== undefined && cell.differs && (
           <DifferenceIcon description={`${label} differs from the source record`} />
         )}
-        {cell.value ?? 'Not Provided'}
+        {cell.value ?? NOT_PROVIDED}
       </span>
     </td>
   );
@@ -82,7 +83,7 @@ function AddressCell({ candidate }: { candidate: ComparisonCandidate }) {
                   {line}
                 </span>
               ))
-            : 'Not Provided'}
+            : NOT_PROVIDED}
         </span>
       </span>
     </td>

@@ -87,16 +87,16 @@ function differingRows(scores: ScoreByScorer): ComparisonRowKey[] {
 }
 
 describe('buildTrusteeComparison', () => {
-  test('lists the rows Name, Phone, Street, City, State, Zip, Email for a DXTR source', () => {
+  test('lists the rows Name, Street, City, State, Zip, Phone, Email for a DXTR source', () => {
     const comparison = buildTrusteeComparison(findings([]), 'DXTR');
 
     expect(comparison.rows.map((row) => row.label)).toEqual([
       'Name',
-      'Phone',
       'Street',
       'City',
       'State',
       'Zip',
+      'Phone',
       'Email',
     ]);
   });
@@ -193,7 +193,7 @@ describe('buildTrusteeComparison', () => {
         doesZipCodeMatch: { pass: false },
         doesEmailMatch: { pass: false },
       }),
-    ).toEqual(['name', 'phone', 'street', 'city', 'state', 'zip', 'email']);
+    ).toEqual(['name', 'street', 'city', 'state', 'zip', 'phone', 'email']);
   });
 
   test('treats a weak or failed name match as differing', () => {
