@@ -255,6 +255,7 @@ async function waitForRun(db: Db, runId: string): Promise<RunDocument | null> {
 
 type DifferenceDocument = ExpectedDifference & {
   runId: string;
+  reason?: string;
   camsTrusteeId?: string;
   trusteeName?: string;
   field?: string;
@@ -441,6 +442,14 @@ function comparable(difference: DifferenceDocument | ExpectedDifference) {
       };
     case 'cams-only':
       return { kind: d.kind, todIds: d.todIds };
+    case 'tod-appointment-not-translated': {
+      const { district, state, chapter, status } = d.todAppointment;
+      return {
+        kind: d.kind,
+        todAppointment: { district, state, chapter, status },
+        todIds: d.todIds,
+      };
+    }
     case 'appointment-tod-only':
     case 'appointment-cams-only':
     case 'appointment-field':
@@ -468,9 +477,17 @@ function belongsTo(scenario: Scenario, difference: DifferenceDocument): boolean 
   );
 }
 
+/** Slice 1's CHAPTER_DETAILS rows have no district; S59 checks their not-translated rows by count. */
+const isSlice1RowWithoutDistrict = (d: DifferenceDocument) =>
+  d.kind === 'tod-appointment-not-translated' && !d.todAppointment.district;
+
 function assertScenarios(differences: DifferenceDocument[]) {
   for (const scenario of SCENARIOS) {
-    const actual = sortedJson(differences.filter((d) => belongsTo(scenario, d)).map(comparable));
+    const actual = sortedJson(
+      differences
+        .filter((d) => belongsTo(scenario, d) && !isSlice1RowWithoutDistrict(d))
+        .map(comparable),
+    );
     const expected = sortedJson(scenario.expected.map(comparable));
     const ok = JSON.stringify(actual) === JSON.stringify(expected);
     const matchesKnownGap =
@@ -518,8 +535,19 @@ async function countRowsWithoutDistrict(): Promise<number> {
   }
 }
 
-async function assertSummary(summary: RunDocument['summary']) {
+async function assertSummary(summary: RunDocument['summary'], rows: DifferenceDocument[]) {
   const rowsWithoutDistrict = await countRowsWithoutDistrict();
+  const notTranslated = rows.filter((d) => d.kind === 'tod-appointment-not-translated');
+  const expectedNotTranslated = expectedSummary(rowsWithoutDistrict).todAppointmentsNotTranslated;
+  record(
+    'S59',
+    'The run stores one not-translated row, with a reason, per untranslated TOD appointment it counts',
+    notTranslated.length === summary?.todAppointmentsNotTranslated &&
+      notTranslated.length === expectedNotTranslated &&
+      notTranslated.filter(isSlice1RowWithoutDistrict).length === rowsWithoutDistrict &&
+      notTranslated.every((d) => !!d.reason),
+    `rows ${notTranslated.length} (without district ${notTranslated.filter(isSlice1RowWithoutDistrict).length}), counted ${summary?.todAppointmentsNotTranslated}, expected ${expectedNotTranslated} (without district ${rowsWithoutDistrict}), without reason ${notTranslated.filter((d) => !d.reason).length}`,
+  );
   const counted = (s: RunDocument['summary']) => ({
     trusteesCompared: s?.trusteesCompared,
     camsOnly: s?.camsOnly,
@@ -605,7 +633,7 @@ async function run() {
     console.log('\nScenarios (run 1)\n');
     const firstDifferences = await readDifferences(db, firstRunId);
     assertScenarios(firstDifferences);
-    await assertSummary(first.summary);
+    await assertSummary(first.summary, firstDifferences);
     record(
       'L2',
       'The lock is released when a run completes',

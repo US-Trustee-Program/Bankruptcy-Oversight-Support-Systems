@@ -63,7 +63,9 @@ type TrusteeDataDifferenceKind =
   | 'appointment-cams-only'
   | 'appointment-field'
   /** A finding, not a difference: the CAMS appointment covers only some of its district's divisions. */
-  | 'appointment-divisions-narrowed';
+  | 'appointment-divisions-narrowed'
+  /** A TOD appointment the original load skipped or could not translate, so it was not compared. */
+  | 'tod-appointment-not-translated';
 
 /** Which appointment an appointment row is about. District, chapter and type identify it. */
 type TrusteeDataAppointmentIdentity = {
@@ -71,6 +73,14 @@ type TrusteeDataAppointmentIdentity = {
   courtName?: string;
   chapter: AppointmentChapterType;
   appointmentType: AppointmentType;
+};
+
+/** A TOD appointment row as TOD holds it; status is the raw TOD code. */
+type TrusteeDataTodAppointment = {
+  district: string;
+  state?: string;
+  chapter: string;
+  status?: string;
 };
 
 export type TrusteeDataDifference = {
@@ -85,6 +95,10 @@ export type TrusteeDataDifference = {
   todValue?: string;
   /** tod-only only: listed for review because the trustee's TOD status is empty, not active. */
   todStatusMissing?: boolean;
+  /** tod-appointment-not-translated only: the TOD appointment row, raw TOD values. */
+  todAppointment?: TrusteeDataTodAppointment;
+  /** tod-appointment-not-translated only: why the load did not translate it. */
+  reason?: string;
 };
 
 /**

@@ -8,6 +8,7 @@ import factory from '../../../lib/factory';
 import { TrusteeDataReportRunState } from '../../../lib/use-cases/gateways.types';
 import { TrusteeDataReportPageMessage } from '@common/cams/dataflow-events';
 import TrusteeDataReportLock from '../../../lib/use-cases/trustee-data-report/trustee-data-report-lock';
+import { MockMongoRepository } from '../../../lib/testing/mock-gateways/mock-mongo.repository';
 import { handlePage, handleStart } from './trustee-data-report';
 
 // With dbMock=true: the real handlers, use case, in-memory repositories and MockAtsGateway,
@@ -46,6 +47,7 @@ describe('trustee-data-report dataflow with dbMock', () => {
     const context = await createMockApplicationContext();
     expect(context.config.get('dbMock')).toBe(true);
     const runId = `e2e-${Date.now()}`;
+    const recordPage = vi.spyOn(MockMongoRepository.prototype, 'replacePageResults');
 
     // Seed what the start use case does: create the queued run and claim the lock.
     await factory.getTrusteeDataReportRepository(context).upsertRun({
@@ -101,5 +103,22 @@ describe('trustee-data-report dataflow with dbMock', () => {
       }),
     );
     expect(await TrusteeDataReportLock.activeRunId(context)).toBeNull();
+
+    const notTranslated = recordPage.mock.calls
+      .flatMap(([, , differences]) => differences)
+      .filter((row) => row.kind === 'tod-appointment-not-translated');
+    expect(notTranslated).toHaveLength(8);
+    // One row the mock override file skips; the rest the cleanser rejects.
+    expect(notTranslated).toContainEqual(
+      expect.objectContaining({
+        camsTrusteeId: 'mock-tdr-unchanged',
+        todIds: ['1'],
+        todAppointment: { district: '02', state: undefined, chapter: '12CBC', status: '1' },
+        reason: 'Skipped by the override file',
+      }),
+    );
+    expect(
+      notTranslated.filter((row) => row.reason !== 'Skipped by the override file'),
+    ).toHaveLength(7);
   });
 });

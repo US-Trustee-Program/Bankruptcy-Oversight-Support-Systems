@@ -121,14 +121,9 @@ export function findCamsOnly(
     }));
 }
 
-/**
- * @param todAppointmentsNotTranslated - TOD appointments the load skipped or could not translate.
- * They are not compared, so they have no difference rows.
- */
 export function summarize(
   differences: TrusteeDataDifference[],
   trusteesCompared: number,
-  todAppointmentsNotTranslated: number,
 ): TrusteeDataReportSummary {
   const fieldDifferencesByField = Object.fromEntries(
     PROFILE_FIELDS.map((field) => [field, 0]),
@@ -147,7 +142,7 @@ export function summarize(
       TRUSTEE_APPOINTMENT_FIELDS.map((field) => [field, 0]),
     ) as Record<TrusteeAppointmentField, number>,
     appointmentsDivisionsNarrowed: 0,
-    todAppointmentsNotTranslated,
+    todAppointmentsNotTranslated: 0,
   };
 
   for (const difference of differences) {
@@ -168,6 +163,9 @@ export function summarize(
     }
     if (difference.kind === 'appointment-divisions-narrowed') {
       summary.appointmentsDivisionsNarrowed++;
+    }
+    if (difference.kind === 'tod-appointment-not-translated') {
+      summary.todAppointmentsNotTranslated++;
     }
   }
 
