@@ -19,7 +19,8 @@
 }
 
 // A multi-select filter (RegionOfficeFilter) shows its label in the header, so the combobox's own
-// label stays only for screen readers: the combobox is still labelled by it.
+// label is hidden from view here and from screen readers by hideInternalLabel (aria-hidden). The
+// input still takes its accessible name from it through aria-labelledby.
 .permissions-filter--multi-select {
   .combo-box-form-group {
     margin-top: 0;

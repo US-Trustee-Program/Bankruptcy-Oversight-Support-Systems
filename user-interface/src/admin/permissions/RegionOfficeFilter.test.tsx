@@ -47,6 +47,9 @@ describe('RegionOfficeFilter', () => {
       screen.getByText('Region and Offices', { selector: '.permissions-filter__label' }),
     ).toBeInTheDocument();
     expect(input()).toHaveAccessibleName('Region and Offices');
+    // The header shows the label, so the combobox's own copy is hidden from screen readers too;
+    // otherwise they read "Region and Offices" twice.
+    expect(document.querySelector(`#${ID}-label`)).toHaveAttribute('aria-hidden', 'true');
   });
 
   test('should offer the same options, in the same order, as the Add Permission picker', async () => {
@@ -110,6 +113,15 @@ describe('RegionOfficeFilter', () => {
 
     rerender([REGION_2]);
     expect(clearLink()).toHaveAccessibleName('Clear Region and Offices filter');
+  });
+
+  // The filter shows only selections it has an option for; Clear would otherwise sit above an
+  // empty combobox.
+  test('should not show Clear when none of the given selections is an option', () => {
+    renderFilter([{ regionId: '99', officeCode: 'USTP_CAMS_Region_99_Office_Gone' }]);
+
+    expect(input()).toHaveValue('');
+    expect(clearLink()).not.toBeInTheDocument();
   });
 
   test('should clear every selection and keep focus in the filter when Clear is clicked', async () => {

@@ -43,7 +43,7 @@ export function RegionOfficeFilter({ id, offices, selections, onChange }: Region
     <div className="permissions-filter permissions-filter--multi-select">
       <div className="permissions-filter__header">
         <span className="usa-label permissions-filter__label">{LABEL}</span>
-        {selections.length > 0 && (
+        {selectedOptions.length > 0 && (
           <button
             id={`${id}-clear`}
             type="button"
