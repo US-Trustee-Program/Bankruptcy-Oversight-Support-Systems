@@ -103,6 +103,11 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
   const [detailLoadError, setDetailLoadError] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshAlert, setRefreshAlert] = useState<RefreshAlert | null>(null);
+  // isRefreshing (state) drives the disabled/spinner UI but only takes effect once React commits
+  // a re-render - it can't stop a second invocation that reaches refresh() before that commit
+  // (e.g. two clicks in the same tick). This ref is mutated synchronously so it blocks
+  // re-entrancy immediately, regardless of render timing.
+  const isRefreshingRef = useRef(false);
   // Resolving unmounts the Refresh button, so focus moves to the statement that replaces it. Only
   // a refresh made here hands off focus on resolve.
   const justResolvedRef = useRef(false);
@@ -144,7 +149,8 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
    * focus stays on it and the verifier can retry at once.
    */
   async function refresh() {
-    if (isRefreshing) return;
+    if (isRefreshingRef.current) return;
+    isRefreshingRef.current = true;
     setIsRefreshing(true);
     setRefreshAlert(null);
     let result: TrusteeAppointmentRefreshResult;
@@ -152,6 +158,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
       const response = await Api2.refreshTrusteeAppointmentVerification(order.id, order.trusteeId);
       result = (response as ResponseBody<TrusteeAppointmentRefreshResult>).data;
     } catch {
+      isRefreshingRef.current = false;
       setIsRefreshing(false);
       setRefreshAlert({
         type: UswdsAlertStyle.Error,
@@ -161,6 +168,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
     }
     // The call has settled, so end the progress state now. The reload below runs silently and
     // must not hold the spinner or the button.
+    isRefreshingRef.current = false;
     setIsRefreshing(false);
     if (result.outcome === 'resolved') {
       justResolvedRef.current = true;

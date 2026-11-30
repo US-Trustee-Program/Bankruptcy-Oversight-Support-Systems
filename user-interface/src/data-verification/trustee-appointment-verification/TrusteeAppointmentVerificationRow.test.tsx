@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { useState } from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
@@ -520,6 +520,23 @@ describe('TrusteeAppointmentVerificationRow', () => {
         'true',
       );
       expect(statusRegion()).toHaveFocus();
+    });
+
+    test('a second rapid click while the first refresh is starting starts no second refresh call', async () => {
+      const refreshSpy = vi
+        .spyOn(Api2, 'refreshTrusteeAppointmentVerification')
+        .mockReturnValue(new Promise(() => {}) as never);
+      await expandAndLoad();
+
+      // Both clicks land before React re-renders in response to the first (the button unmounts
+      // once isRefreshing is true, so a real double-click can only race the guard this way).
+      // eslint-disable-next-line testing-library/no-unnecessary-act
+      act(() => {
+        fireEvent.click(refreshButton());
+        fireEvent.click(refreshButton());
+      });
+
+      expect(refreshSpy).toHaveBeenCalledTimes(1);
     });
 
     test('ends the refreshing state as soon as the refresh call settles, before the silent reload finishes', async () => {
