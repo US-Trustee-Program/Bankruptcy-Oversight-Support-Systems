@@ -17,3 +17,24 @@
     max-width: none;
   }
 }
+
+// A multi-select filter (RegionOfficeFilter) shows its label in the header, so the combobox's own
+// label stays only for screen readers: the combobox is still labelled by it.
+.permissions-filter--multi-select {
+  .combo-box-form-group {
+    margin-top: 0;
+    max-width: none;
+  }
+
+  .combo-box-label .usa-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
