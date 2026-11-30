@@ -46,24 +46,6 @@ export default function CaseDetailHeader(props: Readonly<CaseDetailHeaderProps>)
   const chapterInformation = chapterInformationParts.join(' ');
 
   const judgeInformation = props.caseDetail?.judgeName;
-  const appEl = document.querySelector('.App');
-  const camsHeader = document.querySelector('.cams-header');
-
-  const modifyHeader = () => {
-    if (camsHeader) {
-      const recordDetailHeader = document.querySelector('.case-detail-header.fixed');
-      const caseDetailH1 = document.querySelector('.case-detail-header h1');
-      if (caseDetailH1 && caseDetailH1.getBoundingClientRect().top < 0) {
-        fix();
-      } else if (
-        recordDetailHeader &&
-        camsHeader.getBoundingClientRect().bottom >
-          recordDetailHeader.getBoundingClientRect().bottom
-      ) {
-        loosen();
-      }
-    }
-  };
 
   function renderHeader() {
     return (
@@ -142,11 +124,34 @@ export default function CaseDetailHeader(props: Readonly<CaseDetailHeaderProps>)
   }
 
   useEffect(() => {
+    // Queried here, not in the render body: by the time an effect runs, the whole tree from
+    // this commit - including sibling elements like .cams-header - is already in the real DOM,
+    // regardless of whether this is this component's first-ever render or a later one. Reading
+    // them during render instead made this depend on mount order (it worked in the app only
+    // because CaseDetailHeader happens to mount on a second render pass, after .cams-header was
+    // already committed by the first).
+    const appEl = document.querySelector('.App');
+    const camsHeader = document.querySelector('.cams-header');
+
+    function modifyHeader() {
+      if (!camsHeader) return;
+      const recordDetailHeader = document.querySelector('.case-detail-header.fixed');
+      const caseDetailH1 = document.querySelector('.case-detail-header h1');
+      if (caseDetailH1 && caseDetailH1.getBoundingClientRect().top < 0) {
+        fix();
+      } else if (
+        recordDetailHeader &&
+        camsHeader.getBoundingClientRect().bottom >
+          recordDetailHeader.getBoundingClientRect().bottom
+      ) {
+        loosen();
+      }
+    }
+
     if (!props.isLoading && appEl && camsHeader) {
       appEl.addEventListener('scroll', modifyHeader);
     }
     return () => {
-      const appEl = document.querySelector('.App');
       appEl?.removeEventListener('scroll', modifyHeader);
     };
   }, [props.isLoading == false]);

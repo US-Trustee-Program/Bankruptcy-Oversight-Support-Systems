@@ -263,6 +263,25 @@ describe('TrusteeAppointmentVerificationRow', () => {
     await screen.findByTestId('problem-statement');
   });
 
+  test('a same-tick double-click on the expand button starts no second fetch', () => {
+    const detailSpy = vi
+      .spyOn(Api2, 'getTrusteeAppointmentVerificationDetail')
+      .mockReturnValue(new Promise(() => {}) as never);
+    renderRow();
+
+    // Both clicks land before React commits a re-render in response to the first. The
+    // Accordion's own uncontrolled-expanded state reads the same stale (not-yet-expanded)
+    // closure for both clicks, so both call onExpand - this guards fetchDetail's own
+    // isLoadingDetail check, which is equally vulnerable to the same stale-closure race.
+    // eslint-disable-next-line testing-library/no-unnecessary-act
+    act(() => {
+      fireEvent.click(expandButton());
+      fireEvent.click(expandButton());
+    });
+
+    expect(detailSpy).toHaveBeenCalledTimes(1);
+  });
+
   test('retries after a failed load: re-expanding fetches again and can clear the error', async () => {
     const detailSpy = vi
       .spyOn(Api2, 'getTrusteeAppointmentVerificationDetail')
