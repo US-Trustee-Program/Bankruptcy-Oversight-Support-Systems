@@ -13,6 +13,7 @@ import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import { Pagination } from '@/lib/components/uswds/Pagination';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
+import useDebounce from '@/lib/hooks/UseDebounce';
 import { formatDate } from '@/lib/utils/datetime';
 import { Pagination as PaginationModel } from '@common/api/pagination';
 import { CamsRoleLabels } from '@common/cams/roles';
@@ -20,15 +21,30 @@ import { UstpOfficeDetails } from '@common/cams/offices';
 import {
   isUnscopedRole,
   PermissionChange,
+  PermissionChangesPredicate,
   PermissionSnapshot,
   scopeLabel,
 } from '@common/cams/user-access';
 import { PagePredicate, PERMISSIONS_PAGE_SIZE } from './permissions-paging';
+import { PermissionsTextFilter } from './PermissionsTextFilter';
+
+// As on CAMS Users.
+const MIN_FILTER_LENGTH = 2;
+const FILTER_DEBOUNCE_MS = 300;
 
 // The changes endpoint always counts the rows and pages; the shared Pagination type leaves them optional.
 type ChangesPagination = PaginationModel &
   Required<Pick<PaginationModel, 'totalCount' | 'totalPages'>>;
-type ChangesPage = { data: PermissionChange[]; pagination: ChangesPagination };
+type Filters = Pick<PermissionChangesPredicate, 'name'>;
+// The filters a page was loaded with.
+type ChangesPage = { data: PermissionChange[]; pagination: ChangesPagination; filters: Filters };
+const NO_FILTERS: Filters = {};
+
+/** The text a filter applies: trimmed, and nothing until it is long enough. */
+function effectiveFilter(text: string): string | undefined {
+  const trimmed = text.trim();
+  return trimmed.length >= MIN_FILTER_LENGTH ? trimmed : undefined;
+}
 
 function countLabel(totalCount: number) {
   return `${totalCount} ${totalCount === 1 ? 'permission change' : 'permission changes'}`;
@@ -43,29 +59,43 @@ export function ChangeHistory() {
   // Office names label each permission, so the table waits for them rather than flashing codes.
   const [officesLoaded, setOfficesLoaded] = useState(false);
   const [officesFailed, setOfficesFailed] = useState(false);
+  const [nameText, setNameText] = useState('');
+  // The latest filters applied; until a page loaded with them arrives, the old page's buttons are hidden.
+  const [appliedFilters, setAppliedFilters] = useState<Filters>(NO_FILTERS);
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Each load takes a ticket; only the latest load may update the table.
   const loadTicketRef = useRef(0);
+  // The filters the current rows were loaded with; paging and Try Again reuse them.
+  const filtersRef = useRef<Filters>(NO_FILTERS);
+  const debounce = useDebounce();
 
   const loadPage = useCallback(async (pageOffset: number, focusHeading = false) => {
     const ticket = ++loadTicketRef.current;
+    const filters = filtersRef.current;
     setIsLoading(true);
     // The requested page, not the last loaded one: a second Next before the first page arrives
     // moves on from the requested page, and Try Again asks for the page that failed.
     setOffset(pageOffset);
     setLoadFailed(false);
     try {
+      // Api2 leaves out a filter that isn't set.
       const response = await Api2.getPermissionChanges({
         limit: PERMISSIONS_PAGE_SIZE,
         offset: pageOffset,
+        ...filters,
       });
       if (ticket !== loadTicketRef.current) return;
-      setPage({ data: response.data, pagination: response.pagination as ChangesPagination });
+      setPage({
+        data: response.data,
+        pagination: response.pagination as ChangesPagination,
+        filters,
+      });
       // A page change replaces the rows the user was on; start them at the top of the new page.
       if (focusHeading) headingRef.current?.focus();
     } catch {
       if (ticket === loadTicketRef.current) {
-        // The table and pagination unmount on failure; the heading stays, so focus lands there.
+        // The table and pagination unmount on failure; the heading stays, so focus lands there,
+        // even from the name field: the error and Try Again sit just below it, as on CAMS Users.
         setLoadFailed(true);
         headingRef.current?.focus();
       }
@@ -73,6 +103,18 @@ export function ChangeHistory() {
       if (ticket === loadTicketRef.current) setIsLoading(false);
     }
   }, []);
+
+  const nameFilter = effectiveFilter(nameText);
+
+  useEffect(() => {
+    // Re-arming cancels any pending change, including text deleted before typing stopped.
+    debounce(() => {
+      if (filtersRef.current.name === nameFilter) return;
+      filtersRef.current = { name: nameFilter };
+      setAppliedFilters(filtersRef.current);
+      loadPage(0);
+    }, FILTER_DEBOUNCE_MS);
+  }, [nameFilter, debounce, loadPage]);
 
   useEffect(() => {
     loadPage(0);
@@ -124,6 +166,15 @@ export function ChangeHistory() {
       >
         Change History
       </h2>
+      <div className="change-history__filters">
+        <PermissionsTextFilter
+          id="change-history-name-filter"
+          label="CAMS User Name"
+          placeholder="Search by name"
+          value={nameText}
+          onChange={setNameText}
+        />
+      </div>
       <div className="usa-sr-only" role="status" data-testid="change-history-status">
         {status}
       </div>
@@ -163,7 +214,11 @@ export function ChangeHistory() {
         />
       )}
       {isReady && !loadFailed && page.data.length === 0 && (
-        <p id="change-history-empty">No permission changes yet.</p>
+        <p id="change-history-empty">
+          {page.filters.name
+            ? 'No CAMS users match your search criteria.'
+            : 'No permission changes yet.'}
+        </p>
       )}
       {isReady && !loadFailed && page.data.length > 0 && (
         <>
@@ -201,7 +256,7 @@ export function ChangeHistory() {
               ))}
             </CamsTableBody>
           </CamsTable>
-          {page.pagination.totalPages > 1 && (
+          {page.pagination.totalPages > 1 && page.filters === appliedFilters && (
             <Pagination<PagePredicate>
               paginationValues={page.pagination}
               searchPredicate={{ limit: PERMISSIONS_PAGE_SIZE, offset }}

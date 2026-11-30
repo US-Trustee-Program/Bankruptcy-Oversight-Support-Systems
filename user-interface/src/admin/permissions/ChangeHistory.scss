@@ -29,6 +29,15 @@ $change-history-columns-min-width: 2 * $col-name-floor + 2 * $col-permission-flo
   .change-history__part {
     white-space: nowrap;
   }
+
+  // Laid out as .cams-users__filters, so Slice 5's Region and Offices filters sit beside the name.
+  // Margin on the filters, not the heading: the Admin page sets its h2 margins to 0.
+  .change-history__filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.5rem;
+    margin-top: 1rem;
+  }
 }
 
 // As on CAMS Users: the Admin side menu leaves the table narrower than the viewport, so the table

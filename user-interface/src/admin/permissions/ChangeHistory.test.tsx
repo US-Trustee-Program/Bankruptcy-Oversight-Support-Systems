@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import Api2 from '@/lib/models/api2';
 import { CamsRole } from '@common/cams/roles';
@@ -74,6 +74,9 @@ const spinner = () => screen.queryByTestId('change-history-loading');
 const loadError = () => document.querySelector('#change-history-load-error');
 const nextPage = () => screen.getByTestId('pagination-button-next-results');
 const tryAgain = () => document.querySelector<HTMLButtonElement>('#change-history-try-again');
+const nameFilter = () => document.querySelector<HTMLInputElement>('#change-history-name-filter')!;
+const emptyState = () => document.querySelector('#change-history-empty');
+const status = () => screen.getByTestId('change-history-status');
 
 // Each row's cell values, without the labels CamsTable shows in the stacked layout.
 function rowTexts() {
@@ -234,9 +237,7 @@ describe('ChangeHistory', () => {
     await userEvent.click(nextPage());
 
     expect(spinner()).toBeInTheDocument();
-    expect(screen.getByTestId('change-history-status')).toHaveTextContent(
-      'Loading change history...',
-    );
+    expect(status()).toHaveTextContent('Loading change history...');
     await act(async () => next.resolve(changesResponse(SCENARIO.slice(0, 1), 45, 20)));
     expect(spinner()).not.toBeInTheDocument();
   });
@@ -279,7 +280,7 @@ describe('ChangeHistory', () => {
     await waitFor(() => expect(loadError()).toBeInTheDocument());
     expect(table()).not.toBeInTheDocument();
     expect(heading()).toHaveFocus();
-    expect(screen.getByTestId('change-history-status')).toHaveTextContent('');
+    expect(status()).toHaveTextContent('');
   });
 
   test('should retry the page that failed to load', async () => {
@@ -365,9 +366,9 @@ describe('ChangeHistory', () => {
       expect(loadError()).toHaveTextContent('Unable to load change history. Please try again.'),
     );
     expect(table()).not.toBeInTheDocument();
-    expect(document.querySelector('#change-history-empty')).not.toBeInTheDocument();
+    expect(emptyState()).not.toBeInTheDocument();
     expect(spinner()).not.toBeInTheDocument();
-    expect(screen.getByTestId('change-history-status')).toHaveTextContent('');
+    expect(status()).toHaveTextContent('');
     expect(heading()).toHaveFocus();
   });
 
@@ -397,10 +398,181 @@ describe('ChangeHistory', () => {
 
       render(<ChangeHistory />);
 
-      const status = screen.getByTestId('change-history-status');
-      expect(status).toHaveTextContent('Loading change history...');
+      expect(status()).toHaveTextContent('Loading change history...');
       await act(async () => changes.resolve(changesResponse(SCENARIO.slice(0, 1), totalCount)));
-      expect(status).toHaveTextContent(new RegExp(`^${label}$`));
+      expect(status()).toHaveTextContent(new RegExp(`^${label}$`));
     },
   );
+  // CAMS-941 Slice 4. PermissionsTextFilter.test.tsx covers the field itself (Clear's visibility,
+  // name and focus); these cover what Change History does with it.
+  describe('filtering by CAMS User Name', () => {
+    const DEBOUNCE_MS = 300;
+    const SARAHS = SCENARIO.slice(0, 2);
+
+    // The debounce runs on a fake clock, so these tests type with fireEvent: userEvent waits on a
+    // real-time setTimeout that a Vitest fake clock never fires.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const settle = (ms = DEBOUNCE_MS) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    /** Types one character at a time, as a user would, appending to what is there. */
+    function typeInto(input: HTMLInputElement, text: string) {
+      for (const character of text) {
+        fireEvent.change(input, { target: { value: input.value + character } });
+      }
+    }
+
+    async function showFilterable(totalCount = SCENARIO.length) {
+      const spy = vi
+        .spyOn(Api2, 'getPermissionChanges')
+        .mockResolvedValue(changesResponse(SCENARIO, totalCount));
+      render(<ChangeHistory />);
+      await settle(0);
+      expect(table()).toBeInTheDocument();
+      return spy;
+    }
+
+    test('should show a CAMS User Name field that searches by name', async () => {
+      await showFilterable();
+
+      expect(screen.getByLabelText('CAMS User Name')).toBe(nameFilter());
+      expect(nameFilter()).toHaveAttribute('placeholder', 'Search by name');
+    });
+
+    test('should load page 1 for the name 300 ms after typing stops, and announce the filtered count', async () => {
+      const spy = await showFilterable(45);
+      spy.mockResolvedValue(changesResponse(SARAHS));
+      // fireEvent.change doesn't focus the field as typing would.
+      nameFilter().focus();
+
+      typeInto(nameFilter(), 'Sarah');
+      await settle(DEBOUNCE_MS - 1);
+      expect(spy).toHaveBeenCalledTimes(1);
+      await settle(1);
+
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, name: 'Sarah' });
+      expect(rowTexts()).toHaveLength(2);
+      expect(status()).toHaveTextContent(/^2 permission changes$/);
+      // Focus stays in the field, so the user can keep typing.
+      expect(nameFilter()).toHaveFocus();
+    });
+
+    test.each(['S', ' a '])(
+      'should ignore a name under 2 characters after trimming: "%s"',
+      async (typed) => {
+        const spy = await showFilterable();
+
+        typeInto(nameFilter(), typed);
+        await settle();
+
+        expect(spy).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    test('should send the trimmed name', async () => {
+      const spy = await showFilterable();
+
+      typeInto(nameFilter(), '  sa ');
+      await settle();
+
+      expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, name: 'sa' });
+    });
+
+    test('should never let an older name search replace a newer one', async () => {
+      const spy = await showFilterable();
+      const older = pending<ReturnType<typeof changesResponse>>();
+      const newer = pending<ReturnType<typeof changesResponse>>();
+      spy.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+
+      typeInto(nameFilter(), 'sa');
+      await settle();
+      typeInto(nameFilter(), 'rah');
+      await settle();
+      expect(spy.mock.calls.slice(1).map(([predicate]) => predicate.name)).toEqual(['sa', 'sarah']);
+      await act(async () => newer.resolve(changesResponse(SARAHS.slice(0, 1))));
+      await act(async () => older.resolve(changesResponse(SARAHS)));
+
+      expect(rowTexts()).toHaveLength(1);
+      expect(spinner()).not.toBeInTheDocument();
+    });
+
+    test('should reload every change when the name is cleared', async () => {
+      const spy = await showFilterable();
+      typeInto(nameFilter(), 'sarah');
+      await settle();
+      expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, name: 'sarah' });
+
+      fireEvent.click(document.querySelector('#change-history-name-filter-clear')!);
+      await settle();
+
+      expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0 });
+    });
+
+    test('should say no CAMS users match when the name matches no changes', async () => {
+      const spy = await showFilterable();
+      spy.mockResolvedValue(changesResponse([]));
+
+      typeInto(nameFilter(), 'zz');
+      await settle();
+
+      expect(emptyState()).toHaveTextContent('No CAMS users match your search criteria.');
+      expect(table()).not.toBeInTheDocument();
+    });
+
+    // The pages shown belong to the old results; a click there would page the new results.
+    test('should hide the pagination from a name change until its results arrive', async () => {
+      const spy = await showFilterable(45);
+      const filtered = pending<ReturnType<typeof changesResponse>>();
+      spy.mockReturnValueOnce(filtered.promise);
+      const pagination = () => screen.queryByRole('navigation', { name: 'Pagination' });
+      expect(pagination()).toBeInTheDocument();
+
+      typeInto(nameFilter(), 'sarah');
+      await settle();
+
+      expect(pagination()).not.toBeInTheDocument();
+      await act(async () => filtered.resolve(changesResponse(SCENARIO, 45)));
+      expect(pagination()).toBeInTheDocument();
+    });
+
+    test('should return to page 1 on a name change and keep the name while paging', async () => {
+      const spy = await showFilterable(45);
+      fireEvent.click(nextPage());
+      await settle(0);
+      expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 });
+
+      typeInto(nameFilter(), 'sarah');
+      await settle();
+      expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, name: 'sarah' });
+
+      fireEvent.click(nextPage());
+      await settle(0);
+      expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20, name: 'sarah' });
+    });
+
+    test('should move focus to the heading when a name search fails, and keep the name on Try Again', async () => {
+      const spy = await showFilterable();
+      spy.mockRejectedValueOnce(new Error('500'));
+      nameFilter().focus();
+      typeInto(nameFilter(), 'sarah');
+      await settle();
+      expect(loadError()).toBeInTheDocument();
+      // The table unmounts; the heading sits just above the error and Try Again.
+      expect(heading()).toHaveFocus();
+      const callsBeforeTryAgain = spy.mock.calls.length;
+
+      fireEvent.click(tryAgain()!);
+      await settle(0);
+
+      expect(spy).toHaveBeenCalledTimes(callsBeforeTryAgain + 1);
+      expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, name: 'sarah' });
+    });
+  });
 });

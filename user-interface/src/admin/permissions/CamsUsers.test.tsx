@@ -834,6 +834,22 @@ describe('CamsUsers', () => {
       },
     );
 
+    // The pages shown belong to the old results; a click there would page the new results.
+    test('should hide the pagination from a filter change until its results arrive', async () => {
+      const spy = await showUsers(usersResponse([ALEX, SARAH, MIA], 41));
+      const filtered = pending<ReturnType<typeof usersResponse>>();
+      spy.mockReturnValueOnce(filtered.promise);
+      const pagination = () => screen.queryByRole('navigation', { name: 'Pagination' });
+      expect(pagination()).toBeInTheDocument();
+
+      typeInto(emailFilter(), 'example');
+      await settle();
+
+      expect(pagination()).not.toBeInTheDocument();
+      await act(async () => filtered.resolve(usersResponse([ALEX, SARAH, MIA], 41)));
+      expect(pagination()).toBeInTheDocument();
+    });
+
     test('should return to page 1 on a filter change and keep the filters while paging and after a grant', async () => {
       const many = Array.from({ length: 20 }, (_, i) => ({
         ...ALEX,

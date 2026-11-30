@@ -107,4 +107,19 @@ describe('MockApi2.getPermissionChanges', () => {
       limit: 2,
     });
   });
+
+  // As the server does: the affected user's name contains the text, ignoring case, before paging.
+  test('should keep only the changes to users whose name matches, and count only those', async () => {
+    const all = await MockApi2.getPermissionChanges({ limit: 100, offset: 0 });
+    const finleys = all.data.filter((change) => change.userName === 'Finley Adams');
+    expect(finleys.length).toBeGreaterThan(1);
+    expect(finleys.length).toBeLessThan(all.data.length);
+
+    const page = await MockApi2.getPermissionChanges({ limit: 1, offset: 1, name: 'fINLEY' });
+
+    expect(page.data).toEqual(finleys.slice(1, 2));
+    expect(page.pagination).toEqual(
+      expect.objectContaining({ totalCount: finleys.length, totalPages: finleys.length }),
+    );
+  });
 });

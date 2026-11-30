@@ -302,6 +302,61 @@ test.describe('Administration > Permissions', () => {
     await expect(cell(1, 'new')).toContainText(scope, innerText);
   });
 
+  // CAMS-941 Slice 4: "Filter by CAMS User Name as you type". Filters by the affected user's name and
+  // checks every returned row is theirs. That the filter ignores the Super User who made a change is
+  // proven in backend/lib/use-cases/user-access/user-access.test.ts ("filtered by name"). Retry-safe
+  // like Slice 3: a retry picks a user who still has no permissions. Filters on the full name to make
+  // a match on another Okta user unlikely; matching is by substring, so a name that contains this one
+  // would still match.
+  test("filters Change History to the affected user's changes by name", async ({ page }) => {
+    const user = userWithoutPermissions(users);
+    const { permission } = await grantTrialAttorneyInAnOffice(page, user);
+    await removeFromRow(page, user, permission.id);
+
+    const isChangesResponse = (response: Response) =>
+      response.request().method() === 'GET' &&
+      response.url().includes('api/user-access/changes') &&
+      response.ok();
+    const unfiltered = page.waitForResponse(isChangesResponse, timeoutOption);
+    await page.locator('#permissions-tabs').getByRole('link', { name: 'Change History' }).click();
+    await unfiltered;
+    await expect(page.locator('#change-history-table')).toBeVisible(timeoutOption);
+
+    // Only the filtered response counts: the name is applied after the debounce.
+    const filtered = page.waitForResponse(
+      (response) =>
+        isChangesResponse(response) &&
+        new URL(response.url()).searchParams.get('name') === user.name,
+      timeoutOption,
+    );
+    await page.locator('#change-history-name-filter').fill(user.name);
+    const changes = (await (await filtered).json()).data as PermissionChange[];
+
+    expect(changes.length).toBeGreaterThanOrEqual(2);
+    expect(changes.map((change) => change.userId)).toEqual(changes.map(() => user.id));
+    const [removal, grant] = changes;
+    expect(removal).toEqual(
+      expect.objectContaining({
+        kind: 'removed',
+        assignmentId: permission.id,
+        performedBy: SUPERUSER_OKTA_USER_ID,
+      }),
+    );
+    expect(grant).toEqual(
+      expect.objectContaining({ kind: 'granted', assignmentId: permission.id }),
+    );
+
+    // The table shows that response: the removal and its grant on top, and only this user.
+    const rows = page.locator('#change-history-table .cams-table__body .cams-table__row');
+    await expect(rows.first()).toHaveAttribute('data-testid', `change-row-${removal.auditId}`, {
+      timeout: timeoutOption.timeout,
+    });
+    await expect(rows.nth(1)).toHaveAttribute('data-testid', `change-row-${grant.auditId}`);
+    const userCells = await rows.locator('.col-user').allInnerTexts();
+    expect(userCells).toHaveLength(changes.length);
+    for (const text of userCells) expect(text).toContain(user.name);
+  });
+
   // CAMS-941 Slice 2.
   test('offers removal of your own permissions except Super User, which the API refuses', async ({
     page,

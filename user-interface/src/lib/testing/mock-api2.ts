@@ -77,11 +77,11 @@ import {
   scopesOverlap,
   CamsUserWithPermissions,
   PermissionChange,
+  PermissionChangesPredicate,
   PermissionRemovalRequest,
   RoleAssignmentGrantRequest,
   UserRoleAssignment,
 } from '@common/cams/user-access';
-import { PaginationParameters } from '@common/api/pagination';
 import {
   TrusteeDataReportRun,
   TrusteeDataReportStatus,
@@ -3516,15 +3516,20 @@ const MOCK_PERMISSION_CHANGES: PermissionChange[] = [
   ),
 ];
 
-async function getPermissionChanges(predicate: Required<PaginationParameters>) {
-  const data = MOCK_PERMISSION_CHANGES.slice(predicate.offset, predicate.offset + predicate.limit);
+// The server matches the affected user's current name; the fake API's names never change, so the
+// name saved on each row stands in for it.
+async function getPermissionChanges(predicate: PermissionChangesPredicate) {
+  const matching = MOCK_PERMISSION_CHANGES.filter((change) =>
+    includesIgnoringCase(change.userName, predicate.name),
+  );
+  const data = matching.slice(predicate.offset, predicate.offset + predicate.limit);
   return {
     data,
     pagination: {
       count: data.length,
-      totalCount: MOCK_PERMISSION_CHANGES.length,
+      totalCount: matching.length,
       currentPage: Math.floor(predicate.offset / predicate.limit) + 1,
-      totalPages: Math.ceil(MOCK_PERMISSION_CHANGES.length / predicate.limit),
+      totalPages: Math.ceil(matching.length / predicate.limit),
       limit: predicate.limit,
     },
   };

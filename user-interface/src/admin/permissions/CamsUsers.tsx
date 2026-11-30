@@ -38,11 +38,13 @@ const MIN_FILTER_LENGTH = 2;
 const FILTER_DEBOUNCE_MS = 300;
 
 type Filters = Pick<CamsUsersPredicate, 'name' | 'email'>;
+// The filters a page was loaded with.
 type UsersPage = {
   data: CamsUserWithPermissions[];
   pagination: PaginationModel;
-  filtered: boolean;
+  filters: Filters;
 };
+const NO_FILTERS: Filters = {};
 
 /** The text a filter applies: trimmed, and nothing until it is long enough. */
 function effectiveFilter(text: string): string | undefined {
@@ -80,11 +82,13 @@ export function CamsUsers() {
   const [officesFailed, setOfficesFailed] = useState(false);
   const [nameText, setNameText] = useState('');
   const [emailText, setEmailText] = useState('');
+  // The latest filters applied; until a page loaded with them arrives, the old page's buttons are hidden.
+  const [appliedFilters, setAppliedFilters] = useState<Filters>(NO_FILTERS);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const modalRef = useRef<AddPermissionModalRef>(null);
   const removeModalRef = useRef<RemovePermissionModalRef>(null);
   // The filters the current rows were loaded with; paging and reloads reuse them.
-  const filtersRef = useRef<Filters>({});
+  const filtersRef = useRef<Filters>(NO_FILTERS);
   // Each load takes a ticket; only the latest load may update the table.
   const loadTicketRef = useRef(0);
   const debounce = useDebounce();
@@ -96,15 +100,17 @@ export function CamsUsers() {
     setIsLoading(true);
     setLoadFailed(false);
     try {
-      const predicate: CamsUsersPredicate = { limit: PERMISSIONS_PAGE_SIZE, offset: pageOffset };
-      if (filters.name) predicate.name = filters.name;
-      if (filters.email) predicate.email = filters.email;
-      const response = await Api2.getCamsUsers(predicate);
+      // Api2 leaves out a filter that isn't set.
+      const response = await Api2.getCamsUsers({
+        limit: PERMISSIONS_PAGE_SIZE,
+        offset: pageOffset,
+        ...filters,
+      });
       if (ticket !== loadTicketRef.current) return false;
       setPage({
         data: response.data,
         pagination: response.pagination!,
-        filtered: !!(filters.name || filters.email),
+        filters,
       });
       setOffset(pageOffset);
       // A page change replaces the rows the user was on; start them at the top of the new page.
@@ -134,6 +140,7 @@ export function CamsUsers() {
       const applied = filtersRef.current;
       if (applied.name === nameFilter && applied.email === emailFilter) return;
       filtersRef.current = { name: nameFilter, email: emailFilter };
+      setAppliedFilters(filtersRef.current);
       loadPage(0);
     }, FILTER_DEBOUNCE_MS);
   }, [nameFilter, emailFilter, debounce, loadPage]);
@@ -269,7 +276,9 @@ export function CamsUsers() {
       )}
       {isReady && !loadFailed && page.data.length === 0 && (
         <p id="cams-users-empty">
-          {page.filtered ? 'No CAMS users match your search criteria.' : 'No CAMS users found.'}
+          {page.filters.name || page.filters.email
+            ? 'No CAMS users match your search criteria.'
+            : 'No CAMS users found.'}
         </p>
       )}
       {/* Kept mounted while a page reloads, so focus stays on the row the user was working in. */}
@@ -367,7 +376,7 @@ export function CamsUsers() {
               })}
             </CamsTableBody>
           </CamsTable>
-          {(page.pagination.totalPages ?? 1) > 1 && (
+          {(page.pagination.totalPages ?? 1) > 1 && page.filters === appliedFilters && (
             <Pagination<PagePredicate>
               paginationValues={page.pagination}
               searchPredicate={{ limit: PERMISSIONS_PAGE_SIZE, offset }}

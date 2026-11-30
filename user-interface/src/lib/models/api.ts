@@ -46,7 +46,7 @@ export default class Api {
     if (params && Object.keys(params).length > 0) {
       const paramArr: string[] = [];
       Object.entries(params).forEach(([key, value]) => {
-        paramArr.push(`${key}=${value}`);
+        paramArr.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
       });
       path += '?' + paramArr.join('&');
     }
