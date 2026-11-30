@@ -67,6 +67,31 @@ describe('Review Orders screen', () => {
     });
   }
 
+  /**
+   * Mocks an order-list accordion component so it never renders its own tree; instead it records
+   * the exact props the screen passed it, keyed by order id, so a test can assert directly on
+   * what the screen computed (hidden, order, taskType, ...) instead of depending on any child's
+   * internal markup or test-ids. When `renderOrder` is given, each render also appends its order
+   * id there, in mount order - letting a test that spans more than one mocked component type
+   * assert relative sort order across them.
+   */
+  function mockAccordionCapturingProps<P extends { order: { id?: string }; hidden?: boolean }>(
+    accordionModule: object,
+    componentName: string,
+    renderOrder?: string[],
+  ): Map<string, P> {
+    const captured = new Map<string, P>();
+    const spy = vi.spyOn(accordionModule as never, componentName as never) as unknown as {
+      mockImplementation: (impl: (props: P) => React.ReactElement) => void;
+    };
+    spy.mockImplementation((props: P) => {
+      captured.set(props.order.id!, props);
+      renderOrder?.push(props.order.id!);
+      return <></>;
+    });
+    return captured;
+  }
+
   beforeEach(async () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
@@ -150,6 +175,19 @@ describe('Review Orders screen', () => {
     const approvedOrders = orders.filter((order) => order.status === 'approved');
     const pendingOrders = orders.filter((order) => order.status === 'pending');
 
+    const transferProps =
+      mockAccordionCapturingProps<transferOrderAccordionModule.TransferOrderAccordionProps>(
+        transferOrderAccordionModule,
+        'TransferOrderAccordion',
+      );
+    const consolidationProps =
+      mockAccordionCapturingProps<consolidationOrderAccordionModule.ConsolidationOrderAccordionProps>(
+        consolidationOrderAccordionModule,
+        'ConsolidationOrderAccordion',
+      );
+    const hiddenOf = (id: string | undefined) =>
+      (transferProps.get(id!) ?? consolidationProps.get(id!))?.hidden;
+
     render(
       <BrowserRouter>
         <DataVerificationScreen />
@@ -157,7 +195,7 @@ describe('Review Orders screen', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('accordion-group')).toBeInTheDocument();
+      expect(transferProps.size + consolidationProps.size).toBe(orders.length);
     });
 
     // Deselect Pending → only approved visible.
@@ -167,16 +205,12 @@ describe('Review Orders screen', () => {
     const pendingOption = screen.getByTestId('task-status-filter-option-item-0');
     fireEvent.click(pendingOption);
 
-    await waitFor(async () => {
+    await waitFor(() => {
       for (const order of approvedOrders) {
-        const heading = screen.queryByTestId(`accordion-order-list-${order.id}`);
-        expect(heading).toBeInTheDocument();
-        expect(heading).toBeVisible();
+        expect(hiddenOf(order.id)).toBe(false);
       }
-
       for (const order of pendingOrders) {
-        const heading = screen.queryByTestId(`accordion-order-list-${order.id}`);
-        expect(heading).not.toBeVisible();
+        expect(hiddenOf(order.id)).toBe(true);
       }
     });
 
@@ -185,22 +219,19 @@ describe('Review Orders screen', () => {
     fireEvent.click(approvedOption);
     fireEvent.click(pendingOption);
 
-    for (const order of pendingOrders) {
-      await waitFor(async () => {
-        const heading = screen.queryByTestId(`accordion-order-list-${order.id}`);
-        expect(heading).toBeInTheDocument();
-        expect(heading).toBeVisible();
-      });
-    }
-
-    for (const order of approvedOrders) {
-      await waitFor(async () => {
-        const heading = screen.queryByTestId(`accordion-order-list-${order.id}`);
-        expect(heading).not.toBeVisible();
-      });
-    }
+    await waitFor(() => {
+      for (const order of pendingOrders) {
+        expect(hiddenOf(order.id)).toBe(false);
+      }
+      for (const order of approvedOrders) {
+        expect(hiddenOf(order.id)).toBe(true);
+      }
+    });
   });
 
+  // Full-render smoke test (transfer/consolidation family): confirms the screen actually wires a
+  // real order through to a real rendered accordion end-to-end. The screen's own filter/sort/
+  // visibility logic is covered elsewhere via mockAccordionCapturingProps, not here.
   test('should render a list of orders', async () => {
     setupFeatureFlags();
     const ordersResponse = {
@@ -343,6 +374,17 @@ describe('Review Orders screen', () => {
 
     setupFeatureFlags({ 'consolidations-enabled': false });
 
+    const transferProps =
+      mockAccordionCapturingProps<transferOrderAccordionModule.TransferOrderAccordionProps>(
+        transferOrderAccordionModule,
+        'TransferOrderAccordion',
+      );
+    const consolidationProps =
+      mockAccordionCapturingProps<consolidationOrderAccordionModule.ConsolidationOrderAccordionProps>(
+        consolidationOrderAccordionModule,
+        'ConsolidationOrderAccordion',
+      );
+
     render(
       <BrowserRouter>
         <DataVerificationScreen />
@@ -350,28 +392,20 @@ describe('Review Orders screen', () => {
     );
 
     await waitFor(() => {
-      expect(document.querySelector('.loading-spinner')).not.toBeInTheDocument();
+      expect(transferProps.size).toBe(transferOrders.length);
     });
 
     const expandBtn = document.querySelector('#task-type-filter-expand') as HTMLElement;
     fireEvent.click(expandBtn);
     fireEvent.click(screen.getByTestId('task-type-filter-option-item-0'));
 
-    await waitFor(() => {
-      expect(screen.getByTestId('accordion-group')).toBeInTheDocument();
-    });
-
     for (const order of transferOrders) {
-      await waitFor(() => {
-        const heading = screen.getByTestId(`accordion-order-list-${order.id}`);
-        expect(heading).toBeInTheDocument();
-      });
+      expect(transferProps.has(order.id)).toBe(true);
     }
 
-    consolidationOrders.forEach((order) => {
-      const heading = screen.queryByTestId(`accordion-order-list-${order.id}`);
-      expect(heading).not.toBeInTheDocument();
-    });
+    // Excluded by the feature flag entirely - never passed to its accordion at all.
+    expect(consolidationOrders.length).toBeGreaterThan(0);
+    expect(consolidationProps.size).toBe(0);
 
     const transferOption = screen.queryByTestId('task-type-filter-option-item-0');
     expect(transferOption).toBeInTheDocument();
@@ -393,6 +427,17 @@ describe('Review Orders screen', () => {
 
     setupFeatureFlags({ 'transfer-orders-enabled': false });
 
+    const transferProps =
+      mockAccordionCapturingProps<transferOrderAccordionModule.TransferOrderAccordionProps>(
+        transferOrderAccordionModule,
+        'TransferOrderAccordion',
+      );
+    const consolidationProps =
+      mockAccordionCapturingProps<consolidationOrderAccordionModule.ConsolidationOrderAccordionProps>(
+        consolidationOrderAccordionModule,
+        'ConsolidationOrderAccordion',
+      );
+
     render(
       <BrowserRouter>
         <DataVerificationScreen />
@@ -400,7 +445,7 @@ describe('Review Orders screen', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('accordion-group')).toBeInTheDocument();
+      expect(consolidationProps.size).toBe(consolidationOrders.length);
     });
 
     const expandBtn = document.querySelector('#task-type-filter-expand') as HTMLElement;
@@ -408,16 +453,12 @@ describe('Review Orders screen', () => {
     fireEvent.click(screen.getByTestId('task-type-filter-option-item-0'));
 
     for (const order of consolidationOrders) {
-      await waitFor(() => {
-        const heading = screen.getByTestId(`accordion-order-list-${order.id}`);
-        expect(heading).toBeInTheDocument();
-      });
+      expect(consolidationProps.has(order.id!)).toBe(true);
     }
 
-    transferOrders.forEach((order) => {
-      const heading = screen.queryByTestId(`accordion-order-list-${order.id}`);
-      expect(heading).not.toBeInTheDocument();
-    });
+    // Excluded by the feature flag entirely - never passed to its accordion at all.
+    expect(transferOrders.length).toBeGreaterThan(0);
+    expect(transferProps.size).toBe(0);
 
     const consolidationOption = screen.queryByTestId('task-type-filter-option-item-0');
     expect(consolidationOption).toBeInTheDocument();
@@ -457,6 +498,8 @@ describe('Review Orders screen', () => {
     });
   });
 
+  // Full-render smoke test (trustee-match family): see the comment on 'should render a list of
+  // orders' above.
   test('should call getTrusteeMatchVerifications and render results when flag is on', async () => {
     setupFeatureFlags({ 'trustee-verification-enabled': true });
     vi.spyOn(Api2, 'getOrders').mockResolvedValue({ data: [] });
@@ -514,6 +557,11 @@ describe('Review Orders screen', () => {
     const mockOrder = MockData.getTransferOrder({ override: { status: 'pending' } });
     vi.spyOn(Api2, 'getOrders').mockResolvedValue({ data: [mockOrder] });
     vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockRejectedValue(new Error('Network error'));
+    const transferProps =
+      mockAccordionCapturingProps<transferOrderAccordionModule.TransferOrderAccordionProps>(
+        transferOrderAccordionModule,
+        'TransferOrderAccordion',
+      );
 
     render(
       <BrowserRouter>
@@ -522,10 +570,9 @@ describe('Review Orders screen', () => {
     );
 
     await waitFor(() => {
-      expect(document.querySelector('.loading-spinner')).not.toBeInTheDocument();
+      expect(transferProps.has(mockOrder.id)).toBe(true);
     });
-
-    expect(screen.getByTestId(`accordion-order-list-${mockOrder.id}`)).toBeInTheDocument();
+    expect(transferProps.get(mockOrder.id)?.hidden).toBe(false);
   });
 
   test('should show "Trustee Match Verification" filter toggle only when flag is on', async () => {
@@ -553,6 +600,11 @@ describe('Review Orders screen', () => {
     vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockResolvedValue({
       data: [sampleVerificationOrder],
     });
+    const trusteeProps =
+      mockAccordionCapturingProps<trusteeVerificationAccordionModule.TrusteeMatchVerificationAccordionProps>(
+        trusteeVerificationAccordionModule,
+        'TrusteeMatchVerificationAccordion',
+      );
 
     render(
       <BrowserRouter>
@@ -561,9 +613,7 @@ describe('Review Orders screen', () => {
     );
 
     await waitFor(() => {
-      expect(
-        screen.getByTestId(`accordion-order-list-${sampleVerificationOrder.id}`),
-      ).toBeVisible();
+      expect(trusteeProps.get(sampleVerificationOrder.id)?.hidden).toBe(false);
     });
 
     const expandBtn = document.querySelector('#task-type-filter-expand') as HTMLElement;
@@ -571,9 +621,7 @@ describe('Review Orders screen', () => {
     fireEvent.click(screen.getByTestId('task-type-filter-option-item-3'));
 
     await waitFor(() => {
-      expect(
-        screen.getByTestId(`accordion-order-list-${sampleVerificationOrder.id}`),
-      ).not.toBeVisible();
+      expect(trusteeProps.get(sampleVerificationOrder.id)?.hidden).toBe(true);
     });
   });
 
@@ -583,6 +631,11 @@ describe('Review Orders screen', () => {
     vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockResolvedValue({
       data: [sampleVerificationOrder], // status: 'pending'
     });
+    const trusteeProps =
+      mockAccordionCapturingProps<trusteeVerificationAccordionModule.TrusteeMatchVerificationAccordionProps>(
+        trusteeVerificationAccordionModule,
+        'TrusteeMatchVerificationAccordion',
+      );
 
     render(
       <BrowserRouter>
@@ -591,9 +644,7 @@ describe('Review Orders screen', () => {
     );
 
     await waitFor(() => {
-      expect(
-        screen.getByTestId(`accordion-order-list-${sampleVerificationOrder.id}`),
-      ).toBeVisible();
+      expect(trusteeProps.get(sampleVerificationOrder.id)?.hidden).toBe(false);
     });
 
     // Deselect 'Pending Review'. A normal order with status 'pending' would now be
@@ -603,9 +654,7 @@ describe('Review Orders screen', () => {
     fireEvent.click(screen.getByTestId('task-status-filter-option-item-0'));
 
     await waitFor(() => {
-      expect(
-        screen.getByTestId(`accordion-order-list-${sampleVerificationOrder.id}`),
-      ).toBeVisible();
+      expect(trusteeProps.get(sampleVerificationOrder.id)?.hidden).toBe(false);
     });
   });
 
@@ -614,6 +663,11 @@ describe('Review Orders screen', () => {
     const mockOrder = MockData.getTransferOrder({ override: { status: 'pending' } });
     vi.spyOn(Api2, 'getOrders').mockResolvedValue({ data: [mockOrder] });
     vi.spyOn(Api2, 'getCourts').mockRejectedValue(new Error('Network error'));
+    const transferProps =
+      mockAccordionCapturingProps<transferOrderAccordionModule.TransferOrderAccordionProps>(
+        transferOrderAccordionModule,
+        'TransferOrderAccordion',
+      );
 
     render(
       <BrowserRouter>
@@ -622,10 +676,8 @@ describe('Review Orders screen', () => {
     );
 
     await waitFor(() => {
-      expect(document.querySelector('.loading-spinner')).not.toBeInTheDocument();
+      expect(transferProps.get(mockOrder.id)?.hidden).toBe(false);
     });
-
-    expect(screen.getByTestId(`accordion-order-list-${mockOrder.id}`)).toBeInTheDocument();
   });
 
   test('should display alert without updating order list when onOrderUpdate is called without an updated order', async () => {
@@ -777,6 +829,12 @@ describe('Review Orders screen', () => {
     vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockResolvedValue({
       data: [secondVerification, firstVerification],
     });
+    const renderOrder: string[] = [];
+    mockAccordionCapturingProps<trusteeVerificationAccordionModule.TrusteeMatchVerificationAccordionProps>(
+      trusteeVerificationAccordionModule,
+      'TrusteeMatchVerificationAccordion',
+      renderOrder,
+    );
 
     render(
       <BrowserRouter>
@@ -784,21 +842,10 @@ describe('Review Orders screen', () => {
       </BrowserRouter>,
     );
 
+    // Earlier taskDate renders (and so sorts) before later taskDate.
     await waitFor(() => {
-      expect(
-        screen.getByTestId(`accordion-order-list-${firstVerification.id}`),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByTestId(`accordion-order-list-${secondVerification.id}`),
-      ).toBeInTheDocument();
+      expect(renderOrder).toEqual([firstVerification.id, secondVerification.id]);
     });
-
-    // Verify DOM order: earlier taskDate appears before later taskDate
-    const firstEl = screen.getByTestId(`accordion-order-list-${firstVerification.id}`);
-    const secondEl = screen.getByTestId(`accordion-order-list-${secondVerification.id}`);
-    expect(
-      firstEl.compareDocumentPosition(secondEl) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
   });
 
   test('should render and sort a verification order with no taskDate to the top', async () => {
@@ -819,6 +866,12 @@ describe('Review Orders screen', () => {
     vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockResolvedValue({
       data: [verificationWithTaskDate, verificationWithoutTaskDate],
     });
+    const renderOrder: string[] = [];
+    mockAccordionCapturingProps<trusteeVerificationAccordionModule.TrusteeMatchVerificationAccordionProps>(
+      trusteeVerificationAccordionModule,
+      'TrusteeMatchVerificationAccordion',
+      renderOrder,
+    );
 
     render(
       <BrowserRouter>
@@ -826,21 +879,10 @@ describe('Review Orders screen', () => {
       </BrowserRouter>,
     );
 
+    // Missing taskDate sorts to top (MISSING_TASK_DATE_SORT_KEY = '' < any ISO date).
     await waitFor(() => {
-      expect(
-        screen.getByTestId(`accordion-order-list-${verificationWithoutTaskDate.id}`),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByTestId(`accordion-order-list-${verificationWithTaskDate.id}`),
-      ).toBeInTheDocument();
+      expect(renderOrder).toEqual([verificationWithoutTaskDate.id, verificationWithTaskDate.id]);
     });
-
-    // Missing taskDate sorts to top (MISSING_TASK_DATE_SORT_KEY = '' < any ISO date)
-    const undatedEl = screen.getByTestId(`accordion-order-list-${verificationWithoutTaskDate.id}`);
-    const datedEl = screen.getByTestId(`accordion-order-list-${verificationWithTaskDate.id}`);
-    expect(
-      undatedEl.compareDocumentPosition(datedEl) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
   });
 
   test('should not render a list if an API error is encountered', async () => {
@@ -871,6 +913,17 @@ describe('Review Orders screen', () => {
       isConsolidationOrder(order),
     ) as ConsolidationOrder[];
 
+    const transferProps =
+      mockAccordionCapturingProps<transferOrderAccordionModule.TransferOrderAccordionProps>(
+        transferOrderAccordionModule,
+        'TransferOrderAccordion',
+      );
+    const consolidationProps =
+      mockAccordionCapturingProps<consolidationOrderAccordionModule.ConsolidationOrderAccordionProps>(
+        consolidationOrderAccordionModule,
+        'ConsolidationOrderAccordion',
+      );
+
     render(
       <BrowserRouter>
         <DataVerificationScreen />
@@ -878,7 +931,7 @@ describe('Review Orders screen', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('accordion-group')).toBeInTheDocument();
+      expect(transferProps.size + consolidationProps.size).toBe(orders.length);
     });
 
     // Deselect Consolidation → only transfers visible.
@@ -887,16 +940,12 @@ describe('Review Orders screen', () => {
     const consolidationOption = screen.getByTestId('task-type-filter-option-item-0');
     fireEvent.click(consolidationOption);
 
-    await waitFor(async () => {
+    await waitFor(() => {
       for (const order of transferOrders) {
-        const heading = screen.queryByTestId(`accordion-order-list-${order.id}`);
-        expect(heading).toBeInTheDocument();
-        expect(heading).toBeVisible();
+        expect(transferProps.get(order.id)?.hidden).toBe(false);
       }
-
       for (const order of consolidationOrders) {
-        const heading = screen.queryByTestId(`accordion-order-list-${order.id}`);
-        expect(heading).not.toBeVisible();
+        expect(consolidationProps.get(order.id!)?.hidden).toBe(true);
       }
     });
 
@@ -905,20 +954,14 @@ describe('Review Orders screen', () => {
     fireEvent.click(transferOption);
     fireEvent.click(consolidationOption);
 
-    for (const order of consolidationOrders) {
-      await waitFor(async () => {
-        const heading = screen.queryByTestId(`accordion-order-list-${order.id}`);
-        expect(heading).toBeInTheDocument();
-        expect(heading).toBeVisible();
-      });
-    }
-
-    for (const order of transferOrders) {
-      await waitFor(async () => {
-        const heading = screen.queryByTestId(`accordion-order-list-${order.id}`);
-        expect(heading).not.toBeVisible();
-      });
-    }
+    await waitFor(() => {
+      for (const order of consolidationOrders) {
+        expect(consolidationProps.get(order.id!)?.hidden).toBe(false);
+      }
+      for (const order of transferOrders) {
+        expect(transferProps.get(order.id)?.hidden).toBe(true);
+      }
+    });
   });
 
   test('should show alert when trustee verification onOrderUpdate is called', async () => {
@@ -1175,6 +1218,11 @@ describe('Review Orders screen', () => {
       TYPE_FILTER_SESSION_KEY,
       JSON.stringify([{ value: 'trustee-match', label: 'Trustee Mismatch' }]),
     );
+    const trusteeProps =
+      mockAccordionCapturingProps<trusteeVerificationAccordionModule.TrusteeMatchVerificationAccordionProps>(
+        trusteeVerificationAccordionModule,
+        'TrusteeMatchVerificationAccordion',
+      );
 
     render(
       <BrowserRouter>
@@ -1182,10 +1230,9 @@ describe('Review Orders screen', () => {
       </BrowserRouter>,
     );
 
+    // The stale-labeled selection still matches 'trustee-match' by value, so the item stays shown.
     await waitFor(() => {
-      expect(
-        screen.getByTestId(`accordion-order-list-${sampleVerificationOrder.id}`),
-      ).toBeVisible();
+      expect(trusteeProps.get(sampleVerificationOrder.id)?.hidden).toBe(false);
     });
 
     await waitFor(() => {
@@ -1261,6 +1308,8 @@ describe('Review Orders screen', () => {
       ).toBeInTheDocument();
     });
 
+    // Full-render smoke test (trustee-appointment family): see the comment on 'should render a
+    // list of orders' near the top of this file.
     test('lists each open appointment task as a row in the queue', async () => {
       setupFeatureFlags({ 'trustee-verification-enabled': true });
       vi.spyOn(Api2, 'getOrders').mockResolvedValue({ data: [] });
@@ -1281,12 +1330,24 @@ describe('Review Orders screen', () => {
       const appointmentSpy = vi
         .spyOn(Api2, 'getTrusteeAppointmentVerifications')
         .mockResolvedValue({ data: [appointmentTask] });
+      const transferProps =
+        mockAccordionCapturingProps<transferOrderAccordionModule.TransferOrderAccordionProps>(
+          transferOrderAccordionModule,
+          'TransferOrderAccordion',
+        );
+      const appointmentProps =
+        mockAccordionCapturingProps<trusteeAppointmentRowModule.TrusteeAppointmentVerificationRowProps>(
+          trusteeAppointmentRowModule,
+          'TrusteeAppointmentVerificationRow',
+        );
 
       renderScreen();
 
-      await screen.findByTestId(`accordion-order-list-${transferOrder.id}`);
+      await waitFor(() => {
+        expect(transferProps.has(transferOrder.id)).toBe(true);
+      });
       expect(appointmentSpy).not.toHaveBeenCalled();
-      expect(screen.queryByTestId(rowTestId)).not.toBeInTheDocument();
+      expect(appointmentProps.size).toBe(0);
     });
 
     test('the task type filter hides appointment tasks when "Trustee Appointment" is deselected', async () => {
@@ -1298,21 +1359,31 @@ describe('Review Orders screen', () => {
       vi.spyOn(Api2, 'getTrusteeAppointmentVerifications').mockResolvedValue({
         data: [appointmentTask],
       });
+      const appointmentProps =
+        mockAccordionCapturingProps<trusteeAppointmentRowModule.TrusteeAppointmentVerificationRowProps>(
+          trusteeAppointmentRowModule,
+          'TrusteeAppointmentVerificationRow',
+        );
+      const trusteeProps =
+        mockAccordionCapturingProps<trusteeVerificationAccordionModule.TrusteeMatchVerificationAccordionProps>(
+          trusteeVerificationAccordionModule,
+          'TrusteeMatchVerificationAccordion',
+        );
 
       renderScreen();
 
-      expect(await screen.findByTestId(rowTestId)).toBeVisible();
+      await waitFor(() => {
+        expect(appointmentProps.get(appointmentTask.id)?.hidden).toBe(false);
+      });
       fireEvent.click(document.querySelector('#task-type-filter-expand') as HTMLElement);
       const appointmentOption = screen.getByTestId('task-type-filter-option-item-2');
       expect(appointmentOption).toHaveTextContent('Trustee Appointment');
       fireEvent.click(appointmentOption);
 
       await waitFor(() => {
-        expect(screen.getByTestId(rowTestId)).not.toBeVisible();
+        expect(appointmentProps.get(appointmentTask.id)?.hidden).toBe(true);
       });
-      expect(
-        screen.getByTestId(`accordion-order-list-${sampleVerificationOrder.id}`),
-      ).toBeVisible();
+      expect(trusteeProps.get(sampleVerificationOrder.id)?.hidden).toBe(false);
     });
 
     test('sorts appointment tasks among the other task types by task date', async () => {
@@ -1332,18 +1403,25 @@ describe('Review Orders screen', () => {
       vi.spyOn(Api2, 'getTrusteeAppointmentVerifications').mockResolvedValue({
         data: [appointmentTask], // 2026-01-15, between the two
       });
+      // One shared array: both mocked component types push into it in mount order, so the
+      // assertion can check their relative order even though they're different components.
+      const renderOrder: string[] = [];
+      mockAccordionCapturingProps<trusteeVerificationAccordionModule.TrusteeMatchVerificationAccordionProps>(
+        trusteeVerificationAccordionModule,
+        'TrusteeMatchVerificationAccordion',
+        renderOrder,
+      );
+      mockAccordionCapturingProps<trusteeAppointmentRowModule.TrusteeAppointmentVerificationRowProps>(
+        trusteeAppointmentRowModule,
+        'TrusteeAppointmentVerificationRow',
+        renderOrder,
+      );
 
       renderScreen();
 
-      const appointmentRow = await screen.findByTestId(rowTestId);
-      const earlierRow = await screen.findByTestId(`accordion-order-list-${earlier.id}`);
-      const laterRow = screen.getByTestId(`accordion-order-list-${later.id}`);
-      expect(
-        earlierRow.compareDocumentPosition(appointmentRow) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-      expect(
-        appointmentRow.compareDocumentPosition(laterRow) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
+      await waitFor(() => {
+        expect(renderOrder).toEqual([earlier.id, appointmentTask.id, later.id]);
+      });
     });
 
     test('the status filter applies to appointment tasks', async () => {
@@ -1355,15 +1433,22 @@ describe('Review Orders screen', () => {
       vi.spyOn(Api2, 'getTrusteeAppointmentVerifications').mockResolvedValue({
         data: [appointmentTask], // status: 'pending'
       });
+      const appointmentProps =
+        mockAccordionCapturingProps<trusteeAppointmentRowModule.TrusteeAppointmentVerificationRowProps>(
+          trusteeAppointmentRowModule,
+          'TrusteeAppointmentVerificationRow',
+        );
 
       renderScreen();
 
-      expect(await screen.findByTestId(rowTestId)).toBeVisible();
+      await waitFor(() => {
+        expect(appointmentProps.get(appointmentTask.id)?.hidden).toBe(false);
+      });
       fireEvent.click(document.getElementById('task-status-filter-expand')!);
       fireEvent.click(screen.getByTestId('task-status-filter-option-item-0')); // Pending Review
 
       await waitFor(() => {
-        expect(screen.getByTestId(rowTestId)).not.toBeVisible();
+        expect(appointmentProps.get(appointmentTask.id)?.hidden).toBe(true);
       });
     });
 
@@ -1418,14 +1503,23 @@ describe('Review Orders screen', () => {
           data: [appointmentTask, verifiedTask].filter((task) => statuses.includes(task.status)),
         };
       });
+      const appointmentProps =
+        mockAccordionCapturingProps<trusteeAppointmentRowModule.TrusteeAppointmentVerificationRowProps>(
+          trusteeAppointmentRowModule,
+          'TrusteeAppointmentVerificationRow',
+        );
 
       renderScreen();
-      await screen.findByTestId(rowTestId);
+      await waitFor(() => {
+        expect(appointmentProps.has(appointmentTask.id)).toBe(true);
+      });
       fireEvent.click(document.getElementById('task-status-filter-expand')!);
       fireEvent.click(screen.getByTestId('task-status-filter-option-item-0')); // Pending Review
       fireEvent.click(screen.getByTestId('task-status-filter-option-item-2')); // Rejected
 
-      expect(await screen.findByTestId(`accordion-heading-${verifiedTask.id}`)).toBeVisible();
+      await waitFor(() => {
+        expect(appointmentProps.get(verifiedTask.id)?.hidden).toBe(false);
+      });
     });
 
     test('still shows the other tasks when appointment tasks fail to load', async () => {
@@ -1437,13 +1531,23 @@ describe('Review Orders screen', () => {
       vi.spyOn(Api2, 'getTrusteeAppointmentVerifications').mockRejectedValue(
         new Error('Network error'),
       );
+      const trusteeProps =
+        mockAccordionCapturingProps<trusteeVerificationAccordionModule.TrusteeMatchVerificationAccordionProps>(
+          trusteeVerificationAccordionModule,
+          'TrusteeMatchVerificationAccordion',
+        );
+      const appointmentProps =
+        mockAccordionCapturingProps<trusteeAppointmentRowModule.TrusteeAppointmentVerificationRowProps>(
+          trusteeAppointmentRowModule,
+          'TrusteeAppointmentVerificationRow',
+        );
 
       renderScreen();
 
-      expect(
-        await screen.findByTestId(`accordion-order-list-${sampleVerificationOrder.id}`),
-      ).toBeVisible();
-      expect(screen.queryByTestId(rowTestId)).not.toBeInTheDocument();
+      await waitFor(() => {
+        expect(trusteeProps.get(sampleVerificationOrder.id)?.hidden).toBe(false);
+      });
+      expect(appointmentProps.size).toBe(0);
     });
   });
 });
