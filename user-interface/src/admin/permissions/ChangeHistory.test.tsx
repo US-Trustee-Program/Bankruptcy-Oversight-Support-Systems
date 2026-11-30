@@ -237,9 +237,7 @@ describe('ChangeHistory', () => {
     await userEvent.click(nextPage());
 
     expect(spinner()).toBeInTheDocument();
-    expect(screen.getByTestId('change-history-status')).toHaveTextContent(
-      'Loading change history...',
-    );
+    expect(status()).toHaveTextContent('Loading change history...');
     await act(async () => next.resolve(changesResponse(SCENARIO.slice(0, 1), 45, 20)));
     expect(spinner()).not.toBeInTheDocument();
   });
@@ -282,7 +280,7 @@ describe('ChangeHistory', () => {
     await waitFor(() => expect(loadError()).toBeInTheDocument());
     expect(table()).not.toBeInTheDocument();
     expect(heading()).toHaveFocus();
-    expect(screen.getByTestId('change-history-status')).toHaveTextContent('');
+    expect(status()).toHaveTextContent('');
   });
 
   test('should retry the page that failed to load', async () => {
@@ -368,9 +366,9 @@ describe('ChangeHistory', () => {
       expect(loadError()).toHaveTextContent('Unable to load change history. Please try again.'),
     );
     expect(table()).not.toBeInTheDocument();
-    expect(document.querySelector('#change-history-empty')).not.toBeInTheDocument();
+    expect(emptyState()).not.toBeInTheDocument();
     expect(spinner()).not.toBeInTheDocument();
-    expect(screen.getByTestId('change-history-status')).toHaveTextContent('');
+    expect(status()).toHaveTextContent('');
     expect(heading()).toHaveFocus();
   });
 
@@ -400,10 +398,9 @@ describe('ChangeHistory', () => {
 
       render(<ChangeHistory />);
 
-      const status = screen.getByTestId('change-history-status');
-      expect(status).toHaveTextContent('Loading change history...');
+      expect(status()).toHaveTextContent('Loading change history...');
       await act(async () => changes.resolve(changesResponse(SCENARIO.slice(0, 1), totalCount)));
-      expect(status).toHaveTextContent(new RegExp(`^${label}$`));
+      expect(status()).toHaveTextContent(new RegExp(`^${label}$`));
     },
   );
   // CAMS-941 Slice 4. PermissionsTextFilter.test.tsx covers the field itself (Clear's visibility,
@@ -451,6 +448,8 @@ describe('ChangeHistory', () => {
     test('should load page 1 for the name 300 ms after typing stops, and announce the filtered count', async () => {
       const spy = await showFilterable(45);
       spy.mockResolvedValue(changesResponse(SARAHS));
+      // fireEvent.change doesn't focus the field as typing would.
+      nameFilter().focus();
 
       typeInto(nameFilter(), 'Sarah');
       await settle(DEBOUNCE_MS - 1);
@@ -461,6 +460,8 @@ describe('ChangeHistory', () => {
       expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, name: 'Sarah' });
       expect(rowTexts()).toHaveLength(2);
       expect(status()).toHaveTextContent(/^2 permission changes$/);
+      // Focus stays in the field, so the user can keep typing.
+      expect(nameFilter()).toHaveFocus();
     });
 
     test.each(['S', ' a '])(
@@ -494,6 +495,7 @@ describe('ChangeHistory', () => {
       await settle();
       typeInto(nameFilter(), 'rah');
       await settle();
+      expect(spy.mock.calls.slice(1).map(([predicate]) => predicate.name)).toEqual(['sa', 'sarah']);
       await act(async () => newer.resolve(changesResponse(SARAHS.slice(0, 1))));
       await act(async () => older.resolve(changesResponse(SARAHS)));
 
@@ -539,12 +541,15 @@ describe('ChangeHistory', () => {
       expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20, name: 'sarah' });
     });
 
-    test('should keep the name when retrying a failed load', async () => {
+    test('should move focus to the heading when a name search fails, and keep the name on Try Again', async () => {
       const spy = await showFilterable();
       spy.mockRejectedValueOnce(new Error('500'));
+      nameFilter().focus();
       typeInto(nameFilter(), 'sarah');
       await settle();
       expect(loadError()).toBeInTheDocument();
+      // The table unmounts; the heading sits just above the error and Try Again.
+      expect(heading()).toHaveFocus();
 
       fireEvent.click(tryAgain()!);
       await settle(0);

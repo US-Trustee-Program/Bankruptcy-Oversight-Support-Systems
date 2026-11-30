@@ -74,12 +74,12 @@ export function ChangeHistory() {
     setOffset(pageOffset);
     setLoadFailed(false);
     try {
-      const predicate: PermissionChangesPredicate = {
+      // Api2 leaves out a name that isn't set.
+      const response = await Api2.getPermissionChanges({
         limit: PERMISSIONS_PAGE_SIZE,
         offset: pageOffset,
-      };
-      if (filters.name) predicate.name = filters.name;
-      const response = await Api2.getPermissionChanges(predicate);
+        name: filters.name,
+      });
       if (ticket !== loadTicketRef.current) return;
       setPage({
         data: response.data,
@@ -90,7 +90,8 @@ export function ChangeHistory() {
       if (focusHeading) headingRef.current?.focus();
     } catch {
       if (ticket === loadTicketRef.current) {
-        // The table and pagination unmount on failure; the heading stays, so focus lands there.
+        // The table and pagination unmount on failure; the heading stays, so focus lands there,
+        // even from the name field: the error and Try Again sit just below it, as on CAMS Users.
         setLoadFailed(true);
         headingRef.current?.focus();
       }

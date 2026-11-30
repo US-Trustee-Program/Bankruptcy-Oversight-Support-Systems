@@ -89,17 +89,17 @@ test.describe('Administration > Permissions', () => {
 test.describe('Administration > Permissions > Change History', () => {
   test.describe.configure({ retries: 0 });
 
-  test('Change History table should not have accessibility issues', async ({ page }) => {
+  test.beforeEach(async ({ page }) => {
     await page.goto(getUrl('/admin/permissions/change-history'));
     await expect(page.locator('#change-history-table')).toBeVisible();
+  });
 
+  test('Change History table should not have accessibility issues', async ({ page }) => {
     await expectNoViolations(page);
   });
 
   // CAMS-941 Slice 4.
   test('filtered empty state should not have accessibility issues', async ({ page }) => {
-    await page.goto(getUrl('/admin/permissions/change-history'));
-    await expect(page.locator('#change-history-table')).toBeVisible();
     await page.locator('#change-history-name-filter').fill('no such user');
     await expect(page.locator('#change-history-empty')).toBeVisible();
 

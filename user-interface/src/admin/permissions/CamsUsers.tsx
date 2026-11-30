@@ -96,10 +96,12 @@ export function CamsUsers() {
     setIsLoading(true);
     setLoadFailed(false);
     try {
-      const predicate: CamsUsersPredicate = { limit: PERMISSIONS_PAGE_SIZE, offset: pageOffset };
-      if (filters.name) predicate.name = filters.name;
-      if (filters.email) predicate.email = filters.email;
-      const response = await Api2.getCamsUsers(predicate);
+      // Api2 leaves out a filter that isn't set.
+      const response = await Api2.getCamsUsers({
+        limit: PERMISSIONS_PAGE_SIZE,
+        offset: pageOffset,
+        ...filters,
+      });
       if (ticket !== loadTicketRef.current) return false;
       setPage({
         data: response.data,
