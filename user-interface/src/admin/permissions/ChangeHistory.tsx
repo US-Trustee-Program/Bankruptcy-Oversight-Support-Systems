@@ -64,8 +64,6 @@ export function ChangeHistory() {
   const [officesFailed, setOfficesFailed] = useState(false);
   const [nameText, setNameText] = useState('');
   const [scopes, setScopes] = useState<Scope[]>([]);
-  // The latest filters applied; until a page loaded with them arrives, the old page's buttons are hidden.
-  const [appliedFilters, setAppliedFilters] = useState<Filters>(NO_FILTERS);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const scopeFilterRef = useRef<RegionOfficeFilterRef>(null);
   // Each load takes a ticket; only the latest load may update the table.
@@ -77,9 +75,11 @@ export function ChangeHistory() {
   const loadPage = useCallback(async (pageOffset: number, focusHeading = false) => {
     const ticket = ++loadTicketRef.current;
     const filters = filtersRef.current;
+    // The table, its pagination and Try Again unmount while a page loads, so a page change or Try
+    // Again moves focus to the heading now rather than leaving it on a button that is going away.
+    if (focusHeading) headingRef.current?.focus();
     setIsLoading(true);
-    // The requested page, not the last loaded one: a second Next before the first page arrives
-    // moves on from the requested page, and Try Again asks for the page that failed.
+    // The requested page, so Try Again asks for the page that failed.
     setOffset(pageOffset);
     setLoadFailed(false);
     try {
@@ -95,8 +95,6 @@ export function ChangeHistory() {
         pagination: response.pagination as ChangesPagination,
         filters,
       });
-      // A page change replaces the rows the user was on; start them at the top of the new page.
-      if (focusHeading) headingRef.current?.focus();
     } catch {
       if (ticket === loadTicketRef.current) {
         // The table and pagination unmount on failure; the heading stays, so focus lands there,
@@ -112,7 +110,6 @@ export function ChangeHistory() {
   const applyFilters = useCallback(
     (filters: Filters) => {
       filtersRef.current = filters;
-      setAppliedFilters(filters);
       loadPage(0);
     },
     [loadPage],
@@ -182,6 +179,8 @@ export function ChangeHistory() {
 
   const isReady = officesLoaded && page !== null;
   const isWorking = isLoading || !officesLoaded;
+  // Only the spinner while a page loads: the old rows would read as results for the new request.
+  const showResults = isReady && !isLoading && !loadFailed;
   let status = '';
   if (isWorking) status = 'Loading change history...';
   else if (isReady && !loadFailed) status = countLabel(page.pagination.totalCount);
@@ -260,14 +259,14 @@ export function ChangeHistory() {
           inline={true}
         />
       )}
-      {isReady && !loadFailed && page.data.length === 0 && (
+      {showResults && page.data.length === 0 && (
         <p id="change-history-empty">
           {page.filters.name || page.filters.scopes
             ? 'No CAMS users match your search criteria.'
             : 'No permission changes yet.'}
         </p>
       )}
-      {isReady && !loadFailed && page.data.length > 0 && (
+      {showResults && page.data.length > 0 && (
         <>
           <CamsTable
             id="change-history-table"
@@ -303,7 +302,7 @@ export function ChangeHistory() {
               ))}
             </CamsTableBody>
           </CamsTable>
-          {page.pagination.totalPages > 1 && page.filters === appliedFilters && (
+          {page.pagination.totalPages > 1 && (
             <Pagination<PagePredicate>
               paginationValues={page.pagination}
               searchPredicate={{ limit: PERMISSIONS_PAGE_SIZE, offset }}

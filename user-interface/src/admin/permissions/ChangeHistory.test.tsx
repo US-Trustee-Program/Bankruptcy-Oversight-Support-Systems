@@ -239,24 +239,14 @@ describe('ChangeHistory', () => {
 
     await userEvent.click(nextPage());
 
+    // Only the spinner: the old rows and their pagination are gone until the page arrives.
     expect(spinner()).toBeInTheDocument();
+    expect(table()).not.toBeInTheDocument();
     expect(status()).toHaveTextContent('Loading change history...');
+    // The Next button unmounted, so focus has already moved to the heading.
+    expect(heading()).toHaveFocus();
     await act(async () => next.resolve(changesResponse(SCENARIO.slice(0, 1), 45, 20)));
     expect(spinner()).not.toBeInTheDocument();
-  });
-
-  test('should go two pages forward when Next is clicked twice before the first page loads', async () => {
-    const spy = await showChanges(SCENARIO, 45);
-    const page2 = pending<ReturnType<typeof changesResponse>>();
-    const page3 = pending<ReturnType<typeof changesResponse>>();
-    spy.mockReturnValueOnce(page2.promise).mockReturnValueOnce(page3.promise);
-
-    await userEvent.click(nextPage());
-    await userEvent.click(nextPage());
-    await act(async () => page3.resolve(changesResponse(SCENARIO.slice(0, 1), 45, 40)));
-    await act(async () => page2.resolve(changesResponse(SCENARIO.slice(0, 3), 45, 20)));
-
-    expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 40 });
     expect(rowTexts()).toHaveLength(1);
   });
 
@@ -302,47 +292,52 @@ describe('ChangeHistory', () => {
     expect(heading()).toHaveFocus();
   });
 
-  test('should keep loading while a newer page is pending, even when an older one returns', async () => {
+  // The pagination is hidden while a page loads, but the filters are not: a selection made while a
+  // page is loading starts a second load that races the first.
+  const selectManhattan = () =>
+    pickComboOptions('change-history-region-office-filter', MANHATTAN.officeCode);
+
+  test('should keep loading while a newer load is pending, even when an older one returns', async () => {
     const spy = await showChanges(SCENARIO, 45);
     const older = pending<ReturnType<typeof changesResponse>>();
     const newer = pending<ReturnType<typeof changesResponse>>();
     spy.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
 
     await userEvent.click(nextPage());
-    await userEvent.click(screen.getByTestId('pagination-button-page-3-results'));
+    await selectManhattan();
     await act(async () => older.resolve(changesResponse(SCENARIO.slice(0, 3), 45, 20)));
 
     expect(spinner()).toBeInTheDocument();
-    expect(rowTexts()).toHaveLength(SCENARIO.length);
-    await act(async () => newer.resolve(changesResponse(SCENARIO.slice(0, 1), 45, 40)));
+    expect(table()).not.toBeInTheDocument();
+    await act(async () => newer.resolve(changesResponse(SCENARIO.slice(0, 1))));
     expect(spinner()).not.toBeInTheDocument();
     expect(rowTexts()).toHaveLength(1);
   });
 
-  test('should never let an older page replace a newer one', async () => {
+  test('should never let an older load replace a newer one', async () => {
     const spy = await showChanges(SCENARIO, 45);
     const older = pending<ReturnType<typeof changesResponse>>();
     const newer = pending<ReturnType<typeof changesResponse>>();
     spy.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
 
     await userEvent.click(nextPage());
-    await userEvent.click(screen.getByTestId('pagination-button-page-3-results'));
-    await act(async () => newer.resolve(changesResponse(SCENARIO.slice(0, 1), 45, 40)));
+    await selectManhattan();
+    await act(async () => newer.resolve(changesResponse(SCENARIO.slice(0, 1))));
     await act(async () => older.resolve(changesResponse(SCENARIO.slice(0, 3), 45, 20)));
 
     expect(rowTexts()).toHaveLength(1);
     expect(spinner()).not.toBeInTheDocument();
   });
 
-  test('should never let an older failure hide a newer page', async () => {
+  test('should never let an older failure hide a newer load', async () => {
     const spy = await showChanges(SCENARIO, 45);
     const older = pending<void>();
     spy
       .mockReturnValueOnce(older.promise.then(() => Promise.reject(new Error('500'))))
-      .mockResolvedValueOnce(changesResponse(SCENARIO.slice(0, 1), 45, 40));
+      .mockResolvedValueOnce(changesResponse(SCENARIO.slice(0, 1)));
 
     await userEvent.click(nextPage());
-    await userEvent.click(screen.getByTestId('pagination-button-page-3-results'));
+    await selectManhattan();
     await waitFor(() => expect(rowTexts()).toHaveLength(1));
     await act(async () => older.resolve());
 
@@ -530,7 +525,7 @@ describe('ChangeHistory', () => {
     });
 
     // The pages shown belong to the old results; a click there would page the new results.
-    test('should hide the pagination from a name change until its results arrive', async () => {
+    test('should show only the spinner until a name change’s results arrive', async () => {
       const spy = await showFilterable(45);
       const filtered = pending<ReturnType<typeof changesResponse>>();
       spy.mockReturnValueOnce(filtered.promise);
@@ -540,8 +535,11 @@ describe('ChangeHistory', () => {
       typeInto(nameFilter(), 'sarah');
       await settle();
 
+      expect(spinner()).toBeInTheDocument();
+      expect(table()).not.toBeInTheDocument();
       expect(pagination()).not.toBeInTheDocument();
       await act(async () => filtered.resolve(changesResponse(SCENARIO, 45)));
+      expect(table()).toBeInTheDocument();
       expect(pagination()).toBeInTheDocument();
     });
 
@@ -739,7 +737,7 @@ describe('ChangeHistory', () => {
       expect(table()).not.toBeInTheDocument();
     });
 
-    test('should hide the pagination from a selection until its results arrive', async () => {
+    test('should show only the spinner until a selection’s results arrive', async () => {
       const spy = await showScopeFilterable(45);
       const filtered = pending<ReturnType<typeof changesResponse>>();
       spy.mockReturnValueOnce(filtered.promise);
@@ -747,8 +745,12 @@ describe('ChangeHistory', () => {
 
       await pick(MANHATTAN_OPTION);
 
+      // Only the spinner while the selection's results load: no old rows, no old pagination.
+      expect(spinner()).toBeInTheDocument();
+      expect(table()).not.toBeInTheDocument();
       expect(pagination()).not.toBeInTheDocument();
       await act(async () => filtered.resolve(changesResponse(SCENARIO, 45)));
+      expect(table()).toBeInTheDocument();
       expect(pagination()).toBeInTheDocument();
     });
 
