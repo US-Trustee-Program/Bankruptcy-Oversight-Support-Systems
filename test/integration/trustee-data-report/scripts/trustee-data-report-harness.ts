@@ -335,7 +335,7 @@ async function seedSql() {
 async function createIndexes(db: Db) {
   await db.collection(REPORT_COLLECTION).createIndex({ documentType: 1, runId: 1 });
   await db.collection(REPORT_COLLECTION).createIndex({ runId: 1, pageKey: 1 });
-  await db.collection(REPORT_COLLECTION).createIndex({ trusteeName: 1, _id: 1 });
+  await db.collection(REPORT_COLLECTION).createIndex({ runId: 1, kind: 1, trusteeName: 1, _id: 1 });
   await db.collection('trustees').createIndex({ 'legacy.truIds': 1 });
   info('Created the bicep-declared indexes');
 }

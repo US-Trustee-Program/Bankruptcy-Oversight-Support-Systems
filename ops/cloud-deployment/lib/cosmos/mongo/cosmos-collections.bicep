@@ -943,9 +943,12 @@ resource trusteeDataReportCollection 'Microsoft.DocumentDB/databaseAccounts/mong
           }
         }
         {
-          // The drill-in lists a run's rows sorted by trustee name, with _id breaking ties.
+          // The drill-in lists one run's rows of one kind, sorted by trustee name with _id breaking
+          // ties: equality fields first, then the sort fields, so one index serves filter and sort.
           key: {
             keys: [
+              'runId'
+              'kind'
               'trusteeName'
               '_id'
             ]

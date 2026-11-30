@@ -1090,11 +1090,9 @@ export class MockMongoRepository
           (!field || row.field === field) &&
           (!statusMissing || row.todStatusMissing === true),
       )
-      .sort(
-        (a, b) =>
-          a.trusteeName.localeCompare(b.trusteeName) ||
-          (a.camsTrusteeId ?? '').localeCompare(b.camsTrusteeId ?? ''),
-      )
+      // A stable sort keeps rows that share a name in the order they were stored, as the real
+      // repository's _id tie-break does (Mongo's generated _id increases as rows are inserted).
+      .sort((a, b) => a.trusteeName.localeCompare(b.trusteeName))
       .map(({ runId: _runId, pageKey: _pageKey, ...row }) => row);
     return { rows: matching.slice(offset, offset + limit), totalCount: matching.length };
   }
