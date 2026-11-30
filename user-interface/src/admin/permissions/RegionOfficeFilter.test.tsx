@@ -1,0 +1,147 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { ALL_SCOPE } from '@common/cams/user-access';
+import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
+import { RegionOfficeFilter } from './RegionOfficeFilter';
+import { Scope } from './scope-options';
+
+const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
+const BUFFALO = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Buffalo')!;
+const SEATTLE = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_18_Office_Seattle')!;
+const OFFICES = [SEATTLE, MANHATTAN, BUFFALO];
+
+const ALL_REGIONS: Scope = { regionId: ALL_SCOPE, officeCode: ALL_SCOPE };
+const REGION_2: Scope = { regionId: '2', officeCode: ALL_SCOPE };
+const MANHATTAN_SCOPE: Scope = { regionId: '2', officeCode: MANHATTAN.officeCode };
+
+const ID = 'region-office-filter';
+
+function renderFilter(selections: Scope[] = [], offices = OFFICES) {
+  const onChange = vi.fn();
+  const view = render(
+    <RegionOfficeFilter id={ID} offices={offices} selections={selections} onChange={onChange} />,
+  );
+  const rerender = (next: Scope[], nextOffices = OFFICES) =>
+    view.rerender(
+      <RegionOfficeFilter id={ID} offices={nextOffices} selections={next} onChange={onChange} />,
+    );
+  return { onChange, rerender };
+}
+
+const input = () => document.querySelector<HTMLInputElement>(`#${ID}-combo-box-input`)!;
+const clearLink = () => document.querySelector<HTMLButtonElement>(`#${ID}-clear`);
+const optionLabels = () =>
+  [...document.querySelectorAll(`#${ID}-item-list [role="option"]`)].map(
+    (option) => option.textContent,
+  );
+const option = (label: string) =>
+  [...document.querySelectorAll<HTMLElement>(`#${ID}-item-list [role="option"]`)].find(
+    (item) => item.textContent === label,
+  )!;
+
+describe('RegionOfficeFilter', () => {
+  test('should label the combobox "Region and Offices"', () => {
+    renderFilter();
+
+    expect(
+      screen.getByText('Region and Offices', { selector: '.permissions-filter__label' }),
+    ).toBeInTheDocument();
+    expect(input()).toHaveAccessibleName('Region and Offices');
+    // The header shows the label, so the combobox's own copy is hidden from screen readers too;
+    // otherwise they read "Region and Offices" twice.
+    expect(document.querySelector(`#${ID}-label`)).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  test('should offer the same options, in the same order, as the Add Permission picker', async () => {
+    renderFilter();
+
+    await userEvent.click(input());
+
+    expect(optionLabels()).toEqual([
+      'All Regions',
+      'Region 2 - All Offices',
+      'Region 2 - Buffalo',
+      'Region 2 - Manhattan',
+      'Region 18 - Seattle',
+    ]);
+  });
+
+  test('should report the selected scopes when an option is selected', async () => {
+    const { onChange } = renderFilter([ALL_REGIONS]);
+
+    await userEvent.click(input());
+    await userEvent.click(option('Region 2 - All Offices'));
+
+    expect(onChange).toHaveBeenLastCalledWith([ALL_REGIONS, REGION_2]);
+  });
+
+  test('should report the remaining scopes when an option is deselected', async () => {
+    const { onChange } = renderFilter([REGION_2, MANHATTAN_SCOPE]);
+
+    await userEvent.click(input());
+    await userEvent.click(option('Region 2 - All Offices'));
+
+    expect(onChange).toHaveBeenLastCalledWith([MANHATTAN_SCOPE]);
+  });
+
+  test('should show the selections it is given, and follow them when they change', async () => {
+    const { rerender } = renderFilter([MANHATTAN_SCOPE]);
+    expect(input()).toHaveValue('Region 2 - Manhattan');
+
+    rerender([MANHATTAN_SCOPE, REGION_2]);
+    await waitFor(() => expect(input()).toHaveValue('2 items'));
+
+    rerender([]);
+    await waitFor(() => expect(input()).toHaveValue(''));
+  });
+
+  // A screen can render the filter before its offices load, with selections already chosen.
+  test('should show selections given before the offices load once they arrive', async () => {
+    const { rerender } = renderFilter([MANHATTAN_SCOPE], []);
+    expect(input()).toHaveValue('');
+
+    rerender([MANHATTAN_SCOPE], OFFICES);
+
+    await waitFor(() => expect(input()).toHaveValue('Region 2 - Manhattan'));
+  });
+
+  test('should not report a change when only the given selections change', () => {
+    const { onChange, rerender } = renderFilter([MANHATTAN_SCOPE]);
+
+    rerender([]);
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test('should show Clear only while something is selected', () => {
+    const { rerender } = renderFilter();
+    expect(clearLink()).not.toBeInTheDocument();
+
+    rerender([REGION_2]);
+    expect(clearLink()).toHaveAccessibleName('Clear Region and Offices filter');
+  });
+
+  // The filter shows only selections it has an option for; Clear would otherwise sit above an
+  // empty combobox.
+  test('should not show Clear when none of the given selections is an option', () => {
+    renderFilter([{ regionId: '99', officeCode: 'USTP_CAMS_Region_99_Office_Gone' }]);
+
+    expect(input()).toHaveValue('');
+    expect(clearLink()).not.toBeInTheDocument();
+  });
+
+  test('should clear every selection and keep focus in the filter when Clear is clicked', async () => {
+    const { onChange } = renderFilter([REGION_2, MANHATTAN_SCOPE]);
+
+    await userEvent.click(clearLink()!);
+
+    expect(onChange).toHaveBeenCalledWith([]);
+    await waitFor(() => expect(input()).toHaveFocus());
+  });
+
+  test("should not show the combobox's own clear-all button", () => {
+    renderFilter([REGION_2]);
+
+    expect(document.querySelector(`#${ID}-clear-all`)).not.toBeInTheDocument();
+  });
+});

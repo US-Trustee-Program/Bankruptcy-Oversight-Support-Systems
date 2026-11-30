@@ -6,6 +6,7 @@ import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import { FormRequirementsNotice } from '@/lib/components/uswds/FormRequirementsNotice';
 import { ComboBoxRef } from '@/lib/type-declarations/input-fields';
+import { toScopeOptions } from './scope-options';
 import { useGlobalAlert } from '@/lib/hooks/UseGlobalAlert';
 import { getAppInsights } from '@/lib/hooks/UseApplicationInsights';
 import Api2 from '@/lib/models/api2';
@@ -37,59 +38,6 @@ const ROLE_OPTIONS: ComboOption[] = CamsRoles.map((role) => ({
   value: role,
   label: CamsRoleLabels[role],
 })).sort((a, b) => a.label.localeCompare(b.label));
-
-type ScopeOption = ComboOption & { scope: { regionId: string; officeCode: string } };
-
-// The picker uses the ALL_SCOPE sentinel for "every region/office"; scopeLabel expects null.
-function labelFor(regionId: string, officeCode: string, officeName?: string): string {
-  const scope = {
-    regionId: regionId === ALL_SCOPE ? null : regionId,
-    officeCode: officeCode === ALL_SCOPE ? null : officeCode,
-  };
-  return scopeLabel(scope, officeName);
-}
-
-/**
- * "All Regions", then each region in number order: "Region N - All Offices" when the region has
- * more than one office, followed by its offices by name. Each option carries the grant's path
- * segments. Labels share scopeLabel with the replaced-permission alert, so the two always agree.
- */
-function toScopeOptions(offices: UstpOfficeDetails[]): ScopeOption[] {
-  const byRegion = new Map<string, UstpOfficeDetails[]>();
-  for (const office of offices) {
-    byRegion.set(office.regionId, [...(byRegion.get(office.regionId) ?? []), office]);
-  }
-  const regionIds = [...byRegion.keys()].sort((a, b) =>
-    a.localeCompare(b, undefined, { numeric: true }),
-  );
-  const options: ScopeOption[] = [
-    {
-      value: ALL_SCOPE,
-      label: labelFor(ALL_SCOPE, ALL_SCOPE),
-      scope: { regionId: ALL_SCOPE, officeCode: ALL_SCOPE },
-    },
-  ];
-  for (const regionId of regionIds) {
-    const regionOffices = [...byRegion.get(regionId)!].sort((a, b) =>
-      a.officeName.localeCompare(b.officeName),
-    );
-    if (regionOffices.length > 1) {
-      options.push({
-        value: `region-${regionId}`,
-        label: labelFor(regionId, ALL_SCOPE),
-        scope: { regionId, officeCode: ALL_SCOPE },
-      });
-    }
-    for (const office of regionOffices) {
-      options.push({
-        value: office.officeCode,
-        label: labelFor(regionId, office.officeCode, office.officeName),
-        scope: { regionId, officeCode: office.officeCode },
-      });
-    }
-  }
-  return options;
-}
 
 function successMessage(
   userName: string,

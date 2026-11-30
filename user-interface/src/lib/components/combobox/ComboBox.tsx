@@ -596,7 +596,7 @@ function ComboBox_(props: ComboBoxProps, ref: React.Ref<ComboBoxRef>) {
     >
       <div className={`combo-box-label ${multiSelect === true ? 'multi-select' : 'single-select'}`}>
         <label
-          className="usa-label"
+          className={`usa-label${hideInternalLabel ? ' combo-box-hidden-label' : ''}`}
           id={comboBoxId + '-label'}
           htmlFor={`${comboBoxId}-combo-box-input`}
           aria-hidden={hideInternalLabel ? 'true' : undefined}
