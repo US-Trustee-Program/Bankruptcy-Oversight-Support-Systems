@@ -26,12 +26,11 @@ describe('Case Detail Header tests', () => {
     vi.restoreAllMocks();
   });
 
-  test('should render loading info when isLoading is true', () => {
+  test('renders no heading text while loading, leaving the page-level spinner as the only loading indicator', () => {
     basicRender(testCaseDetail, true);
 
-    const isLoadingH1 = screen.getByTestId('case-detail-heading');
-
-    expect(isLoadingH1).toContainHTML('Loading Case Details...');
+    expect(screen.queryByTestId('case-detail-heading')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Loading/)).not.toBeInTheDocument();
   });
 
   test('should fix header in place when screen is scrolled and header hits the top of the screen', async () => {

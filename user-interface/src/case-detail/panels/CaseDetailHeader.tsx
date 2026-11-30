@@ -70,7 +70,6 @@ export default function CaseDetailHeader(props: Readonly<CaseDetailHeaderProps>)
       <div className="case-detail-header" data-testid="case-detail-header">
         <div className="grid-row grid-gap-lg">
           <div className="grid-col-12">
-            {props.isLoading && <h1 data-testid="case-detail-heading">Loading Case Details...</h1>}
             {!props.isLoading && props.caseDetail && (
               <div className="display-flex flex-align-center">
                 {isLeadCase(props.caseDetail) && (
