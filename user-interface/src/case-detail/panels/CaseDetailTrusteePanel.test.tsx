@@ -103,7 +103,9 @@ describe('CaseDetailTrusteePanel', () => {
 
     renderPanel();
 
-    expect(screen.getByTestId('case-detail-trustee-panel-loading')).toBeInTheDocument();
+    const loading = screen.getByTestId('case-detail-trustee-panel-loading');
+    expect(loading).toBeInTheDocument();
+    expect(loading.querySelector('svg.animate-spin')).toBeInTheDocument();
     expect(screen.queryByTestId('mock-trustee-overview-card')).not.toBeInTheDocument();
   });
 
