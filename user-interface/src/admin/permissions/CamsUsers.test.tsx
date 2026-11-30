@@ -472,21 +472,27 @@ describe('CamsUsers', () => {
     },
   );
 
-  test("should move focus to the stacked layout's Add Permission when that is the one shown", async () => {
-    // The stacked layout hides the first-row button (CamsUsers.scss, the container query below
-    // $cams-users-columns-min-width).
-    layOut('cams-users__add-permission--first-row');
-    const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX, SARAH]));
-    render(<CamsUsers />);
-    await waitFor(() => expect(table()).toBeInTheDocument());
+  test.each([
+    { case: 'the first', remaining: SARAH.permissions.slice(1) },
+    // The last row goes away, so its button does too; focus must land on the one the reloaded
+    // page shows on the new last row, not the one about to be removed.
+    { case: 'the last', remaining: SARAH.permissions.slice(0, -1) },
+  ])(
+    "should move focus to the stacked layout's Add Permission after removing $case of a user's permissions",
+    async ({ remaining }) => {
+      // The stacked layout hides the first-row button (CamsUsers.scss, the container query below
+      // $cams-users-columns-min-width).
+      layOut('cams-users__add-permission--first-row');
+      const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX, SARAH]));
+      render(<CamsUsers />);
+      await waitFor(() => expect(table()).toBeInTheDocument());
 
-    spy.mockResolvedValueOnce(
-      usersResponse([ALEX, { ...SARAH, permissions: SARAH.permissions.slice(1) }]),
-    );
-    await act(async () => removeModalProps!.onSuccess(SARAH.id));
+      spy.mockResolvedValueOnce(usersResponse([ALEX, { ...SARAH, permissions: remaining }]));
+      await act(async () => removeModalProps!.onSuccess(SARAH.id));
 
-    expect(document.querySelector(`#add-permission-${SARAH.id}-last`)).toHaveFocus();
-  });
+      expect(document.querySelector(`#add-permission-${SARAH.id}-last`)).toHaveFocus();
+    },
+  );
 
   test('should move focus to the heading after a removal when adding permissions is unavailable', async () => {
     vi.spyOn(Api2, 'getOffices').mockRejectedValue(new Error('500'));
