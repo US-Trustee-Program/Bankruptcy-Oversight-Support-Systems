@@ -1468,7 +1468,9 @@ describe('TrusteeMatchVerificationAccordion', () => {
       fireEvent.click(screen.getByTestId(`accordion-button-order-list-${sampleOrder.id}`));
 
       await waitFor(() => {
-        expect(screen.getByText('Loading candidate details...')).toBeInTheDocument();
+        // role="status" is LoadingSpinner's own external contract, not its internal markup -
+        // this fails if the spinner graphic is ever dropped in favor of bare text.
+        expect(screen.getByRole('status')).toHaveTextContent('Loading candidate details...');
       });
       // The single fetch is already announced by the spinner above; a second, spinner-less
       // "Loading..." line for the same fetch would be a duplicate loading indicator.
