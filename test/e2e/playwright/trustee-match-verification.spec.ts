@@ -270,7 +270,7 @@ test.describe('Trustee Identity Verification', () => {
       await submit();
 
       await expect(page.getByTestId('alert-message-data-verification-alert')).toContainText(
-        'Trustee Quinn Lakeshore appointed. No cases affected.',
+        'Trustee Quinn Lakeshore matched. No cases affected.',
         timeoutOption,
       );
       await expect(content.getByTestId('resolved-statement')).toContainText(
@@ -312,7 +312,7 @@ test.describe('Trustee Identity Verification', () => {
       await submit();
 
       await expect(page.getByTestId('alert-message-data-verification-alert')).toContainText(
-        'Trustee Jesse Nocasematch appointed. No cases affected.',
+        'Trustee Jesse Nocasematch matched. No cases affected.',
         timeoutOption,
       );
       await expect(content.getByTestId('resolved-statement')).toContainText(
