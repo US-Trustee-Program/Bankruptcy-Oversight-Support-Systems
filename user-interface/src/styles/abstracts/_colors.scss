@@ -1,31 +1,36 @@
-$primary: #005ea2;
-$primary-dark: #1a4480;
-$ink: #1b1b1b;
-$navy: #162e51;
-// Named for their USWDS gold-family tokens (see @uswds/uswds's gold.json token package) since this
-// project hardcodes its palette rather than pulling colors live from USWDS's Sass API.
-$gold-vivid-20: #ffbe2e; // USWDS gold-vivid-20 (= color('warning'))
+// This project's semantic color palette. Most values are sourced live from USWDS's default theme
+// via color('<shortcode>') rather than hardcoded, so they can't drift from the design system.
+// color() only resolves registered theme/state shortcodes, not raw family-shade tokens (e.g.
+// 'gold-vivid-50' itself throws "Undefined variable"), which is why a few entries below - and the
+// handful of component-specific grays/accents with no USWDS equivalent - stay as literal hex.
+@use 'uswds-core' as *;
+
+$primary: color('primary'); // #005ea2
+$primary-dark: color('primary-dark'); // #1a4480
+$ink: color('ink'); // #1b1b1b
+$navy: color('primary-darker'); // #162e51 - USWDS's default blue family runs this dark
+$gold-vivid-20: color('warning'); // #ffbe2e
 // gold-vivid-20 fails WCAG 1.4.11 (non-text contrast, ~1.66:1) against white/light backgrounds.
 // Use gold-vivid-50 for any warning icon/graphic rendered on a light background instead;
 // gold-vivid-20 stays reserved for use against the dark $navy header, where it already clears 8:1.
-$gold-vivid-50: #936f38; // USWDS gold-vivid-50 (= color('warning-darker')), ~4.6:1 against white
-$yellow-20: #e6c74c;
-$success: #ecf3ec;
-$success-vivid: #00a91c;
+$gold-vivid-50: color('warning-darker'); // #936f38, ~4.6:1 against white
+$yellow-20: #e6c74c; // no matching USWDS shortcode
+$success: color('success-lighter'); // #ecf3ec
+$success-vivid: color('success'); // #00a91c
 
-$secondary-dark: #b50909;
+$secondary-dark: color('secondary-dark'); // #b50909
 
-$disabledInputText: #454545;
-$disabledInputBackground: #c9c9c9;
+$disabledInputText: color('disabled-dark'); // #454545
+$disabledInputBackground: color('disabled-lighter'); // #c9c9c9
 
-// Neutral gray scale (values match USWDS gray/gray-cool tokens)
-$gray-5: #f0f0f0; // USWDS gray-5
-$gray-50: #757575; // USWDS gray-50
-$gray-60: #5c5c5c; // USWDS gray-60
-$gray-100: #000; // USWDS gray-100
-$gray-cool-20: #c6cace; // USWDS gray-cool-20
-$gray-cool-50: #71767a; // USWDS gray-cool-50
-$gray-cool-60: #565c65; // USWDS gray-cool-60
+// Neutral gray scale
+$gray-5: color('base-lightest'); // #f0f0f0
+$gray-50: color('disabled'); // #757575
+$gray-60: #5c5c5c; // no matching USWDS shortcode (plain "gray" isn't a registered theme family)
+$gray-100: color('black'); // #000
+$gray-cool-20: #c6cace; // no matching USWDS shortcode
+$gray-cool-50: color('base'); // #71767a
+$gray-cool-60: color('base-dark'); // #565c65
 
 // Component grays with no matching USWDS token
 $gray-border: #ccc;
@@ -40,16 +45,12 @@ $gray-input-border: #aaa;
 $table-border: #c6c6c6;
 $gray-hover-border: #333;
 
-$toggle-active: #0050d8; // USWDS blue-warm-vivid-60
+$toggle-active: color('primary-vivid'); // #0050d8
 $toggle-inactive: $gray-60;
 
-$focus-blue: #2491ff; // USWDS blue-vivid-40
-$environment-banner-info: #207bc0;
-$environment-banner-test: #ffd700;
+$focus-blue: #2491ff; // no matching USWDS shortcode (focus ring isn't a themed state token)
+$environment-banner-info: #207bc0; // CAMS-specific, no USWDS equivalent
+$environment-banner-test: #ffd700; // CAMS-specific, no USWDS equivalent
 
-$error-text: #d54309; // USWDS red-warm-vivid-50
-$error-text-hover: #b51d06;
-
-// TODO figure out how to load USWDS styles in
-//color: $theme-color-disabled-text;
-//background-color: $theme-color-disabled;
+$error-text: color('error'); // #d54309
+$error-text-hover: #b51d06; // no matching USWDS shortcode
