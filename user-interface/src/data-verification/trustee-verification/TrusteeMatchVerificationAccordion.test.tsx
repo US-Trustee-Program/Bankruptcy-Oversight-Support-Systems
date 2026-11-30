@@ -366,6 +366,33 @@ describe('TrusteeMatchVerificationAccordion', () => {
       expect(heading).toHaveAttribute('id', table.getAttribute('aria-labelledby'));
     });
 
+    test('shows a "2 matches" count under the Potential Matches heading for multiple candidates', async () => {
+      renderWithProps();
+      await mockDetailAndExpand();
+
+      expect(screen.getByText('2 matches')).toBeInTheDocument();
+    });
+
+    test('reads "CAMS Strongest Match" with no count line for a single candidate', async () => {
+      const candidates = [candidate('trustee-1', 'Jane Smith', exactScores)];
+      renderWithProps();
+      await mockDetailAndExpand({ ...sampleOrderDetail, findings: findings(candidates) });
+
+      expect(screen.getByRole('heading', { name: 'CAMS Strongest Match' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Potential Matches' })).not.toBeInTheDocument();
+      expect(screen.queryByText('1 match')).not.toBeInTheDocument();
+    });
+
+    test('gives the comparison table an accessible name via the CAMS Strongest Match heading for a single candidate', async () => {
+      const candidates = [candidate('trustee-1', 'Jane Smith', exactScores)];
+      renderWithProps();
+      await mockDetailAndExpand({ ...sampleOrderDetail, findings: findings(candidates) });
+
+      const heading = screen.getByRole('heading', { name: 'CAMS Strongest Match' });
+      const table = screen.getByTestId('trustee-comparison-table');
+      expect(heading).toHaveAttribute('id', table.getAttribute('aria-labelledby'));
+    });
+
     test('names the legend warning icon "warning" so screen readers do not announce "warning icon icon"', async () => {
       renderWithProps();
       await mockDetailAndExpand();

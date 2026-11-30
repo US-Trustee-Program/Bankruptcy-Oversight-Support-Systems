@@ -286,6 +286,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     if (!comparison) return null;
 
     const hasCandidates = comparison.candidates.length > 0;
+    const isSingleCandidate = comparison.candidates.length === 1;
     return (
       <div className="trustee-match-candidate-section" data-testid="candidate-info">
         <h3 id={`information-received-heading-${order.id}`}>Trustee Information Received</h3>
@@ -296,7 +297,9 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
         />
         {hasCandidates && (
           <>
-            <h3 id={`potential-matches-heading-${order.id}`}>Potential Matches</h3>
+            <h3 id={`potential-matches-heading-${order.id}`}>
+              {isSingleCandidate ? 'CAMS Strongest Match' : 'Potential Matches'}
+            </h3>
             <p className="other-matches-subtext">
               A{' '}
               <Icon
@@ -307,10 +310,9 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
               />{' '}
               icon marks information that differs from what was sent.
             </p>
-            <p className="match-count">
-              {comparison.candidates.length}{' '}
-              {comparison.candidates.length === 1 ? 'match' : 'matches'}
-            </p>
+            {!isSingleCandidate && (
+              <p className="match-count">{comparison.candidates.length} matches</p>
+            )}
             <TrusteeComparisonTable
               comparison={comparison}
               onApprove={canApprove ? openConfirmation : undefined}
