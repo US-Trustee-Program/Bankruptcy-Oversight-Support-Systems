@@ -1,9 +1,9 @@
 import { ComboOption } from '@/lib/components/combobox/ComboBox';
 import { UstpOfficeDetails } from '@common/cams/offices';
-import { ALL_SCOPE, scopeLabel } from '@common/cams/user-access';
+import { ALL_SCOPE, scopeLabel, ScopeFilter } from '@common/cams/user-access';
 
 /** A grant or filter scope, with ALL_SCOPE for "every region" or "every office". */
-export type Scope = { regionId: string; officeCode: string };
+export type Scope = ScopeFilter;
 
 export type ScopeOption = ComboOption & { scope: Scope };
 

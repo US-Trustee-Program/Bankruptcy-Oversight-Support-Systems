@@ -275,6 +275,69 @@ describe('UserAccessController', () => {
       expect(spy).toHaveBeenCalledWith(context, { limit: 20, offset: 0, name: 'sarah' });
     });
 
+    // CAMS-941 Slice 5: the Region and Offices filter, as comma-separated regionId:officeCode pairs.
+    test('should pass the Region and Offices filter to the use case', async () => {
+      context.request.query = {
+        scopes: 'all:all,02:all,02:USTP_CAMS_Region_2_Office_Manhattan',
+      };
+      const spy = vi
+        .spyOn(UserAccessUseCase.prototype, 'getPermissionChanges')
+        .mockResolvedValue({ data: [], totalCount: 0 });
+
+      await handle();
+
+      expect(spy).toHaveBeenCalledWith(context, {
+        limit: 20,
+        offset: 0,
+        scopes: [
+          { regionId: 'all', officeCode: 'all' },
+          { regionId: '02', officeCode: 'all' },
+          { regionId: '02', officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' },
+        ],
+      });
+    });
+
+    test.each(['', '  '])('should not filter by scope when scopes is %j', async (scopes) => {
+      context.request.query = { scopes };
+      const spy = vi
+        .spyOn(UserAccessUseCase.prototype, 'getPermissionChanges')
+        .mockResolvedValue({ data: [], totalCount: 0 });
+
+      await handle();
+
+      expect(spy).toHaveBeenCalledWith(context, { limit: 20, offset: 0, scopes: undefined });
+    });
+
+    test('should use the first scopes value when the key repeats in the query string', async () => {
+      context.request.query = {
+        scopes: ['03:all', '04:all'],
+      } as unknown as typeof context.request.query;
+      const spy = vi
+        .spyOn(UserAccessUseCase.prototype, 'getPermissionChanges')
+        .mockResolvedValue({ data: [], totalCount: 0 });
+
+      await handle();
+
+      expect(spy).toHaveBeenCalledWith(context, {
+        limit: 20,
+        offset: 0,
+        scopes: [{ regionId: '03', officeCode: 'all' }],
+      });
+    });
+
+    test.each(['02', '02:', ':all', '02:all:extra', '02:all,,03:all'])(
+      'should return 400 for malformed scopes %j',
+      async (scopes) => {
+        context.request.query = { scopes };
+        const spy = vi.spyOn(UserAccessUseCase.prototype, 'getPermissionChanges');
+
+        const error = await getTheThrownError(handle);
+
+        expect(error).toEqual(expect.objectContaining({ status: 400 }));
+        expect(spy).not.toHaveBeenCalled();
+      },
+    );
+
     test('should return the use case’s 400 for invalid paging', async () => {
       context.request.query = { limit: 'abc' };
 

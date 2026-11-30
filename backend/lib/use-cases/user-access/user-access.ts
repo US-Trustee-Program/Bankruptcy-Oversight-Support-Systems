@@ -288,12 +288,15 @@ export class UserAccessUseCase {
    * Users list matches names. It never matches the Super User who made a change, and a former member
    * can't be found by name. It matches the member's current name, not the name saved on each row, so
    * after a rename the user's older rows are found by the new name while still showing the old one.
+   * Scopes keep the changes whose previous or next permission matches any selection
+   * (matchesScopeFilter), including a replacement whose replacing permission matches; they combine
+   * with the name.
    */
   async getPermissionChanges(
     context: ApplicationContext,
     predicate: PermissionChangesPredicate,
   ): Promise<{ data: PermissionChange[]; totalCount: number }> {
-    const { limit, offset, name } = predicate;
+    const { limit, offset, name, scopes } = predicate;
     if (
       !Number.isInteger(offset) ||
       offset < 0 ||
@@ -306,7 +309,7 @@ export class UserAccessUseCase {
       });
     }
     const userIds = name ? await this.matchingMemberIds(context, name) : undefined;
-    const page = await this.auditRepository.search({ limit, offset, userIds });
+    const page = await this.auditRepository.search({ limit, offset, userIds, scopes });
     const replacingRefs = page.data
       .filter((entry) => entry.replacedByAssignmentId)
       .map((entry) => ({ userId: entry.userId, id: entry.replacedByAssignmentId! }));

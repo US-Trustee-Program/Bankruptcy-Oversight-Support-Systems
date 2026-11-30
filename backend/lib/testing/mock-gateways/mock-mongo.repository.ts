@@ -1,6 +1,8 @@
 import {
   activeKeyFor,
   inactiveKeyFor,
+  matchesScopeFilter,
+  PermissionScope,
   RoleAssignmentAuditEntry,
   UserRoleAssignment,
 } from '@common/cams/user-access';
@@ -358,11 +360,22 @@ export class MockMongoRepository
     if (predicate.userIds && predicate.userIds.length === 0) {
       return Promise.resolve({ metadata: { total: 0 }, data: [] });
     }
-    const filtered = predicate.userIds
-      ? MockMongoRepository.roleAssignmentAudits.filter((entry) =>
-          predicate.userIds!.includes(entry.userId),
-        )
-      : MockMongoRepository.roleAssignmentAudits;
+    const audits = MockMongoRepository.roleAssignmentAudits;
+    const inScopes = (scope: PermissionScope) =>
+      !predicate.scopes?.length ||
+      predicate.scopes.some((filter) => matchesScopeFilter(scope, filter));
+    // A replacement also matches by its replacing permission's grant (see the Mongo repository).
+    const grantsInScopes = new Set(
+      audits
+        .filter((entry) => entry.action === 'CREATED' && inScopes(entry))
+        .map((entry) => entry.assignmentId),
+    );
+    const filtered = audits.filter(
+      (entry) =>
+        (!predicate.userIds || predicate.userIds.includes(entry.userId)) &&
+        (inScopes(entry) ||
+          (!!entry.replacedByAssignmentId && grantsInScopes.has(entry.replacedByAssignmentId))),
+    );
     const sorted = [...filtered].sort((a, b) => {
       if (a.performedAt !== b.performedAt) return a.performedAt > b.performedAt ? -1 : 1;
       if (a.action !== b.action) return a.action > b.action ? -1 : 1;

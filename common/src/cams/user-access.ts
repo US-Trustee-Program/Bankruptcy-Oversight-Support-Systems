@@ -165,10 +165,16 @@ export type CamsUsersPredicate = {
   email?: string;
 };
 
+/**
+ * One page of Change History. `name` matches the member's current name; `scopes` keeps changes
+ * whose previous or next permission matches any selection (see matchesScopeFilter). Both combine
+ * with AND.
+ */
 export type PermissionChangesPredicate = {
   limit: number;
   offset: number;
   name?: string;
+  scopes?: ScopeFilter[];
 };
 
 export type CamsUserWithPermissions = CamsUserReference & {
@@ -215,6 +221,23 @@ export function scopeContains(outer: PermissionScope, inner: PermissionScope): b
   if (outer.regionId === null) return true;
   if (outer.regionId !== inner.regionId) return false;
   return outer.officeCode === null || outer.officeCode === inner.officeCode;
+}
+
+/**
+ * A Region and Offices filter selection, with ALL_SCOPE for "every": { all, all } is "All Regions",
+ * { R, all } is "Region R - All Offices", { R, O } is one office.
+ */
+export type ScopeFilter = { regionId: string; officeCode: string };
+
+/**
+ * Whether a permission's scope is in a filter selection. "All Regions" matches national
+ * permissions (including Super User); a region matches the region and every office in it; an
+ * office matches only that office (decided by Matt Stankey, 2026-11-30).
+ */
+export function matchesScopeFilter(scope: PermissionScope, filter: ScopeFilter): boolean {
+  if (filter.regionId === ALL_SCOPE) return scope.regionId === null;
+  if (scope.regionId !== filter.regionId) return false;
+  return filter.officeCode === ALL_SCOPE || scope.officeCode === filter.officeCode;
 }
 
 /**

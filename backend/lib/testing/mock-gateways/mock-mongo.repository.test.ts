@@ -3,7 +3,7 @@ import { CamsRole } from '@common/cams/roles';
 import { MockMongoRepository } from './mock-mongo.repository';
 
 // The DATABASE_MOCK store stands in for RoleAssignmentAuditMongoRepository.search: these cover its
-// ordering and the userIds filter; the use-case tests cover paging.
+// ordering and the userIds and scopes filters; the use-case tests cover paging.
 describe('MockMongoRepository role-assignment audit search', () => {
   const repo = new MockMongoRepository();
 
@@ -80,5 +80,60 @@ describe('MockMongoRepository role-assignment audit search', () => {
       'c3',
       'c1',
     ]);
+  });
+
+  // CAMS-941 Slice 5: Sarah's Region 3 permission is replaced by a Manhattan grant at the same moment.
+  describe('by Region and Offices', () => {
+    const MANHATTAN = 'USTP_CAMS_Region_2_Office_Manhattan';
+    const moment = '2026-11-05T10:00:00.000Z';
+    const manhattanState = { role: CamsRole.Auditor, regionId: '02', officeCode: MANHATTAN };
+    const region3State = { role: CamsRole.Auditor, regionId: '03', officeCode: null };
+
+    beforeEach(async () => {
+      await repo.create({
+        ...audit('m1', 'user-s', moment),
+        assignmentId: 'assignment-manhattan',
+        ...manhattanState,
+        newState: { ...manhattanState, active: true },
+      });
+      await repo.create({
+        ...audit('r1', 'user-s', moment, 'DEACTIVATED'),
+        ...region3State,
+        previousState: { ...region3State, active: true },
+        newState: { ...region3State, active: false },
+        replacedByAssignmentId: 'assignment-manhattan',
+      });
+    });
+
+    const idsFor = async (scopes: { regionId: string; officeCode: string }[]) =>
+      (await repo.search({ limit: 20, offset: 0, scopes })).data.map(
+        (entry: RoleAssignmentAuditEntry) => entry.id,
+      );
+
+    test('should match a replacement by its replacing grant as well as by its own scope', async () => {
+      expect(await idsFor([{ regionId: '02', officeCode: MANHATTAN }])).toEqual(['r1', 'm1']);
+      expect(await idsFor([{ regionId: '03', officeCode: 'all' }])).toEqual(['r1']);
+    });
+
+    test('should match any of several selections, and All Regions only national records', async () => {
+      expect(await idsFor([{ regionId: 'all', officeCode: 'all' }])).toEqual(['a3', 'b2', 'a1']);
+      expect(
+        await idsFor([
+          { regionId: 'all', officeCode: 'all' },
+          { regionId: '03', officeCode: 'all' },
+        ]),
+      ).toEqual(['r1', 'a3', 'b2', 'a1']);
+    });
+
+    test('should combine scopes with userIds', async () => {
+      const page = await repo.search({
+        limit: 20,
+        offset: 0,
+        userIds: ['user-a'],
+        scopes: [{ regionId: 'all', officeCode: 'all' }],
+      });
+
+      expect(page.data.map((entry: RoleAssignmentAuditEntry) => entry.id)).toEqual(['a3', 'a1']);
+    });
   });
 });

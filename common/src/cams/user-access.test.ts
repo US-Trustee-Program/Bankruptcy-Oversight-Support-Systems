@@ -3,8 +3,10 @@ import { CamsRole, CamsRoles } from './roles';
 import { validateObject, VALID } from './validation';
 import {
   activeKeyFor,
+  ALL_SCOPE,
   inactiveKeyFor,
   isUnscopedRole,
+  matchesScopeFilter,
   scopeLabel,
   scopesOverlap,
   RoleAssignmentAuditEntry,
@@ -324,6 +326,47 @@ describe('user-access', () => {
 
     test('should treat no role selected as scoped', () => {
       expect(isUnscopedRole(null)).toBe(false);
+    });
+  });
+
+  describe('matchesScopeFilter', () => {
+    const REGION_3_OFFICE = 'USTP_CAMS_Region_3_Office_Philadelphia';
+    const national = { regionId: null, officeCode: null };
+    const region2 = { regionId: '02', officeCode: null };
+    const manhattan = { regionId: '02', officeCode: MANHATTAN };
+    const buffalo = { regionId: '02', officeCode: BUFFALO };
+    const philadelphia = { regionId: '03', officeCode: REGION_3_OFFICE };
+
+    test('All Regions should match only national permissions', () => {
+      const allRegions = { regionId: ALL_SCOPE, officeCode: ALL_SCOPE };
+      expect(matchesScopeFilter(national, allRegions)).toBe(true);
+      expect(matchesScopeFilter(region2, allRegions)).toBe(false);
+      expect(matchesScopeFilter(manhattan, allRegions)).toBe(false);
+    });
+
+    test('a region should match that region and every office in it', () => {
+      const region2Filter = { regionId: '02', officeCode: ALL_SCOPE };
+      expect(matchesScopeFilter(region2, region2Filter)).toBe(true);
+      expect(matchesScopeFilter(manhattan, region2Filter)).toBe(true);
+      expect(matchesScopeFilter(national, region2Filter)).toBe(false);
+      expect(matchesScopeFilter(philadelphia, region2Filter)).toBe(false);
+    });
+
+    test('an office should match only that office', () => {
+      const manhattanFilter = { regionId: '02', officeCode: MANHATTAN };
+      expect(matchesScopeFilter(manhattan, manhattanFilter)).toBe(true);
+      expect(matchesScopeFilter(buffalo, manhattanFilter)).toBe(false);
+      expect(matchesScopeFilter(region2, manhattanFilter)).toBe(false);
+      expect(matchesScopeFilter(national, manhattanFilter)).toBe(false);
+    });
+
+    test('an office should not match the same office code in another region', () => {
+      expect(
+        matchesScopeFilter(
+          { regionId: '03', officeCode: MANHATTAN },
+          { regionId: '02', officeCode: MANHATTAN },
+        ),
+      ).toBe(false);
     });
   });
 });

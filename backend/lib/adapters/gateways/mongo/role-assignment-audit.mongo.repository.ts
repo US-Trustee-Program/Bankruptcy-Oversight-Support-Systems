@@ -1,7 +1,7 @@
-import { RoleAssignmentAuditEntry } from '@common/cams/user-access';
+import { ALL_SCOPE, RoleAssignmentAuditEntry, ScopeFilter } from '@common/cams/user-access';
 import { RoleAssignmentAuditSearchPredicate } from '@common/api/search';
 import { getCamsError } from '../../../common-errors/error-utilities';
-import QueryBuilder from '../../../query/query-builder';
+import QueryBuilder, { ConditionOrConjunction, pick } from '../../../query/query-builder';
 import {
   CamsPaginationResponse,
   RoleAssignmentAuditRepository,
@@ -13,9 +13,23 @@ import QueryPipeline from '../../../query/query-pipeline';
 const MODULE_NAME = 'ROLE-ASSIGNMENT-AUDIT-MONGO-REPOSITORY';
 const COLLECTION_NAME = 'role-assignment-audit';
 
-const { and, using } = QueryBuilder;
+const { and, or, using } = QueryBuilder;
 const doc = using<RoleAssignmentAuditEntry>();
 const { descending, match, paginate, pipeline, sort, source } = QueryPipeline;
+
+/** A record's own scope in any of the selections; the query form of matchesScopeFilter. */
+function storedScopeMatches(scopes: ScopeFilter[]) {
+  return or(
+    ...scopes.map((scope): ConditionOrConjunction<RoleAssignmentAuditEntry> => {
+      if (scope.regionId === ALL_SCOPE) return doc('regionId').equals(null);
+      if (scope.officeCode === ALL_SCOPE) return doc('regionId').equals(scope.regionId);
+      return and(
+        doc('regionId').equals(scope.regionId),
+        doc('officeCode').equals(scope.officeCode),
+      );
+    }),
+  );
+}
 
 /**
  * Append-only store for role assignment audit records.
@@ -77,9 +91,14 @@ export class RoleAssignmentAuditMongoRepository
         'action',
         'id',
       );
-      const conditions = [doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT')];
+      const conditions: ConditionOrConjunction<RoleAssignmentAuditEntry>[] = [
+        doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
+      ];
       if (predicate.userIds) {
         conditions.push(doc('userId').contains(predicate.userIds));
+      }
+      if (predicate.scopes?.length) {
+        conditions.push(await this.scopeCondition(conditions, predicate.scopes));
       }
       const spec = pipeline(
         match(and(...conditions)),
@@ -96,5 +115,26 @@ export class RoleAssignmentAuditMongoRepository
         'Unable to search role assignment audit records.',
       );
     }
+  }
+
+  /**
+   * A record's own scope is a grant's new scope and a removal's or replacement's previous one. A
+   * replacement's new scope is its replacing permission's, recorded on that permission's CREATED
+   * record, so look those up first and also match the replacements that point to them.
+   */
+  private async scopeCondition(
+    baseConditions: ConditionOrConjunction<RoleAssignmentAuditEntry>[],
+    scopes: ScopeFilter[],
+  ) {
+    const byScope = storedScopeMatches(scopes);
+    const grants = await this.getAdapter<RoleAssignmentAuditEntry>().find(
+      and(...baseConditions, doc('action').equals('CREATED'), byScope),
+      undefined,
+      undefined,
+      pick<RoleAssignmentAuditEntry>('assignmentId'),
+    );
+    if (grants.length === 0) return byScope;
+    const grantIds = grants.map((grant) => grant.assignmentId);
+    return or(byScope, doc('replacedByAssignmentId').contains(grantIds));
   }
 }

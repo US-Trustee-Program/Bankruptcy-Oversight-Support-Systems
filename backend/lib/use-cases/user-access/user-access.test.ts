@@ -1388,6 +1388,31 @@ describe('UserAccessUseCase', () => {
       expect(search.userIds).toEqual(expect.arrayContaining(['user-a', 'user-d']));
     });
 
+    // CAMS-941 Slice 5: the audit search applies the Region and Offices filter; it combines with the
+    // name filter.
+    test('should search the selected scopes together with the users whose name matches', async () => {
+      spyOnMembers();
+      const searchSpy = spyOnAudits([]);
+      const scopes = [
+        { regionId: '02', officeCode: 'all' },
+        { regionId: MANHATTAN.regionId, officeCode: MANHATTAN.officeCode },
+      ];
+
+      await useCase.getPermissionChanges(context, {
+        limit: 20,
+        offset: 0,
+        name: 'alice',
+        scopes,
+      });
+
+      expect(searchSpy).toHaveBeenCalledWith({
+        limit: 20,
+        offset: 0,
+        userIds: ['user-a'],
+        scopes,
+      });
+    });
+
     test('should fail without searching when the CAMS users cannot be read for a name', async () => {
       vi.spyOn(MockUserGroupGateway.prototype, 'getUserGroupWithUsers').mockRejectedValue(
         new Error('Okta unavailable'),
