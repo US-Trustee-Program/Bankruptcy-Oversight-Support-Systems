@@ -17,7 +17,11 @@ import { StatusFilterValue, TrusteeDistrictFilterRef } from './filters/trusteeDi
 import Icon from '@/lib/components/uswds/Icon';
 import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import { getAppInsights } from '@/lib/hooks/UseApplicationInsights';
-import { sortTrusteeAppointments, buildDivisionsDisplay } from '@/lib/utils/court-utils';
+import {
+  ALL_DISTRICTS_VALUE,
+  sortTrusteeAppointments,
+  buildDivisionsDisplay,
+} from '@/lib/utils/court-utils';
 import { CourtDivisionDetails } from '@common/cams/courts';
 import { Pagination } from '@/lib/components/uswds/Pagination';
 import { Pagination as PaginationModel } from '@common/api/pagination';
@@ -35,6 +39,8 @@ type DivisionFilterMap = Map<string, Set<string>>;
 
 function buildDivisionFilterMap(selectedDivisions: ComboOption[]): DivisionFilterMap {
   const courtFilter = new Map<string, Set<string>>();
+  // All Districts restricts nothing, which an empty map already means.
+  if (selectedDivisions.some((opt) => opt.value === ALL_DISTRICTS_VALUE)) return courtFilter;
   for (const opt of selectedDivisions) {
     const [courtId, code] = opt.value.split('|');
     if (!courtFilter.has(courtId)) courtFilter.set(courtId, new Set());

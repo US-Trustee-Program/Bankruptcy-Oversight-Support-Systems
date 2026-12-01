@@ -313,6 +313,14 @@ interface DivisionOption {
  * @param courts - Flat array of court division details
  * @returns Ordered ComboOption-shaped array for use in a combined district/division combobox
  */
+export const ALL_DISTRICTS_VALUE = '*|ALL';
+
+const ALL_DISTRICTS_OPTION = {
+  value: ALL_DISTRICTS_VALUE,
+  label: 'All Districts',
+  selectedLabel: 'All Districts',
+};
+
 export function getDistrictDivisionComboOptions(
   courts: CourtDivisionDetails[],
 ): { value: string; label: string; selectedLabel?: string }[] {
@@ -321,7 +329,8 @@ export function getDistrictDivisionComboOptions(
     Array.from(districtMap.values()).map((divisions) => divisions[0]),
   );
 
-  const options: { value: string; label: string; selectedLabel?: string }[] = [];
+  const options: { value: string; label: string; selectedLabel?: string }[] =
+    uniqueDistricts.length > 1 ? [{ ...ALL_DISTRICTS_OPTION }] : [];
 
   for (const district of uniqueDistricts) {
     const divisions = districtMap
@@ -500,7 +509,10 @@ export function resolveCombinedSelections(
 
   if (added.length === 0) return next;
 
-  let resolved = [...next];
+  const addedAllDistricts = added.find((s) => s.value === ALL_DISTRICTS_VALUE);
+  if (addedAllDistricts) return [addedAllDistricts];
+
+  let resolved = next.filter((s) => s.value !== ALL_DISTRICTS_VALUE);
   for (const newOption of added) {
     const [courtId, code] = newOption.value.split('|');
     if (code === 'ALL') {
@@ -541,7 +553,7 @@ export function autoUpgradeToAll(
     }
   }
 
-  let result = [...selections];
+  const upgradedCourtIds = new Set<string>();
   for (const [courtId, selectedCodes] of selectedSpecificByDistrict.entries()) {
     const allCodes = allDivisionsByDistrict.get(courtId);
     if (
@@ -550,10 +562,30 @@ export function autoUpgradeToAll(
       selectedCodes.size === allCodes.size &&
       [...selectedCodes].every((c) => allCodes.has(c))
     ) {
-      result = result.filter((s) => {
-        const [sCourt, sCode] = s.value.split('|');
-        return sCourt !== courtId || sCode === 'ALL';
-      });
+      upgradedCourtIds.add(courtId);
+    }
+  }
+
+  const coversEveryDistrict =
+    allDivisionsByDistrict.size > 1 &&
+    [...allDivisionsByDistrict.entries()].every(([courtId, allCodes]) => {
+      const selectedCodes = selectedSpecificByDistrict.get(courtId);
+      return (
+        selections.some((s) => s.value === `${courtId}|ALL`) ||
+        (!!selectedCodes && [...allCodes].every((c) => selectedCodes.has(c)))
+      );
+    });
+  if (coversEveryDistrict) return [{ ...ALL_DISTRICTS_OPTION }];
+
+  // The ALL option takes the place of the district's first division, so selections keep their order.
+  const emittedCourtIds = new Set<string>();
+  const result: ComboOption[] = [];
+  for (const sel of selections) {
+    const [courtId] = sel.value.split('|');
+    if (!upgradedCourtIds.has(courtId)) {
+      result.push(sel);
+    } else if (!emittedCourtIds.has(courtId)) {
+      emittedCourtIds.add(courtId);
       const courtName = courtNameById.get(courtId)!;
       result.push({
         value: `${courtId}|ALL`,
@@ -572,6 +604,10 @@ export function encodeDivisionCodes(
   if (selectedDivisions.length === 0) return undefined;
   const codes: string[] = [];
   for (const opt of selectedDivisions) {
+    if (opt.value === ALL_DISTRICTS_VALUE) {
+      courts.forEach((c) => codes.push(c.courtDivisionCode));
+      continue;
+    }
     const [courtId, code] = opt.value.split('|');
     if (code === 'ALL') {
       courts.filter((c) => c.courtId === courtId).forEach((c) => codes.push(c.courtDivisionCode));

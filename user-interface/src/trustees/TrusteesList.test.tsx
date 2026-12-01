@@ -701,6 +701,57 @@ describe('TrusteesList Component', () => {
       });
     });
 
+    test('shows trustees in every district when the default filter is All Districts', async () => {
+      const nysb = {
+        courtId: 'NYSB',
+        courtName: 'Southern District of New York',
+        officeCode: '081',
+        officeName: 'Manhattan',
+        courtDivisionCode: '081',
+        courtDivisionName: 'Manhattan',
+        groupDesignator: 'NY',
+        regionId: '02',
+        regionName: 'New York',
+      };
+      const vtb = {
+        ...nysb,
+        courtId: 'VTB',
+        courtName: 'District of Vermont',
+        officeCode: '088',
+        officeName: 'Rutland',
+        courtDivisionCode: '088',
+        courtDivisionName: 'Rutland',
+      };
+      vi.spyOn(Api2, 'getTrustees').mockResolvedValue({
+        data: [
+          makeListItem({
+            trusteeId: 'a',
+            firstName: 'Alice',
+            lastName: 'Alpha',
+            appointments: [makeAppointment({ courtId: 'NYSB', divisionCode: '081' })],
+          }),
+          makeListItem({
+            trusteeId: 'c',
+            firstName: 'Carol',
+            lastName: 'Gamma',
+            appointments: [makeAppointment({ courtId: 'VTB', divisionCode: '088' })],
+          }),
+        ],
+      });
+      vi.spyOn(Api2, 'getCourts').mockResolvedValue({ data: [nysb, vtb] });
+      vi.spyOn(LocalStorage, 'getSession').mockReturnValue(
+        makeSessionWithDivisions([
+          { divisionCode: '081', courtId: 'NYSB', courtName: 'Southern District of New York' },
+          { divisionCode: '088', courtId: 'VTB', courtName: 'District of Vermont' },
+        ]),
+      );
+
+      renderWithRouter(<TrusteesList />);
+
+      expect(await screen.findByText('All Districts')).toBeInTheDocument();
+      expect(await screen.findByText('2 Trustees', { selector: 'p' })).toBeInTheDocument();
+    });
+
     test('should use OR logic within chapter filter', async () => {
       const trustee7 = makeListItem({
         trusteeId: 't7',

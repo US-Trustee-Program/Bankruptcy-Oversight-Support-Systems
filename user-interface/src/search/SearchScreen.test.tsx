@@ -179,7 +179,8 @@ describe('search screen', () => {
 
     await userEvent.click(expandButton);
 
-    let itemToSelect = userDivisions.length + 1;
+    // Skip the user's divisions, the divider, and All Districts to reach the first other division.
+    let itemToSelect = userDivisions.length + 2;
     await TestingUtilities.toggleComboBoxItemSelection('court-selections-search', itemToSelect);
 
     await userEvent.click(expandButton);
