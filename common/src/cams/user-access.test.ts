@@ -21,6 +21,7 @@ import {
 
 const MANHATTAN = 'USTP_CAMS_Region_2_Office_Manhattan';
 const BUFFALO = 'USTP_CAMS_Region_2_Office_Buffalo';
+const RICHMOND = 'USTP_CAMS_Region_4_Office_Richmond';
 
 // Each source of a scope gets a different one, so a test fails if a row reads the wrong one:
 // auditEntry's top-level fields are Manhattan and its newState is Buffalo.
@@ -42,7 +43,8 @@ function auditEntry(overrides: Partial<RoleAssignmentAuditEntry> = {}): RoleAssi
     newState: { role: CamsRole.TrialAttorney, regionId: '02', officeCode: BUFFALO, active: true },
     replacedByAssignmentId: null,
     ...overrides,
-  };
+    // Partial<> loosens the paired replacing-scope fields; the tests set both or neither.
+  } as RoleAssignmentAuditEntry;
 }
 
 /**
@@ -295,7 +297,7 @@ describe('user-access', () => {
       expect(change.next).toBeNull();
     });
 
-    test('should show a replacement as a change from the replaced permission to the one that replaced it', () => {
+    test('should show an older replacement, which recorded no replacing scope, as a change to the replacing permission passed in', () => {
       const change = toPermissionChange(
         deactivation({ replacedByAssignmentId: 'assignment-2' }),
         replacingPermission,
@@ -309,7 +311,41 @@ describe('user-access', () => {
       });
     });
 
-    test('should still show a replacement when the replacing permission is not supplied', () => {
+    test('should show a replacement as a change to the replacing scope it recorded', () => {
+      const change = toPermissionChange(
+        deactivation({
+          replacedByAssignmentId: 'assignment-2',
+          replacedByRegionId: null,
+          replacedByOfficeCode: null,
+        }),
+      );
+
+      expect(change).toEqual({
+        ...DEACTIVATION_ROW_FIELDS,
+        kind: 'replaced',
+        previous: { role: CamsRole.TrialAttorney, regionId: '02', officeCode: null },
+        next: { role: CamsRole.TrialAttorney, regionId: null, officeCode: null },
+      });
+    });
+
+    test('should show the replacing scope a replacement recorded over a replacing permission passed in', () => {
+      const change = toPermissionChange(
+        deactivation({
+          replacedByAssignmentId: 'assignment-2',
+          replacedByRegionId: '04',
+          replacedByOfficeCode: RICHMOND,
+        }),
+        replacingPermission,
+      );
+
+      expect(change.next).toEqual({
+        role: CamsRole.TrialAttorney,
+        regionId: '04',
+        officeCode: RICHMOND,
+      });
+    });
+
+    test('should show an older replacement with no recorded replacing scope and no replacing permission as a change to nothing', () => {
       const change = toPermissionChange(deactivation({ replacedByAssignmentId: 'assignment-2' }));
 
       expect(change).toEqual({

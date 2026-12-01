@@ -38,7 +38,8 @@ type RoleAssignmentState = {
  * An append-only record of a change to a UserRoleAssignment. There are three kinds:
  * - CREATED: a grant. previousState is null.
  * - DEACTIVATED with replacedByAssignmentId set: replaced by that permission, written by the grant
- *   that replaced it.
+ *   that replaced it. replacedByRegionId and replacedByOfficeCode are that permission's scope; only
+ *   replacements have them, and those written before they were added (CAMS-941) do not.
  * - DEACTIVATED with replacedByAssignmentId null: removed by a Super User (performedBy is the
  *   remover).
  */
@@ -58,7 +59,12 @@ export type RoleAssignmentAuditEntry = {
   previousState: RoleAssignmentState | null;
   newState: RoleAssignmentState;
   replacedByAssignmentId: string | null;
-};
+} & ReplacingScope;
+
+/** A replacement's replacing scope: both fields or neither, so a recorded office is never missing. */
+type ReplacingScope =
+  | { replacedByRegionId?: undefined; replacedByOfficeCode?: undefined }
+  | { replacedByRegionId: string | null; replacedByOfficeCode: string | null };
 
 /**
  * A permission as it was at the moment of a change: its role and where it applies (e.g. Trial
@@ -97,8 +103,9 @@ function snapshotOf(permission: PermissionSnapshot): PermissionSnapshot {
 }
 
 /**
- * The Change History row for an audit record. A replacement's next side comes from the permission
- * that replaced it (the record's replacedByAssignmentId), which the caller reads and passes in.
+ * The Change History row for an audit record. A replacement's next side is the replacing scope it
+ * recorded. One written before replacements recorded it takes the permission that replaced it (the
+ * record's replacedByAssignmentId), which the caller reads and passes in.
  */
 export function toPermissionChange(
   entry: RoleAssignmentAuditEntry,
@@ -118,6 +125,14 @@ export function toPermissionChange(
   }
   const previous = snapshotOf(entry.previousState!);
   if (entry.replacedByAssignmentId) {
+    if (entry.replacedByRegionId !== undefined) {
+      const next = {
+        role: entry.role,
+        regionId: entry.replacedByRegionId,
+        officeCode: entry.replacedByOfficeCode,
+      };
+      return { ...row, kind: 'replaced', previous, next };
+    }
     const next = replacingPermission ? snapshotOf(replacingPermission) : null;
     return { ...row, kind: 'replaced', previous, next };
   }

@@ -17,11 +17,13 @@ const { and, or, using } = QueryBuilder;
 const doc = using<RoleAssignmentAuditEntry>();
 const { descending, match, paginate, pipeline, sort, source } = QueryPipeline;
 
-/** A record's own scope is exactly one of the scopes; the query form of scopesEqual. */
-function storedScopeMatches(scopes: PermissionScope[]) {
+type ScopeFields = ['regionId', 'officeCode'] | ['replacedByRegionId', 'replacedByOfficeCode'];
+
+/** The fields hold exactly one of the scopes; the query form of scopesEqual. */
+function scopeMatches(scopes: PermissionScope[], [regionField, officeField]: ScopeFields) {
   return or(
     ...scopes.map((scope) =>
-      and(doc('regionId').equals(scope.regionId), doc('officeCode').equals(scope.officeCode)),
+      and(doc(regionField).equals(scope.regionId), doc(officeField).equals(scope.officeCode)),
     ),
   );
 }
@@ -114,22 +116,59 @@ export class RoleAssignmentAuditMongoRepository
 
   /**
    * A record's own scope is a grant's new scope and a removal's or replacement's previous one. A
-   * replacement's new scope is its replacing permission's, recorded on that permission's CREATED
-   * record, so look those up first and also match the replacements that point to them.
+   * replacement's new scope is the replacing scope it recorded. Mongo's null match also matches a
+   * missing field, so the exists check keeps All Regions from matching records without one.
+   * Replacements written before they recorded it (CAMS-941) match by their replacing permission's
+   * CREATED record instead; that lookup only covers those older replacements, so it stops growing.
    */
   private async scopeCondition(
     baseConditions: ConditionOrConjunction<RoleAssignmentAuditEntry>[],
     scopes: PermissionScope[],
   ) {
-    const byScope = storedScopeMatches(scopes);
-    const grants = await this.getAdapter<RoleAssignmentAuditEntry>().find(
-      and(...baseConditions, doc('action').equals('CREATED'), byScope),
+    const byScope = scopeMatches(scopes, ['regionId', 'officeCode']);
+    const byReplacingScope = and(
+      doc('replacedByRegionId').exists(),
+      scopeMatches(scopes, ['replacedByRegionId', 'replacedByOfficeCode']),
+    );
+    const olderGrantIds = await this.olderReplacementGrantsInScope(baseConditions, byScope);
+    if (olderGrantIds.length === 0) return or(byScope, byReplacingScope);
+    const olderByGrant = and(
+      doc('replacedByRegionId').notExists(),
+      doc('replacedByAssignmentId').contains(olderGrantIds),
+    );
+    return or(byScope, byReplacingScope, olderByGrant);
+  }
+
+  private async olderReplacementGrantsInScope(
+    baseConditions: ConditionOrConjunction<RoleAssignmentAuditEntry>[],
+    byScope: ConditionOrConjunction<RoleAssignmentAuditEntry>,
+  ) {
+    const adapter = this.getAdapter<RoleAssignmentAuditEntry>();
+    const olderReplacements = await adapter.find(
+      and(
+        ...baseConditions,
+        doc('action').equals('DEACTIVATED'),
+        doc('replacedByAssignmentId').notEqual(null),
+        doc('replacedByRegionId').notExists(),
+      ),
+      undefined,
+      undefined,
+      pick<RoleAssignmentAuditEntry>('replacedByAssignmentId'),
+    );
+    if (olderReplacements.length === 0) return [];
+    const grants = await adapter.find(
+      and(
+        ...baseConditions,
+        doc('action').equals('CREATED'),
+        doc('assignmentId').contains(
+          olderReplacements.map((replacement) => replacement.replacedByAssignmentId!),
+        ),
+        byScope,
+      ),
       undefined,
       undefined,
       pick<RoleAssignmentAuditEntry>('assignmentId'),
     );
-    if (grants.length === 0) return byScope;
-    const grantIds = grants.map((grant) => grant.assignmentId);
-    return or(byScope, doc('replacedByAssignmentId').contains(grantIds));
+    return grants.map((grant) => grant.assignmentId);
   }
 }

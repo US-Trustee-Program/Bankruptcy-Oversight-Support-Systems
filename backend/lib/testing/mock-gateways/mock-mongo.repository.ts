@@ -364,18 +364,21 @@ export class MockMongoRepository
     const inScopes = (scope: PermissionScope) =>
       !predicate.scopes?.length ||
       predicate.scopes.some((selected) => scopesEqual(scope, selected));
-    // A replacement also matches by its replacing permission's grant. Only CREATED records, as in
-    // the Mongo repository; a permission's later records share its scope, so the result is the same.
+    // A replacement also matches by the replacing scope it recorded. One written before replacements
+    // recorded it matches by its replacing permission's CREATED record, as in the Mongo repository.
     const grantsInScopes = new Set(
       audits
         .filter((entry) => entry.action === 'CREATED' && inScopes(entry))
         .map((entry) => entry.assignmentId),
     );
+    const replacementInScopes = (entry: RoleAssignmentAuditEntry) =>
+      entry.replacedByRegionId === undefined
+        ? grantsInScopes.has(entry.replacedByAssignmentId!)
+        : inScopes({ regionId: entry.replacedByRegionId, officeCode: entry.replacedByOfficeCode! });
     const filtered = audits.filter(
       (entry) =>
         (!predicate.userIds || predicate.userIds.includes(entry.userId)) &&
-        (inScopes(entry) ||
-          (!!entry.replacedByAssignmentId && grantsInScopes.has(entry.replacedByAssignmentId))),
+        (inScopes(entry) || replacementInScopes(entry)),
     );
     const sorted = [...filtered].sort((a, b) => {
       if (a.performedAt !== b.performedAt) return a.performedAt > b.performedAt ? -1 : 1;

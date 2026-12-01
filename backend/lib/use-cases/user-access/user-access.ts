@@ -118,10 +118,14 @@ function auditEntry(
   newState: RoleAssignmentAuditEntry['newState'],
   performer: CamsUserReference,
   performedAt: string,
-  replacedByAssignmentId: string | null,
+  replacedBy: UserRoleAssignment | null,
 ): RoleAssignmentAuditEntry {
   // The top-level role and scope are read from the state so the two can't disagree.
   const { role, regionId, officeCode } = newState;
+  // Only a replacement records the replacing permission's scope, so the scope filter can match it.
+  const replacingScope = replacedBy
+    ? { replacedByRegionId: replacedBy.regionId, replacedByOfficeCode: replacedBy.officeCode }
+    : {};
   return {
     documentType: 'ROLE_ASSIGNMENT_AUDIT',
     id: randomUUID(),
@@ -137,7 +141,8 @@ function auditEntry(
     performedAt,
     previousState,
     newState,
-    replacedByAssignmentId,
+    replacedByAssignmentId: replacedBy?.id ?? null,
+    ...replacingScope,
   };
 }
 
@@ -272,7 +277,7 @@ export class UserAccessUseCase {
           stateOf(deactivated),
           performer,
           now,
-          permission.id,
+          permission,
         ),
       );
     }
@@ -283,7 +288,8 @@ export class UserAccessUseCase {
   }
 
   /**
-   * Change History: one row per audit record, newest first. A replacement shows the permission that
+   * Change History: one row per audit record, newest first. A replacement shows the replacing scope
+   * it recorded. One written before replacements recorded it (CAMS-941) shows the permission that
    * replaced it, read in one call; if that can't be read, the row's next side is null. A name keeps
    * only the changes to "USTP Cams Users" members whose name contains it, ignoring case, as the CAMS
    * Users list matches names. It never matches the Super User who made a change, and a former member
@@ -316,10 +322,13 @@ export class UserAccessUseCase {
       userIds,
       scopes: scopes?.map(filterScope),
     });
+    // Only replacements written before they recorded the replacing scope need it read.
     const replacingRefs = page.data
-      .filter((entry) => entry.replacedByAssignmentId)
+      .filter((entry) => entry.replacedByAssignmentId && entry.replacedByRegionId === undefined)
       .map((entry) => ({ userId: entry.userId, id: entry.replacedByAssignmentId! }));
-    const replacing = await this.assignmentRepository.findByIds(replacingRefs);
+    const replacing = replacingRefs.length
+      ? await this.assignmentRepository.findByIds(replacingRefs)
+      : [];
     const data = page.data.map((entry) =>
       toPermissionChange(
         entry,

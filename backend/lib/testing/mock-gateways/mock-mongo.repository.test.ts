@@ -85,6 +85,7 @@ describe('MockMongoRepository role-assignment audit search', () => {
   // CAMS-941 Slice 5: Sarah's Region 3 permission is replaced by a Manhattan grant at the same moment.
   describe('by Region and Offices', () => {
     const MANHATTAN = 'USTP_CAMS_Region_2_Office_Manhattan';
+    const RICHMOND = 'USTP_CAMS_Region_4_Office_Richmond';
     const moment = '2026-11-05T10:00:00.000Z';
     const manhattanState = { role: CamsRole.Auditor, regionId: '2', officeCode: MANHATTAN };
     const region3State = { role: CamsRole.Auditor, regionId: '3', officeCode: null };
@@ -115,12 +116,47 @@ describe('MockMongoRepository role-assignment audit search', () => {
         (entry: RoleAssignmentAuditEntry) => entry.id,
       );
 
-    test('should match a replacement by its replacing grant as well as by its own scope', async () => {
+    test('should match an older replacement, which did not record its replacing scope, by its replacing grant as well as by its own scope', async () => {
       expect(await idsFor([MANHATTAN_OFFICE])).toEqual(['r1', 'm1']);
       expect(await idsFor([REGION_3])).toEqual(['r1']);
     });
 
-    test('should not match a replacement when neither its own scope nor its replacing grant is selected', async () => {
+    // r2's replacing grant has no CREATED record (its audit write failed); its own record says what
+    // replaced it. Its replacedByAssignmentId is one no older replacement shares.
+    function createRecordedReplacement(replacing: PermissionScope) {
+      return repo.create({
+        ...audit('r2', 'user-s', moment, 'DEACTIVATED'),
+        ...region3State,
+        previousState: { ...region3State, active: true },
+        newState: { ...region3State, active: false },
+        replacedByAssignmentId: 'assignment-unaudited',
+        replacedByRegionId: replacing.regionId,
+        replacedByOfficeCode: replacing.officeCode,
+      });
+    }
+
+    test('should match a replacement by the replacing scope it recorded, even when its replacing grant has no CREATED record', async () => {
+      await createRecordedReplacement(ALL_REGIONS);
+
+      // r1, the older replacement, is left out: All Regions is not a missing replacing scope.
+      expect(await idsFor([ALL_REGIONS])).toEqual(['r2', 'a3', 'b2', 'a1']);
+    });
+
+    test('should not match a replacement whose recorded replacing scope is not selected', async () => {
+      await createRecordedReplacement(ALL_REGIONS);
+
+      expect(await idsFor([MANHATTAN_OFFICE])).toEqual(['r1', 'm1']);
+    });
+
+    // Exact, not hierarchical, as for a record's own scope.
+    test('should match a recorded office replacing scope only when that office is selected, not its whole region', async () => {
+      await createRecordedReplacement({ regionId: '4', officeCode: RICHMOND });
+
+      expect(await idsFor([{ regionId: '4', officeCode: RICHMOND }])).toEqual(['r2']);
+      expect(await idsFor([{ regionId: '4', officeCode: null }])).toEqual([]);
+    });
+
+    test('should leave out the older replacement and the grant when only All Regions is selected', async () => {
       expect(await idsFor([ALL_REGIONS])).toEqual(['a3', 'b2', 'a1']);
     });
 
