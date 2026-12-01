@@ -22,7 +22,17 @@ function rowsFor(period: Period, deploymentCount: number): ByPeriodReports {
     deploymentFrequency: [
       { ...period, deploymentCount: String(deploymentCount), deploymentsPerDay: '1.00' },
     ],
-    leadTime: [{ ...period, issueCount: '0', meanLeadTimeHours: '0', medianLeadTimeHours: '0' }],
+    leadTime: [
+      {
+        ...period,
+        peopleCount: '0',
+        peopleMeanLeadTimeHours: '0',
+        peopleMedianLeadTimeHours: '0',
+        botCount: '0',
+        botMeanLeadTimeHours: '0',
+        botMedianLeadTimeHours: '0',
+      },
+    ],
     changeFailureRate: [
       {
         ...period,
@@ -100,6 +110,7 @@ describe('combineHistory', () => {
       deploymentCount: 4,
       deploymentsPerDay: 1,
       leadTime: null,
+      botLeadTime: null,
       changeFailure: { failedDeployments: 0, totalDeployments: 4, rate: 0 },
       restoreTime: null,
       openIncidents: 0,
@@ -230,6 +241,19 @@ describe('combineHistory', () => {
       ['10-05', 1],
       ['10-12', 3],
     ]);
+  });
+
+  test('shows no week from a run stored before pull request lead time, rather than its issue-close lead time', () => {
+    // read-history leaves out leadTime for such a run: it has lead-time-by-period.csv, not the new file.
+    const { leadTime: _, ...issueCloseRun } = reports([week(OCT_05), 2]);
+    const stored = [storedRun('2026-11-03', 1, issueCloseRun)];
+
+    const weeks = combineHistory(stored, {
+      reports: reports([week(OCT_19), 3]),
+      generatedAt: CURRENT_GENERATED_AT,
+    });
+
+    expect(shape(weeks)).toEqual([['10-19', 3]]);
   });
 
   test('takes a week from an older run when a newer run has it in only some of its files', () => {
