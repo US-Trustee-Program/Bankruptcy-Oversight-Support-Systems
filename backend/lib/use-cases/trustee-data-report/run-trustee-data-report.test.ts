@@ -16,7 +16,11 @@ import { transformTrusteeRecord } from '../../adapters/gateways/ats/cleansing/at
 import { NotFoundError } from '../../common-errors/not-found-error';
 import { MOCKED_USTP_OFFICES_ARRAY } from '@common/cams/test-utilities/offices.mock';
 import { TrusteeAppointment, TrusteeAppointmentInput } from '@common/cams/trustee-appointments';
-import { TrusteeAppointmentsResult } from '../../adapters/types/ats.types';
+import {
+  AtsAppointmentRecord,
+  FailedAppointment,
+  TrusteeAppointmentsResult,
+} from '../../adapters/types/ats.types';
 import { OfficesGateway } from '../offices/offices.types';
 import {
   RuntimeStateRepository,
@@ -63,6 +67,9 @@ class InMemoryReportRepository implements TrusteeDataReportRepository {
       ...differences.map((difference) => ({ ...difference, runId, pageKey })),
     ];
     this.pages = [...this.pages.filter(otherPage), { runId, pageKey, summary }];
+  }
+  async readDifferences(): Promise<{ rows: TrusteeDataDifference[]; totalCount: number }> {
+    throw new Error('Not used by the dataflow.');
   }
   async readPageSummaries(runId: string) {
     return this.pages.filter((page) => page.runId === runId).map((page) => page.summary);
@@ -150,21 +157,52 @@ function camsAppointment(
   });
 }
 
+/** A raw TOD appointment row for TOD trustee todId. */
+function atsRow(todId: number, override: Partial<AtsAppointmentRecord> = {}): AtsAppointmentRecord {
+  return {
+    TRU_ID: todId,
+    DISTRICT: 'Middle',
+    STATE: 'Louisiana',
+    CHAPTER: '7',
+    STATUS: 'PA',
+    ...override,
+  };
+}
+
+function failed(
+  atsAppointment: AtsAppointmentRecord,
+  classification: FailedAppointment['classification'],
+  notes: string[],
+): FailedAppointment {
+  return { atsAppointment, classification, notes, mapType: 'UNMAPPED', timestamp: '2026-11-30' };
+}
+
 function todResult(
   cleanAppointments: TrusteeAppointmentInput[],
-  untranslated: Partial<TrusteeAppointmentsResult['stats']> = {},
+  untranslated: {
+    skipped?: AtsAppointmentRecord[];
+    failed?: FailedAppointment[];
+    autoRecoverable?: number;
+  } = {},
 ): TrusteeAppointmentsResult {
+  const failedAppointments = untranslated.failed ?? [];
+  const skippedAppointments = (untranslated.skipped ?? []).map((atsAppointment) => ({
+    atsAppointment,
+    notes: ['Skipped per override'],
+  }));
+  const count = (classification: FailedAppointment['classification']) =>
+    failedAppointments.filter((row) => row.classification === classification).length;
   return {
     cleanAppointments,
-    failedAppointments: [],
+    failedAppointments,
+    skippedAppointments,
     stats: {
-      total: cleanAppointments.length,
+      total: cleanAppointments.length + failedAppointments.length + skippedAppointments.length,
       clean: cleanAppointments.length,
-      autoRecoverable: 0,
-      problematic: 0,
-      uncleansable: 0,
-      skipped: 0,
-      ...untranslated,
+      autoRecoverable: untranslated.autoRecoverable ?? 0,
+      problematic: count('PROBLEMATIC'),
+      uncleansable: count('UNCLEANSABLE'),
+      skipped: skippedAppointments.length,
     },
   };
 }
@@ -349,14 +387,84 @@ describe('RunTrusteeDataReport', () => {
       ).toEqual([['appointment-cams-only', changedPhone.trusteeId]]);
     });
 
-    test('should count the TOD appointments not translated for the compared trustees', async () => {
-      // autoRecoverable rows were translated, so they are not counted.
-      todAppointments.set(1, todResult([], { skipped: 2, problematic: 1, autoRecoverable: 5 }));
-      todAppointments.set(3, todResult([], { uncleansable: 1 }));
+    test('should store a row for each TOD appointment not translated and count exactly those rows', async () => {
+      // autoRecoverable rows were translated, so they are not listed.
+      todAppointments.set(
+        1,
+        todResult([], {
+          skipped: [atsRow(1, { CHAPTER: '11' })],
+          failed: [failed(atsRow(1, { STATUS: 'ZZ' }), 'PROBLEMATIC', ['Unknown status', 'Check'])],
+          autoRecoverable: 5,
+        }),
+      );
+      todAppointments.set(
+        3,
+        todResult([], {
+          failed: [
+            failed(atsRow(3, { DISTRICT: '', STATE: undefined }), 'UNCLEANSABLE', ['No district']),
+          ],
+        }),
+      );
 
       await runToCompletion(2);
 
-      expect((await reportRepo.readRun(RUN_ID))?.summary?.todAppointmentsNotTranslated).toBe(4);
+      const rows = reportRepo
+        .rowsFor(RUN_ID)
+        .filter((row) => row.kind === 'tod-appointment-not-translated')
+        .map(({ runId: _r, pageKey: _p, ...row }) => row);
+      expect(rows).toEqual([
+        {
+          kind: 'tod-appointment-not-translated',
+          camsTrusteeId: unchanged.trusteeId,
+          trusteeName: unchanged.name,
+          todIds: ['1'],
+          todAppointment: { district: 'Middle', state: 'Louisiana', chapter: '11', status: 'PA' },
+          reason: 'Skipped by the override file',
+        },
+        {
+          kind: 'tod-appointment-not-translated',
+          camsTrusteeId: unchanged.trusteeId,
+          trusteeName: unchanged.name,
+          todIds: ['1'],
+          todAppointment: { district: 'Middle', state: 'Louisiana', chapter: '7', status: 'ZZ' },
+          reason: 'Unknown status; Check',
+        },
+        {
+          kind: 'tod-appointment-not-translated',
+          camsTrusteeId: formattingOnly.trusteeId,
+          trusteeName: formattingOnly.name,
+          todIds: ['3'],
+          todAppointment: { district: '', state: undefined, chapter: '7', status: 'PA' },
+          reason: 'No district',
+        },
+      ]);
+      const summary = (await reportRepo.readRun(RUN_ID))?.summary;
+      expect(summary?.todAppointmentsNotTranslated).toBe(3);
+      // Not-translated rows count only as such.
+      expect(summary).toEqual(
+        expect.objectContaining({
+          todOnly: 2,
+          camsOnly: 2,
+          fieldDifferences: 1,
+          appointmentsTodOnly: 0,
+          appointmentsCamsOnly: 0,
+          appointmentFieldDifferences: 0,
+          appointmentsDivisionsNarrowed: 0,
+        }),
+      );
+    });
+
+    test('should store one row per not-translated TOD appointment when two compared trustees link the same TOD ID', async () => {
+      camsTrustees = [unchanged, { ...changedPhone, legacy: { truIds: ['2', '1'] } }];
+      todAppointments.set(1, todResult([], { skipped: [atsRow(1)] }));
+
+      await runToCompletion(2);
+
+      const rows = reportRepo
+        .rowsFor(RUN_ID)
+        .filter((row) => row.kind === 'tod-appointment-not-translated');
+      expect(rows.map((row) => row.camsTrusteeId)).toEqual([unchanged.trusteeId]);
+      expect((await reportRepo.readRun(RUN_ID))?.summary?.todAppointmentsNotTranslated).toBe(1);
     });
 
     test('should read TOD appointments, CAMS appointments and offices once for a page', async () => {

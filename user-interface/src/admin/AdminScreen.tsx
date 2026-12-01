@@ -14,6 +14,7 @@ import { BankDetail } from './banks/BankDetail';
 import { NotificationRouting } from './notification-routing/NotificationRouting';
 import { TrusteeTaskRegions } from './trustee-task-regions/TrusteeTaskRegions';
 import { TrusteeDataReport } from './trustee-data-report/TrusteeDataReport';
+import { TrusteeDataReportDifferences } from './trustee-data-report/TrusteeDataReportDifferences';
 import { Stop } from '@/lib/components/Stop';
 import { Routes, Route, useLocation } from 'react-router-dom';
 import { Permissions } from './permissions/Permissions';
@@ -76,6 +77,10 @@ export function AdminScreen() {
         <Routes>
           <Route path="banks/:bankId/*" element={<BankDetail />} />
           <Route path="bankruptcy-software/:softwareId/*" element={<BankruptcySoftwareDetail />} />
+          <Route
+            path="trustee-data-report/differences"
+            element={<TrusteeDataReportDifferences />}
+          />
           <Route
             path="*"
             element={

@@ -7,6 +7,8 @@ import { closeDeferred } from '../../../deferrable/defer-close';
 import { NotFoundError } from '../../../common-errors/not-found-error';
 import { CamsError } from '../../../common-errors/cams-error';
 import { TrusteeDataDifference, TrusteeDataReportRun } from '@common/cams/trustee-data-report';
+import MongoAggregateRenderer from './utils/mongo-aggregate-renderer';
+import { Pipeline } from '../../../query/query-pipeline';
 
 function buildRun(override: Partial<TrusteeDataReportRun> = {}): TrusteeDataReportRun {
   return {
@@ -354,6 +356,97 @@ describe('TrusteeDataReportMongoRepository', () => {
       vi.spyOn(MongoCollectionAdapter.prototype, 'deleteMany').mockRejectedValue(new Error('boom'));
 
       await expect(repository.deleteRun('run-1')).rejects.toBeInstanceOf(CamsError);
+    });
+  });
+
+  describe('readDifferences', () => {
+    function stubPage(data: object[], total: number) {
+      return vi
+        .spyOn(MongoCollectionAdapter.prototype, 'paginate')
+        .mockResolvedValue({ metadata: { total }, data } as never);
+    }
+
+    function renderedQuery(paginate: ReturnType<typeof stubPage>) {
+      return MongoAggregateRenderer.toMongoAggregate(paginate.mock.calls[0][0] as Pipeline);
+    }
+
+    test("should read one page of a run's rows of one kind, sorted by trustee name", async () => {
+      const row: TrusteeDataDifference = {
+        kind: 'cams-only',
+        camsTrusteeId: 'trustee-1',
+        todIds: [],
+        trusteeName: 'Trustee 1',
+      };
+      const paginate = stubPage(
+        [
+          {
+            ...row,
+            _id: 'mongo-id',
+            documentType: 'TRUSTEE_DATA_REPORT_DIFFERENCE',
+            runId: 'run-1',
+            pageKey: 'page-start',
+          },
+        ],
+        30,
+      );
+
+      const result = await repository.readDifferences(
+        'run-1',
+        { kind: 'cams-only' },
+        { offset: 25, limit: 25 },
+      );
+
+      expect(result).toEqual({ rows: [row], totalCount: 30 });
+      expect(renderedQuery(paginate)).toEqual([
+        {
+          $match: {
+            $and: [
+              { documentType: { $eq: 'TRUSTEE_DATA_REPORT_DIFFERENCE' } },
+              { runId: { $eq: 'run-1' } },
+              { kind: { $eq: 'cams-only' } },
+            ],
+          },
+        },
+        // _id breaks ties so rows sharing a trustee name keep one order from page to page.
+        { $sort: { trusteeName: 1, _id: 1 } },
+        expect.objectContaining({
+          $facet: expect.objectContaining({ data: [{ $skip: 25 }, { $limit: 25 }] }),
+        }),
+      ]);
+    });
+
+    test('should narrow the rows to one field', async () => {
+      const paginate = stubPage([], 0);
+
+      await repository.readDifferences(
+        'run-1',
+        { kind: 'field', field: 'phone' },
+        { offset: 0, limit: 25 },
+      );
+
+      expect(renderedQuery(paginate)[0].$match.$and).toContainEqual({ field: { $eq: 'phone' } });
+    });
+
+    test('should narrow TOD-only rows to those with no TOD status', async () => {
+      const paginate = stubPage([], 0);
+
+      await repository.readDifferences(
+        'run-1',
+        { kind: 'tod-only', statusMissing: true },
+        { offset: 0, limit: 25 },
+      );
+
+      expect(renderedQuery(paginate)[0].$match.$and).toContainEqual({
+        todStatusMissing: { $eq: true },
+      });
+    });
+
+    test('should wrap a failed read in a CamsError', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'paginate').mockRejectedValue(new Error('down'));
+
+      await expect(
+        repository.readDifferences('run-1', { kind: 'field' }, { offset: 0, limit: 25 }),
+      ).rejects.toBeInstanceOf(CamsError);
     });
   });
 });

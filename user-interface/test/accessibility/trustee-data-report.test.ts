@@ -26,4 +26,28 @@ test.describe('Trustee Data Report admin page', () => {
 
     await expectNoViolations(page);
   });
+
+  test('the rows behind a count should not have accessibility issues', async ({ page }) => {
+    await page.getByTestId('trustee-data-report-count-field-differences').locator('a').click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/field differences/);
+    await expect(page.getByRole('table')).toBeVisible();
+
+    await expectNoViolations(page);
+  });
+
+  test('a paged list should not have accessibility issues', async ({ page }) => {
+    await page.goto(getUrl('/admin/trustee-data-report/differences?kind=cams-only'));
+    await expect(page.getByTestId('pagination-button-next-results')).toBeVisible();
+
+    await expectNoViolations(page);
+  });
+
+  test('untranslated TOD appointments should not have accessibility issues', async ({ page }) => {
+    await page.goto(
+      getUrl('/admin/trustee-data-report/differences?kind=tod-appointment-not-translated'),
+    );
+    await expect(page.getByRole('table')).toBeVisible();
+
+    await expectNoViolations(page);
+  });
 });

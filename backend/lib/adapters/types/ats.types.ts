@@ -77,6 +77,12 @@ export interface TrusteeAppointmentsResult {
   /** Failed appointments (PROBLEMATIC + UNCLEANSABLE) with error details */
   failedAppointments: FailedAppointment[];
 
+  /**
+   * Rows the override file skips (SKIP), with the override notes. Always set by the cleanser;
+   * optional so the trustee migration, which ignores it, need not supply it.
+   */
+  skippedAppointments?: SkippedAppointment[];
+
   /** Statistics */
   stats: {
     total: number; // Total raw appointments from ATS
@@ -86,6 +92,12 @@ export interface TrusteeAppointmentsResult {
     uncleansable: number; // UNCLEANSABLE classifications
     skipped: number; // SKIP classifications (from overrides)
   };
+}
+
+/** A TOD appointment row the override file skips. */
+export interface SkippedAppointment {
+  atsAppointment: AtsAppointmentRecord;
+  notes: string[];
 }
 
 /**
