@@ -23,11 +23,18 @@ function week(start: string, overrides: Partial<WeeklySummary> = {}): HistoryWee
 }
 
 describe('summarizeMonths', () => {
-  test('puts each week in the month its Monday falls in, oldest month first', () => {
+  test('puts each week in the month its Monday falls in', () => {
     // Mon 2026-09-28 runs into October but counts in September.
-    const months = summarizeMonths([week('2026-09-21'), week('2026-09-28'), week('2026-10-05')]);
+    const months = summarizeMonths([
+      week('2026-09-21', { deploymentCount: 2 }),
+      week('2026-09-28', { deploymentCount: 4 }),
+      week('2026-10-05', { deploymentCount: 9 }),
+    ]);
 
-    expect(months.map((month) => month.month)).toEqual(['2026-09', '2026-10']);
+    expect(months).toMatchObject([
+      { month: '2026-09', deploymentsPerWeek: 3 },
+      { month: '2026-10', deploymentsPerWeek: 9 },
+    ]);
   });
 
   test('averages deployments per week and computes the change failure rate from the month totals', () => {
@@ -77,7 +84,7 @@ describe('summarizeMonths', () => {
     });
   });
 
-  test('reports no data for a month without any measured week, and keeps the month in order', () => {
+  test('reports no data for a month without any measured week, and keeps it in its place', () => {
     const months = summarizeMonths([
       week('2026-09-28'),
       { periodStart: new Date('2026-10-05T00:00:00.000Z'), summary: null },

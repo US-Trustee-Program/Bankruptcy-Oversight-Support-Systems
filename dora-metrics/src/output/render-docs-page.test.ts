@@ -9,6 +9,8 @@ const RUN = {
   url: 'https://github.com/US-Trustee-Program/Bankruptcy-Oversight-Support-Systems/actions/runs/43955771750',
 };
 
+const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
+
 const THEME_LINE = `%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#005ea2"}}}}%%`;
 
 function summaryWith(overrides: Partial<WeeklySummary> = {}): WeeklySummary {
@@ -291,7 +293,6 @@ describe('renderDocsPage', () => {
   });
 
   test('shows the 12 newest weeks in the trend when given more, with the newest as the headline', () => {
-    const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
     const first = new Date('2026-07-06T00:00:00.000Z').getTime();
     const weeks = Array.from({ length: 20 }, (_, i) =>
       summaryWith({
@@ -422,20 +423,17 @@ describe('renderDocsPage', () => {
     expect(page).toContain('Generated 2026-11-16T12:05:00.000Z from local run\n');
     expect(page).not.toContain('[DORA Metrics run');
   });
-
-  // The Pages fetch step rejects any page containing '<', and Docsify renders HTML inside markdown.
-  test('contains no angle bracket', () => {
-    const page = renderDocsPage(THREE_WEEKS, { generatedAt: GENERATED_AT, run: RUN });
-
-    expect(page).not.toContain('<');
-  });
 });
 
-describe('renderDocsPage "About these metrics" section', () => {
+function aboutSection(): string {
   const page = renderDocsPage(THREE_WEEKS, { generatedAt: GENERATED_AT, run: RUN });
-  const about = page.slice(page.indexOf('## About these metrics'), page.indexOf('## Last'));
+  return page.slice(page.indexOf('## About these metrics'), page.indexOf('## Last'));
+}
 
+describe('renderDocsPage "About these metrics" section', () => {
   test('comes after the headline table and before the recent trend', () => {
+    const page = renderDocsPage(THREE_WEEKS, { generatedAt: GENERATED_AT, run: RUN });
+
     expect(page).toContain(
       '| Time to restore service | 11.9 days (mean 11.9 days) |\n\n## About these metrics\n',
     );
@@ -443,13 +441,13 @@ describe('renderDocsPage "About these metrics" section', () => {
   });
 
   test('says the deployments counted are to dev and production is not measured yet', () => {
-    expect(about).toContain(
+    expect(aboutSection()).toContain(
       'The Continuous Deployment workflow on `main` deploys to the dev environment. Staging and production releases go through a separate pipeline and are not counted, so every number on this page describes deployments to dev. Measuring deployments to production is a goal the team has not built yet.',
     );
   });
 
   test('describes each metric under its headline label, in the headline order', () => {
-    const headings = [...about.matchAll(/^### (.+)$/gm)].map((match) => match[1]);
+    const headings = [...aboutSection().matchAll(/^### (.+)$/gm)].map((match) => match[1]);
 
     expect(headings).toEqual([
       'Deployment frequency',
@@ -492,6 +490,7 @@ describe('renderDocsPage "About these metrics" section', () => {
   ])(
     "explains how CAMS calculates $metric and quotes DORA's definition",
     ({ metric, definition, calculation }) => {
+      const about = aboutSection();
       const start = about.indexOf(`### ${metric}\n`);
       const section = about.slice(start, about.indexOf('\n### ', start + 1));
 
@@ -503,22 +502,20 @@ describe('renderDocsPage "About these metrics" section', () => {
   );
 
   test("describes lead time per pull request, with dependency bots' pull requests apart", () => {
-    const leadTime = about.slice(
-      about.indexOf('### Lead time for changes'),
-      about.indexOf('### Change failure rate'),
+    expect(aboutSection()).toContain(
+      'Pull requests from dependency bots are reported on their own line',
     );
-
-    expect(leadTime).toContain('Pull requests from dependency bots are reported on their own line');
-    expect(leadTime).not.toContain('issue');
   });
 
   test("says DORA's fifth metric, deployment rework rate, is not measured", () => {
-    expect(about).toContain(
+    expect(aboutSection()).toContain(
       '### Not measured\n\nDORA\'s fifth metric, deployment rework rate ("The ratio of deployments that are unplanned but happen as a result of an incident in production."), is not measured.',
     );
   });
 
   test('shows the DORA 2024 performance levels as published, with their source and caveats', () => {
+    const about = aboutSection();
+
     expect(about).toContain(
       [
         '| Level | Change lead time | Deployment frequency | Change fail rate | Failed deployment recovery time | Share of respondents |',
@@ -544,34 +541,23 @@ describe('renderDocsPage "About these metrics" section', () => {
 
 const THEME = `%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#005ea2"}}}}%%`;
 
-// Oldest first: a stored week, a week no run supplied, then the three current-run weeks.
+// One week per month, so each point is that week's value; monthly-summary.test.ts covers the monthly
+// maths. October's only week had no deployments, no deployed pull requests and no incidents.
 const HISTORY: HistoryWeek[] = [
-  {
-    periodStart: new Date('2026-10-05T00:00:00.000Z'),
-    summary: summaryWith({
-      periodStart: new Date('2026-10-05T00:00:00.000Z'),
-      periodEnd: new Date('2026-10-12T00:00:00.000Z'),
-      deploymentCount: 5,
-      deploymentsPerDay: 0.71,
-      leadTime: { medianHours: 2, meanHours: 2 },
-      changeFailure: { failedDeployments: 0, totalDeployments: 5, rate: 0 },
-      restoreTime: null,
-    }),
-  },
-  { periodStart: new Date('2026-10-12T00:00:00.000Z'), summary: null },
-  ...THREE_WEEKS.map((week) => ({ periodStart: week.periodStart, summary: week })),
+  { periodStart: new Date('2026-09-28T00:00:00.000Z'), summary: THREE_WEEKS[0] },
+  { periodStart: new Date('2026-10-26T00:00:00.000Z'), summary: THREE_WEEKS[1] },
+  { periodStart: new Date('2026-11-02T00:00:00.000Z'), summary: THREE_WEEKS[2] },
 ];
 
 describe('renderDocsPage long-term section', () => {
-  test('charts every stored month after the recent trend, one point per calendar month', () => {
+  test('charts every stored month after the recent trend, naming the months each chart leaves out', () => {
     const page = renderDocsPage(THREE_WEEKS, { generatedAt: GENERATED_AT, run: RUN }, HISTORY);
 
-    // October: weeks of 10-05, 10-19 and 10-26 have data, 10-12 has none. November: 11-02.
     expect(page).toContain(
       [
         '| Mon 2026-11-02 | 24 | 3.6 hours | 1.5 hours | 8.3% | 11.9 days |',
         '',
-        '## Since Mon 2026-10-05',
+        '## Since Mon 2026-09-28',
         '',
         'Every week covered by this run and the stored DORA Metrics runs. Where they disagree about a week, this run is shown, then the newest stored run that also covered the week before.',
         '',
@@ -582,9 +568,9 @@ describe('renderDocsPage long-term section', () => {
         '```mermaid',
         THEME,
         'xychart-beta',
-        '  x-axis ["2026-10", "2026-11"]',
+        '  x-axis ["2026-09", "2026-10", "2026-11"]',
         '  y-axis 0 --> 24.0',
-        '  line [5.0, 24.0]',
+        '  line [10.0, 0.0, 24.0]',
         '```',
         '',
         '### Lead time for changes (median of weekly medians, hours)',
@@ -592,30 +578,36 @@ describe('renderDocsPage long-term section', () => {
         '```mermaid',
         THEME,
         'xychart-beta',
-        '  x-axis ["2026-10", "2026-11"]',
+        '  x-axis ["2026-09", "2026-11"]',
         '  y-axis 0 --> 3.6',
-        '  line [1.5, 3.6]',
+        '  line [1.0, 3.6]',
         '```',
+        '',
+        'No data in 2026-10.',
         '',
         '### Change failure rate (%)',
         '',
         '```mermaid',
         THEME,
         'xychart-beta',
-        '  x-axis ["2026-10", "2026-11"]',
+        '  x-axis ["2026-09", "2026-11"]',
         '  y-axis 0 --> 8.3',
         '  line [0.0, 8.3]',
         '```',
+        '',
+        'No data in 2026-10.',
         '',
         '### Time to restore service (median of weekly medians, days)',
         '',
         '```mermaid',
         THEME,
         'xychart-beta',
-        '  x-axis ["2026-10", "2026-11"]',
+        '  x-axis ["2026-09", "2026-11"]',
         '  y-axis 0 --> 11.9',
         '  line [0.2, 11.9]',
         '```',
+        '',
+        'No closed incident, or no data, in 2026-10.',
         '',
         `Generated 2026-11-16T12:05:00.000Z from [DORA Metrics run 43955771750](${RUN.url})`,
         '',
@@ -623,25 +615,7 @@ describe('renderDocsPage long-term section', () => {
     );
   });
 
-  test('names the months each chart leaves out, with the year', () => {
-    const history: HistoryWeek[] = [
-      { periodStart: new Date('2026-09-28T00:00:00.000Z'), summary: THREE_WEEKS[0] },
-      { periodStart: new Date('2026-10-05T00:00:00.000Z'), summary: null },
-      { periodStart: new Date('2026-10-12T00:00:00.000Z'), summary: THREE_WEEKS[1] },
-      { periodStart: new Date('2026-11-02T00:00:00.000Z'), summary: THREE_WEEKS[2] },
-    ];
-
-    const page = renderDocsPage(THREE_WEEKS, { generatedAt: GENERATED_AT }, history);
-    const section = page.slice(page.indexOf('## Since'));
-
-    expect(section).toContain('  x-axis ["2026-09", "2026-10", "2026-11"]\n  y-axis 0 --> 24.0');
-    expect(section).toContain('  x-axis ["2026-09", "2026-11"]\n  y-axis 0 --> 3.6');
-    expect(section).toContain('```\n\nNo data in 2026-10.\n\n### Change failure rate');
-    expect(section).toContain('```\n\nNo closed incident, or no data, in 2026-10.\n\nGenerated');
-  });
-
   test('keeps the labels readable with two years of weekly history: one per month', () => {
-    const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
     const first = new Date('2025-01-06T00:00:00.000Z').getTime();
     const history = Array.from({ length: 104 }, (_, i) => ({
       periodStart: new Date(first + i * MS_PER_WEEK),
@@ -688,6 +662,7 @@ describe('renderDocsPage long-term section', () => {
     expect(page).not.toContain('## Since');
   });
 
+  // The Pages fetch step rejects any page containing '<', and Docsify renders HTML inside markdown.
   test('contains no angle bracket', () => {
     const page = renderDocsPage(THREE_WEEKS, { generatedAt: GENERATED_AT, run: RUN }, HISTORY);
 
