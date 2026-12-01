@@ -242,7 +242,7 @@ describe('buildTrusteeComparison', () => {
     ]);
   });
 
-  test('leaves a missing value undefined so the table can show "Not Provided"', () => {
+  test('leaves a missing value undefined so the table can show "Not provided"', () => {
     const comparison = buildTrusteeComparison(
       findings([
         candidate('t1', allExact, { phone: undefined, email: undefined, address: undefined }),
