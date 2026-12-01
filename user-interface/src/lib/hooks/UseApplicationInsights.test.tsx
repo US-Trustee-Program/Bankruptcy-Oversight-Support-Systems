@@ -180,4 +180,87 @@ describe('UseApplicationInsights', () => {
     expect(result.appInsights).toBe(mockAppInsightsInstance);
     expect(result.reactPlugin).toBe(mockReactPluginInstance);
   });
+
+  async function setupUserContext(connectionString: string | undefined) {
+    const appInsightsInstance = {
+      loadAppInsights: vi.fn(),
+      addTelemetryInitializer: vi.fn(),
+      trackEvent: vi.fn(),
+      setAuthenticatedUserContext: vi.fn(),
+      clearAuthenticatedUserContext: vi.fn(),
+    };
+
+    vi.doMock('@microsoft/applicationinsights-web', () => ({
+      ApplicationInsights: vi.fn(function () {
+        return appInsightsInstance;
+      }),
+    }));
+    vi.doMock('@microsoft/applicationinsights-react-js', () => ({
+      ReactPlugin: vi.fn(function () {}),
+    }));
+    vi.doMock('@/configuration/appConfiguration', () => ({
+      default: () => ({ applicationInsightsConnectionString: connectionString }),
+    }));
+
+    const module = await import('./UseApplicationInsights');
+    return { ...module, appInsightsInstance };
+  }
+
+  test('should set the authenticated user context without a cookie', async () => {
+    const { setTelemetryUser, appInsightsInstance } = await setupUserContext(
+      'InstrumentationKey=test-key',
+    );
+
+    setTelemetryUser('00u1abcd2EFGH3ijk4l5');
+
+    expect(appInsightsInstance.setAuthenticatedUserContext).toHaveBeenCalledWith(
+      '00u1abcd2EFGH3ijk4l5',
+      undefined,
+      false,
+    );
+  });
+
+  test.each([
+    ['is empty', ''],
+    ['contains a comma', 'a,b'],
+    ['contains a semicolon', 'a;b'],
+    ['contains an equals sign', '==MOCKUSER=user@fake.com=='],
+    ['contains a pipe', 'a|b'],
+    ['contains a space', 'a b'],
+  ])('should not set the authenticated user context when the id %s', async (_, id) => {
+    const { setTelemetryUser, appInsightsInstance } = await setupUserContext(
+      'InstrumentationKey=test-key',
+    );
+
+    setTelemetryUser(id);
+
+    expect(appInsightsInstance.setAuthenticatedUserContext).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['undefined', undefined],
+    ['empty string', ''],
+  ])(
+    'should not touch the authenticated user context when connection string is %s',
+    async (_, connectionString) => {
+      const { setTelemetryUser, clearTelemetryUser, appInsightsInstance } =
+        await setupUserContext(connectionString);
+
+      setTelemetryUser('00u1abcd2EFGH3ijk4l5');
+      clearTelemetryUser();
+
+      expect(appInsightsInstance.setAuthenticatedUserContext).not.toHaveBeenCalled();
+      expect(appInsightsInstance.clearAuthenticatedUserContext).not.toHaveBeenCalled();
+    },
+  );
+
+  test('should clear the authenticated user context', async () => {
+    const { clearTelemetryUser, appInsightsInstance } = await setupUserContext(
+      'InstrumentationKey=test-key',
+    );
+
+    clearTelemetryUser();
+
+    expect(appInsightsInstance.clearAuthenticatedUserContext).toHaveBeenCalled();
+  });
 });

@@ -95,3 +95,18 @@ customEvents
 | where name == "CAMS Sign-In"
 | extend email = tostring(customDimensions.email), roles = parse_json(tostring(customDimensions.roles))
 ```
+
+## Who is signed in, in webapp telemetry
+
+The webapp's Application Insights telemetry (page views, AJAX calls, exceptions, custom events)
+carries the signed-in person's CAMS user ID as App Insights' authenticated user ID
+(`user_AuthenticatedId`). The CAMS user ID is the person's Okta account ID: it stays the same across
+sessions and devices, and it is not their email. Email is never used as the authenticated user ID.
+
+This lets the executive dashboard count feature usage per person instead of per browser. Telemetry
+from before this release has no authenticated user ID, and it is not back-filled.
+
+The webapp sets the ID each time it loads the signed-in user's session, and clears it at logout. It
+is not stored in a cookie, so on a shared computer one person's ID does not carry over to the next
+user. Telemetry sent before the session loads, such as the first page view of a cold load, has no
+authenticated user ID. The anonymous per-browser `user_Id` is still recorded alongside it.

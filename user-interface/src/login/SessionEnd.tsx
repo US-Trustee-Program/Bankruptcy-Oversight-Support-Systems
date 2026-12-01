@@ -9,6 +9,7 @@ import { broadcastLogout } from '@/login/broadcast-logout';
 import useCamsNavigator from '@/lib/hooks/UseCamsNavigator';
 import LocalCache from '@/lib/utils/local-cache';
 import { API_CACHE_NAMESPACE } from '@/lib/models/api2';
+import { clearTelemetryUser } from '@/lib/hooks/UseApplicationInsights';
 
 export function SessionEnd() {
   const location = useLocation();
@@ -21,6 +22,7 @@ export function SessionEnd() {
   useEffect(() => {
     LocalStorage.removeSession();
     LocalStorage.removeAck();
+    clearTelemetryUser();
     LocalCache.removeNamespace(API_CACHE_NAMESPACE);
 
     broadcastLogout();
