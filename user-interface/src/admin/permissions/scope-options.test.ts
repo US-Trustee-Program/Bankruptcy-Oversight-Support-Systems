@@ -1,6 +1,6 @@
 import { ALL_SCOPE } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
-import { toScopeOptions } from './scope-options';
+import { optionsFor, toScopeOptions } from './scope-options';
 
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
 const BUFFALO = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Buffalo')!;
@@ -55,5 +55,29 @@ describe('toScopeOptions', () => {
         scope: { regionId: ALL_SCOPE, officeCode: ALL_SCOPE },
       },
     ]);
+  });
+});
+
+describe('optionsFor', () => {
+  const options = toScopeOptions([SEATTLE, MANHATTAN, BUFFALO]);
+  const label = (scope: { regionId: string; officeCode: string }) =>
+    optionsFor([scope], options).map((option) => option.label);
+
+  test('should return the option for each scope, in the order given', () => {
+    const picked = optionsFor(
+      [
+        { regionId: '2', officeCode: MANHATTAN.officeCode },
+        { regionId: ALL_SCOPE, officeCode: ALL_SCOPE },
+      ],
+      options,
+    );
+
+    expect(picked.map((option) => option.label)).toEqual(['Region 2 - Manhattan', 'All Regions']);
+  });
+
+  test('should leave out a scope that is not an option', () => {
+    expect(label({ regionId: '9', officeCode: 'gone' })).toEqual([]);
+    // Same office code, other region: not an option.
+    expect(label({ regionId: '18', officeCode: MANHATTAN.officeCode })).toEqual([]);
   });
 });

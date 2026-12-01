@@ -1,9 +1,9 @@
-import { RoleAssignmentAuditEntry } from '@common/cams/user-access';
+import { PermissionScope, RoleAssignmentAuditEntry } from '@common/cams/user-access';
 import { CamsRole } from '@common/cams/roles';
 import { MockMongoRepository } from './mock-mongo.repository';
 
 // The DATABASE_MOCK store stands in for RoleAssignmentAuditMongoRepository.search: these cover its
-// ordering and the userIds filter; the use-case tests cover paging.
+// ordering and the userIds and scopes filters; the use-case tests cover paging.
 describe('MockMongoRepository role-assignment audit search', () => {
   const repo = new MockMongoRepository();
 
@@ -80,5 +80,69 @@ describe('MockMongoRepository role-assignment audit search', () => {
       'c3',
       'c1',
     ]);
+  });
+
+  // CAMS-941 Slice 5: Sarah's Region 3 permission is replaced by a Manhattan grant at the same moment.
+  describe('by Region and Offices', () => {
+    const MANHATTAN = 'USTP_CAMS_Region_2_Office_Manhattan';
+    const moment = '2026-11-05T10:00:00.000Z';
+    const manhattanState = { role: CamsRole.Auditor, regionId: '2', officeCode: MANHATTAN };
+    const region3State = { role: CamsRole.Auditor, regionId: '3', officeCode: null };
+
+    beforeEach(async () => {
+      await repo.create({
+        ...audit('m1', 'user-s', moment),
+        assignmentId: 'assignment-manhattan',
+        ...manhattanState,
+        newState: { ...manhattanState, active: true },
+      });
+      await repo.create({
+        ...audit('r1', 'user-s', moment, 'DEACTIVATED'),
+        ...region3State,
+        previousState: { ...region3State, active: true },
+        newState: { ...region3State, active: false },
+        replacedByAssignmentId: 'assignment-manhattan',
+      });
+    });
+
+    // As permissions store them: null for "every".
+    const ALL_REGIONS: PermissionScope = { regionId: null, officeCode: null };
+    const REGION_3: PermissionScope = { regionId: '3', officeCode: null };
+    const MANHATTAN_OFFICE: PermissionScope = { regionId: '2', officeCode: MANHATTAN };
+
+    const idsFor = async (scopes?: PermissionScope[], userIds?: string[]) =>
+      (await repo.search({ limit: 20, offset: 0, userIds, scopes })).data.map(
+        (entry: RoleAssignmentAuditEntry) => entry.id,
+      );
+
+    test('should match a replacement by its replacing grant as well as by its own scope', async () => {
+      expect(await idsFor([MANHATTAN_OFFICE])).toEqual(['r1', 'm1']);
+      expect(await idsFor([REGION_3])).toEqual(['r1']);
+    });
+
+    test('should not match a replacement when neither its own scope nor its replacing grant is selected', async () => {
+      expect(await idsFor([ALL_REGIONS])).toEqual(['a3', 'b2', 'a1']);
+    });
+
+    // Exact, not hierarchical: Region 2 - All Offices is not Manhattan, and Manhattan's grant (m1)
+    // is what replaced r1.
+    test('should not match an office permission when its whole region is selected', async () => {
+      expect(await idsFor([{ regionId: '2', officeCode: null }])).toEqual([]);
+    });
+
+    test('should match any of several selections', async () => {
+      expect(await idsFor([ALL_REGIONS, REGION_3])).toEqual(['r1', 'a3', 'b2', 'a1']);
+    });
+
+    // As in the Mongo repository: an empty selection list is no filter.
+    test('should not filter by scope when scopes is empty', async () => {
+      expect(await idsFor([])).toEqual(await idsFor(undefined));
+      expect(await idsFor([])).toContain('r1');
+    });
+
+    test('should keep only records that match both the scopes and the userIds', async () => {
+      // The scope rules out a1, a3 and m1; the users rule out b2.
+      expect(await idsFor([REGION_3], ['user-a', 'user-s'])).toEqual(['r1']);
+    });
   });
 });

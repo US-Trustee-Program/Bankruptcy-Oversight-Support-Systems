@@ -2,7 +2,9 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { ALL_SCOPE } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
-import { RegionOfficeFilter } from './RegionOfficeFilter';
+import { createRef } from 'react';
+import { pickComboOptions } from '@/lib/components/combobox/combobox-test-helpers';
+import { RegionOfficeFilter, RegionOfficeFilterRef } from './RegionOfficeFilter';
 import { Scope } from './scope-options';
 
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
@@ -16,10 +18,22 @@ const MANHATTAN_SCOPE: Scope = { regionId: '2', officeCode: MANHATTAN.officeCode
 
 const ID = 'region-office-filter';
 
-function renderFilter(selections: Scope[] = [], offices = OFFICES) {
+function renderFilter(
+  selections: Scope[] = [],
+  offices = OFFICES,
+  disabled?: boolean,
+  ref?: React.Ref<RegionOfficeFilterRef>,
+) {
   const onChange = vi.fn();
   const view = render(
-    <RegionOfficeFilter id={ID} offices={offices} selections={selections} onChange={onChange} />,
+    <RegionOfficeFilter
+      ref={ref}
+      id={ID}
+      offices={offices}
+      selections={selections}
+      onChange={onChange}
+      disabled={disabled}
+    />,
   );
   const rerender = (next: Scope[], nextOffices = OFFICES) =>
     view.rerender(
@@ -34,10 +48,6 @@ const optionLabels = () =>
   [...document.querySelectorAll(`#${ID}-item-list [role="option"]`)].map(
     (option) => option.textContent,
   );
-const option = (label: string) =>
-  [...document.querySelectorAll<HTMLElement>(`#${ID}-item-list [role="option"]`)].find(
-    (item) => item.textContent === label,
-  )!;
 
 describe('RegionOfficeFilter', () => {
   test('should label the combobox "Region and Offices"', () => {
@@ -47,9 +57,30 @@ describe('RegionOfficeFilter', () => {
       screen.getByText('Region and Offices', { selector: '.permissions-filter__label' }),
     ).toBeInTheDocument();
     expect(input()).toHaveAccessibleName('Region and Offices');
+    // The header text is the input's visible label (axe label-title-only fails on a hidden label
+    // alone), not just text beside it.
+    expect(
+      document.querySelector(`label.permissions-filter__label[for="${ID}-combo-box-input"]`),
+    ).toHaveTextContent('Region and Offices');
     // The header shows the label, so the combobox's own copy is hidden from screen readers too;
     // otherwise they read "Region and Offices" twice.
     expect(document.querySelector(`#${ID}-label`)).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  test('should disable the combobox when disabled', () => {
+    renderFilter([], OFFICES, true);
+
+    expect(input()).toBeDisabled();
+  });
+
+  test('should move focus to the combobox through its ref', async () => {
+    const ref = createRef<RegionOfficeFilterRef>();
+    renderFilter([], OFFICES, false, ref);
+
+    ref.current!.focus();
+
+    // ComboBox focuses on the next animation frame.
+    await waitFor(() => expect(input()).toHaveFocus());
   });
 
   test('should offer the same options, in the same order, as the Add Permission picker', async () => {
@@ -69,8 +100,7 @@ describe('RegionOfficeFilter', () => {
   test('should report the selected scopes when an option is selected', async () => {
     const { onChange } = renderFilter([ALL_REGIONS]);
 
-    await userEvent.click(input());
-    await userEvent.click(option('Region 2 - All Offices'));
+    await pickComboOptions(ID, 'region-2');
 
     expect(onChange).toHaveBeenLastCalledWith([ALL_REGIONS, REGION_2]);
   });
@@ -78,8 +108,7 @@ describe('RegionOfficeFilter', () => {
   test('should report the remaining scopes when an option is deselected', async () => {
     const { onChange } = renderFilter([REGION_2, MANHATTAN_SCOPE]);
 
-    await userEvent.click(input());
-    await userEvent.click(option('Region 2 - All Offices'));
+    await pickComboOptions(ID, 'region-2');
 
     expect(onChange).toHaveBeenLastCalledWith([MANHATTAN_SCOPE]);
   });
@@ -142,6 +171,7 @@ describe('RegionOfficeFilter', () => {
   test("should not show the combobox's own clear-all button", () => {
     renderFilter([REGION_2]);
 
-    expect(document.querySelector(`#${ID}-clear-all`)).not.toBeInTheDocument();
+    // The filter's Clear is the only clear control; ComboBox's would be a second ("Clear all ...").
+    expect(screen.getAllByRole('button', { name: /clear/i })).toEqual([clearLink()]);
   });
 });

@@ -1,19 +1,14 @@
 import { ComboOption } from '@/lib/components/combobox/ComboBox';
 import { UstpOfficeDetails } from '@common/cams/offices';
-import { ALL_SCOPE, scopeLabel } from '@common/cams/user-access';
+import { ALL_SCOPE, filterScope, scopeLabel, ScopeFilter } from '@common/cams/user-access';
 
 /** A grant or filter scope, with ALL_SCOPE for "every region" or "every office". */
-export type Scope = { regionId: string; officeCode: string };
+export type Scope = ScopeFilter;
 
 export type ScopeOption = ComboOption & { scope: Scope };
 
-// The picker uses the ALL_SCOPE sentinel for "every region/office"; scopeLabel expects null.
 function labelFor(regionId: string, officeCode: string, officeName?: string): string {
-  const scope = {
-    regionId: regionId === ALL_SCOPE ? null : regionId,
-    officeCode: officeCode === ALL_SCOPE ? null : officeCode,
-  };
-  return scopeLabel(scope, officeName);
+  return scopeLabel(filterScope({ regionId, officeCode }), officeName);
 }
 
 /**
@@ -56,4 +51,19 @@ export function toScopeOptions(offices: UstpOfficeDetails[]): ScopeOption[] {
     }
   }
   return options;
+}
+
+/**
+ * The option for each scope, in the order given. A scope with no option (an office no longer in the
+ * list, say) is left out.
+ */
+export function optionsFor(scopes: Scope[], options: ScopeOption[]): ScopeOption[] {
+  return scopes
+    .map((scope) =>
+      options.find(
+        (option) =>
+          option.scope.regionId === scope.regionId && option.scope.officeCode === scope.officeCode,
+      ),
+    )
+    .filter((option): option is ScopeOption => option !== undefined);
 }

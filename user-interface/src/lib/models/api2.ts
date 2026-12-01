@@ -45,6 +45,7 @@ import MockApi2 from '../testing/mock-api2';
 import {
   CamsUsersPredicate,
   CamsUserWithPermissions,
+  formatScopeFilters,
   PermissionChange,
   PermissionChangesPredicate,
   PermissionRemovalRequest,
@@ -662,13 +663,17 @@ async function getCamsUsers(predicate: CamsUsersPredicate) {
   return api().get<CamsUserWithPermissions[]>('/user-access/users', params);
 }
 
-/** Change History, newest first; a name keeps only the changes to users whose name matches. */
+/**
+ * Change History, newest first; a name keeps only the changes to users whose name matches, and
+ * scopes only the changes in any selected region or office (sent as regionId:officeCode pairs).
+ */
 async function getPermissionChanges(predicate: PermissionChangesPredicate) {
   const params: Record<string, string> = {
     limit: String(predicate.limit),
     offset: String(predicate.offset),
   };
   if (predicate.name) params.name = predicate.name;
+  if (predicate.scopes?.length) params.scopes = formatScopeFilters(predicate.scopes);
   return api().get<PermissionChange[]>('/user-access/changes', params);
 }
 

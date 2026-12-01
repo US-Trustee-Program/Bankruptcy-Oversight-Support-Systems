@@ -122,4 +122,79 @@ describe('MockApi2.getPermissionChanges', () => {
       expect.objectContaining({ totalCount: finleys.length, totalPages: finleys.length }),
     );
   });
+
+  // As the server does (matchesScopeFilter): a change matches when its Previous or New permission is
+  // in any selected scope.
+  describe('by Region and Offices', () => {
+    const WILMINGTON = 'USTP_CAMS_Region_3_Office_Wilmington';
+    const BUFFALO = 'USTP_CAMS_Region_2_Office_Buffalo';
+    const rows = (data: { userName: string; kind: string }[]) =>
+      data.map((change) => [change.userName, change.kind]);
+
+    // As on the server: an empty selection list is no filter.
+    test('should not filter by scope when nothing is selected', async () => {
+      const every = await MockApi2.getPermissionChanges({ limit: 100, offset: 0 });
+      const none = await MockApi2.getPermissionChanges({ limit: 100, offset: 0, scopes: [] });
+
+      expect(none.data).toEqual(every.data);
+      expect(none.data.length).toBeGreaterThan(0);
+    });
+
+    test("should match Devon Adams's replacement by its New scope as well as its Previous one", async () => {
+      const wilmington = await MockApi2.getPermissionChanges({
+        limit: 100,
+        offset: 0,
+        scopes: [{ regionId: '3', officeCode: WILMINGTON }],
+      });
+      const national = await MockApi2.getPermissionChanges({
+        limit: 100,
+        offset: 0,
+        scopes: [{ regionId: 'all', officeCode: 'all' }],
+      });
+
+      const replacement = wilmington.data.find((change) => change.kind === 'replaced');
+      expect(replacement?.userName).toEqual('Devon Adams');
+      expect(replacement?.previous?.officeCode).toEqual(WILMINGTON);
+      expect(replacement?.next?.regionId).toBeNull();
+      expect(national.data).toContainEqual(replacement);
+    });
+
+    test('should keep the changes in each selected scope, and count only those', async () => {
+      const page = await MockApi2.getPermissionChanges({
+        limit: 100,
+        offset: 0,
+        scopes: [
+          { regionId: '2', officeCode: 'all' },
+          { regionId: '2', officeCode: BUFFALO },
+        ],
+      });
+
+      // Region 2 - All Offices: Casey's region-wide replacement and grant only, not the Manhattan
+      // or Buffalo rows (exact, not hierarchical). Buffalo: Finley's removal and grant, Blair's grant.
+      expect(rows(page.data)).toEqual([
+        ['Finley Adams', 'removed'],
+        ['Casey Adams', 'replaced'],
+        ['Casey Adams', 'granted'],
+        ['Finley Adams', 'granted'],
+        ['Blair Adams', 'granted'],
+      ]);
+      expect(page.pagination.totalCount).toEqual(5);
+    });
+
+    test('should keep only the named user’s changes in the selected scopes', async () => {
+      // Devon has three changes; the national grant is outside Wilmington.
+      const page = await MockApi2.getPermissionChanges({
+        limit: 100,
+        offset: 0,
+        name: 'devon',
+        scopes: [{ regionId: '3', officeCode: WILMINGTON }],
+      });
+
+      expect(rows(page.data)).toEqual([
+        ['Devon Adams', 'replaced'],
+        ['Devon Adams', 'granted'],
+      ]);
+      expect(page.pagination.totalCount).toEqual(2);
+    });
+  });
 });

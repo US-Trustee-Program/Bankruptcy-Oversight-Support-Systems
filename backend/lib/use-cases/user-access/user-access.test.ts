@@ -1388,6 +1388,40 @@ describe('UserAccessUseCase', () => {
       expect(search.userIds).toEqual(expect.arrayContaining(['user-a', 'user-d']));
     });
 
+    // CAMS-941 Slice 5: the use case passes the Region and Offices selections to the audit search
+    // as scopes are stored (ALL_SCOPE as null); the search applies them (and ANDs them with
+    // userIds; see its repository tests).
+    test.each([
+      { name: 'alice', userIds: ['user-a'], oktaReads: 1 },
+      { name: undefined, userIds: undefined, oktaReads: 0 },
+    ])(
+      'should pass the selected scopes to the audit search, with name $name',
+      async ({ name, userIds, oktaReads }) => {
+        const groupSpy = spyOnMembers();
+        const searchSpy = spyOnAudits([]);
+        const scopes = [
+          { regionId: 'all', officeCode: 'all' },
+          { regionId: MANHATTAN.regionId, officeCode: 'all' },
+          { regionId: '18', officeCode: 'USTP_CAMS_Region_18_Office_Seattle' },
+        ];
+
+        await useCase.getPermissionChanges(context, { limit: 20, offset: 0, name, scopes });
+
+        expect(searchSpy).toHaveBeenCalledWith({
+          limit: 20,
+          offset: 0,
+          userIds,
+          scopes: [
+            { regionId: null, officeCode: null },
+            { regionId: MANHATTAN.regionId, officeCode: null },
+            { regionId: '18', officeCode: 'USTP_CAMS_Region_18_Office_Seattle' },
+          ],
+        });
+        // Without a name, Okta is never read.
+        expect(groupSpy).toHaveBeenCalledTimes(oktaReads);
+      },
+    );
+
     test('should fail without searching when the CAMS users cannot be read for a name', async () => {
       vi.spyOn(MockUserGroupGateway.prototype, 'getUserGroupWithUsers').mockRejectedValue(
         new Error('Okta unavailable'),

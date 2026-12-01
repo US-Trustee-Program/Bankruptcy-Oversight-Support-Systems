@@ -7,6 +7,14 @@ async function expectNoViolations(page: Page) {
   expect(accessibilityScanResults.violations).toEqual([]);
 }
 
+/** Opens the ComboBox with this id and clicks the option with this value. */
+async function pickComboOption(page: Page, comboBoxId: string, value: string) {
+  await page.locator(`#${comboBoxId}-combo-box-input`).click();
+  const option = page.locator(`#${comboBoxId}-item-list li[data-value="${value}"]`);
+  await expect(option).toBeVisible();
+  await option.click();
+}
+
 async function openAddPermissionModal(page: Page) {
   await page.locator('#cams-users-table [id^="add-permission-"]').first().click();
   await expect(page.getByTestId('modal-content-add-permission-modal')).toBeVisible();
@@ -58,12 +66,7 @@ test.describe('Administration > Permissions', () => {
       { field: 'office', value: 'USTP_CAMS_Region_2_Office_Manhattan' },
     ];
     for (const { field, value } of choices) {
-      await page.locator(`#add-permission-modal-${field}-combo-box-input`).click();
-      const option = page.locator(
-        `#add-permission-modal-${field}-item-list li[data-value="${value}"]`,
-      );
-      await expect(option).toBeVisible();
-      await option.click();
+      await pickComboOption(page, `add-permission-modal-${field}`, value);
       await expect(page.locator(`#add-permission-modal-${field}-item-list`)).toBeHidden();
     }
     // The fake API rejects any grant to this user (mock-api2.ts grantPermission), who is always
@@ -102,6 +105,25 @@ test.describe('Administration > Permissions > Change History', () => {
   test('filtered empty state should not have accessibility issues', async ({ page }) => {
     await page.locator('#change-history-name-filter').fill('no such user');
     await expect(page.locator('#change-history-empty')).toBeVisible();
+
+    await expectNoViolations(page);
+  });
+
+  // CAMS-941 Slice 5: a Region and Offices selection, its pill and the filter's Clear link, scanned
+  // with the list closed and the filtered rows loaded.
+  test('Region and Offices selection and its pill should not have accessibility issues', async ({
+    page,
+  }) => {
+    const filterId = 'change-history-region-office-filter';
+    await pickComboOption(page, filterId, 'all');
+    await page.keyboard.press('Escape');
+    await expect(page.locator(`#${filterId}-item-list`)).toBeHidden();
+
+    await expect(page.locator('#change-history-scope-pills')).toContainText('All Regions');
+    await expect(page.locator(`#${filterId}-clear`)).toBeVisible();
+    // The fake API's national changes (mock-api2.ts): Devon Adams's replacement and grant, and
+    // Emery Adams's Super User grant. The count proves the filtered rows have replaced the old ones.
+    await expect(page.getByTestId('change-history-status')).toHaveText('3 permission changes');
 
     await expectNoViolations(page);
   });

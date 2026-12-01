@@ -165,10 +165,16 @@ export type CamsUsersPredicate = {
   email?: string;
 };
 
+/**
+ * One page of Change History. `name` matches the member's current name; `scopes` keeps changes
+ * whose previous or next permission matches any selection (see matchesScopeFilter). Both combine
+ * with AND.
+ */
 export type PermissionChangesPredicate = {
   limit: number;
   offset: number;
   name?: string;
+  scopes?: ScopeFilter[];
 };
 
 export type CamsUserWithPermissions = CamsUserReference & {
@@ -215,6 +221,55 @@ export function scopeContains(outer: PermissionScope, inner: PermissionScope): b
   if (outer.regionId === null) return true;
   if (outer.regionId !== inner.regionId) return false;
   return outer.officeCode === null || outer.officeCode === inner.officeCode;
+}
+
+/**
+ * A Region and Offices filter selection, with ALL_SCOPE for "every": { all, all } is "All Regions",
+ * { R, all } is "Region R - All Offices", { R, O } is one office.
+ */
+export type ScopeFilter = { regionId: string; officeCode: string };
+
+/** The scope a filter selection names, as a permission stores it (ALL_SCOPE as null). */
+export function filterScope(filter: ScopeFilter): PermissionScope {
+  return {
+    regionId: filter.regionId === ALL_SCOPE ? null : filter.regionId,
+    officeCode: filter.officeCode === ALL_SCOPE ? null : filter.officeCode,
+  };
+}
+
+export function scopesEqual(a: PermissionScope, b: PermissionScope): boolean {
+  return a.regionId === b.regionId && a.officeCode === b.officeCode;
+}
+
+/**
+ * Whether a permission's scope is exactly a filter selection: "All Regions" matches national
+ * permissions (including Super User), "Region N - All Offices" matches permissions for the whole
+ * region (not those for one of its offices), and an office matches only that office. Exact, not
+ * hierarchical (CAMS-941 product decision).
+ */
+export function matchesScopeFilter(scope: PermissionScope, filter: ScopeFilter): boolean {
+  return scopesEqual(scope, filterScope(filter));
+}
+
+const SCOPE_PAIR = /^([^:,\s]+):([^:,\s]+)$/;
+
+/** The `scopes` query parameter of GET /api/user-access/changes: `regionId:officeCode,...`. */
+export function formatScopeFilters(filters: ScopeFilter[]): string {
+  return filters.map((filter) => `${filter.regionId}:${filter.officeCode}`).join(',');
+}
+
+/**
+ * Reads formatScopeFilters' text back, once per distinct selection; undefined when any pair is
+ * malformed.
+ */
+export function parseScopeFilters(text: string): ScopeFilter[] | undefined {
+  const filters = new Map<string, ScopeFilter>();
+  for (const pair of text.split(',')) {
+    const match = SCOPE_PAIR.exec(pair);
+    if (!match) return undefined;
+    filters.set(pair, { regionId: match[1], officeCode: match[2] });
+  }
+  return [...filters.values()];
 }
 
 /**

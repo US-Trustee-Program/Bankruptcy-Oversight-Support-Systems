@@ -1,9 +1,12 @@
 import { CamsRole } from '@common/cams/roles';
 import {
+  ALL_SCOPE,
   CamsUserWithPermissions,
+  parseScopeFilters,
   PermissionChange,
   RoleAssignmentGrantRequest,
   RoleAssignmentGrantResult,
+  ScopeFilter,
 } from '@common/cams/user-access';
 import { ApplicationContext } from '../../adapters/types/basic';
 import { CamsHttpResponseInit, httpSuccess } from '../../adapters/utils/http-response';
@@ -31,6 +34,32 @@ function parseQueryInt(value: unknown, fallback: number, isValid: (n: number) =>
 function optionalTrimmedString(value: unknown): string | undefined {
   const first = Array.isArray(value) ? value[0] : value;
   return typeof first === 'string' ? first.trim() || undefined : undefined;
+}
+
+// Every Region and Offices option at once is about 110 selections.
+const MAX_SCOPE_FILTERS = 200;
+
+function badScopes(message: string) {
+  return new BadRequestError(MODULE_NAME, { message });
+}
+
+/**
+ * The Region and Offices filter: comma-separated regionId:officeCode pairs, ALL_SCOPE for "every"
+ * (e.g. `all:all,2:all,2:<officeCode>`; see formatScopeFilters). Absent or blank means no filter;
+ * a malformed pair, an office without its region, or too many selections is a 400.
+ */
+function optionalScopes(value: unknown): ScopeFilter[] | undefined {
+  const text = optionalTrimmedString(value);
+  if (text === undefined) return undefined;
+  const scopes = parseScopeFilters(text);
+  if (!scopes) throw badScopes('Scopes must be comma-separated regionId:officeCode pairs.');
+  if (scopes.some((scope) => scope.regionId === ALL_SCOPE && scope.officeCode !== ALL_SCOPE)) {
+    throw badScopes('An office needs its region.');
+  }
+  if (scopes.length > MAX_SCOPE_FILTERS) {
+    throw badScopes(`Choose at most ${MAX_SCOPE_FILTERS} regions and offices.`);
+  }
+  return scopes;
 }
 
 function pagingFrom(context: ApplicationContext) {
@@ -124,6 +153,7 @@ export class UserAccessController implements CamsController {
       limit,
       offset,
       name: optionalTrimmedString(context.request.query.name),
+      scopes: optionalScopes(context.request.query.scopes),
     });
     return httpSuccess({
       body: {

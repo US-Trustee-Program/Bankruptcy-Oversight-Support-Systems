@@ -357,6 +357,75 @@ test.describe('Administration > Permissions', () => {
     for (const text of userCells) expect(text).toContain(user.name);
   });
 
+  // CAMS-941 Slice 5: "Filter by Region and Offices" and "Removing a pill or choosing Clear removes
+  // the filter". Grants in one office, then filters by that office: every returned change has that
+  // office on its Previous or New side. Which changes a region or All Regions matches, and the
+  // replacement lookup, are proven in the backend repository and use-case tests. Retry-safe like
+  // Slice 3: a retry picks a user who still has no permissions; the removal is the cleanup.
+  test('filters Change History by Region and Offices and clears it with the pill', async ({
+    page,
+  }) => {
+    const user = userWithoutPermissions(users);
+    const { permission, regionId, officeName } = await grantTrialAttorneyInAnOffice(page, user);
+    await removeFromRow(page, user, permission.id);
+
+    const isChangesResponse = (response: Response) =>
+      response.request().method() === 'GET' &&
+      response.url().includes('api/user-access/changes') &&
+      response.ok();
+    const unfiltered = page.waitForResponse(isChangesResponse, timeoutOption);
+    await page.locator('#permissions-tabs').getByRole('link', { name: 'Change History' }).click();
+    await unfiltered;
+    await expect(page.locator('#change-history-table')).toBeVisible(timeoutOption);
+
+    // Only the response for this office counts.
+    const scopes = `${permission.regionId}:${permission.officeCode}`;
+    const filtered = page.waitForResponse(
+      (response) =>
+        isChangesResponse(response) &&
+        new URL(response.url()).searchParams.get('scopes') === scopes,
+      timeoutOption,
+    );
+    await page.locator('#change-history-region-office-filter-combo-box-input').click();
+    await page
+      .locator(
+        `#change-history-region-office-filter-item-list li[data-value="${permission.officeCode}"]`,
+      )
+      .click();
+    const changes = (await (await filtered).json()).data as PermissionChange[];
+
+    const pills = page.locator('#change-history-scope-pills');
+    await expect(pills).toContainText(`Region ${regionId} - ${officeName}`);
+    expect(changes.length).toBeGreaterThanOrEqual(2);
+    for (const change of changes) {
+      const offices = [change.previous?.officeCode, change.next?.officeCode];
+      expect(offices, `change ${change.auditId}`).toContain(permission.officeCode);
+    }
+    // Other changes in this office (another user, a parallel run) may be newer, so find this test's
+    // removal and grant by assignment rather than by position; newest first puts the removal ahead.
+    const indexOf = (kind: PermissionChange['kind']) =>
+      changes.findIndex((change) => change.kind === kind && change.assignmentId === permission.id);
+    const removalIndex = indexOf('removed');
+    const grantIndex = indexOf('granted');
+    expect(removalIndex, 'removal in the filtered changes').toBeGreaterThanOrEqual(0);
+    expect(grantIndex, 'grant in the filtered changes').toBeGreaterThan(removalIndex);
+    const removal = changes[removalIndex];
+    await expect(page.getByTestId(`change-row-${removal.auditId}`)).toBeVisible(timeoutOption);
+
+    // Removing the pill reloads every change.
+    const cleared = page.waitForResponse(
+      (response) =>
+        isChangesResponse(response) && !new URL(response.url()).searchParams.has('scopes'),
+      timeoutOption,
+    );
+    await pills.getByRole('button').click();
+    await cleared;
+    await expect(pills).toBeHidden();
+    await expect(
+      page.locator('#change-history-region-office-filter-combo-box-input'),
+    ).toBeFocused();
+  });
+
   // CAMS-941 Slice 2.
   test('offers removal of your own permissions except Super User, which the API refuses', async ({
     page,

@@ -3,8 +3,13 @@ import { CamsRole, CamsRoles } from './roles';
 import { validateObject, VALID } from './validation';
 import {
   activeKeyFor,
+  ALL_SCOPE,
+  filterScope,
+  formatScopeFilters,
   inactiveKeyFor,
   isUnscopedRole,
+  matchesScopeFilter,
+  parseScopeFilters,
   scopeLabel,
   scopesOverlap,
   RoleAssignmentAuditEntry,
@@ -325,5 +330,93 @@ describe('user-access', () => {
     test('should treat no role selected as scoped', () => {
       expect(isUnscopedRole(null)).toBe(false);
     });
+  });
+
+  describe('matchesScopeFilter', () => {
+    const national = { regionId: null, officeCode: null };
+    const region2 = { regionId: '2', officeCode: null };
+    const manhattan = { regionId: '2', officeCode: MANHATTAN };
+    const buffalo = { regionId: '2', officeCode: BUFFALO };
+    const region3 = { regionId: '3', officeCode: null };
+    // Not a real office: Manhattan's code in another region, to show an office checks its region too.
+    const manhattanCodeInRegion3 = { regionId: '3', officeCode: MANHATTAN };
+    const manhattanFilter = { regionId: '2', officeCode: MANHATTAN };
+
+    test('All Regions should match only national permissions', () => {
+      const allRegions = { regionId: ALL_SCOPE, officeCode: ALL_SCOPE };
+      expect(matchesScopeFilter(national, allRegions)).toBe(true);
+      expect(matchesScopeFilter(region2, allRegions)).toBe(false);
+      expect(matchesScopeFilter(manhattan, allRegions)).toBe(false);
+    });
+
+    // Exact, not hierarchical (CAMS-941 product decision): "Region 2 - All Offices" is the
+    // region-wide permission only, not the permissions in its offices.
+    test('a region should match only permissions for the whole region, not its offices', () => {
+      const region2Filter = { regionId: '2', officeCode: ALL_SCOPE };
+      expect(matchesScopeFilter(region2, region2Filter)).toBe(true);
+      expect(matchesScopeFilter(manhattan, region2Filter)).toBe(false);
+      expect(matchesScopeFilter(buffalo, region2Filter)).toBe(false);
+      expect(matchesScopeFilter(national, region2Filter)).toBe(false);
+      expect(matchesScopeFilter(region3, region2Filter)).toBe(false);
+    });
+
+    test('an office should match only that office', () => {
+      expect(matchesScopeFilter(manhattan, manhattanFilter)).toBe(true);
+      expect(matchesScopeFilter(buffalo, manhattanFilter)).toBe(false);
+      expect(matchesScopeFilter(region2, manhattanFilter)).toBe(false);
+      expect(matchesScopeFilter(national, manhattanFilter)).toBe(false);
+    });
+
+    test('an office should not match the same office code in another region', () => {
+      expect(matchesScopeFilter(manhattanCodeInRegion3, manhattanFilter)).toBe(false);
+    });
+  });
+  describe('filterScope', () => {
+    test('should store ALL_SCOPE as null: no region for All Regions, no office for a whole region', () => {
+      expect(filterScope({ regionId: ALL_SCOPE, officeCode: ALL_SCOPE })).toEqual({
+        regionId: null,
+        officeCode: null,
+      });
+      expect(filterScope({ regionId: '2', officeCode: ALL_SCOPE })).toEqual({
+        regionId: '2',
+        officeCode: null,
+      });
+      expect(filterScope({ regionId: '2', officeCode: MANHATTAN })).toEqual({
+        regionId: '2',
+        officeCode: MANHATTAN,
+      });
+    });
+  });
+
+  // The `scopes` query parameter of GET /api/user-access/changes.
+  describe('formatScopeFilters and parseScopeFilters', () => {
+    const selections = [
+      { regionId: ALL_SCOPE, officeCode: ALL_SCOPE },
+      { regionId: '2', officeCode: ALL_SCOPE },
+      { regionId: '2', officeCode: MANHATTAN },
+    ];
+    const text = `all:all,2:all,2:${MANHATTAN}`;
+
+    test('should write each selection as regionId:officeCode, separated by commas', () => {
+      expect(formatScopeFilters(selections)).toEqual(text);
+    });
+
+    test('should read back what it writes', () => {
+      expect(parseScopeFilters(text)).toEqual(selections);
+    });
+
+    test('should read a selection given twice once', () => {
+      expect(parseScopeFilters(`2:all,2:${MANHATTAN},2:all`)).toEqual([
+        { regionId: '2', officeCode: ALL_SCOPE },
+        { regionId: '2', officeCode: MANHATTAN },
+      ]);
+    });
+
+    test.each(['2', '2:', ':all', '2:all:x', '2:all,', ',,', '2:all, 3:all', '2 :all', ''])(
+      'should reject the malformed %j',
+      (malformed) => {
+        expect(parseScopeFilters(malformed)).toBeUndefined();
+      },
+    );
   });
 });
