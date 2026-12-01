@@ -135,9 +135,11 @@ ones with their values.
 | S53 | Appointed date differs                                                            | One `appointedDate` difference                                              | Pass            |
 | S54 | Status effective date differs                                                     | One `effectiveDate` difference                                              | Pass            |
 | S55 | CAMS appointment covers only division 081 of 081 and 087                          | Noted as divisions narrowed; not a difference                               | Pass            |
-| S56 | One TOD row has a district the load cannot map                                    | Not listed; counted as not translated                                       | Pass            |
+| S56 | One TOD row has a district the load cannot map                                    | Listed as not translated, with a reason; not TOD only                       | Pass            |
 | S57 | Merged from two TOD records; both have chapter 7 panel                            | The first record's (in `truIds` order) is compared; nothing reported        | Pass            |
 | S58 | The whole run                                                                     | Appointment, narrowed-division and not-translated counts add up             | Pass            |
+| S59 | The whole run                                                                     | One not-translated row with a reason per untranslated appointment counted   | Pass            |
+| S60 | The drill-in read, two rows at a time                                             | Every field difference once, sorted by trustee name; phone filter narrows   | Pass            |
 | L1  | A run started through the start use case                                          | Completes on real infrastructure                                            | Pass            |
 | L2  | A run completes                                                                   | The lock is released                                                        | Pass            |
 | L3  | A second start while a run is active                                              | Refused with 409                                                            | Pass            |
@@ -212,7 +214,7 @@ scenario for any pattern the fixtures do not cover. Both were checked against th
 - The TOD DDL holds only the columns the report reads (`TRUSTEE_COLUMNS` and `APPOINTMENT_COLUMNS`
   in `ats.gateway.ts`).
 - The Slice 1 `CHAPTER_DETAILS` rows have no district, so each one of a compared trustee counts as
-  not translated. `UNTRANSLATED_SLICE_1_ROWS` in the fixtures holds that count; change it when those
-  rows change.
+  not translated and stores a not-translated row. The harness counts them in `ATS_INT`
+  (`countRowsWithoutDistrict`) and S59 checks their rows by count, not by scenario.
 - Fixtures are synthetic: invented names, `555-01xx` phones, `example.com`/`.org` emails. Do not add
   rows copied from TOD or CAMS.

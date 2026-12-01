@@ -354,24 +354,21 @@ export class AtsGatewayImpl extends AbstractMssqlClient implements AtsGateway {
 
       // 2. Cleanse and transform each appointment
       const overridesCache = await this.getOverridesCache(context);
-      const { cleanAppointments, failedAppointments, stats } = cleanseAppointments(
+      const result = cleanseAppointments(
         context,
         MODULE_NAME,
         trusteeId,
         atsAppointments,
         overridesCache,
       );
+      const { cleanAppointments, failedAppointments, stats } = result;
 
       context.logger.info(
         MODULE_NAME,
         `Cleansed ${atsAppointments.length} raw appointments → ${cleanAppointments.length} clean, ${failedAppointments.length} failed (${stats.skipped} skipped)`,
       );
 
-      return {
-        cleanAppointments,
-        failedAppointments,
-        stats,
-      };
+      return result;
     } catch (originalError) {
       const error = getCamsError(
         originalError as Error,

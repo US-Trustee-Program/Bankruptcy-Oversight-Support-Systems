@@ -7,7 +7,11 @@ import {
   TrusteeDataReportRun,
   TrusteeDataReportSummary,
 } from '@common/cams/trustee-data-report';
-import { AtsTrusteeRecord } from '../../adapters/types/ats.types';
+import {
+  AtsAppointmentRecord,
+  AtsTrusteeRecord,
+  TrusteeAppointmentsResult,
+} from '../../adapters/types/ats.types';
 import {
   compareTrusteeProfile,
   findCamsOnly,
@@ -91,17 +95,11 @@ async function recordPage(
   pageKey: string,
   differences: TrusteeDataDifference[],
   trusteesCompared: number,
-  todAppointmentsNotTranslated: number,
 ): Promise<void> {
   await requireLock(context, runId);
   await factory
     .getTrusteeDataReportRepository(context)
-    .replacePageResults(
-      runId,
-      pageKey,
-      differences,
-      summarize(differences, trusteesCompared, todAppointmentsNotTranslated),
-    );
+    .replacePageResults(runId, pageKey, differences, summarize(differences, trusteesCompared));
 }
 
 const FINALIZE_PAGE_KEY = 'finalize';
@@ -134,16 +132,65 @@ async function startRun(
 
 type ComparedTrustee = { trustee: Trustee; truIds: string[] };
 
+function notTranslatedRow(
+  trustee: Trustee,
+  todId: string,
+  atsAppointment: AtsAppointmentRecord,
+  reason: string,
+): TrusteeDataDifference {
+  return {
+    kind: 'tod-appointment-not-translated',
+    camsTrusteeId: trustee.trusteeId,
+    trusteeName: trustee.name,
+    todIds: [todId],
+    todAppointment: {
+      district: atsAppointment.DISTRICT,
+      state: atsAppointment.STATE,
+      chapter: atsAppointment.CHAPTER,
+      status: atsAppointment.STATUS,
+    },
+    reason,
+  };
+}
+
+/**
+ * One row per TOD appointment the load skipped or could not translate, for the first compared
+ * trustee on the page linking its TOD ID, so a TOD ID two trustees on one page link is listed once.
+ * Trustees compared on different pages that link the same TOD ID each list its rows, as each
+ * compares its appointments.
+ */
+function findNotTranslated(
+  compared: ComparedTrustee[],
+  todResults: Map<number, TrusteeAppointmentsResult>,
+): TrusteeDataDifference[] {
+  const listed = new Set<string>();
+  return compared.flatMap(({ trustee, truIds }) =>
+    truIds.flatMap((todId) => {
+      const result = todResults.get(Number(todId));
+      if (!result || listed.has(todId)) return [];
+      listed.add(todId);
+      return [
+        ...(result.skippedAppointments ?? []).map(({ atsAppointment }) =>
+          notTranslatedRow(trustee, todId, atsAppointment, 'Skipped by the override file'),
+        ),
+        ...result.failedAppointments.map(({ atsAppointment, notes }) =>
+          notTranslatedRow(trustee, todId, atsAppointment, notes.join('; ')),
+        ),
+      ];
+    }),
+  );
+}
+
 /**
  * Compares the appointments of the trustees compared on a page with the appointments the original
- * load would have created from their linked TOD records. One read each of TOD appointments, CAMS
- * appointments and offices.
+ * load would have created from their linked TOD records, and lists the TOD appointments the load
+ * did not translate. One read each of TOD appointments, CAMS appointments and offices.
  */
 async function compareAppointments(
   context: ApplicationContext,
   compared: ComparedTrustee[],
-): Promise<{ differences: TrusteeDataDifference[]; notTranslated: number }> {
-  if (compared.length === 0) return { differences: [], notTranslated: 0 };
+): Promise<TrusteeDataDifference[]> {
+  if (compared.length === 0) return [];
 
   const todIds = [...new Set(compared.flatMap(({ truIds }) => truIds))];
   const todResults = await factory
@@ -171,11 +218,7 @@ async function compareAppointments(
       districtToDivisions,
     );
   });
-  const notTranslated = [...todResults.values()].reduce(
-    (sum, { stats }) => sum + stats.skipped + stats.problematic + stats.uncleansable,
-    0,
-  );
-  return { differences, notTranslated };
+  return [...differences, ...findNotTranslated(compared, todResults)];
 }
 
 /**
@@ -227,8 +270,7 @@ async function processPage(
     compared.push({ trustee, truIds });
     differences.push(...compareTrusteeProfile(trustee, linkedRecords));
   }
-  const appointments = await compareAppointments(context, compared);
-  differences.push(...appointments.differences);
+  differences.push(...(await compareAppointments(context, compared)));
   const trusteesCompared = compared.length;
 
   const unlinked = page.filter((record) => !linkedIds.has(String(record.ID)));
@@ -253,14 +295,7 @@ async function processPage(
     );
   }
 
-  await recordPage(
-    context,
-    runId,
-    pageKeyFor(cursor),
-    differences,
-    trusteesCompared,
-    appointments.notTranslated,
-  );
+  await recordPage(context, runId, pageKeyFor(cursor), differences, trusteesCompared);
   context.logger.info(
     MODULE_NAME,
     `Run ${runId}: page after ${cursor ?? 'start'} read ${page.length} TOD trustees, compared ${trusteesCompared}, found ${differences.length} differences.`,
@@ -285,12 +320,12 @@ async function finalizeRun(context: ApplicationContext, runId: string): Promise<
     ),
   );
   const camsOnly = findCamsOnly(trustees, existingTodIds);
-  await recordPage(context, runId, FINALIZE_PAGE_KEY, camsOnly, 0, 0);
+  await recordPage(context, runId, FINALIZE_PAGE_KEY, camsOnly, 0);
 
   // A page recorded by an earlier release lacks the counts added since; it counts them as 0.
   const summary = (await reportRepo.readPageSummaries(runId))
-    .map((page): TrusteeDataReportSummary => ({ ...summarize([], 0, 0), ...page }))
-    .reduce(addSummaries, summarize([], 0, 0));
+    .map((page): TrusteeDataReportSummary => ({ ...summarize([], 0), ...page }))
+    .reduce(addSummaries, summarize([], 0));
   const run = await requireRun(context, runId);
   await requireLock(context, runId);
   await reportRepo.upsertRun({
