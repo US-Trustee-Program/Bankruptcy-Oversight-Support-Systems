@@ -1310,6 +1310,15 @@ describe('autoUpgradeToAll', () => {
     expect(autoUpgradeToAll(selections, allDistricts)).toEqual([allDistrictsOption]);
   });
 
+  test('does not upgrade to All Districts when a multi-division district is only partly selected', () => {
+    const selections: ComboOption[] = [
+      { value: 'NYSB|081', label: 'Southern District of New York (Manhattan)' },
+      { value: 'VTB|088', label: 'District of Vermont (Rutland)' },
+      { value: 'NYWB|091', label: 'Western District of New York (Buffalo)' },
+    ];
+    expect(autoUpgradeToAll(selections, allDistricts)).toEqual(selections);
+  });
+
   test('collapses the only district to its All option, not All Districts', () => {
     const selections: ComboOption[] = [
       { value: 'NYSB|081', label: 'Southern District of New York (Manhattan)' },

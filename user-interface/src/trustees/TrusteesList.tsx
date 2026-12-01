@@ -49,6 +49,11 @@ function buildDivisionFilterMap(selectedDivisions: ComboOption[]): DivisionFilte
   return courtFilter;
 }
 
+// All Districts restricts nothing, so it doesn't count as a district filter.
+function countDistrictFilterSelections(selectedDivisions: ComboOption[]): number {
+  return selectedDivisions.filter((opt) => opt.value !== ALL_DISTRICTS_VALUE).length;
+}
+
 function isAppointmentAllowedByDivisionMap(
   appt: TrusteeListItem['appointments'][number],
   divisionFilterMap: DivisionFilterMap,
@@ -285,7 +290,7 @@ export default function TrusteesList() {
     if (isExpanded && !hasExpandedOnceRef.current) {
       hasExpandedOnceRef.current = true;
       const resultCount = filteredTrustees.length;
-      const divisionCount = selectedDivisions.length;
+      const divisionCount = countDistrictFilterSelections(selectedDivisions);
       const chapterCount = selectedChapters.length;
       const hasNameFilter = nameSearch.length >= 2;
 
@@ -399,7 +404,7 @@ export default function TrusteesList() {
         selectedCount: selectedDivisions.length,
         resultCount: baseFilteredTrustees.length,
         chapterCount: selectedChapters.length,
-        divisionCount: selectedDivisions.length,
+        divisionCount: countDistrictFilterSelections(selectedDivisions),
       },
     );
   }, [selectedChapters, selectedDivisions, baseFilteredTrustees]);
@@ -416,7 +421,7 @@ export default function TrusteesList() {
       {
         selectedCount: selectedChapters.length,
         resultCount: baseFilteredTrustees.length,
-        districtCount: selectedDivisions.length,
+        districtCount: countDistrictFilterSelections(selectedDivisions),
         selectedChapterValues: selectedChapters.map((c) => c.value).join(','),
       },
     );
@@ -431,10 +436,10 @@ export default function TrusteesList() {
       {
         queryLength: nameSearchQueryLengthRef.current,
         resultCount: filteredTrustees.length,
-        districtCount: selectedDivisions.length,
+        districtCount: countDistrictFilterSelections(selectedDivisions),
         chapterCount: selectedChapters.length,
         searchResponseMs: nameSearchStartRef.current ?? undefined,
-        hasDistrictFilter: selectedDivisions.length > 0,
+        hasDistrictFilter: countDistrictFilterSelections(selectedDivisions) > 0,
         sessionSearchCount: nameSearchCountRef.current,
       },
     );

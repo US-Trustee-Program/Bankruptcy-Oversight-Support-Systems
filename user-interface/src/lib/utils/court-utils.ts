@@ -300,8 +300,19 @@ interface DivisionOption {
   courtDivisionName: string;
 }
 
+export const ALL_DISTRICTS_VALUE = '*|ALL';
+
+const ALL_DISTRICTS_OPTION = {
+  value: ALL_DISTRICTS_VALUE,
+  label: 'All Districts',
+  selectedLabel: 'All Districts',
+};
+
 /**
  * Builds combined "District (Division)" ComboBox options from a flat courts list.
+ *
+ * When there is more than one district, the list starts with an "All Districts" option
+ * (value: ALL_DISTRICTS_VALUE).
  *
  * For each district with more than one division, prepends an "All [CourtName]" option
  * (value: `${courtId}|ALL`) followed by individual divisions (value:
@@ -313,14 +324,6 @@ interface DivisionOption {
  * @param courts - Flat array of court division details
  * @returns Ordered ComboOption-shaped array for use in a combined district/division combobox
  */
-export const ALL_DISTRICTS_VALUE = '*|ALL';
-
-const ALL_DISTRICTS_OPTION = {
-  value: ALL_DISTRICTS_VALUE,
-  label: 'All Districts',
-  selectedLabel: 'All Districts',
-};
-
 export function getDistrictDivisionComboOptions(
   courts: CourtDivisionDetails[],
 ): { value: string; label: string; selectedLabel?: string }[] {
