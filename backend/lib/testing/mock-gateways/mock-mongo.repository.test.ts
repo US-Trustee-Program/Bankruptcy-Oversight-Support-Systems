@@ -103,6 +103,8 @@ describe('MockMongoRepository role-assignment audit search', () => {
         previousState: { ...region3State, active: true },
         newState: { ...region3State, active: false },
         replacedByAssignmentId: 'assignment-manhattan',
+        replacedByRegionId: manhattanState.regionId,
+        replacedByOfficeCode: MANHATTAN,
       });
     });
 
@@ -116,13 +118,13 @@ describe('MockMongoRepository role-assignment audit search', () => {
         (entry: RoleAssignmentAuditEntry) => entry.id,
       );
 
-    test('should match an older replacement, which did not record its replacing scope, by its replacing grant as well as by its own scope', async () => {
+    test('should match a replacement by its own scope, or by the replacing scope it recorded', async () => {
       expect(await idsFor([MANHATTAN_OFFICE])).toEqual(['r1', 'm1']);
       expect(await idsFor([REGION_3])).toEqual(['r1']);
     });
 
     // r2's replacing grant has no CREATED record (its audit write failed); its own record says what
-    // replaced it. Its replacedByAssignmentId is one no older replacement shares.
+    // replaced it.
     function createRecordedReplacement(replacing: PermissionScope) {
       return repo.create({
         ...audit('r2', 'user-s', moment, 'DEACTIVATED'),
@@ -138,7 +140,7 @@ describe('MockMongoRepository role-assignment audit search', () => {
     test('should match a replacement by the replacing scope it recorded, even when its replacing grant has no CREATED record', async () => {
       await createRecordedReplacement(ALL_REGIONS);
 
-      // r1, the older replacement, is left out: All Regions is not a missing replacing scope.
+      // r1 is left out: its recorded replacing scope is Manhattan, not All Regions.
       expect(await idsFor([ALL_REGIONS])).toEqual(['r2', 'a3', 'b2', 'a1']);
     });
 
@@ -156,7 +158,7 @@ describe('MockMongoRepository role-assignment audit search', () => {
       expect(await idsFor([{ regionId: '4', officeCode: null }])).toEqual([]);
     });
 
-    test('should leave out the older replacement and the grant when only All Regions is selected', async () => {
+    test('should leave out the replacement recorded for Manhattan and its grant when only All Regions is selected', async () => {
       expect(await idsFor([ALL_REGIONS])).toEqual(['a3', 'b2', 'a1']);
     });
 

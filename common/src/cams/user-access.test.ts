@@ -16,7 +16,6 @@ import {
   RoleAssignmentGrantRequest,
   roleAssignmentGrantRequestSpec,
   toPermissionChange,
-  UserRoleAssignment,
 } from './user-access';
 
 const MANHATTAN = 'USTP_CAMS_Region_2_Office_Manhattan';
@@ -43,8 +42,7 @@ function auditEntry(overrides: Partial<RoleAssignmentAuditEntry> = {}): RoleAssi
     newState: { role: CamsRole.TrialAttorney, regionId: '02', officeCode: BUFFALO, active: true },
     replacedByAssignmentId: null,
     ...overrides,
-    // Partial<> loosens the paired replacing-scope fields; the tests set both or neither.
-  } as RoleAssignmentAuditEntry;
+  };
 }
 
 /**
@@ -229,21 +227,6 @@ describe('user-access', () => {
   });
 
   describe('toPermissionChange', () => {
-    const replacingPermission: UserRoleAssignment = {
-      documentType: 'USER_ROLE_ASSIGNMENT',
-      id: 'assignment-2',
-      userId: 'user-1',
-      userName: 'Sarah Williams',
-      role: CamsRole.TrialAttorney,
-      regionId: '03',
-      officeCode: null,
-      assignedBy: 'super-2',
-      assignedByName: 'Lisa Okafor',
-      assignedAt: '2026-11-25T16:30:00.000Z',
-      active: true,
-      activeKey: 'TrialAttorney|03|*',
-    };
-
     test('should show a grant as a change from nothing to the granted permission', () => {
       const change = toPermissionChange(auditEntry());
 
@@ -287,74 +270,38 @@ describe('user-access', () => {
       });
     });
 
-    test('should still show a removal when a replacing permission is passed', () => {
-      const change = toPermissionChange(
-        deactivation({ replacedByAssignmentId: null }),
-        replacingPermission,
-      );
-
-      expect(change.kind).toEqual('removed');
-      expect(change.next).toBeNull();
-    });
-
-    test('should show an older replacement, which recorded no replacing scope, as a change to the replacing permission passed in', () => {
-      const change = toPermissionChange(
-        deactivation({ replacedByAssignmentId: 'assignment-2' }),
-        replacingPermission,
-      );
-
-      expect(change).toEqual({
-        ...DEACTIVATION_ROW_FIELDS,
-        kind: 'replaced',
-        previous: { role: CamsRole.TrialAttorney, regionId: '02', officeCode: null },
-        next: { role: CamsRole.TrialAttorney, regionId: '03', officeCode: null },
-      });
-    });
-
-    test('should show a replacement as a change to the replacing scope it recorded', () => {
-      const change = toPermissionChange(
-        deactivation({
-          replacedByAssignmentId: 'assignment-2',
-          replacedByRegionId: null,
-          replacedByOfficeCode: null,
-        }),
-      );
-
-      expect(change).toEqual({
-        ...DEACTIVATION_ROW_FIELDS,
-        kind: 'replaced',
-        previous: { role: CamsRole.TrialAttorney, regionId: '02', officeCode: null },
+    test.each([
+      {
+        case: 'All Regions',
+        replacedByRegionId: null,
+        replacedByOfficeCode: null,
         next: { role: CamsRole.TrialAttorney, regionId: null, officeCode: null },
-      });
-    });
+      },
+      {
+        case: 'an office',
+        replacedByRegionId: '04',
+        replacedByOfficeCode: RICHMOND,
+        next: { role: CamsRole.TrialAttorney, regionId: '04', officeCode: RICHMOND },
+      },
+    ])(
+      'should show a replacement as a change to the replacing scope it recorded: $case',
+      ({ replacedByRegionId, replacedByOfficeCode, next }) => {
+        const change = toPermissionChange(
+          deactivation({
+            replacedByAssignmentId: 'assignment-2',
+            replacedByRegionId,
+            replacedByOfficeCode,
+          }),
+        );
 
-    test('should show the replacing scope a replacement recorded over a replacing permission passed in', () => {
-      const change = toPermissionChange(
-        deactivation({
-          replacedByAssignmentId: 'assignment-2',
-          replacedByRegionId: '04',
-          replacedByOfficeCode: RICHMOND,
-        }),
-        replacingPermission,
-      );
-
-      expect(change.next).toEqual({
-        role: CamsRole.TrialAttorney,
-        regionId: '04',
-        officeCode: RICHMOND,
-      });
-    });
-
-    test('should show an older replacement with no recorded replacing scope and no replacing permission as a change to nothing', () => {
-      const change = toPermissionChange(deactivation({ replacedByAssignmentId: 'assignment-2' }));
-
-      expect(change).toEqual({
-        ...DEACTIVATION_ROW_FIELDS,
-        kind: 'replaced',
-        previous: { role: CamsRole.TrialAttorney, regionId: '02', officeCode: null },
-        next: null,
-      });
-    });
+        expect(change).toEqual({
+          ...DEACTIVATION_ROW_FIELDS,
+          kind: 'replaced',
+          previous: { role: CamsRole.TrialAttorney, regionId: '02', officeCode: null },
+          next,
+        });
+      },
+    );
   });
 
   describe('isUnscopedRole', () => {

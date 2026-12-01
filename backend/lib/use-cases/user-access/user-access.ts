@@ -289,12 +289,11 @@ export class UserAccessUseCase {
 
   /**
    * Change History: one row per audit record, newest first. A replacement shows the replacing scope
-   * it recorded. One written before replacements recorded it (CAMS-941) shows the permission that
-   * replaced it, read in one call; if that can't be read, the row's next side is null. A name keeps
-   * only the changes to "USTP Cams Users" members whose name contains it, ignoring case, as the CAMS
-   * Users list matches names. It never matches the Super User who made a change, and a former member
-   * can't be found by name. It matches the member's current name, not the name saved on each row, so
-   * after a rename the user's older rows are found by the new name while still showing the old one.
+   * it recorded. A name keeps only the changes to "USTP Cams Users" members whose name contains it,
+   * ignoring case, as the CAMS Users list matches names. It never matches the Super User who made a
+   * change, and a former member can't be found by name. It matches the member's current name, not
+   * the name saved on each row, so after a rename the user's older rows are found by the new name
+   * while still showing the old one.
    * Scopes keep the changes whose previous or next permission matches any selection
    * (matchesScopeFilter), including a replacement whose replacing permission matches; they combine
    * with the name.
@@ -322,23 +321,10 @@ export class UserAccessUseCase {
       userIds,
       scopes: scopes?.map(filterScope),
     });
-    // Only replacements written before they recorded the replacing scope need it read.
-    const replacingRefs = page.data
-      .filter((entry) => entry.replacedByAssignmentId && entry.replacedByRegionId === undefined)
-      .map((entry) => ({ userId: entry.userId, id: entry.replacedByAssignmentId! }));
-    const replacing = replacingRefs.length
-      ? await this.assignmentRepository.findByIds(replacingRefs)
-      : [];
-    const data = page.data.map((entry) =>
-      toPermissionChange(
-        entry,
-        replacing.find(
-          (permission) =>
-            permission.userId === entry.userId && permission.id === entry.replacedByAssignmentId,
-        ),
-      ),
-    );
-    return { data, totalCount: page.metadata.total };
+    return {
+      data: page.data.map((entry) => toPermissionChange(entry)),
+      totalCount: page.metadata.total,
+    };
   }
 
   /**
