@@ -557,27 +557,24 @@ export function autoUpgradeToAll(
   }
 
   const upgradedCourtIds = new Set<string>();
-  for (const [courtId, selectedCodes] of selectedSpecificByDistrict.entries()) {
-    const allCodes = allDivisionsByDistrict.get(courtId);
-    if (
-      allCodes &&
-      allCodes.size > 1 &&
-      selectedCodes.size === allCodes.size &&
-      [...selectedCodes].every((c) => allCodes.has(c))
-    ) {
+  const selectsEveryDivision = (courtId: string, allCodes: Set<string>): boolean => {
+    const selectedCodes = selectedSpecificByDistrict.get(courtId);
+    return !!selectedCodes && [...allCodes].every((c) => selectedCodes.has(c));
+  };
+
+  for (const [courtId, allCodes] of allDivisionsByDistrict.entries()) {
+    if (allCodes.size > 1 && selectsEveryDivision(courtId, allCodes)) {
       upgradedCourtIds.add(courtId);
     }
   }
 
   const coversEveryDistrict =
     allDivisionsByDistrict.size > 1 &&
-    [...allDivisionsByDistrict.entries()].every(([courtId, allCodes]) => {
-      const selectedCodes = selectedSpecificByDistrict.get(courtId);
-      return (
+    [...allDivisionsByDistrict.entries()].every(
+      ([courtId, allCodes]) =>
         selections.some((s) => s.value === `${courtId}|ALL`) ||
-        (!!selectedCodes && [...allCodes].every((c) => selectedCodes.has(c)))
-      );
-    });
+        selectsEveryDivision(courtId, allCodes),
+    );
   if (coversEveryDistrict) return [{ ...ALL_DISTRICTS_OPTION }];
 
   // The ALL option takes the place of the district's first division, so selections keep their order.
@@ -607,6 +604,8 @@ export function encodeDivisionCodes(
   if (selectedDivisions.length === 0) return undefined;
   const codes: string[] = [];
   for (const opt of selectedDivisions) {
+    // Expands to every division in `courts`, so it means "every district" only when callers pass
+    // the full court list. The Trustees list skips expansion and treats All Districts as no filter.
     if (opt.value === ALL_DISTRICTS_VALUE) {
       courts.forEach((c) => codes.push(c.courtDivisionCode));
       continue;

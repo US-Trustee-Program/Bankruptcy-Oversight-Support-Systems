@@ -172,11 +172,14 @@ describe('search screen', () => {
     const [first, second] = courts
       .filter((c) => !userCourtIds.has(c.courtId))
       .filter((c, i, others) => others.findIndex((o) => o.courtId === c.courtId) === i);
-    const optionIndex = (court: CourtDivisionDetails) =>
-      Array.from(document.querySelectorAll('#court-selections-search [data-value]')).findIndex(
-        (option) =>
-          (option as HTMLElement).dataset.value === `${court.courtId}|${court.courtDivisionCode}`,
-      );
+    expect(second).toBeDefined();
+    const selectDivision = async (court: CourtDivisionDetails) => {
+      const option = await screen.findByRole('option', {
+        name: `${court.courtName} (${court.courtDivisionName})`,
+      });
+      await userEvent.click(option);
+      await waitFor(() => expect(option).toHaveAttribute('aria-selected', 'true'));
+    };
 
     renderWithoutProps();
 
@@ -194,10 +197,7 @@ describe('search screen', () => {
 
     await userEvent.click(expandButton);
 
-    await TestingUtilities.toggleComboBoxItemSelection(
-      'court-selections-search',
-      optionIndex(first),
-    );
+    await selectDivision(first);
 
     await userEvent.click(expandButton);
 
@@ -231,10 +231,7 @@ describe('search screen', () => {
     );
 
     await userEvent.click(expandButton);
-    await TestingUtilities.toggleComboBoxItemSelection(
-      'court-selections-search',
-      optionIndex(second),
-    );
+    await selectDivision(second);
 
     await userEvent.click(expandButton);
 

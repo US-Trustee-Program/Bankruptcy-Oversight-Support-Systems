@@ -1310,6 +1310,40 @@ describe('autoUpgradeToAll', () => {
     expect(autoUpgradeToAll(selections, allDistricts)).toEqual([allDistrictsOption]);
   });
 
+  test('collapses two multi-division districts to their own All options, keeping their places', () => {
+    const nyebDistricts = [
+      {
+        ...nysbDistricts[0],
+        officeName: 'Brooklyn',
+        officeCode: '082',
+        courtId: 'NYEB',
+        courtName: 'Eastern District of New York',
+        courtDivisionCode: '082',
+        courtDivisionName: 'Brooklyn',
+      },
+      {
+        ...nysbDistricts[0],
+        officeName: 'Central Islip',
+        officeCode: '083',
+        courtId: 'NYEB',
+        courtName: 'Eastern District of New York',
+        courtDivisionCode: '083',
+        courtDivisionName: 'Central Islip',
+      },
+    ];
+    const selections: ComboOption[] = [
+      { value: 'NYEB|082', label: 'Eastern District of New York (Brooklyn)' },
+      { value: 'VTB|088', label: 'District of Vermont (Rutland)' },
+      { value: 'NYSB|081', label: 'Southern District of New York (Manhattan)' },
+      { value: 'NYEB|083', label: 'Eastern District of New York (Central Islip)' },
+      { value: 'NYSB|087', label: 'Southern District of New York (White Plains)' },
+    ];
+
+    const result = autoUpgradeToAll(selections, [...allDistricts, ...nyebDistricts]);
+
+    expect(result.map((s) => s.value)).toEqual(['NYEB|ALL', 'VTB|088', 'NYSB|ALL']);
+  });
+
   test('does not upgrade to All Districts when a multi-division district is only partly selected', () => {
     const selections: ComboOption[] = [
       { value: 'NYSB|081', label: 'Southern District of New York (Manhattan)' },

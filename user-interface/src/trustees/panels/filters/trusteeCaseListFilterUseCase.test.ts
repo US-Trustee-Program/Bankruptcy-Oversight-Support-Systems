@@ -1,5 +1,6 @@
 import trusteeCaseListFilterUseCase from './trusteeCaseListFilterUseCase';
 import { TrusteeCaseListFilterStore } from './trusteeCaseListFilter.types';
+import { ALL_DISTRICTS_VALUE } from '@/lib/utils/court-utils';
 
 function buildStore(
   overrides: Partial<TrusteeCaseListFilterStore> = {},
@@ -74,5 +75,50 @@ describe('trusteeCaseListFilterUseCase handleFiledDateChange', () => {
     expect(onFilterChange).toHaveBeenCalledWith(
       expect.objectContaining({ filedDateFrom: undefined, filedDateTo: undefined }),
     );
+  });
+});
+
+describe('trusteeCaseListFilterUseCase handleDivisionChange', () => {
+  const division = (courtId: string, courtName: string, code: string, name: string) => ({
+    courtId,
+    courtName,
+    officeCode: code,
+    officeName: name,
+    courtDivisionCode: code,
+    courtDivisionName: name,
+    groupDesignator: 'NY',
+    regionId: '02',
+    regionName: 'New York',
+  });
+  const courts = [
+    division('NYSB', 'Southern District of New York', '081', 'Manhattan'),
+    division('NYSB', 'Southern District of New York', '087', 'White Plains'),
+    division('VTB', 'District of Vermont', '088', 'Rutland'),
+  ];
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+      return 0;
+    });
+  });
+
+  test.each([
+    {
+      selection: { value: ALL_DISTRICTS_VALUE, label: 'All Districts' },
+      expected: 'District filter: 3 division(s) selected',
+    },
+    {
+      selection: { value: 'NYSB|ALL', label: 'Southern District of New York (All)' },
+      expected: 'District filter: 2 division(s) selected',
+    },
+  ])('announces every division that $selection.label covers', ({ selection, expected }) => {
+    const store = buildStore({ courts });
+    const useCase = trusteeCaseListFilterUseCase(store, vi.fn());
+
+    useCase.handleDivisionChange([selection]);
+
+    expect(store.setFilterAnnouncement).toHaveBeenLastCalledWith(expected);
   });
 });
