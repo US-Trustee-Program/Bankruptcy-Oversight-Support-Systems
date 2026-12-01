@@ -504,6 +504,24 @@ describe('TrusteeMatchConfirmationModal', () => {
       });
     });
 
+    test('falls all the way back to the bare courtId when neither the courts list nor the appointment record can name the court', async () => {
+      mockAppointments([
+        MockData.getTrusteeAppointment({
+          courtId: '099',
+          courtName: undefined,
+          courtDivisionName: undefined,
+          chapter: '7',
+          status: 'active',
+        }),
+      ]);
+      renderModal({ courts: [] });
+      showSelected();
+
+      await waitFor(() => {
+        expect(selectedColumn().textContent).toContain('099: Chap 7 - Active');
+      });
+    });
+
     test('does not block confirmation when the appointments fetch fails', async () => {
       vi.spyOn(Api2, 'getTrusteeAppointments').mockRejectedValue(new Error('Network error'));
       renderModal();
