@@ -25,20 +25,17 @@ import {
 
 const MODULE_NAME = 'TRUSTEE-MATCH';
 
-// Re-exported so existing consumers of this module (including this file's own test) don't need
-// to change their import path - the normalization logic itself now lives in common/ so the
+// Re-exported so this module's actual external consumers (trustees.mongo.repository.ts,
+// migrate-trustees.ts, sync-trustee-case-appointments.ts, import-zoom-csv.ts for normalizeName;
+// trustee-professional-ids.types.ts and trustee-match-pipeline-stages.ts for the other two) don't
+// need to change their import path - the normalization logic itself now lives in common/ so the
 // frontend can reuse it too (see TrusteeSearchModal.tsx), for its own, non-authoritative "does
-// this look the same" display hint.
+// this look the same" display hint. Only these 3 have callers outside this file; the rest of
+// trustee-identity-normalization's exports are used here only, via the direct import above.
 export {
   normalizeName,
-  normalizeNameForMatching,
   normalizeAddressLine,
-  normalizeGenerationalSuffix,
-  stripChapterAnnotation,
   stripParentheticalAnnotations,
-  stripSourceSystemArtifacts,
-  stripTrusteeRoleSuffix,
-  stripNamePunctuation,
 } from '@common/cams/trustee-identity-normalization';
 
 /**

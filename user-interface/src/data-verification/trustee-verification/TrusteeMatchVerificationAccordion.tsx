@@ -150,6 +150,25 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     legacy?.address3,
     legacy?.cityStateZipCountry,
   ].filter(Boolean) as string[];
+  // For comparison only, never displayed: legacy.cityStateZipCountry is the raw, as-received
+  // string, which can carry unreliable country text ("United States") and a "-0000" zip+4
+  // placeholder that would make an identical real address compare unequal against CAMS's own
+  // "City, State Zip" formatting. legacy.parsedCityStateZip is the same QC-parsed city/state/zip
+  // buildTrusteeComparison already uses for its own source column, with that noise stripped out.
+  const parsedCityStateZip = legacy?.parsedCityStateZip;
+  const comparableAddressLines = [
+    legacy?.address1,
+    legacy?.address2,
+    legacy?.address3,
+    parsedCityStateZip
+      ? [
+          parsedCityStateZip.city,
+          [parsedCityStateZip.state, parsedCityStateZip.zipCode].filter(Boolean).join(' '),
+        ]
+          .filter(Boolean)
+          .join(', ')
+      : legacy?.cityStateZipCountry,
+  ].filter(Boolean) as string[];
 
   async function approveTrustee({
     trusteeId,
@@ -458,6 +477,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
         id={order.id}
         sourceTrusteeName={order.sourceTrustee.fullName}
         sourceTrusteeAddressLines={addressLines}
+        sourceTrusteeAddressForComparison={comparableAddressLines}
         sourceTrusteePhone={legacy?.phone}
         sourceTrusteeEmail={legacy?.email}
         courtId={courtDetails?.courtId ?? order.courtId}
