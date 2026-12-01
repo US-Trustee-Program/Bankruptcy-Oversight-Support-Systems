@@ -470,6 +470,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
           caseCount={affectedCaseCount}
           onConfirm={handleApprove}
           isProcessing={isProcessing}
+          courts={courts}
         />
       )}
       <TrusteeSearchModal

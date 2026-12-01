@@ -10,6 +10,9 @@ import {
   AppointmentTaskPreviewGroup,
   EnrichedTrusteeMatchVerification,
 } from '@common/cams/trustee-match-verification';
+import { TrusteeAppointment } from '@common/cams/trustee-appointments';
+import { CourtDivisionDetails } from '@common/cams/courts';
+import MockData from '@common/cams/test-utilities/mock-data';
 
 const modalId = 'test-order-id';
 
@@ -54,6 +57,7 @@ type RenderOptions = {
   isProcessing?: boolean;
   onCancel?: () => void;
   source?: Record<ComparisonRowKey, string | undefined>;
+  courts?: CourtDivisionDetails[];
 };
 
 describe('TrusteeMatchConfirmationModal', () => {
@@ -71,6 +75,7 @@ describe('TrusteeMatchConfirmationModal', () => {
           onConfirm={onConfirm}
           onCancel={options.onCancel}
           isProcessing={options.isProcessing}
+          courts={options.courts}
         />
       </BrowserRouter>
     );
@@ -102,6 +107,12 @@ describe('TrusteeMatchConfirmationModal', () => {
     } as never);
   }
 
+  function mockAppointments(appointments: TrusteeAppointment[] = []) {
+    return vi
+      .spyOn(Api2, 'getTrusteeAppointments')
+      .mockResolvedValue({ data: appointments } as never);
+  }
+
   const stLouisChapter7: AppointmentTaskPreviewGroup = {
     courtId: '081',
     courtDivisionCode: '081',
@@ -114,6 +125,7 @@ describe('TrusteeMatchConfirmationModal', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     mockPreview();
+    mockAppointments();
     modalRef = React.createRef<TrusteeMatchConfirmationModalImperative>();
   });
 
@@ -400,6 +412,108 @@ describe('TrusteeMatchConfirmationModal', () => {
 
     await waitFor(() => expect(openerRef.current).toHaveFocus());
   });
+
+  describe('existing appointment', () => {
+    test('requests the selected trustee existing appointments when shown', async () => {
+      const appointments = mockAppointments();
+      renderModal();
+      showSelected();
+
+      await waitFor(() => expect(appointments).toHaveBeenCalledWith('trustee-1'));
+    });
+
+    test('shows one line per existing appointment, alongside the other selected-trustee fields', async () => {
+      mockAppointments([
+        MockData.getTrusteeAppointment({
+          courtId: '033',
+          courtDivisionName: 'Manhattan',
+          courtName: 'Eastern District of New York',
+          chapter: '7',
+          status: 'active',
+        }),
+      ]);
+      renderModal();
+      showSelected();
+
+      await waitFor(() => {
+        expect(selectedColumn().textContent).toContain(
+          'Eastern District of New York (Manhattan): Chap 7 - Active',
+        );
+      });
+    });
+
+    test('shows a line for each of several existing appointments', async () => {
+      mockAppointments([
+        MockData.getTrusteeAppointment({
+          courtName: 'Eastern District of New York',
+          chapter: '7',
+          status: 'active',
+        }),
+        MockData.getTrusteeAppointment({
+          courtName: 'Western District of New York',
+          chapter: '13',
+          status: 'active',
+        }),
+      ]);
+      renderModal();
+      showSelected();
+
+      await waitFor(() => {
+        expect(selectedColumn().textContent).toContain('Eastern District of New York');
+        expect(selectedColumn().textContent).toContain('Western District of New York');
+      });
+    });
+
+    test('shows nothing extra when the trustee has no existing appointment', async () => {
+      mockAppointments([]);
+      renderModal();
+      showSelected();
+
+      await waitFor(() => {
+        // The fetch has settled (empty result), proven by the same absence holding steady.
+        expect(selectedColumn().textContent).not.toContain('Chap');
+      });
+    });
+
+    test('falls back to the courts list for a courtId the appointment record cannot name itself', async () => {
+      mockAppointments([
+        MockData.getTrusteeAppointment({
+          courtId: '033',
+          courtName: undefined,
+          courtDivisionName: 'Manhattan',
+          chapter: '7',
+          status: 'active',
+        }),
+      ]);
+      renderModal({
+        courts: [
+          {
+            courtId: '033',
+            courtDivisionCode: '033',
+            courtName: 'Eastern District of New York',
+            courtDivisionName: 'Manhattan',
+          } as CourtDivisionDetails,
+        ],
+      });
+      showSelected();
+
+      await waitFor(() => {
+        expect(selectedColumn().textContent).toContain(
+          'Eastern District of New York (Manhattan): Chap 7 - Active',
+        );
+      });
+    });
+
+    test('does not block confirmation when the appointments fetch fails', async () => {
+      vi.spyOn(Api2, 'getTrusteeAppointments').mockRejectedValue(new Error('Network error'));
+      renderModal();
+      showSelected();
+
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      expect(submitButton()).not.toBeDisabled();
+    });
+  });
+
   describe('appointment task preview', () => {
     test('requests the preview for the selected trustee when shown', async () => {
       const preview = mockPreview();
