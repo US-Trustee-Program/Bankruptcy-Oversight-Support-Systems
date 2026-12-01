@@ -13,6 +13,7 @@ import { formatChapterType } from '@common/cams/trustees';
 import { formatAppointmentStatus } from '@common/cams/trustee-appointments';
 import { formatPhoneWithExtension } from '@/lib/utils/phone-extension.utils';
 import { AccessibleFieldValue } from '@/lib/components/cams/AccessibleFieldValue/AccessibleFieldValue';
+import { DifferenceIcon } from './TrusteeComparisonTable';
 
 interface TrusteeSearchModalProps {
   id: string;
@@ -206,6 +207,14 @@ function TrusteeSearchModal_(
       ].filter(Boolean)
     : [];
 
+  const selectedPhone = formatPhoneWithExtension(selectedTrustee?.phone);
+  const nameDiffers = !!selectedTrustee && selectedTrustee.name !== sourceTrusteeName;
+  const addressDiffers =
+    !!selectedTrustee && addressLines.join(', ') !== (sourceTrusteeAddressLines ?? []).join(', ');
+  const phoneDiffers = !!selectedTrustee && (selectedPhone ?? '') !== (sourceTrusteePhone ?? '');
+  const emailDiffers =
+    !!selectedTrustee && (selectedTrustee.email ?? '') !== (sourceTrusteeEmail ?? '');
+
   const appointmentLines =
     selectedTrustee?.appointments.map((appt) => {
       const courtName =
@@ -266,9 +275,10 @@ function TrusteeSearchModal_(
             disableFiltering={true}
             keepFilterOnClose={true}
           />
+          <p>Is this the same trustee as the information sent to CAMS?</p>
           <div className="trustee-comparison">
             <div className="court-trustee-details">
-              <h4>Information Sent by Court</h4>
+              <h4>Information Sent to CAMS</h4>
               <AccessibleFieldValue label="Name">{sourceTrusteeName}</AccessibleFieldValue>
               <AccessibleFieldValue label="Address">
                 {sourceTrusteeAddressLines && sourceTrusteeAddressLines.length > 0 ? (
@@ -285,16 +295,22 @@ function TrusteeSearchModal_(
               </AccessibleFieldValue>
             </div>
             <div className="trustee-details">
-              <h4>Selected Trustee</h4>
+              <h4>Selected CAMS Trustee</h4>
               {selectedTrustee ? (
                 <>
                   <AccessibleFieldValue label="Name">
+                    {nameDiffers && (
+                      <DifferenceIcon description="Name differs from the source record" />
+                    )}
                     <NewTabLink
                       to={`/trustees/${selectedTrustee.trusteeId}`}
                       label={selectedTrustee.name}
                     />
                   </AccessibleFieldValue>
                   <AccessibleFieldValue label="Address">
+                    {addressDiffers && (
+                      <DifferenceIcon description="Address differs from the source record" />
+                    )}
                     {addressLines.length > 0 ? (
                       addressLines.map((line, i) => <div key={i}>{line}</div>)
                     ) : (
@@ -302,9 +318,15 @@ function TrusteeSearchModal_(
                     )}
                   </AccessibleFieldValue>
                   <AccessibleFieldValue label="Phone">
-                    {fieldOrPlaceholder('Phone', formatPhoneWithExtension(selectedTrustee.phone))}
+                    {phoneDiffers && (
+                      <DifferenceIcon description="Phone differs from the source record" />
+                    )}
+                    {fieldOrPlaceholder('Phone', selectedPhone)}
                   </AccessibleFieldValue>
                   <AccessibleFieldValue label="Email">
+                    {emailDiffers && (
+                      <DifferenceIcon description="Email differs from the source record" />
+                    )}
                     {fieldOrPlaceholder('Email', selectedTrustee.email)}
                   </AccessibleFieldValue>
                   {appointmentLines.map((line, i) => (
@@ -312,7 +334,7 @@ function TrusteeSearchModal_(
                   ))}
                 </>
               ) : (
-                <div>No Trustee selected</div>
+                <div>Select a trustee</div>
               )}
             </div>
           </div>

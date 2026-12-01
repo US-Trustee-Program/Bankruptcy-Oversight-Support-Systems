@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import TrusteeSearchModal, { TrusteeSearchModalImperative } from './TrusteeSearchModal';
 import Api2 from '@/lib/models/api2';
@@ -399,9 +399,7 @@ describe('TrusteeSearchModal', () => {
     await switchDistrict('Alaska');
 
     expect(submitButton).toBeDisabled();
-    expect(document.querySelector('.trustee-details')?.textContent).toContain(
-      'No Trustee selected',
-    );
+    expect(document.querySelector('.trustee-details')?.textContent).toContain('Select a trustee');
   });
 
   test('keeps the typed query visible when the name dropdown closes so a district switch reruns it', async () => {
@@ -1108,7 +1106,7 @@ describe('TrusteeSearchModal', () => {
     });
   });
 
-  test('renders both column headings, court data, and "No Trustee selected" before any selection', async () => {
+  test('renders both column headings, court data, and "Select a trustee" before any selection', async () => {
     render(
       <BrowserRouter>
         <TrusteeSearchModal
@@ -1125,8 +1123,11 @@ describe('TrusteeSearchModal', () => {
     act(() => modalRef.current?.show());
 
     await waitFor(() => {
-      expect(screen.getByText('Information Sent by Court')).toBeInTheDocument();
-      expect(screen.getByText('Selected Trustee')).toBeInTheDocument();
+      expect(
+        screen.getByText('Is this the same trustee as the information sent to CAMS?'),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Information Sent to CAMS')).toBeInTheDocument();
+      expect(screen.getByText('Selected CAMS Trustee')).toBeInTheDocument();
 
       const courtDetails = document.querySelector('.court-trustee-details');
       expect(courtDetails?.textContent).toContain('DOE, JOHN');
@@ -1136,7 +1137,40 @@ describe('TrusteeSearchModal', () => {
       expect(courtDetails?.textContent).toContain('court.contact@example.com');
 
       const selectedDetails = document.querySelector('.trustee-details');
-      expect(selectedDetails?.textContent).toContain('No Trustee selected');
+      expect(selectedDetails?.textContent).toContain('Select a trustee');
+    });
+  });
+
+  test('shows a warning icon only on selected-trustee fields that differ from the source record', async () => {
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+    renderWithProps(vi.fn(), vi.fn(), {
+      sourceTrusteeName: 'John Smith',
+      sourceTrusteeAddressLines: ['999 Nowhere Ln'],
+      sourceTrusteePhone: '(212) 555-0100',
+      sourceTrusteeEmail: 'different@example.com',
+    });
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('smith');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const selectedDetails = document.querySelector('.trustee-details') as HTMLElement;
+      expect(
+        within(selectedDetails).queryByTitle('Name differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Phone differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).getByTitle('Address differs from the source record'),
+      ).toBeInTheDocument();
+      expect(
+        within(selectedDetails).getByTitle('Email differs from the source record'),
+      ).toBeInTheDocument();
     });
   });
 
