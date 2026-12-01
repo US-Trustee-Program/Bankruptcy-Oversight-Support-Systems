@@ -10,110 +10,42 @@ import {
   isKnownNicknamePair,
   nameSimilarity,
 } from '../../adapters/utils/phonetic-helper';
+import {
+  normalizeAddressLine,
+  normalizeEmail,
+  normalizeGenerationalSuffix,
+  normalizeName,
+  normalizeNameForMatching,
+  normalizePhoneDigits,
+  stripChapterAnnotation,
+  stripParentheticalAnnotations,
+  stripSourceSystemArtifacts,
+  stripTrusteeRoleSuffix,
+} from '@common/cams/trustee-identity-normalization';
 
 const MODULE_NAME = 'TRUSTEE-MATCH';
 
-/**
- * Normalizes a name by trimming whitespace and collapsing multiple spaces.
- * This is the canonical normalization function for trustee name matching.
- */
-export function normalizeName(name: string): string {
-  return name.trim().replace(/\s+/g, ' ');
-}
+// Re-exported so existing consumers of this module (including this file's own test) don't need
+// to change their import path - the normalization logic itself now lives in common/ so the
+// frontend can reuse it too (see TrusteeSearchModal.tsx), for its own, non-authoritative "does
+// this look the same" display hint.
+export {
+  normalizeName,
+  normalizeNameForMatching,
+  normalizeAddressLine,
+  normalizeGenerationalSuffix,
+  stripChapterAnnotation,
+  stripParentheticalAnnotations,
+  stripSourceSystemArtifacts,
+  stripTrusteeRoleSuffix,
+  stripNamePunctuation,
+} from '@common/cams/trustee-identity-normalization';
 
 /**
  * Escapes special regex characters in a string for safe use in RegExp.
  */
 export function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-}
-
-/**
- * Removes any parenthetical annotation from a name, wherever it appears - court-office codes
- * ("(SV)", "(ND)"), role markers ("(TR)", "(MON)"), or a mid-name nickname ("(Bill)").
- * Example: "John J. (Johnny) Doe Jr." -> "John J. Doe Jr."
- */
-export function stripParentheticalAnnotations(name: string): string {
-  return name
-    .replace(/ ?\([^)]*\)/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/**
- * Removes a trailing trustee-role marker: " Trustee" or "-Trustee" (case-insensitive).
- * Example: "John R. Doe-Trustee" -> "John R. Doe".
- * Deliberately does NOT strip a bare trailing " tr"/"Tr" - indistinguishable from a real name
- * ending in a token that looks like "Tr", and over-strips in practice ("John Doe Tr" -> "John
- * Doe"). A name relying on that convention falls through to human verification instead.
- */
-export function stripTrusteeRoleSuffix(name: string): string {
-  return name
-    .trim()
-    .replace(/(?:\s+trustee|-trustee)$/i, '')
-    .trim();
-}
-
-/**
- * Removes a trailing chapter/subchapter annotation, e.g. " - Ch 11 SubV" or " -SBRA V".
- * Example: "John P. Doe -SBRA V" -> "John P. Doe".
- */
-export function stripChapterAnnotation(name: string): string {
-  return name
-    .trim()
-    .replace(/\s*-\s*ch(?:apter)?\.?\s*\d+\s*(?:sub\s*v)?$/i, '')
-    .replace(/\s*-\s*sbra\s*v$/i, '')
-    .trim();
-}
-
-/**
- * Removes trailing source-system artifacts: a "_\d+" suffix (e.g. "_13") or a bare trailing
- * apostrophe left behind by an upstream export (e.g. "Soule'").
- * Example: "John M. Doe_13" -> "John M. Doe".
- */
-export function stripSourceSystemArtifacts(name: string): string {
-  return name
-    .replace(/_\d+\s*$/, '')
-    .replace(/'\s*$/, '')
-    .trim();
-}
-
-/**
- * Normalizes a trailing generational suffix (Jr, Sr, II, III, IV) so that formatting differences
- * (a preceding comma, a trailing period) don't prevent two names from comparing equal.
- * Example: "John Doe Jr." and "John Doe, Jr." both normalize to "John Doe Jr".
- * Does NOT bridge a suffix present on only one side (e.g. "John Doe" vs "John Doe, Jr.") - that
- * gap is instead handled by the first-token-lastName search tier in matchTrusteeByName (see
- * firstLastNameToken).
- */
-export function normalizeGenerationalSuffix(name: string): string {
-  return name.trim().replace(/,?\s+(Jr|Sr|II|III|IV)\.?$/i, ' $1');
-}
-
-/**
- * Final normalization pass for name-matching comparison: lowercases, drops apostrophes, converts
- * periods and hyphens to spaces (so "M.A." and "M. A." converge, and "Jean-Pierre" splits into
- * separate words), and collapses whitespace.
- * Example: "John D ODoe" and "John D. O'Doe" both normalize to "john d odoe".
- */
-export function stripNamePunctuation(name: string): string {
-  return name.toLowerCase().replaceAll("'", '').replace(/[.-]/g, ' ').replace(/\s+/g, ' ').trim();
-}
-
-/**
- * Orchestrates the normalization pipeline used to compare a DXTR trustee name against a CAMS
- * trustee's stored name when matchTrusteeByName's exact-match path finds nothing. Order matters -
- * outermost/most specific annotations are stripped first, generic punctuation last. Distinct from
- * normalizeName, which is used unchanged for query construction and write paths.
- */
-export function normalizeNameForMatching(name: string): string {
-  return stripNamePunctuation(
-    normalizeGenerationalSuffix(
-      stripSourceSystemArtifacts(
-        stripChapterAnnotation(stripTrusteeRoleSuffix(stripParentheticalAnnotations(name))),
-      ),
-    ),
-  );
 }
 
 /**
@@ -221,37 +153,6 @@ export function jaccardSimilarity(bigramsA: string[], bigramsB: string[]): numbe
 }
 
 /**
- * Common USPS street-suffix, secondary-unit-designator, and directional abbreviations
- * encountered in trustee office addresses. Scoped to what's plausible for a law office address,
- * not the full USPS Publication 28 standard. Expanding to full word form before bigramming means
- * "St"/"Street" and "Ste"/"Suite" share bigrams instead of scoring as unrelated tokens. Keys are
- * matched as whole tokens only (see normalizeAddressLine), so this never mis-expands an
- * abbreviation embedded inside a longer word.
- */
-const ADDRESS_ABBREVIATIONS: Record<string, string> = {
-  st: 'street',
-  ave: 'avenue',
-  blvd: 'boulevard',
-  dr: 'drive',
-  rd: 'road',
-  ln: 'lane',
-  ct: 'court',
-  pl: 'place',
-  ste: 'suite',
-  apt: 'apartment',
-  fl: 'floor',
-  bldg: 'building',
-  pkwy: 'parkway',
-  n: 'north',
-  s: 'south',
-  e: 'east',
-  w: 'west',
-};
-
-/** Unit designators (post-expansion) that already convey the same thing a bare "#" marker does. */
-const UNIT_DESIGNATOR_WORDS = new Set(['suite', 'apartment', 'floor', 'unit', 'room']);
-
-/**
  * Pads a single-digit all-digit token with a leading "0" so it reaches generateBigrams's minimum
  * token length of 2 (that function drops tokens shorter than 2 characters). Without this, a
  * single-digit house/unit number - the most common way two offices in the same building differ -
@@ -305,54 +206,6 @@ export function calculateNumericTokenScore(
   }
 
   return (matchCount / largerSideSize) * 100;
-}
-
-/**
- * Normalizes a single address line (or lines already joined into one string) for Jaccard/bigram
- * comparison: lowercases, strips punctuation, expands common USPS street-suffix/unit/directional
- * abbreviations (see ADDRESS_ABBREVIATIONS) token-by-token, resolves a bare "#" unit marker (see
- * below), and collapses whitespace. Returns an empty string for undefined/blank input.
- *
- * "#" is handled separately from the abbreviation map: expanding it to "suite" unconditionally
- * would double up when the line already spells out a unit designator ("Suite #4" would otherwise
- * become "suite suite 4"). A "#" is dropped when the preceding token already expanded to a unit
- * designator (see UNIT_DESIGNATOR_WORDS), and expanded to "suite" only when it stands alone.
- *
- * Example: "123 Main St., Suite #4" -> "123 main street suite 4".
- * Example: "123 Main St. #4" -> "123 main street suite 4".
- * Example: "P.O. Box 51067" -> "po box 51067" (same as "PO Box 51067").
- */
-export function normalizeAddressLine(line?: string): string {
-  if (!line) return '';
-
-  const withoutPunctuation = line
-    .toLowerCase()
-    // "P.O." has to collapse to "po" before the generic punctuation strip below runs, or its
-    // periods leave "p" and "o" as separate 1-character tokens instead of one token equal to
-    // "PO" Box's own "po" - the same PO box would otherwise never bigram-match itself.
-    .replace(/\bp\.?\s*o\.?\b/g, 'po ')
-    .replaceAll('#', ' # ')
-    .replace(/[.,]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  if (!withoutPunctuation) return '';
-
-  const tokens = withoutPunctuation
-    .split(' ')
-    .map((token) => ADDRESS_ABBREVIATIONS[token] ?? token);
-
-  const resolved: string[] = [];
-  for (const token of tokens) {
-    if (token === '#') {
-      const previous = resolved.at(-1);
-      if (!UNIT_DESIGNATOR_WORDS.has(previous)) resolved.push('suite');
-      continue;
-    }
-    resolved.push(token);
-  }
-
-  return resolved.join(' ').replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -990,12 +843,12 @@ export function calculatePhoneScore(
   dxtrPhone: string | undefined,
   camsPhone: PhoneNumber | undefined,
 ): number | null {
-  const dxtrDigits = (dxtrPhone ?? '').replace(/\D/g, '');
-  const camsDigits = (camsPhone?.number ?? '').replace(/\D/g, '');
+  const dxtrDigits = normalizePhoneDigits(dxtrPhone);
+  const camsDigits = normalizePhoneDigits(camsPhone?.number);
 
-  if (dxtrDigits.length < 10 || camsDigits.length < 10) return null;
+  if (!dxtrDigits || !camsDigits) return null;
 
-  return dxtrDigits.slice(-10) === camsDigits.slice(-10) ? 100 : 0;
+  return dxtrDigits === camsDigits ? 100 : 0;
 }
 
 /**
@@ -1009,8 +862,8 @@ export function calculateEmailScore(
   dxtrEmail: string | undefined,
   camsEmail: string | undefined,
 ): number | null {
-  const dxtrNormalized = (dxtrEmail ?? '').trim().toLowerCase();
-  const camsNormalized = (camsEmail ?? '').trim().toLowerCase();
+  const dxtrNormalized = normalizeEmail(dxtrEmail);
+  const camsNormalized = normalizeEmail(camsEmail);
 
   if (!dxtrNormalized || !camsNormalized) return null;
 

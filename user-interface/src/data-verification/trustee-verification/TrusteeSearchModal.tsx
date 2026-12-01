@@ -14,6 +14,12 @@ import { formatAppointmentStatus } from '@common/cams/trustee-appointments';
 import { formatPhoneWithExtension } from '@/lib/utils/phone-extension.utils';
 import { AccessibleFieldValue } from '@/lib/components/cams/AccessibleFieldValue/AccessibleFieldValue';
 import { DifferenceIcon } from './TrusteeComparisonTable';
+import {
+  normalizeAddressLine,
+  normalizeEmail,
+  normalizeNameForMatching,
+  normalizePhoneDigits,
+} from '@common/cams/trustee-identity-normalization';
 
 interface TrusteeSearchModalProps {
   id: string;
@@ -203,13 +209,30 @@ function TrusteeSearchModal_(
     : [];
 
   const selectedPhone = formatPhoneWithExtension(selectedTrustee?.phone);
-  const nameDiffers = !!selectedTrustee && selectedTrustee.name !== sourceTrusteeName;
+
+  // These compare a legacy-system (DXTR/ACMS) value against a CAMS value - two systems with
+  // different formatting conventions for the same real-world data (e.g. DXTR's "Albany NY 12207"
+  // vs CAMS's "Albany, NY 12207"), so a raw equality check would flag a difference on nearly
+  // every field. Normalizing only changes whether the icon lights up - the raw, unnormalized
+  // values are always what gets displayed, so a real difference is never hidden from the
+  // verifier. This trustee was never scored by the matching pipeline (it's a manual search
+  // selection, not a ranked candidate), so there's no backend-computed verdict to reuse here the
+  // way the candidate tables do - this is a simpler, display-only approximation of that same
+  // intent.
+  const nameDiffers =
+    !!selectedTrustee &&
+    normalizeNameForMatching(selectedTrustee.name) !== normalizeNameForMatching(sourceTrusteeName);
   const addressDiffers =
     addressLines.length > 0 &&
-    addressLines.join(', ') !== (sourceTrusteeAddressLines ?? []).join(', ');
-  const phoneDiffers = !!selectedPhone && selectedPhone !== (sourceTrusteePhone ?? '');
+    normalizeAddressLine(addressLines.join(' ')) !==
+      normalizeAddressLine((sourceTrusteeAddressLines ?? []).join(' '));
+  const phoneDiffers =
+    !!normalizePhoneDigits(selectedTrustee?.phone?.number) &&
+    normalizePhoneDigits(selectedTrustee?.phone?.number) !==
+      normalizePhoneDigits(sourceTrusteePhone);
   const emailDiffers =
-    !!selectedTrustee?.email && selectedTrustee.email !== (sourceTrusteeEmail ?? '');
+    !!normalizeEmail(selectedTrustee?.email) &&
+    normalizeEmail(selectedTrustee?.email) !== normalizeEmail(sourceTrusteeEmail);
 
   const appointmentLines =
     selectedTrustee?.appointments.map((appt) => {
