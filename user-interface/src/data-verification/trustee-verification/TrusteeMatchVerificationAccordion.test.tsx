@@ -1459,6 +1459,34 @@ describe('TrusteeMatchVerificationAccordion', () => {
       ).not.toBeInTheDocument();
     });
 
+    test('shows "No cases affected yet." for a caseless task even when the list response carries a stale nonzero count', async () => {
+      // Caseless (no order.caseId) but affectedCaseCount is nonzero and detail never loads (fails
+      // below), so affectedCaseCount falls back to this stale list-response value instead of 0.
+      // Without the `!order.caseId` guard, `affectedCaseCount === 0` alone would be false here,
+      // and the component would try to render a case link from `[order.caseId]` - i.e.
+      // `[undefined]` - producing a broken link instead of the "no cases" message.
+      vi.spyOn(Api2, 'getTrusteeMatchVerificationDetail').mockRejectedValue(
+        new Error('Network error'),
+      );
+      renderWithProps({
+        order: {
+          ...sampleOrder,
+          caseId: undefined,
+          courtId: undefined,
+          affectedCaseCount: 2,
+        },
+      });
+
+      await expandAccordion(sampleOrder.id);
+
+      const problemStatement = screen
+        .getByTestId(`accordion-content-${sampleOrder.id}`)
+        .querySelector('.problem-statement');
+      expect(problemStatement?.textContent).toContain('No cases affected yet.');
+      expect(problemStatement?.textContent).not.toContain('Affects');
+      expect(problemStatement?.querySelector('a[href*="case-detail"]')).not.toBeInTheDocument();
+    });
+
     test('shows no case count or links before expansion (the sentence needs findings)', () => {
       renderWithProps({
         order: { ...sampleOrder, affectedCaseCount: 3, affectedCaseIds: threeCases },
