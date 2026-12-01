@@ -1231,6 +1231,45 @@ describe('TrusteeSearchModal', () => {
     });
   });
 
+  test('shows no warning icon on a field the selected trustee has no value for', async () => {
+    const noContactInfo: TrusteeSearchResult = {
+      trusteeId: 'trustee-no-contact',
+      name: 'No Contact Trustee',
+      appointments: [],
+      matchType: 'exact',
+    };
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: [noContactInfo] });
+    renderWithProps(vi.fn(), vi.fn(), {
+      sourceTrusteeName: 'No Contact Trustee',
+      sourceTrusteeAddressLines: ['123 Main St'],
+      sourceTrusteePhone: '555-1234',
+      sourceTrusteeEmail: 'someone@example.com',
+    });
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('contact');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const selectedDetails = document.querySelector('.trustee-details') as HTMLElement;
+      expect(within(selectedDetails).getByText('Address not provided')).toBeInTheDocument();
+      expect(within(selectedDetails).getByText('Phone not provided')).toBeInTheDocument();
+      expect(within(selectedDetails).getByText('Email not provided')).toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Address differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Phone differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Email differs from the source record'),
+      ).not.toBeInTheDocument();
+    });
+  });
+
   test('renders "Address/Phone/Email not provided" for the court column when those props are omitted', async () => {
     renderWithProps();
     act(() => modalRef.current?.show());

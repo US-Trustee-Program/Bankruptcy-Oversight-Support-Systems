@@ -205,10 +205,11 @@ function TrusteeSearchModal_(
   const selectedPhone = formatPhoneWithExtension(selectedTrustee?.phone);
   const nameDiffers = !!selectedTrustee && selectedTrustee.name !== sourceTrusteeName;
   const addressDiffers =
-    !!selectedTrustee && addressLines.join(', ') !== (sourceTrusteeAddressLines ?? []).join(', ');
-  const phoneDiffers = !!selectedTrustee && (selectedPhone ?? '') !== (sourceTrusteePhone ?? '');
+    addressLines.length > 0 &&
+    addressLines.join(', ') !== (sourceTrusteeAddressLines ?? []).join(', ');
+  const phoneDiffers = !!selectedPhone && selectedPhone !== (sourceTrusteePhone ?? '');
   const emailDiffers =
-    !!selectedTrustee && (selectedTrustee.email ?? '') !== (sourceTrusteeEmail ?? '');
+    !!selectedTrustee?.email && selectedTrustee.email !== (sourceTrusteeEmail ?? '');
 
   const appointmentLines =
     selectedTrustee?.appointments.map((appt) => {
