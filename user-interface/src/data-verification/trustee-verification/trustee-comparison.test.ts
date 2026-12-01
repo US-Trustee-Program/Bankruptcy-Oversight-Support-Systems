@@ -211,6 +211,9 @@ describe('buildTrusteeComparison', () => {
         doesAddressMatch: { pass: true, quality: 'moderate', points: 3 },
       }),
     ).toEqual([]);
+    // No doesNameMatch record at all - the pipeline never scored the name, same as every other
+    // "nothing to compare" case above, so name is not marked as differing.
+    expect(differingRows({})).toEqual([]);
   });
 
   test('orders candidates by address points, then name quality', () => {

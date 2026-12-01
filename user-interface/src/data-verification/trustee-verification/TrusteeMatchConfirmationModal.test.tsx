@@ -293,6 +293,34 @@ describe('TrusteeMatchConfirmationModal', () => {
     ).toHaveAttribute('data-force-action', 'true');
   });
 
+  test('cannot be dismissed by the X button or Escape while processing', () => {
+    renderModal({ isProcessing: true });
+    showSelected();
+
+    expect(screen.queryByTestId(`modal-x-button-trustee-confirmation-modal-${modalId}`)).toBeNull();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(
+      document.getElementById(`trustee-confirmation-modal-${modalId}-wrapper`),
+    ).not.toHaveClass('is-hidden');
+  });
+
+  test('can be dismissed by the X button or Escape when not processing', () => {
+    renderModal({ isProcessing: false });
+    showSelected();
+
+    expect(
+      screen.getByTestId(`modal-x-button-trustee-confirmation-modal-${modalId}`),
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(document.getElementById(`trustee-confirmation-modal-${modalId}-wrapper`)).toHaveClass(
+      'is-hidden',
+    );
+  });
+
   test('keeps one status region mounted so Matching trustee... is announced when processing starts', async () => {
     const { rerender } = renderModal();
     showSelected();
@@ -451,6 +479,18 @@ describe('TrusteeMatchConfirmationModal', () => {
       expect(
         await screen.findByText(
           '1 case in this court, Chapter 7 will become a Trustee Appointment task.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    test('names just the court when there is no division name', async () => {
+      mockPreview([{ ...stLouisChapter7, courtDivisionName: undefined }]);
+      renderModal();
+      showSelected();
+
+      expect(
+        await screen.findByText(
+          '1 case in Eastern District of Missouri, Chapter 7 will become a Trustee Appointment task.',
         ),
       ).toBeInTheDocument();
     });
