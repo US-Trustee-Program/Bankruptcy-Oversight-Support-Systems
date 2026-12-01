@@ -70,7 +70,7 @@ Feature: Trustee identity verification on matching-pipeline findings
     And the table rows are Name, Phone, Street, City, State, Zip, Email, Found by
     And each candidate cell shows the CAMS value
     And a field that does not match the source record exactly shows one warning icon with an accessible name, never color alone
-    And a field that could not be compared shows its value, or "Not Provided", with no icon
+    And a field that could not be compared shows its value, or "Not provided", with no icon
     And a State difference uses the same warning icon as any other field
 
   Scenario: Every candidate is shown for no-match tasks
@@ -135,8 +135,8 @@ Feature: Trustee identity verification on matching-pipeline findings
   Scenario: Identity task with no case
     Given a pending identity task with no case
     When I expand the task
-    Then the header shows "No cases yet"
-    And I see "No cases yet."
+    Then the header shows "No cases affected yet"
+    And I see "No cases affected yet."
     When I choose a candidate
     Then "What Happens Next" says "No cases are affected yet. Future cases sent with this information will be matched to Henry Green automatically."
 

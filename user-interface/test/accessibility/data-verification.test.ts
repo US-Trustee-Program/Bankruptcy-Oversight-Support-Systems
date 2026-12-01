@@ -209,7 +209,7 @@ test.describe('Data Verification', () => {
 
     await page.locator(`[data-testid="accordion-button-order-list-${taskId}"]`).click();
     const content = page.locator(`[data-testid="accordion-content-${taskId}"]`);
-    await expect(content.locator('.problem-statement')).toContainText('No cases yet.');
+    await expect(content.locator('.problem-statement')).toContainText('No cases affected yet.');
 
     let accessibilityScanResults = await createAxeBuilder(page).analyze();
     expect(accessibilityScanResults.violations).toEqual([]);
