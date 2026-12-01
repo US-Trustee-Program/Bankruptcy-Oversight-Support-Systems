@@ -181,7 +181,7 @@ test.describe('Trustee Identity Verification', () => {
 
     const resolvedStatement = content.getByTestId('resolved-statement');
     await expect(resolvedStatement).toBeVisible(timeoutOption);
-    await expect(resolvedStatement).toContainText('was appointed to case');
+    await expect(resolvedStatement).toContainText('was matched to case');
   });
 
   test('shows the right "Why CAMS needs you" sentence for each kind of pending task', async ({
@@ -201,13 +201,13 @@ test.describe('Trustee Identity Verification', () => {
     );
   });
 
-  test('shows "No cases yet" for a caseless task, and the modal\'s zero-case sentence', async ({
+  test('shows "No cases affected yet" for a caseless task, and the modal\'s zero-case sentence', async ({
     page,
   }) => {
     const content = await expandTask(page, CASELESS_TASK_ID);
 
     await expect(content.getByTestId('problem-statement')).toContainText(
-      'No cases yet.',
+      'No cases affected yet.',
       timeoutOption,
     );
     await expect(content.getByTestId('problem-statement').locator('a.new-tab-link')).toHaveCount(0);
@@ -274,7 +274,7 @@ test.describe('Trustee Identity Verification', () => {
         timeoutOption,
       );
       await expect(content.getByTestId('resolved-statement')).toContainText(
-        'Trustee Quinn Lakeshore was approved. No cases affected.',
+        'Trustee Quinn Lakeshore was matched. No cases affected.',
         timeoutOption,
       );
     });
@@ -289,7 +289,7 @@ test.describe('Trustee Identity Verification', () => {
       const content = await expandTask(page, ACMS_AMBIGUOUS_TASK_ID);
 
       await expect(content.getByTestId('problem-statement')).toContainText(
-        'Trustee information sent to CAMS matches multiple trustees in CAMS. No cases yet.',
+        'Trustee information sent to CAMS matches multiple trustees in CAMS. No cases affected yet.',
         timeoutOption,
       );
       await expect(
@@ -316,7 +316,7 @@ test.describe('Trustee Identity Verification', () => {
         timeoutOption,
       );
       await expect(content.getByTestId('resolved-statement')).toContainText(
-        'Trustee Jesse Nocasematch was approved. No cases affected.',
+        'Trustee Jesse Nocasematch was matched. No cases affected.',
         timeoutOption,
       );
     });
@@ -335,7 +335,7 @@ test.describe('Trustee Identity Verification', () => {
       const content = await expandTask(page, ACMS_NO_MATCH_TASK_ID);
 
       await expect(content.getByTestId('problem-statement')).toContainText(
-        'Trustee state sent to CAMS does not exactly match a trustee in CAMS. No cases yet.',
+        'Trustee state sent to CAMS does not exactly match a trustee in CAMS. No cases affected yet.',
         timeoutOption,
       );
       const table = content.getByTestId('trustee-comparison-table');
@@ -351,7 +351,7 @@ test.describe('Trustee Identity Verification', () => {
       await submit();
 
       await expect(content.getByTestId('resolved-statement')).toContainText(
-        'Trustee Noel Acmsnomatch was approved. No cases affected.',
+        'Trustee Noel Acmsnomatch was matched. No cases affected.',
         timeoutOption,
       );
     });
