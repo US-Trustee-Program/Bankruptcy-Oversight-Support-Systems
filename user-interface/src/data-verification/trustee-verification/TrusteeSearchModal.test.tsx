@@ -1231,6 +1231,44 @@ describe('TrusteeSearchModal', () => {
     });
   });
 
+  test('shows no warning icon when a field is the same real-world value in a different format', async () => {
+    // John Smith (sampleResults[0]): address '123 Main St, New York, NY 10001', phone
+    // '(212) 555-0100'. The source values below are the exact same name/address/phone, just in
+    // DXTR/ACMS's own formatting conventions (no comma before the state, a dash-separated phone,
+    // different case) - a naive raw-string comparison would flag all three as "differs" even
+    // though nothing about the underlying identity actually differs.
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+    renderWithProps(vi.fn(), vi.fn(), {
+      sourceTrusteeName: 'JOHN SMITH',
+      sourceTrusteeAddressLines: ['123 Main St.', 'New York NY 10001'],
+      sourceTrusteePhone: '212-555-0100',
+      sourceTrusteeEmail: 'JOHN.SMITH@EXAMPLE.COM',
+    });
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('smith');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const selectedDetails = document.querySelector('.trustee-details') as HTMLElement;
+      expect(
+        within(selectedDetails).queryByTitle('Name differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Address differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Phone differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Email differs from the source record'),
+      ).not.toBeInTheDocument();
+    });
+  });
+
   test('shows no warning icon on a field the selected trustee has no value for', async () => {
     const noContactInfo: TrusteeSearchResult = {
       trusteeId: 'trustee-no-contact',
