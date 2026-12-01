@@ -7,6 +7,7 @@ See README.md in this directory for how it works and how to add a check.
 """
 import argparse
 import json
+import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -15,6 +16,11 @@ from pathlib import Path
 WORKBOOK = Path(__file__).resolve().parent.parent / "executive-overview.json"
 PEOPLE_TABLE = "app('{NodeApiAppInsights:name}').customEvents"
 BROWSER_TABLES = "union pageViews, customEvents"
+PAGE_VIEWS = re.compile(r"\bpageViews\b")
+
+
+class PageViews(str):
+    """A pageViews datatable fixture, for the person-based feature queries that read bare pageViews."""
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--resource-group", default="rg-cams-app")
@@ -57,14 +63,19 @@ for query_name, query_text in QUERIES.items():
         die(f"Query {query_name} quotes a {{TimeRange:...}} token; use it bare: let RangeStart = {{TimeRange:start}};")
 
 
-def run(name, events, start="2026-12-01T00:00:00Z", end="2026-12-08T00:00:00Z", now=None):
+def run(name, events, start="2026-12-01T00:00:00Z", end="2026-12-08T00:00:00Z", now=None, section="value::all"):
     """Run the workbook query `name` with `events` in place of its tables.
 
-    `events` is a datatable of CAMS Sign-In events for people queries, or a (pageViews,
-    customEvents) pair of datatables for browser queries. `now` pins now() for the cohort queries.
+    `events` is a datatable of CAMS Sign-In events for people queries, a (pageViews, customEvents)
+    pair of datatables for browser queries, or a PageViews datatable for the person-based feature
+    queries. `now` pins now() for the cohort queries; `section` is the SectionFilter value.
     """
     text = QUERIES[name]
-    if isinstance(events, tuple):
+    if isinstance(events, PageViews):
+        if BROWSER_TABLES in text or PEOPLE_TABLE in text or not PAGE_VIEWS.search(text):
+            die(f"Query {name} does not read bare pageViews alone; update the fixture substitution.")
+        text = PAGE_VIEWS.sub(lambda _: f"({events})", text)
+    elif isinstance(events, tuple):
         if BROWSER_TABLES not in text:
             die(f"Query {name} does not read {BROWSER_TABLES}; update the fixture substitution.")
         text = text.replace(BROWSER_TABLES, f"union ({events[0]}), ({events[1]})")
@@ -73,6 +84,7 @@ def run(name, events, start="2026-12-01T00:00:00Z", end="2026-12-08T00:00:00Z", 
             die(f"Query {name} does not read {PEOPLE_TABLE}; update the fixture substitution.")
         text = text.replace(PEOPLE_TABLE, f"({events})")
     kql = lambda v: v if "(" in v else f"datetime({v})"
+    text = text.replace("{SectionFilter}", section)
     text = text.replace("{TimeRange:start}", kql(start)).replace("{TimeRange:end}", kql(end))
     if now:
         if "now()" not in text or "ago(" in text:
@@ -467,6 +479,96 @@ check("browser cohort retention, ignores empty user_Id", run("retention-cohort-t
 check("browser dau/wau/mau, no data", run("dau-wau-mau-trend", EMPTY_B), [])
 check("browser new vs returning, no data", run("new-returning-pie", EMPTY_B), [])
 check("browser cohort retention, no data", run("retention-cohort-trend", EMPTY_B, now=NOW), [])
+
+# --- Feature usage per person (webapp pageViews, user_AuthenticatedId) ---------------------------
+# Range 12-01..12-08 (end exclusive). Weeks start on Sunday: 11-29 and 12-06.
+#   u-pat opens Case Notes from two browsers on 12-01 and 12-02, and again on 12-06 (week 12-06).
+#   u-lee opens Case Notes on 12-03. u-p3..u-p6 open the Trustees list; u-p3's visit is exactly at
+#   the range start, so it counts. u-p7..u-p10 use one other tab each.
+#   That is 10 people with identified page views; 4 of them opened the Trustees list = 40.0%.
+#   Not counted: anonymous page views (empty user_AuthenticatedId) on the Trustees list and Case
+#   Notes; u-late, exactly at the range end; u-early, before the range; and a /admin visit
+#   (section "Other") that still makes u-p10 one of the 10 people.
+def pv(rows):
+    body = ",\n".join(f'    datetime({t}), "https://cams.example.gov{u}", "{b}", "{a}"' for t, u, b, a in rows)
+    return PageViews(
+        "datatable(timestamp: datetime, url: string, user_Id: string, user_AuthenticatedId: string) ["
+        + (body and "\n" + body + "\n") + "]")
+
+
+NOTES = "/case-detail/081-26-00001/notes"
+FEATURE_VIEWS = [
+    ("2026-11-15T09:00:00Z", "/trustees", "b-anon", ""),
+    ("2026-11-20T09:00:00Z", "/trustees", "b-early", "u-early"),
+    ("2026-12-01T00:00:00Z", "/trustees", "b-p3", "u-p3"),
+    ("2026-12-01T09:00:00Z", NOTES, "b-pat-1", "u-pat"),
+    ("2026-12-02T10:00:00Z", NOTES, "b-pat-2", "u-pat"),
+    ("2026-12-02T11:00:00Z", "/trustees", "b-anon", ""),
+    ("2026-12-02T12:00:00Z", NOTES, "b-anon", ""),
+    ("2026-12-03T08:00:00Z", NOTES, "b-lee", "u-lee"),
+    ("2026-12-03T09:00:00Z", "/trustees", "b-p4", "u-p4"),
+    ("2026-12-03T10:00:00Z", "/trustees", "b-p5", "u-p5"),
+    ("2026-12-04T09:00:00Z", "/trustees", "b-p6", "u-p6"),
+    ("2026-12-04T10:00:00Z", "/my-cases", "b-p7", "u-p7"),
+    ("2026-12-04T11:00:00Z", "/case-detail/081-26-00002", "b-p8", "u-p8"),
+    ("2026-12-05T09:00:00Z", "/data-verification", "b-p9", "u-p9"),
+    ("2026-12-05T10:00:00Z", "/staff-assignment", "b-p10", "u-p10"),
+    ("2026-12-05T11:00:00Z", "/admin", "b-p10", "u-p10"),
+    ("2026-12-06T09:00:00Z", NOTES, "b-pat-1", "u-pat"),
+    ("2026-12-08T00:00:00Z", "/trustees", "b-late", "u-late"),
+]
+VIEWS = pv(FEATURE_VIEWS)
+EMPTY_PV = pv([])
+
+# Case Notes: u-pat (counted once across two browsers and three visits) and u-lee = 2 of 10 = 20.0.
+check("feature adoption table, people", run("feature-adoption-table", VIEWS), [
+    {"Section": "Cases", "Tab": "Case Notes", "People": 2, "% of People": 20.0},
+    {"Section": "Cases", "Tab": "My Cases (list)", "People": 1, "% of People": 10.0},
+    {"Section": "Cases", "Tab": "Overview", "People": 1, "% of People": 10.0},
+    {"Section": "Data Verification", "Tab": "Data Verification", "People": 1, "% of People": 10.0},
+    {"Section": "Staff Assignment", "Tab": "Staff Assignment", "People": 1, "% of People": 10.0},
+    {"Section": "Trustees", "Tab": "Trustees List", "People": 4, "% of People": 40.0},
+])
+check("feature adoption table, no data", run("feature-adoption-table", EMPTY_PV), [])
+# Week 11-29 holds every visit but u-pat's 12-06 one; u-pat counts once in each week. The
+# denominator stays the whole range's 10 people.
+WEEK1, WEEK2 = "2026-11-29T00:00:00Z", "2026-12-06T00:00:00Z"
+check("feature adoption trend, people", run("feature-adoption-trend", VIEWS), [
+    {"Tab": "Case Notes", "Week": WEEK1, "People": 2, "% of People": 20.0},
+    {"Tab": "Data Verification", "Week": WEEK1, "People": 1, "% of People": 10.0},
+    {"Tab": "My Cases (list)", "Week": WEEK1, "People": 1, "% of People": 10.0},
+    {"Tab": "Overview", "Week": WEEK1, "People": 1, "% of People": 10.0},
+    {"Tab": "Staff Assignment", "Week": WEEK1, "People": 1, "% of People": 10.0},
+    {"Tab": "Trustees List", "Week": WEEK1, "People": 4, "% of People": 40.0},
+    {"Tab": "Case Notes", "Week": WEEK2, "People": 1, "% of People": 10.0},
+])
+check("feature adoption trend, Trustees section", run("feature-adoption-trend", VIEWS, section="Trustees"), [
+    {"Tab": "Trustees List", "Week": WEEK1, "People": 4, "% of People": 40.0},
+])
+check("feature adoption trend, no data", run("feature-adoption-trend", EMPTY_PV), [])
+# Case detail: u-pat, u-lee, u-p8 = 3; of those, u-pat and u-lee opened Case Notes = 66.7%.
+check("case notes visit rate, people", run("case-notes-visit-rate", VIEWS), [
+    {"Case Detail People": 3, "People Visiting Case Notes Tab": 2, "Case Notes Visit Rate %": 66.7},
+])
+# Range edges: u-in opens Case Notes exactly at the range start (counts); u-out opens a case
+# exactly at the range end (does not). 1 case-detail person, 1 on Case Notes = 100.0%.
+EDGES = pv([
+    ("2026-12-01T00:00:00Z", NOTES, "b-in", "u-in"),
+    ("2026-12-08T00:00:00Z", "/case-detail/081-26-00003", "b-out", "u-out"),
+])
+check("case notes visit rate, range edges", run("case-notes-visit-rate", EDGES), [
+    {"Case Detail People": 1, "People Visiting Case Notes Tab": 1, "Case Notes Visit Rate %": 100.0},
+])
+check("case notes visit rate, no data", run("case-notes-visit-rate", EMPTY_PV), [
+    {"Case Detail People": 0, "People Visiting Case Notes Tab": 0, "Case Notes Visit Rate %": 0.0},
+])
+# The first identified page view is u-early's (11-20); the anonymous 11-15 one does not count.
+check("feature counted-from", run("FeaturePeopleCountedFrom", VIEWS),
+      [{"CountedFrom": "People counted from 2026-11-20."}])
+NO_IDS = pv([row for row in FEATURE_VIEWS if row[3] == ""])
+for label, fixture in (("only anonymous page views", NO_IDS), ("no data", EMPTY_PV)):
+    check(f"feature counted-from, {label}", run("FeaturePeopleCountedFrom", fixture),
+          [{"CountedFrom": "No identified page views yet, so person-based feature counts are empty."}])
 
 print("\nAll fixture checks passed." if not failures else f"\n{len(failures)} failed: {failures}")
 sys.exit(1 if failures else 0)

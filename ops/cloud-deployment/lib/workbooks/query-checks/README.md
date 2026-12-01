@@ -8,9 +8,11 @@ expected results. Run it after changing any of these queries:
 - Growth Summary, DAU / WAU / MAU, Engaged vs. Occasional, New vs. Returning and Weekly Cohort
   Retention, in both the people version and the _Browser-based history_ version
 - _Who is using CAMS_: active people by region, by role, and by office
+- Feature usage per person: hidden parameter `FeaturePeopleCountedFrom`, Tab-Level Adoption, Tab
+  Adoption Trend (all sections and one section), and Case Notes Visit Rate
 
-Not covered yet: the browser Engaged vs. Occasional pie, and `PeopleCohortNote` dropping its
-`isnotempty(who)` filter.
+Not covered yet: the browser Engaged vs. Occasional pie, `PeopleCohortNote` dropping its
+`isnotempty(who)` filter, and the _Browser-based feature history_ copies of the feature queries.
 
 ## How it works
 
@@ -18,7 +20,8 @@ The script reads each query from the workbook JSON by item or parameter name, so
 ships. It replaces the App Insights tables with inline `datatable` fixtures, and replaces the
 portal's `{TimeRange:start}` / `{TimeRange:end}` tokens with the KQL expressions the portal
 produces: `datetime(...)` for absolute ranges and `ago(30d)` / `now()` for relative ones. The cohort
-queries look back from `now()`, so the script pins `now()` to a fixed date.
+queries look back from `now()`, so the script pins `now()` to a fixed date. The Tab Adoption Trend's
+`{SectionFilter}` token is replaced with `value::all` unless a check passes one section.
 
 Before running anything, the script stops if any query in the workbook quotes a time-range token
 (for example `todatetime("{TimeRange:start}")`). The portal's relative ranges expand to `ago(30d)`,
@@ -41,7 +44,7 @@ python3 -I check_executive_overview.py
 
 It defaults to `appi-ustp-cams-node-api` in `rg-cams-app`. Pass `--resource-group` and `--app` to
 use another App Insights resource. Each check prints `PASS` or `FAIL` with the expected and actual
-rows. A full run takes about three minutes. Exit codes:
+rows. A full run takes about four minutes. Exit codes:
 
 - 0: every check passed
 - 1: at least one check failed
@@ -52,7 +55,8 @@ Run one copy at a time; parallel runs can make `az` calls time out.
 
 ## Adding a check
 
-Find the item's `name` in the workbook JSON, build a fixture with `ev([...])` (people) or a pair of
-`pageViews` / `customEvents` datatables (browsers), and add a `check(...)` call. Work out the
-expected rows by hand and write the reasoning in a comment next to the check, as the existing checks
-do.
+Find the item's `name` in the workbook JSON, build a fixture with `ev([...])` (people), a pair of
+`pageViews` / `customEvents` datatables (browsers), or `pv([...])` (person-based feature queries,
+which read `pageViews` alone and count `user_AuthenticatedId`), and add a `check(...)` call. Work
+out the expected rows by hand and write the reasoning in a comment next to the check, as the
+existing checks do.

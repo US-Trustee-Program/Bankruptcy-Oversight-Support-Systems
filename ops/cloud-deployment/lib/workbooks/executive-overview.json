@@ -4,7 +4,7 @@
     {
       "type": 1,
       "content": {
-        "json": "# CAMS Executive Usage Overview\n\nConsolidated stakeholder view of growth, engagement, feature adoption, and reliability. Built entirely from existing Application Insights telemetry (pageViews, customEvents) plus the `CAMS Sign-In` event the API records each time someone signs in.\n\n**Known approximations:** the Growth & Engagement visuals count distinct people (by work email) from the date person-based counting started; the feature-adoption visuals still count browsers (anonymous `user_Id`), so one person on two computers counts twice there; Case Notes usage is a tab-visit proxy, not confirmed note creation; Data Verification cannot be broken out by order type (Transfer/Consolidation/Trustee Mismatch) since all three share one URL."
+        "json": "# CAMS Executive Usage Overview\n\nConsolidated stakeholder view of growth, engagement, feature adoption, and reliability. Built entirely from existing Application Insights telemetry (pageViews, customEvents) plus the `CAMS Sign-In` event the API records each time someone signs in.\n\n**Known approximations:** the Growth & Engagement visuals count distinct people (by work email) from the date person-based counting started; the feature-adoption visuals count distinct people (by CAMS user ID) from the date webapp telemetry started recording who is signed in, with earlier periods only in *Browser-based feature history*; Case Notes usage is a tab-visit proxy, not confirmed note creation; Data Verification cannot be broken out by order type (Transfer/Consolidation/Trustee Mismatch) since all three share one URL."
       },
       "name": "header"
     },
@@ -81,6 +81,19 @@
             },
             "queryType": 0,
             "resourceType": "microsoft.insights/components"
+          },
+          {
+            "id": "feature-people-counted-from",
+            "version": "KqlParameterItem/1.0",
+            "name": "FeaturePeopleCountedFrom",
+            "type": 1,
+            "query": "pageViews\n| where isnotempty(user_AuthenticatedId)\n| summarize firstSeen = min(timestamp)\n| project CountedFrom = iff(isnull(firstSeen),\n    \"No identified page views yet, so person-based feature counts are empty.\",\n    strcat(\"People counted from \", format_datetime(firstSeen, \"yyyy-MM-dd\"), \".\"))\n",
+            "isHiddenWhenLocked": true,
+            "timeContext": {
+              "durationMs": 63072000000
+            },
+            "queryType": 0,
+            "resourceType": "microsoft.insights/components"
           }
         ],
         "style": "pills",
@@ -143,72 +156,6 @@
         "noDataMessage": "No sign-ins recorded yet."
       },
       "name": "people-growth-kpis"
-    },
-    {
-      "type": 1,
-      "content": {
-        "json": "**Who is using CAMS** shows how many distinct people signed in during the selected time range in each region, role, and office, using the regions, offices, and roles they held when they signed in. Temporarily granted (Privileged Identity Management) access counts under the offices it granted and under the *Privileged Identity Management* role. A person in several groups counts once in each, so the groups add up to more than Active People. Only groups with at least one active person are listed. Sign-ins with no work email are not counted."
-      },
-      "name": "people-by-group-header"
-    },
-    {
-      "type": 3,
-      "content": {
-        "version": "KqlItem/1.0",
-        "query": "let RangeStart = {TimeRange:start};\nlet RangeEnd = {TimeRange:end};\nlet signIns = app('{NodeApiAppInsights:name}').customEvents\n    | where name == \"CAMS Sign-In\"\n    | where timestamp >= RangeStart and timestamp < RangeEnd\n    | extend who = tostring(customDimensions.email)\n    | where isnotempty(who);\nsignIns\n| extend regionIds = parse_json(tostring(customDimensions.regionIds)), regionNames = parse_json(tostring(customDimensions.regionNames))\n| mv-expand regionId = regionIds to typeof(string), regionName = regionNames to typeof(string)\n| where isnotempty(regionId)\n| summarize RegionName = max(regionName) by who, RegionNumber = toint(regionId)\n| summarize People = count(), RegionName = max(RegionName) by RegionNumber\n| order by RegionNumber asc\n| project Region = iff(isempty(RegionName), strcat(\"Region \", RegionNumber), strcat(\"Region \", RegionNumber, \" (\", RegionName, \")\")), People\n",
-        "size": 0,
-        "title": "Active people by region",
-        "queryType": 0,
-        "resourceType": "microsoft.insights/components",
-        "visualization": "barchart",
-        "chartSettings": {
-          "xAxis": "Region"
-        },
-        "timeContext": {
-          "durationMs": 63072000000
-        },
-        "noDataMessage": "No sign-ins in the selected time range."
-      },
-      "name": "people-by-region",
-      "customWidth": "50"
-    },
-    {
-      "type": 3,
-      "content": {
-        "version": "KqlItem/1.0",
-        "query": "let roleLabels = datatable(role: string, label: string) [\n    \"SuperUser\", \"Super User\",\n    \"PrivilegedIdentityUser\", \"Privileged Identity Management\",\n    \"CaseAssignmentManager\", \"Case Assignment Manager\",\n    \"TrialAttorney\", \"Trial Attorney\",\n    \"LeadTrialAttorney\", \"Lead Trial Attorney\",\n    \"DataVerifier\", \"Data Verifier\",\n    \"TrusteeAdmin\", \"Trustee Admin\",\n    \"Auditor\", \"Auditor\",\n    \"Paralegal\", \"Paralegal\"\n];\nlet RangeStart = {TimeRange:start};\nlet RangeEnd = {TimeRange:end};\nlet signIns = app('{NodeApiAppInsights:name}').customEvents\n    | where name == \"CAMS Sign-In\"\n    | where timestamp >= RangeStart and timestamp < RangeEnd\n    | extend who = tostring(customDimensions.email)\n    | where isnotempty(who);\nsignIns\n| mv-expand role = parse_json(tostring(customDimensions.roles)) to typeof(string)\n| where isnotempty(role)\n| distinct who, role\n| summarize People = count() by role\n| lookup kind=leftouter roleLabels on role\n| project Role = coalesce(label, role), People\n| order by People desc, Role asc\n",
-        "size": 0,
-        "title": "Active people by role",
-        "queryType": 0,
-        "resourceType": "microsoft.insights/components",
-        "visualization": "barchart",
-        "chartSettings": {
-          "xAxis": "Role"
-        },
-        "timeContext": {
-          "durationMs": 63072000000
-        },
-        "noDataMessage": "No sign-ins in the selected time range."
-      },
-      "name": "people-by-role",
-      "customWidth": "50"
-    },
-    {
-      "type": 3,
-      "content": {
-        "version": "KqlItem/1.0",
-        "query": "let RangeStart = {TimeRange:start};\nlet RangeEnd = {TimeRange:end};\nlet signIns = app('{NodeApiAppInsights:name}').customEvents\n    | where name == \"CAMS Sign-In\"\n    | where timestamp >= RangeStart and timestamp < RangeEnd\n    | extend who = tostring(customDimensions.email)\n    | where isnotempty(who);\nsignIns\n| extend officeCodes = parse_json(tostring(customDimensions.officeCodes)), officeNames = parse_json(tostring(customDimensions.officeNames))\n| mv-expand officeCode = officeCodes to typeof(string), officeName = officeNames to typeof(string)\n| where isnotempty(officeCode)\n| summarize OfficeName = max(officeName) by who, officeCode\n| summarize People = count(), OfficeName = max(OfficeName) by officeCode\n| extend RegionNumber = toint(extract(@\"^USTP_CAMS_Region_(\\d+)_Office_\", 1, officeCode))\n| extend Office = case(\n    isempty(OfficeName), officeCode,\n    isnull(RegionNumber), OfficeName,\n    strcat(OfficeName, \" (Region \", RegionNumber, \")\"))\n| order by People desc, Office asc\n| project Office, People\n",
-        "size": 0,
-        "title": "Active people by office",
-        "queryType": 0,
-        "resourceType": "microsoft.insights/components",
-        "visualization": "table",
-        "timeContext": {
-          "durationMs": 63072000000
-        },
-        "noDataMessage": "No sign-ins in the selected time range."
-      },
-      "name": "people-by-office"
     },
     {
       "type": 1,
@@ -334,6 +281,72 @@
         "noDataMessage": "No sign-ins in the last 70 days."
       },
       "name": "people-retention-cohort-trend"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "**Who is using CAMS** shows how many distinct people signed in during the selected time range in each region, role, and office, using the regions, offices, and roles they held when they signed in. Temporarily granted (Privileged Identity Management) access counts under the offices it granted and under the *Privileged Identity Management* role. A person in several groups counts once in each, so the groups add up to more than Active People. Only groups with at least one active person are listed. Sign-ins with no work email are not counted."
+      },
+      "name": "people-by-group-header"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let RangeStart = {TimeRange:start};\nlet RangeEnd = {TimeRange:end};\nlet signIns = app('{NodeApiAppInsights:name}').customEvents\n    | where name == \"CAMS Sign-In\"\n    | where timestamp >= RangeStart and timestamp < RangeEnd\n    | extend who = tostring(customDimensions.email)\n    | where isnotempty(who);\nsignIns\n| extend regionIds = parse_json(tostring(customDimensions.regionIds)), regionNames = parse_json(tostring(customDimensions.regionNames))\n| mv-expand regionId = regionIds to typeof(string), regionName = regionNames to typeof(string)\n| where isnotempty(regionId)\n| summarize RegionName = max(regionName) by who, RegionNumber = toint(regionId)\n| summarize People = count(), RegionName = max(RegionName) by RegionNumber\n| order by RegionNumber asc\n| project Region = iff(isempty(RegionName), strcat(\"Region \", RegionNumber), strcat(\"Region \", RegionNumber, \" (\", RegionName, \")\")), People\n",
+        "size": 0,
+        "title": "Active people by region",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "barchart",
+        "chartSettings": {
+          "xAxis": "Region"
+        },
+        "timeContext": {
+          "durationMs": 63072000000
+        },
+        "noDataMessage": "No sign-ins in the selected time range."
+      },
+      "name": "people-by-region",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let roleLabels = datatable(role: string, label: string) [\n    \"SuperUser\", \"Super User\",\n    \"PrivilegedIdentityUser\", \"Privileged Identity Management\",\n    \"CaseAssignmentManager\", \"Case Assignment Manager\",\n    \"TrialAttorney\", \"Trial Attorney\",\n    \"LeadTrialAttorney\", \"Lead Trial Attorney\",\n    \"DataVerifier\", \"Data Verifier\",\n    \"TrusteeAdmin\", \"Trustee Admin\",\n    \"Auditor\", \"Auditor\",\n    \"Paralegal\", \"Paralegal\"\n];\nlet RangeStart = {TimeRange:start};\nlet RangeEnd = {TimeRange:end};\nlet signIns = app('{NodeApiAppInsights:name}').customEvents\n    | where name == \"CAMS Sign-In\"\n    | where timestamp >= RangeStart and timestamp < RangeEnd\n    | extend who = tostring(customDimensions.email)\n    | where isnotempty(who);\nsignIns\n| mv-expand role = parse_json(tostring(customDimensions.roles)) to typeof(string)\n| where isnotempty(role)\n| distinct who, role\n| summarize People = count() by role\n| lookup kind=leftouter roleLabels on role\n| project Role = coalesce(label, role), People\n| order by People desc, Role asc\n",
+        "size": 0,
+        "title": "Active people by role",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "barchart",
+        "chartSettings": {
+          "xAxis": "Role"
+        },
+        "timeContext": {
+          "durationMs": 63072000000
+        },
+        "noDataMessage": "No sign-ins in the selected time range."
+      },
+      "name": "people-by-role",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let RangeStart = {TimeRange:start};\nlet RangeEnd = {TimeRange:end};\nlet signIns = app('{NodeApiAppInsights:name}').customEvents\n    | where name == \"CAMS Sign-In\"\n    | where timestamp >= RangeStart and timestamp < RangeEnd\n    | extend who = tostring(customDimensions.email)\n    | where isnotempty(who);\nsignIns\n| extend officeCodes = parse_json(tostring(customDimensions.officeCodes)), officeNames = parse_json(tostring(customDimensions.officeNames))\n| mv-expand officeCode = officeCodes to typeof(string), officeName = officeNames to typeof(string)\n| where isnotempty(officeCode)\n| summarize OfficeName = max(officeName) by who, officeCode\n| summarize People = count(), OfficeName = max(OfficeName) by officeCode\n| extend RegionNumber = toint(extract(@\"^USTP_CAMS_Region_(\\d+)_Office_\", 1, officeCode))\n| extend Office = case(\n    isempty(OfficeName), officeCode,\n    isnull(RegionNumber), OfficeName,\n    strcat(OfficeName, \" (Region \", RegionNumber, \")\"))\n| order by People desc, Office asc\n| project Office, People\n",
+        "size": 0,
+        "title": "Active people by office",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 63072000000
+        },
+        "noDataMessage": "No sign-ins in the selected time range."
+      },
+      "name": "people-by-office"
     },
     {
       "type": 12,
@@ -498,14 +511,14 @@
     {
       "type": 1,
       "content": {
-        "json": "## Feature Adoption\n\nEvery case-detail and trustee-detail tab is a distinct route, and the app already auto-tracks a `pageView` on every route change \u2014 so this is a direct measure of which tabs are actually being visited, no new instrumentation needed. **Data Verification** is a single URL (its three order types render as accordions, not routes) so it cannot be broken out further without new instrumentation."
+        "json": "## Feature Adoption\n\nEvery case-detail and trustee-detail tab is a distinct route, and the app already auto-tracks a `pageView` on every route change \u2014 so this is a direct measure of which tabs are actually being visited, no new instrumentation needed. **Data Verification** is a single URL (its three order types render as accordions, not routes) so it cannot be broken out further without new instrumentation.\n\n**{FeaturePeopleCountedFrom}** Tab-Level Adoption, Tab Adoption Trend, and Case Notes Visit Rate count distinct people, identified by the CAMS user ID that webapp telemetry records for whoever is signed in, so one person on two computers counts once. Page views from before that date, or sent before a session finished loading, carry no user ID and are not counted; earlier periods are only in *Browser-based feature history* below the trend. Dates are UTC."
       },
       "name": "feature-header"
     },
     {
       "type": 1,
       "content": {
-        "json": "**Tab-Level Adoption** ranks every tab and section by what percentage of all active users visited it at least once during the period — a snapshot of which features get used at all."
+        "json": "**Tab-Level Adoption** ranks every tab and section by what percentage of people visited it at least once during the period — a snapshot of which features get used at all. The percentage is out of everyone with an identified page view in the period. That can differ slightly from the Active People tile, which counts sign-ins: someone can keep using CAMS on a session that started before the period."
       },
       "name": "feature-adoption-table-header"
     },
@@ -513,20 +526,23 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "let Routes = pageViews\n    | where timestamp {TimeRange}\n    | where isnotempty(url)\n    | extend Section = case(\n        url contains \"/case-detail/\" or url contains \"/my-cases\" or (url contains \"/search\" and not(url contains \"/case-detail/\")), \"Cases\",\n        url contains \"/trustees\", \"Trustees\",\n        url contains \"/data-verification\", \"Data Verification\",\n        url contains \"/staff-assignment\", \"Staff Assignment\",\n        \"Other\"\n      )\n    | extend Tab = case(\n        Section == \"Cases\" and url contains \"/my-cases\", \"My Cases (list)\",\n        Section == \"Cases\" and url contains \"/search\" and not(url contains \"/case-detail/\"), \"Case Search\",\n        Section == \"Cases\" and url contains \"/trustee-and-assigned-staff\", \"Assigned Staff\",\n        Section == \"Cases\" and url contains \"/court-docket\", \"Court Docket\",\n        Section == \"Cases\" and url contains \"/notes\", \"Case Notes\",\n        Section == \"Cases\" and url contains \"/associated-cases\", \"Associated Cases\",\n        Section == \"Cases\" and url contains \"/audit-history\", \"Change History\",\n        Section == \"Cases\" and url contains \"/trustee\", \"Trustee\",\n        Section == \"Cases\" and url contains \"/case-detail/\", \"Overview\",\n        Section == \"Trustees\" and url endswith \"/trustees\", \"Trustees List\",\n        Section == \"Trustees\" and url contains \"/appointments\", \"Appointments\",\n        Section == \"Trustees\" and url contains \"/assigned-staff\", \"Assigned Staff\",\n        Section == \"Trustees\" and url contains \"/audit-history\", \"Change History\",\n        Section == \"Trustees\" and url contains \"/notes\", \"Trustee Notes\",\n        Section == \"Trustees\" and url contains \"/cases\", \"Case List\",\n        Section == \"Trustees\", \"Overview\",\n        Section == \"Data Verification\", \"Data Verification\",\n        Section == \"Staff Assignment\", \"Staff Assignment\",\n        \"Other\"\n      )\n    | where Section != \"Other\";\nlet TotalActiveUsers = toscalar(pageViews | where timestamp {TimeRange} | summarize dcount(user_Id));\nRoutes\n| summarize UsersVisiting = dcount(user_Id) by Section, Tab\n| extend ['% of Active Users'] = round(100.0 * UsersVisiting / TotalActiveUsers, 1)\n| project Section, Tab, UsersVisiting, ['% of Active Users']\n| order by Section asc, ['% of Active Users'] desc",
+        "query": "let RangeStart = {TimeRange:start};\nlet RangeEnd = {TimeRange:end};\nlet identified = pageViews\n    | where timestamp >= RangeStart and timestamp < RangeEnd\n    | where isnotempty(user_AuthenticatedId);\nlet Routes = identified\n    | where isnotempty(url)\n    | extend Section = case(\n        url contains \"/case-detail/\" or url contains \"/my-cases\" or (url contains \"/search\" and not(url contains \"/case-detail/\")), \"Cases\",\n        url contains \"/trustees\", \"Trustees\",\n        url contains \"/data-verification\", \"Data Verification\",\n        url contains \"/staff-assignment\", \"Staff Assignment\",\n        \"Other\"\n      )\n    | extend Tab = case(\n        Section == \"Cases\" and url contains \"/my-cases\", \"My Cases (list)\",\n        Section == \"Cases\" and url contains \"/search\" and not(url contains \"/case-detail/\"), \"Case Search\",\n        Section == \"Cases\" and url contains \"/trustee-and-assigned-staff\", \"Assigned Staff\",\n        Section == \"Cases\" and url contains \"/court-docket\", \"Court Docket\",\n        Section == \"Cases\" and url contains \"/notes\", \"Case Notes\",\n        Section == \"Cases\" and url contains \"/associated-cases\", \"Associated Cases\",\n        Section == \"Cases\" and url contains \"/audit-history\", \"Change History\",\n        Section == \"Cases\" and url contains \"/trustee\", \"Trustee\",\n        Section == \"Cases\" and url contains \"/case-detail/\", \"Overview\",\n        Section == \"Trustees\" and url endswith \"/trustees\", \"Trustees List\",\n        Section == \"Trustees\" and url contains \"/appointments\", \"Appointments\",\n        Section == \"Trustees\" and url contains \"/assigned-staff\", \"Assigned Staff\",\n        Section == \"Trustees\" and url contains \"/audit-history\", \"Change History\",\n        Section == \"Trustees\" and url contains \"/notes\", \"Trustee Notes\",\n        Section == \"Trustees\" and url contains \"/cases\", \"Case List\",\n        Section == \"Trustees\", \"Overview\",\n        Section == \"Data Verification\", \"Data Verification\",\n        Section == \"Staff Assignment\", \"Staff Assignment\",\n        \"Other\"\n      )\n    | where Section != \"Other\";\nlet TotalPeople = toscalar(identified | distinct user_AuthenticatedId | count);\nRoutes\n| distinct Section, Tab, user_AuthenticatedId\n| summarize People = count() by Section, Tab\n| extend ['% of People'] = round(100.0 * People / TotalPeople, 1)\n| project Section, Tab, People, ['% of People']\n| order by Section asc, ['% of People'] desc, Tab asc\n",
         "size": 0,
-        "title": "Tab-Level Adoption (% of active users visiting each tab)",
-        "timeContextFromParameter": "TimeRange",
+        "title": "Tab-Level Adoption (% of people visiting each tab)",
         "queryType": 0,
         "resourceType": "microsoft.insights/components",
-        "visualization": "table"
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 63072000000
+        },
+        "noDataMessage": "No identified page views in this range."
       },
       "name": "feature-adoption-table"
     },
     {
       "type": 1,
       "content": {
-        "json": "**Tab Adoption Trend** shows that same tab-visit metric broken out week by week instead of as one snapshot, so you can see whether adoption of a tab (or a whole section, via the filter below) is growing, flat, or shrinking over time."
+        "json": "**Tab Adoption Trend** shows that same tab-visit metric broken out week by week instead of as one snapshot, so you can see whether adoption of a tab (or a whole section, via the filter below) is growing, flat, or shrinking over time. Each week's percentage is out of everyone with an identified page view in the whole period, so the weeks compare directly with the table."
       },
       "name": "feature-adoption-trend-header"
     },
@@ -559,19 +575,89 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "let Routes = pageViews\n    | where timestamp {TimeRange}\n    | where isnotempty(url)\n    | extend Section = case(\n        url contains \"/case-detail/\" or url contains \"/my-cases\" or (url contains \"/search\" and not(url contains \"/case-detail/\")), \"Cases\",\n        url contains \"/trustees\", \"Trustees\",\n        url contains \"/data-verification\", \"Data Verification\",\n        url contains \"/staff-assignment\", \"Staff Assignment\",\n        \"Other\"\n      )\n    | extend Tab = case(\n        Section == \"Cases\" and url contains \"/my-cases\", \"My Cases (list)\",\n        Section == \"Cases\" and url contains \"/search\" and not(url contains \"/case-detail/\"), \"Case Search\",\n        Section == \"Cases\" and url contains \"/trustee-and-assigned-staff\", \"Assigned Staff\",\n        Section == \"Cases\" and url contains \"/court-docket\", \"Court Docket\",\n        Section == \"Cases\" and url contains \"/notes\", \"Case Notes\",\n        Section == \"Cases\" and url contains \"/associated-cases\", \"Associated Cases\",\n        Section == \"Cases\" and url contains \"/audit-history\", \"Change History\",\n        Section == \"Cases\" and url contains \"/trustee\", \"Trustee\",\n        Section == \"Cases\" and url contains \"/case-detail/\", \"Overview\",\n        Section == \"Trustees\" and url endswith \"/trustees\", \"Trustees List\",\n        Section == \"Trustees\" and url contains \"/appointments\", \"Appointments\",\n        Section == \"Trustees\" and url contains \"/assigned-staff\", \"Assigned Staff\",\n        Section == \"Trustees\" and url contains \"/audit-history\", \"Change History\",\n        Section == \"Trustees\" and url contains \"/notes\", \"Trustee Notes\",\n        Section == \"Trustees\" and url contains \"/cases\", \"Case List\",\n        Section == \"Trustees\", \"Overview\",\n        Section == \"Data Verification\", \"Data Verification\",\n        Section == \"Staff Assignment\", \"Staff Assignment\",\n        \"Other\"\n      )\n    | where Section != \"Other\";\nlet TotalActiveUsers = toscalar(pageViews | where timestamp {TimeRange} | summarize dcount(user_Id));\nRoutes\n| where '{SectionFilter}' == 'value::all' or Section == '{SectionFilter}'\n| summarize UsersVisiting = dcount(user_Id) by Tab, Week = startofweek(timestamp)\n| extend ['% of Active Users'] = round(100.0 * UsersVisiting / TotalActiveUsers, 1)\n| order by Week asc",
+        "query": "let RangeStart = {TimeRange:start};\nlet RangeEnd = {TimeRange:end};\nlet identified = pageViews\n    | where timestamp >= RangeStart and timestamp < RangeEnd\n    | where isnotempty(user_AuthenticatedId);\nlet Routes = identified\n    | where isnotempty(url)\n    | extend Section = case(\n        url contains \"/case-detail/\" or url contains \"/my-cases\" or (url contains \"/search\" and not(url contains \"/case-detail/\")), \"Cases\",\n        url contains \"/trustees\", \"Trustees\",\n        url contains \"/data-verification\", \"Data Verification\",\n        url contains \"/staff-assignment\", \"Staff Assignment\",\n        \"Other\"\n      )\n    | extend Tab = case(\n        Section == \"Cases\" and url contains \"/my-cases\", \"My Cases (list)\",\n        Section == \"Cases\" and url contains \"/search\" and not(url contains \"/case-detail/\"), \"Case Search\",\n        Section == \"Cases\" and url contains \"/trustee-and-assigned-staff\", \"Assigned Staff\",\n        Section == \"Cases\" and url contains \"/court-docket\", \"Court Docket\",\n        Section == \"Cases\" and url contains \"/notes\", \"Case Notes\",\n        Section == \"Cases\" and url contains \"/associated-cases\", \"Associated Cases\",\n        Section == \"Cases\" and url contains \"/audit-history\", \"Change History\",\n        Section == \"Cases\" and url contains \"/trustee\", \"Trustee\",\n        Section == \"Cases\" and url contains \"/case-detail/\", \"Overview\",\n        Section == \"Trustees\" and url endswith \"/trustees\", \"Trustees List\",\n        Section == \"Trustees\" and url contains \"/appointments\", \"Appointments\",\n        Section == \"Trustees\" and url contains \"/assigned-staff\", \"Assigned Staff\",\n        Section == \"Trustees\" and url contains \"/audit-history\", \"Change History\",\n        Section == \"Trustees\" and url contains \"/notes\", \"Trustee Notes\",\n        Section == \"Trustees\" and url contains \"/cases\", \"Case List\",\n        Section == \"Trustees\", \"Overview\",\n        Section == \"Data Verification\", \"Data Verification\",\n        Section == \"Staff Assignment\", \"Staff Assignment\",\n        \"Other\"\n      )\n    | where Section != \"Other\";\nlet TotalPeople = toscalar(identified | distinct user_AuthenticatedId | count);\nRoutes\n| where '{SectionFilter}' == 'value::all' or Section == '{SectionFilter}'\n| distinct Tab, Week = startofweek(timestamp), user_AuthenticatedId\n| summarize People = count() by Tab, Week\n| extend ['% of People'] = round(100.0 * People / TotalPeople, 1)\n| project Tab, Week, People, ['% of People']\n| order by Week asc, Tab asc\n",
         "size": 0,
-        "title": "Tab Adoption Trend",
-        "timeContextFromParameter": "TimeRange",
+        "title": "Tab Adoption Trend (people)",
         "queryType": 0,
         "resourceType": "microsoft.insights/components",
         "visualization": "linechart",
         "chartSettings": {
           "xAxis": "Week",
           "showDataPoints": true
-        }
+        },
+        "timeContext": {
+          "durationMs": 63072000000
+        },
+        "noDataMessage": "No identified page views in this range."
       },
       "name": "feature-adoption-trend"
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "title": "Browser-based feature history (counts browsers, not people)",
+        "expandable": true,
+        "expanded": false,
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "These are the original browser-based feature counts, kept for periods before person-based feature counting started. Each browser (App Insights' anonymous `user_Id`) counts separately, so one person on two computers counts twice."
+            },
+            "name": "browser-feature-history-intro"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "let Routes = pageViews\n    | where timestamp {TimeRange}\n    | where isnotempty(url)\n    | extend Section = case(\n        url contains \"/case-detail/\" or url contains \"/my-cases\" or (url contains \"/search\" and not(url contains \"/case-detail/\")), \"Cases\",\n        url contains \"/trustees\", \"Trustees\",\n        url contains \"/data-verification\", \"Data Verification\",\n        url contains \"/staff-assignment\", \"Staff Assignment\",\n        \"Other\"\n      )\n    | extend Tab = case(\n        Section == \"Cases\" and url contains \"/my-cases\", \"My Cases (list)\",\n        Section == \"Cases\" and url contains \"/search\" and not(url contains \"/case-detail/\"), \"Case Search\",\n        Section == \"Cases\" and url contains \"/trustee-and-assigned-staff\", \"Assigned Staff\",\n        Section == \"Cases\" and url contains \"/court-docket\", \"Court Docket\",\n        Section == \"Cases\" and url contains \"/notes\", \"Case Notes\",\n        Section == \"Cases\" and url contains \"/associated-cases\", \"Associated Cases\",\n        Section == \"Cases\" and url contains \"/audit-history\", \"Change History\",\n        Section == \"Cases\" and url contains \"/trustee\", \"Trustee\",\n        Section == \"Cases\" and url contains \"/case-detail/\", \"Overview\",\n        Section == \"Trustees\" and url endswith \"/trustees\", \"Trustees List\",\n        Section == \"Trustees\" and url contains \"/appointments\", \"Appointments\",\n        Section == \"Trustees\" and url contains \"/assigned-staff\", \"Assigned Staff\",\n        Section == \"Trustees\" and url contains \"/audit-history\", \"Change History\",\n        Section == \"Trustees\" and url contains \"/notes\", \"Trustee Notes\",\n        Section == \"Trustees\" and url contains \"/cases\", \"Case List\",\n        Section == \"Trustees\", \"Overview\",\n        Section == \"Data Verification\", \"Data Verification\",\n        Section == \"Staff Assignment\", \"Staff Assignment\",\n        \"Other\"\n      )\n    | where Section != \"Other\";\nlet TotalActiveUsers = toscalar(pageViews | where timestamp {TimeRange} | summarize dcount(user_Id));\nRoutes\n| summarize UsersVisiting = dcount(user_Id) by Section, Tab\n| extend ['% of Active Users'] = round(100.0 * UsersVisiting / TotalActiveUsers, 1)\n| project Section, Tab, UsersVisiting, ['% of Active Users']\n| order by Section asc, ['% of Active Users'] desc",
+              "size": 0,
+              "title": "Tab-Level Adoption (% of active users visiting each tab)",
+              "timeContextFromParameter": "TimeRange",
+              "queryType": 0,
+              "resourceType": "microsoft.insights/components",
+              "visualization": "table"
+            },
+            "name": "browser-feature-adoption-table"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "let Routes = pageViews\n    | where timestamp {TimeRange}\n    | where isnotempty(url)\n    | extend Section = case(\n        url contains \"/case-detail/\" or url contains \"/my-cases\" or (url contains \"/search\" and not(url contains \"/case-detail/\")), \"Cases\",\n        url contains \"/trustees\", \"Trustees\",\n        url contains \"/data-verification\", \"Data Verification\",\n        url contains \"/staff-assignment\", \"Staff Assignment\",\n        \"Other\"\n      )\n    | extend Tab = case(\n        Section == \"Cases\" and url contains \"/my-cases\", \"My Cases (list)\",\n        Section == \"Cases\" and url contains \"/search\" and not(url contains \"/case-detail/\"), \"Case Search\",\n        Section == \"Cases\" and url contains \"/trustee-and-assigned-staff\", \"Assigned Staff\",\n        Section == \"Cases\" and url contains \"/court-docket\", \"Court Docket\",\n        Section == \"Cases\" and url contains \"/notes\", \"Case Notes\",\n        Section == \"Cases\" and url contains \"/associated-cases\", \"Associated Cases\",\n        Section == \"Cases\" and url contains \"/audit-history\", \"Change History\",\n        Section == \"Cases\" and url contains \"/trustee\", \"Trustee\",\n        Section == \"Cases\" and url contains \"/case-detail/\", \"Overview\",\n        Section == \"Trustees\" and url endswith \"/trustees\", \"Trustees List\",\n        Section == \"Trustees\" and url contains \"/appointments\", \"Appointments\",\n        Section == \"Trustees\" and url contains \"/assigned-staff\", \"Assigned Staff\",\n        Section == \"Trustees\" and url contains \"/audit-history\", \"Change History\",\n        Section == \"Trustees\" and url contains \"/notes\", \"Trustee Notes\",\n        Section == \"Trustees\" and url contains \"/cases\", \"Case List\",\n        Section == \"Trustees\", \"Overview\",\n        Section == \"Data Verification\", \"Data Verification\",\n        Section == \"Staff Assignment\", \"Staff Assignment\",\n        \"Other\"\n      )\n    | where Section != \"Other\";\nlet TotalActiveUsers = toscalar(pageViews | where timestamp {TimeRange} | summarize dcount(user_Id));\nRoutes\n| where '{SectionFilter}' == 'value::all' or Section == '{SectionFilter}'\n| summarize UsersVisiting = dcount(user_Id) by Tab, Week = startofweek(timestamp)\n| extend ['% of Active Users'] = round(100.0 * UsersVisiting / TotalActiveUsers, 1)\n| order by Week asc",
+              "size": 0,
+              "title": "Tab Adoption Trend",
+              "timeContextFromParameter": "TimeRange",
+              "queryType": 0,
+              "resourceType": "microsoft.insights/components",
+              "visualization": "linechart",
+              "chartSettings": {
+                "xAxis": "Week",
+                "showDataPoints": true
+              }
+            },
+            "name": "browser-feature-adoption-trend"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "let CaseDetailUsers = toscalar(pageViews | where timestamp {TimeRange} | where url contains \"/case-detail/\" | summarize dcount(user_Id));\nlet NotesUsers = toscalar(pageViews | where timestamp {TimeRange} | where url contains \"/case-detail/\" and url contains \"/notes\" | summarize dcount(user_Id));\nprint\n    ['Case Detail Users'] = CaseDetailUsers,\n    ['Users Visiting Case Notes Tab'] = NotesUsers,\n    ['Case Notes Visit Rate %'] = round(iif(CaseDetailUsers > 0, 100.0 * NotesUsers / CaseDetailUsers, 0.0), 1)",
+              "size": 0,
+              "title": "Case Notes Visit Rate (proxy \u2014 tab visits, not confirmed note creation; no backend aggregate exists yet)",
+              "timeContextFromParameter": "TimeRange",
+              "queryType": 0,
+              "resourceType": "microsoft.insights/components",
+              "visualization": "table"
+            },
+            "name": "browser-case-notes-visit-rate",
+            "customWidth": "50"
+          }
+        ]
+      },
+      "name": "browser-feature-history-group"
     },
     {
       "type": 1,
@@ -597,7 +683,7 @@
     {
       "type": 1,
       "content": {
-        "json": "### Notes Engagement\n\nCalled out specifically since stakeholders have asked about these two features. **Trustee Notes Engagement** is pulled directly from the existing nightly Trustee Notes aggregate: what percentage of trustees have at least one note, what percentage of users have engaged with notes, and how many notes were created in the last 24 hours. **Case Notes Visit Rate** is a rougher proxy — no equivalent backend aggregate exists yet for Case Notes, so this only measures what percentage of users who opened a case detail page also clicked into its Notes tab, not whether they actually wrote anything."
+        "json": "### Notes Engagement\n\nCalled out specifically since stakeholders have asked about these two features. **Trustee Notes Engagement** is pulled directly from the existing nightly Trustee Notes aggregate: what percentage of trustees have at least one note, what percentage of users have engaged with notes, and how many notes were created in the last 24 hours. **Case Notes Visit Rate** is a rougher proxy — no equivalent backend aggregate exists yet for Case Notes, so this only measures what percentage of people who opened a case detail page also clicked into its Notes tab, not whether they actually wrote anything. It counts each person once, however many computers they use."
       },
       "name": "notes-header"
     },
@@ -624,13 +710,16 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "let CaseDetailUsers = toscalar(pageViews | where timestamp {TimeRange} | where url contains \"/case-detail/\" | summarize dcount(user_Id));\nlet NotesUsers = toscalar(pageViews | where timestamp {TimeRange} | where url contains \"/case-detail/\" and url contains \"/notes\" | summarize dcount(user_Id));\nprint\n    ['Case Detail Users'] = CaseDetailUsers,\n    ['Users Visiting Case Notes Tab'] = NotesUsers,\n    ['Case Notes Visit Rate %'] = round(iif(CaseDetailUsers > 0, 100.0 * NotesUsers / CaseDetailUsers, 0.0), 1)",
+        "query": "let RangeStart = {TimeRange:start};\nlet RangeEnd = {TimeRange:end};\nlet caseDetail = pageViews\n    | where timestamp >= RangeStart and timestamp < RangeEnd\n    | where isnotempty(user_AuthenticatedId)\n    | where url contains \"/case-detail/\";\nlet CaseDetailPeople = toscalar(caseDetail | distinct user_AuthenticatedId | count);\nlet NotesPeople = toscalar(caseDetail | where url contains \"/notes\" | distinct user_AuthenticatedId | count);\nprint\n    ['Case Detail People'] = CaseDetailPeople,\n    ['People Visiting Case Notes Tab'] = NotesPeople,\n    ['Case Notes Visit Rate %'] = round(iif(CaseDetailPeople > 0, 100.0 * NotesPeople / CaseDetailPeople, 0.0), 1)\n",
         "size": 0,
-        "title": "Case Notes Visit Rate (proxy \u2014 tab visits, not confirmed note creation; no backend aggregate exists yet)",
-        "timeContextFromParameter": "TimeRange",
+        "title": "Case Notes Visit Rate (people; proxy — tab visits, not confirmed note creation; no backend aggregate exists yet)",
         "queryType": 0,
         "resourceType": "microsoft.insights/components",
-        "visualization": "table"
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 63072000000
+        },
+        "noDataMessage": "No identified page views in this range."
       },
       "name": "case-notes-visit-rate",
       "customWidth": "50"
