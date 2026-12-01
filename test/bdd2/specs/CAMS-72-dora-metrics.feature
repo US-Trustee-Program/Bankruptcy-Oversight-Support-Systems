@@ -68,8 +68,8 @@ Feature: DORA Metrics Capture
   # ---------------------------------------------------------------------------
   # Display (added 2026-11-10). Built for the CAMS team; public like the rest of
   # the repo (docs site + Slack); USTP gets screenshots shared by hand. Reports are published weekly to Flexion-only storage under
-  # runs/<run date>-<run id>/ (PR #3277). Dev-vs-production labeling of the
-  # deployment signal is deliberately untouched here.
+  # runs/<run date>-<run id>/ (PR #3277). Slice 10 states on the page that the
+  # deployments counted are to dev; measuring production is GitHub #3410.
   # ---------------------------------------------------------------------------
 
   # SLICE 5: This Week at a Glance (docs site)
@@ -143,7 +143,8 @@ Feature: DORA Metrics Capture
   Scenario: Team sees weeks older than the current report window
     Given reports from earlier weekly runs are kept in storage
     When a team member opens the DORA Metrics page
-    Then they see each metric's weekly values from the first stored run through the latest complete week
+    Then they see each metric's values from the first stored run through the latest complete week
+    And each chart has one point per calendar month, labeled with the year, so its labels stay readable as history grows
 
   Scenario: Later runs restate a week
     Given two stored runs report different values for the same week
@@ -153,7 +154,8 @@ Feature: DORA Metrics Capture
   Scenario: A week with no stored run
     Given no stored run covers a particular week
     When the long-term trend is shown
-    Then that week appears as a "no data" gap, not as 0
+    Then that week does not count toward its month
+    And a month with no data in any week appears as a "no data" gap, not as 0
 
   # SLICE 9: Lead Time per Pull Request
   # Dependencies: Slice 5
@@ -175,7 +177,7 @@ Feature: DORA Metrics Capture
     When lead time is shown for weeks covered only by those runs
     Then those weeks show no lead time data rather than the old measure
 
-  # SLICE 10: What the Numbers Mean (not yet built)
+  # SLICE 10: What the Numbers Mean
   # Dependencies: Slice 9
   # User Value: A team member can tell what each metric measures, how CAMS calculates it, and whether a value is good or needs attention, without leaving the page
   Scenario: Team reads what each metric means
