@@ -808,6 +808,30 @@ describe('TrusteeSearchModal', () => {
     });
   });
 
+  test('hides the modal when Cancel is clicked with no onCancel provided', async () => {
+    render(
+      <BrowserRouter>
+        <TrusteeSearchModal
+          ref={modalRef}
+          id={modalId}
+          sourceTrusteeName="DOE, JOHN"
+          onConfirm={vi.fn()}
+        />
+      </BrowserRouter>,
+    );
+    act(() => modalRef.current?.show());
+
+    const cancelButton = screen.getByTestId(`button-trustee-search-modal-${modalId}-cancel-button`);
+    await waitFor(() => expect(cancelButton).toBeEnabled());
+    await userEvent.click(cancelButton);
+
+    await waitFor(() => {
+      expect(document.getElementById(`trustee-search-modal-${modalId}-wrapper`)).toHaveClass(
+        'is-hidden',
+      );
+    });
+  });
+
   test('clears search results when API call fails', async () => {
     vi.spyOn(Api2, 'searchTrustees').mockRejectedValue(new Error('Network error'));
 
@@ -1171,6 +1195,39 @@ describe('TrusteeSearchModal', () => {
       expect(
         within(selectedDetails).getByTitle('Email differs from the source record'),
       ).toBeInTheDocument();
+    });
+  });
+
+  test('shows a warning icon on Name and Phone when only those fields differ', async () => {
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+    renderWithProps(vi.fn(), vi.fn(), {
+      sourceTrusteeName: 'Someone Else',
+      sourceTrusteeAddressLines: ['123 Main St', 'New York, NY 10001'],
+      sourceTrusteePhone: '555-0000',
+      sourceTrusteeEmail: 'john.smith@example.com',
+    });
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('smith');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const selectedDetails = document.querySelector('.trustee-details') as HTMLElement;
+      expect(
+        within(selectedDetails).getByTitle('Name differs from the source record'),
+      ).toBeInTheDocument();
+      expect(
+        within(selectedDetails).getByTitle('Phone differs from the source record'),
+      ).toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Address differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Email differs from the source record'),
+      ).not.toBeInTheDocument();
     });
   });
 

@@ -120,11 +120,15 @@ describe('TrusteeInformationReceivedTable', () => {
   });
 
   describe('reserveActionColumn', () => {
+    // The col/class rendering itself (col count per showEmail/showAction combination) is
+    // ComparisonColumns' own responsibility and is exhaustively covered by its test.each in
+    // TrusteeComparisonTable.test.tsx. These tests only check what this component is responsible
+    // for: forwarding reserveActionColumn as showAction, and never rendering an Action header/cell
+    // of its own regardless.
     test('reserves an Action col without adding an Action header or cell', () => {
       render(<TrusteeInformationReceivedTable comparison={comparison} reserveActionColumn />);
 
       const table = screen.getByTestId('trustee-information-received-table');
-      expect(table.querySelectorAll('colgroup col')).toHaveLength(5);
       expect(table.querySelector('.comparison-col-action')).toBeInTheDocument();
       expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual([
         'Name',
@@ -136,7 +140,7 @@ describe('TrusteeInformationReceivedTable', () => {
       expect(within(row).getAllByRole('cell')).toHaveLength(3);
     });
 
-    test('reserves 4 cols when the comparison has no email row', () => {
+    test('still adds no Action header or cell when the comparison has no email row', () => {
       render(
         <TrusteeInformationReceivedTable
           comparison={{ ...comparison, rows: comparison.rows.filter((r) => r.key !== 'email') }}
@@ -144,8 +148,6 @@ describe('TrusteeInformationReceivedTable', () => {
         />,
       );
 
-      const table = screen.getByTestId('trustee-information-received-table');
-      expect(table.querySelectorAll('colgroup col')).toHaveLength(4);
       expect(screen.getAllByRole('columnheader')).toHaveLength(3);
     });
 
@@ -154,7 +156,6 @@ describe('TrusteeInformationReceivedTable', () => {
 
       const table = screen.getByTestId('trustee-information-received-table');
       expect(table.querySelector('.comparison-col-action')).toBeNull();
-      expect(table.querySelectorAll('colgroup col')).toHaveLength(4);
     });
   });
 

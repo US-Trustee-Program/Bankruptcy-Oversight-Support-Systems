@@ -444,6 +444,13 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
       expect(screen.getByTestId('approve-candidate-trustee-1')).toBeInTheDocument();
       expect(screen.getByTestId('approve-candidate-trustee-2')).toBeInTheDocument();
+      const searchButton = screen.getByRole('button', {
+        name: /Search for a trustee/,
+        hidden: true,
+      });
+      expect(searchButton.closest('.search-link-container')).toHaveTextContent(
+        'There are no other suggested matches in CAMS.',
+      );
     });
 
     test('keeps Match Trustee enabled when affected cases are not covered by the candidate', async () => {
@@ -741,6 +748,21 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
       // detailLoadError alone (no isLoadingDetail, no detail) must still guard fetchDetail -
       // otherwise every re-expand after a failure would retry forever.
+      expect(detailSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('a same-tick double-click on the expand button starts no second fetch', () => {
+      const detailSpy = vi
+        .spyOn(Api2, 'getTrusteeMatchVerificationDetail')
+        .mockReturnValue(new Promise(() => {}) as never);
+      renderWithProps();
+
+      // Both clicks land before React commits a re-render in response to the first, so the
+      // Accordion's own uncontrolled-expanded state reads the same stale (not-yet-expanded)
+      // closure for both clicks and both call onExpand - the same race already fixed for
+      // TrusteeAppointmentVerificationRow's fetchDetail.
+      clickTwiceInSameBatch(accordionButton(sampleOrder.id));
+
       expect(detailSpy).toHaveBeenCalledTimes(1);
     });
   });
