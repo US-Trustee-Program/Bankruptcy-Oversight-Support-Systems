@@ -94,6 +94,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   // modal and any preview opened from its results, so focus comes back here on Cancel.
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const submittingGuard = useReentrancyGuard();
+  const loadingDetailGuard = useReentrancyGuard();
   // Approving swaps the pending view for the resolved one, unmounting the button that opened the
   // modal, so focus is moved to the resolved statement instead of falling to <body>. Set only by
   // an approval made here, so a task that loads already approved never takes focus.
@@ -111,7 +112,8 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   );
 
   async function fetchDetail() {
-    if (detail || detailLoadError || isLoadingDetail) return;
+    if (detail || detailLoadError) return;
+    if (!loadingDetailGuard.tryEnter()) return;
     setIsLoadingDetail(true);
     try {
       const response = await Api2.getTrusteeMatchVerificationDetail(order.id);
@@ -119,6 +121,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     } catch {
       setDetailLoadError(true);
     } finally {
+      loadingDetailGuard.exit();
       setIsLoadingDetail(false);
     }
   }
