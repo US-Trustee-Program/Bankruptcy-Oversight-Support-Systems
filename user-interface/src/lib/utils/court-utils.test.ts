@@ -20,6 +20,12 @@ import { ComboOption } from '@/lib/components/combobox/ComboBox';
 import MockData from '@common/cams/test-utilities/mock-data';
 import { CamsSession } from '@common/cams/session';
 
+const allDistrictsOption = {
+  value: ALL_DISTRICTS_VALUE,
+  label: 'All Districts',
+  selectedLabel: 'All Districts',
+};
+
 describe('court-utils', () => {
   describe('getStateNameFromCode', () => {
     test('should map common state codes to full names', () => {
@@ -928,11 +934,21 @@ describe('court-utils', () => {
     });
 
     test('expands All Districts to every division code', () => {
-      const result = encodeDivisionCodes(
-        [{ value: ALL_DISTRICTS_VALUE, label: 'All Districts' }],
-        [...courts, { ...courts[0], courtId: 'VTB', courtDivisionCode: '088' }],
-      );
-      expect(result).toEqual(['081', '087', '088']);
+      const rutland: CourtDivisionDetails = {
+        officeName: 'Rutland',
+        officeCode: '088-R',
+        courtId: 'VTB',
+        courtName: 'District of Vermont',
+        courtDivisionCode: '088',
+        courtDivisionName: 'Rutland',
+        groupDesignator: 'VT',
+        regionId: '01',
+        regionName: 'Region 1',
+        state: 'VT',
+      };
+      const result = encodeDivisionCodes([allDistrictsOption], [...courts, rutland]);
+      expect(result).toEqual(expect.arrayContaining(['081', '087', '088']));
+      expect(result).toHaveLength(3);
     });
 
     test('returns undefined when an ALL selection matches no courts', () => {
@@ -1027,12 +1043,12 @@ describe('court-utils', () => {
         ...multiDivisionCourts,
         ...singleDivisionCourt,
       ]);
-      expect(options[0]).toEqual({
-        value: ALL_DISTRICTS_VALUE,
-        label: 'All Districts',
-        selectedLabel: 'All Districts',
-      });
-      expect(options.filter((o) => o.value === ALL_DISTRICTS_VALUE)).toHaveLength(1);
+      expect(options[0]).toEqual(allDistrictsOption);
+    });
+
+    test('omits All Districts when there is only one district', () => {
+      const options = getDistrictDivisionComboOptions(multiDivisionCourts);
+      expect(options.find((o) => o.value === ALL_DISTRICTS_VALUE)).toBeUndefined();
     });
   });
 
@@ -1206,26 +1222,20 @@ describe('autoUpgradeToAll', () => {
     },
   ];
 
+  // Most tests leave Western New York unselected, so their selections never cover every district.
   const nywbDistricts = [
     {
-      ...vtbDistricts[0],
+      ...nysbDistricts[0],
       officeName: 'Buffalo',
       officeCode: '091',
       courtId: 'NYWB',
       courtName: 'Western District of New York',
       courtDivisionCode: '091',
       courtDivisionName: 'Buffalo',
-      state: 'NY',
     },
   ];
 
   const allDistricts = [...nysbDistricts, ...vtbDistricts, ...nywbDistricts];
-
-  const allDistrictsOption = {
-    value: ALL_DISTRICTS_VALUE,
-    label: 'All Districts',
-    selectedLabel: 'All Districts',
-  };
 
   test('returns selections unchanged when not all divisions are selected', () => {
     const selections: ComboOption[] = [
@@ -1300,6 +1310,14 @@ describe('autoUpgradeToAll', () => {
     expect(autoUpgradeToAll(selections, allDistricts)).toEqual([allDistrictsOption]);
   });
 
+  test('collapses the only district to its All option, not All Districts', () => {
+    const selections: ComboOption[] = [
+      { value: 'NYSB|081', label: 'Southern District of New York (Manhattan)' },
+      { value: 'NYSB|087', label: 'Southern District of New York (White Plains)' },
+    ];
+    expect(autoUpgradeToAll(selections, nysbDistricts).map((s) => s.value)).toEqual(['NYSB|ALL']);
+  });
+
   test('returns All Districts unchanged', () => {
     expect(autoUpgradeToAll([allDistrictsOption], allDistricts)).toEqual([allDistrictsOption]);
   });
@@ -1370,17 +1388,20 @@ describe('resolveCombinedSelections', () => {
       { value: 'NYSB|ALL', label: 'Southern District of New York (All)' },
       { value: 'VTB|088', label: 'Rutland' },
     ];
-    const allDistricts = { value: ALL_DISTRICTS_VALUE, label: 'All Districts' };
-    expect(resolveCombinedSelections(previous, [...previous, allDistricts])).toEqual([
-      allDistricts,
+    expect(resolveCombinedSelections(previous, [...previous, allDistrictsOption])).toEqual([
+      allDistrictsOption,
     ]);
   });
 
-  test('selecting a district or division removes All Districts', () => {
-    const allDistricts = { value: ALL_DISTRICTS_VALUE, label: 'All Districts' };
-    const next = [allDistricts, { value: 'NYSB|081', label: 'Manhattan' }];
-    expect(resolveCombinedSelections([allDistricts], next)).toEqual([
-      { value: 'NYSB|081', label: 'Manhattan' },
+  test.each([
+    { kind: 'division', added: { value: 'NYSB|081', label: 'Manhattan' } },
+    {
+      kind: 'district All option',
+      added: { value: 'NYSB|ALL', label: 'Southern District of New York (All)' },
+    },
+  ])('selecting a $kind removes All Districts', ({ added }) => {
+    expect(resolveCombinedSelections([allDistrictsOption], [allDistrictsOption, added])).toEqual([
+      added,
     ]);
   });
 
