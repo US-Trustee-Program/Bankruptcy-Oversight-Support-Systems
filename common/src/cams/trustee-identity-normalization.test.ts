@@ -103,12 +103,12 @@ describe('stripSourceSystemArtifacts', () => {
 });
 
 describe('normalizeGenerationalSuffix', () => {
-  test('should normalize "Jr." with no comma', () => {
-    expect(normalizeGenerationalSuffix('John Doe Jr.')).toBe('John Doe Jr');
+  test.each(['Jr', 'Sr', 'II', 'III', 'IV'])('should normalize "%s." with no comma', (suffix) => {
+    expect(normalizeGenerationalSuffix(`John Doe ${suffix}.`)).toBe(`John Doe ${suffix}`);
   });
 
-  test('should normalize ", Jr." with a comma', () => {
-    expect(normalizeGenerationalSuffix('John Doe, Jr.')).toBe('John Doe Jr');
+  test.each(['Jr', 'Sr', 'II', 'III', 'IV'])('should normalize ", %s." with a comma', (suffix) => {
+    expect(normalizeGenerationalSuffix(`John Doe, ${suffix}.`)).toBe(`John Doe ${suffix}`);
   });
 
   test('should leave a name with no generational suffix unchanged', () => {
@@ -141,6 +141,10 @@ describe('normalizeNameForMatching', () => {
     expect(normalizeNameForMatching('John Doe (TR)')).toBe('john doe');
   });
 
+  test('should compose stripping a chapter annotation with the rest of the pipeline', () => {
+    expect(normalizeNameForMatching('John R. Doe -SBRA V')).toBe('john r doe');
+  });
+
   test('should make differently-formatted generational suffixes compare equal', () => {
     expect(normalizeNameForMatching('John Doe Jr.')).toBe(
       normalizeNameForMatching('John Doe, Jr.'),
@@ -151,8 +155,31 @@ describe('normalizeNameForMatching', () => {
     expect(normalizeNameForMatching('John R Doe')).toBe(normalizeNameForMatching('John R. Doe'));
   });
 
+  test('should make a hyphenated compound surname compare equal to its space-separated form', () => {
+    expect(normalizeNameForMatching('John Doe-Ashe')).toBe(
+      normalizeNameForMatching('John Doe Ashe'),
+    );
+  });
+
   test('should make case-only differences compare equal', () => {
     expect(normalizeNameForMatching('JOHN DOE')).toBe(normalizeNameForMatching('John Doe'));
+  });
+
+  // Edge case, not a bug: a dropped/added middle initial is a genuine content difference, not a
+  // punctuation gap - the remaining names still correctly compare unequal so the record falls
+  // through to human verification instead of being force-matched.
+  test('should leave a source-system artifact intentionally unresolved when a middle initial also differs', () => {
+    expect(normalizeNameForMatching('John R. Doe_13')).not.toBe(
+      normalizeNameForMatching('John Doe'),
+    );
+  });
+
+  // Edge case, not a bug: a generational suffix present on only one side is a genuine content
+  // difference this function intentionally does not bridge.
+  test('should leave a generational suffix present on only one side intentionally unresolved', () => {
+    expect(normalizeNameForMatching('John Doe')).not.toBe(
+      normalizeNameForMatching('John Doe, Jr.'),
+    );
   });
 });
 
@@ -167,9 +194,58 @@ describe('normalizeAddressLine', () => {
     ['Blvd', 'Boulevard'],
     ['Dr', 'Drive'],
     ['Rd', 'Road'],
+    ['Ln', 'Lane'],
+    ['Ct', 'Court'],
+    ['Pl', 'Place'],
+    ['Ste', 'Suite'],
+    ['Apt', 'Apartment'],
+    ['Fl', 'Floor'],
+    ['Bldg', 'Building'],
+    ['Pkwy', 'Parkway'],
   ])('should expand street/unit abbreviation %s to %s', (abbreviation, expanded) => {
     const result = normalizeAddressLine(`123 Main ${abbreviation}`);
     expect(result).toBe(`123 main ${expanded.toLowerCase()}`);
+  });
+
+  test.each([
+    ['N', 'North'],
+    ['S', 'South'],
+    ['E', 'East'],
+    ['W', 'West'],
+  ])('should expand standalone directional %s to %s', (abbreviation, expanded) => {
+    const result = normalizeAddressLine(`123 ${abbreviation} Main Street`);
+    expect(result).toBe(`123 ${expanded.toLowerCase()} main street`);
+  });
+
+  test('should expand a # unit marker to suite', () => {
+    expect(normalizeAddressLine('123 Main Street #4')).toBe('123 main street suite 4');
+  });
+
+  test.each([
+    ['Suite', 'suite'],
+    ['Apt', 'apartment'],
+    ['Floor', 'floor'],
+    ['Unit', 'unit'],
+    ['Room', 'room'],
+  ])(
+    'should not duplicate the unit designator when # follows an already-spelled-out %s',
+    (spelled, expanded) => {
+      expect(normalizeAddressLine(`123 Main St., ${spelled} #4`)).toBe(
+        `123 main street ${expanded} 4`,
+      );
+    },
+  );
+
+  test('should expand a leading # with no preceding unit designator to suite', () => {
+    expect(normalizeAddressLine('#4 Main St')).toBe('suite 4 main street');
+  });
+
+  test.each([
+    ['P.O. Box 51067', 'po box 51067'],
+    ['PO Box 51067', 'po box 51067'],
+    ['P.O.Box 51067', 'po box 51067'],
+  ])('should normalize %s to the same PO box form', (line, expected) => {
+    expect(normalizeAddressLine(line)).toBe(expected);
   });
 
   test('should make a comma-separated and space-separated city/state/zip line compare equal', () => {

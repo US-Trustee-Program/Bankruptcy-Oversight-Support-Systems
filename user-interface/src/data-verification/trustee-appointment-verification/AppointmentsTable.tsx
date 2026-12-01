@@ -8,7 +8,7 @@ import { formatAppointmentStatus } from '@common/cams/trustee-appointments';
 import { formatAppointmentType, formatChapterType } from '@common/cams/trustees';
 import useCourts from '@/lib/hooks/UseCourts';
 import { buildDivisionsDisplay } from '@/lib/utils/court-utils';
-import { DifferenceIcon } from '../trustee-verification/TrusteeComparisonTable';
+import { DifferenceIcon } from '../trustee-verification/DifferenceIcon';
 
 const APPOINTMENTS_PAGE_SIZE = 5;
 
