@@ -1,6 +1,8 @@
 import './TrusteeMatchVerificationAccordion.scss';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Accordion } from '@/lib/components/uswds/Accordion';
+import useReentrancyGuard from '@/lib/hooks/UseReentrancyGuard';
+import useFocusAfterOwnAction from '@/lib/hooks/UseFocusAfterOwnAction';
 import { NewTabLink } from '@/lib/components/cams/NewTabLink/NewTabLink';
 import Icon from '@/lib/components/uswds/Icon';
 import {
@@ -91,11 +93,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   // The Search for a trustee button. Named explicitly as the return target of both the search
   // modal and any preview opened from its results, so focus comes back here on Cancel.
   const searchButtonRef = useRef<HTMLButtonElement>(null);
-  // isProcessing (state) drives the disabled/spinner UI but only takes effect once React commits
-  // a re-render - it can't stop a second invocation that reaches a handler before that commit
-  // (e.g. a rapid repeat event, or two calls in the same tick). This ref is mutated synchronously
-  // so it blocks re-entrancy immediately, regardless of render timing.
-  const isSubmittingRef = useRef(false);
+  const submittingGuard = useReentrancyGuard();
   // Approving swaps the pending view for the resolved one, unmounting the button that opened the
   // modal, so focus is moved to the resolved statement instead of falling to <body>. Set only by
   // an approval made here, so a task that loads already approved never takes focus.
@@ -140,12 +138,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   const isResolved = order.status === 'approved';
   const canApprove = order.status === 'pending';
 
-  useEffect(() => {
-    if (isResolved && justApprovedRef.current) {
-      justApprovedRef.current = false;
-      resolvedStatementRef.current?.focus();
-    }
-  }, [isResolved]);
+  useFocusAfterOwnAction(isResolved, justApprovedRef, resolvedStatementRef);
 
   const { legacy } = order.sourceTrustee;
   const addressLines = [
@@ -166,10 +159,10 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     justApprovedRef.current = true;
     const approvalMessage =
       affectedCaseCount === 0
-        ? `Trustee ${trusteeName} appointed. No cases affected.`
+        ? `Trustee ${trusteeName} matched. No cases affected.`
         : affectedCaseCount > 1
-          ? `Trustee ${trusteeName} appointed to ${affectedCaseCount} cases.`
-          : `Trustee ${trusteeName} appointed to case ${getCaseNumber(affectedCaseIds[0])}.`;
+          ? `Trustee ${trusteeName} matched to ${affectedCaseCount} cases.`
+          : `Trustee ${trusteeName} matched to case ${getCaseNumber(affectedCaseIds[0])}.`;
     onOrderUpdate(
       {
         message: approvalMessage,
@@ -186,8 +179,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   }
 
   async function handleApprove(selected: SelectedTrustee) {
-    if (isSubmittingRef.current) return;
-    isSubmittingRef.current = true;
+    if (!submittingGuard.tryEnter()) return;
     setIsProcessing(true);
     try {
       await approveTrustee({ trusteeId: selected.trusteeId, trusteeName: selected.trusteeName });
@@ -203,7 +195,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     } finally {
       confirmationModalRef.current?.hide();
       setIsProcessing(false);
-      isSubmittingRef.current = false;
+      submittingGuard.exit();
     }
   }
 
@@ -274,7 +266,12 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
 
   function renderDetailSection() {
     if (isLoadingDetail) {
-      return <LoadingSpinner caption="Loading candidate details..." />;
+      return (
+        <LoadingSpinner
+          id={`candidate-detail-progress-${order.id}`}
+          caption="Loading candidate details..."
+        />
+      );
     }
     if (detailLoadError) {
       return (
@@ -286,6 +283,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     if (!comparison) return null;
 
     const hasCandidates = comparison.candidates.length > 0;
+    const isSingleCandidate = comparison.candidates.length === 1;
     return (
       <div className="trustee-match-candidate-section" data-testid="candidate-info">
         <h3 id={`information-received-heading-${order.id}`}>Trustee Information Received</h3>
@@ -296,7 +294,9 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
         />
         {hasCandidates && (
           <>
-            <h3 id={`potential-matches-heading-${order.id}`}>Potential Matches</h3>
+            <h3 id={`potential-matches-heading-${order.id}`}>
+              {isSingleCandidate ? 'CAMS Strongest Match' : 'Potential Matches'}
+            </h3>
             <p className="other-matches-subtext">
               A{' '}
               <Icon
@@ -307,10 +307,9 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
               />{' '}
               icon marks information that differs from what was sent.
             </p>
-            <p className="match-count">
-              {comparison.candidates.length}{' '}
-              {comparison.candidates.length === 1 ? 'match' : 'matches'}
-            </p>
+            {!isSingleCandidate && (
+              <p className="match-count">{comparison.candidates.length} matches</p>
+            )}
             <TrusteeComparisonTable
               comparison={comparison}
               onApprove={canApprove ? openConfirmation : undefined}
@@ -398,7 +397,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
                 ref={resolvedStatementRef}
                 tabIndex={-1}
               >
-                Trustee {getResolvedTrusteeDisplayName()} was approved. No cases affected.
+                Trustee {getResolvedTrusteeDisplayName()} was matched. No cases affected.
               </p>
             ) : (
               <p
@@ -408,7 +407,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
                 tabIndex={-1}
               >
                 <span>
-                  Trustee {getResolvedTrusteeDisplayName()} was appointed to{' '}
+                  Trustee {getResolvedTrusteeDisplayName()} was matched to{' '}
                   {affectedCaseCount > 1 ? '' : 'case: '}
                 </span>
                 {caseLink}
@@ -416,7 +415,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
             )
           ) : (
             <>
-              {explanation || detailLoadError ? (
+              {isLoadingDetail ? null : explanation || detailLoadError ? (
                 !order.caseId ? (
                   <p className="problem-statement" data-testid="problem-statement">
                     {explanation ? `${explanation.sentence} ` : ''}No cases yet.

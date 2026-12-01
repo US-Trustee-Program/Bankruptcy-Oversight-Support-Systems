@@ -1,6 +1,9 @@
 import './TrusteeAppointmentVerificationRow.scss';
 import { useEffect, useRef, useState } from 'react';
 import { Accordion } from '@/lib/components/uswds/Accordion';
+import useReentrancyGuard from '@/lib/hooks/UseReentrancyGuard';
+import useFocusAfterOwnAction from '@/lib/hooks/UseFocusAfterOwnAction';
+import useFocusDuringOperation from '@/lib/hooks/UseFocusDuringOperation';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import { NewTabLink } from '@/lib/components/cams/NewTabLink/NewTabLink';
 import { getCaseNumber } from '@common/cams/cases';
@@ -103,11 +106,14 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
   const [detailLoadError, setDetailLoadError] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshAlert, setRefreshAlert] = useState<RefreshAlert | null>(null);
+  const loadingDetailGuard = useReentrancyGuard();
+  const refreshingGuard = useReentrancyGuard();
   // Resolving unmounts the Refresh button, so focus moves to the statement that replaces it. Only
   // a refresh made here hands off focus on resolve.
   const justResolvedRef = useRef(false);
   const resolvedStatementRef = useRef<HTMLParagraphElement>(null);
   const refreshAlertRef = useRef<AlertRefType>(null);
+  const refreshStatusRef = useRef<HTMLDivElement>(null);
 
   /**
    * Refetches on every expand rather than caching the first load: another write (e.g. a case
@@ -120,7 +126,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
   }
 
   async function fetchDetail() {
-    if (isLoadingDetail) return;
+    if (!loadingDetailGuard.tryEnter()) return;
     setIsLoadingDetail(true);
     setDetailLoadError(false);
     try {
@@ -128,6 +134,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
     } catch {
       setDetailLoadError(true);
     } finally {
+      loadingDetailGuard.exit();
       setIsLoadingDetail(false);
     }
   }
@@ -135,11 +142,10 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
   /**
    * "Refresh Trustee Appointments": the backend decides whether an active covering appointment now
    * exists. Resolved goes up to the queue (row status + top alert); still uncovered or a failure
-   * stays here in the inline alert, and the task stays open. The button is never disabled, so
-   * focus stays on it and the verifier can retry at once.
+   * stays here in the inline alert, and the task stays open.
    */
   async function refresh() {
-    if (isRefreshing) return;
+    if (!refreshingGuard.tryEnter()) return;
     setIsRefreshing(true);
     setRefreshAlert(null);
     let result: TrusteeAppointmentRefreshResult;
@@ -147,6 +153,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
       const response = await Api2.refreshTrusteeAppointmentVerification(order.id, order.trusteeId);
       result = (response as ResponseBody<TrusteeAppointmentRefreshResult>).data;
     } catch {
+      refreshingGuard.exit();
       setIsRefreshing(false);
       setRefreshAlert({
         type: UswdsAlertStyle.Error,
@@ -156,6 +163,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
     }
     // The call has settled, so end the progress state now. The reload below runs silently and
     // must not hold the spinner or the button.
+    refreshingGuard.exit();
     setIsRefreshing(false);
     if (result.outcome === 'resolved') {
       justResolvedRef.current = true;
@@ -199,12 +207,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
   const statusLabel = statusType.get(order.status);
   const isResolved = order.status === 'approved';
 
-  useEffect(() => {
-    if (isResolved && justResolvedRef.current) {
-      justResolvedRef.current = false;
-      resolvedStatementRef.current?.focus();
-    }
-  }, [isResolved]);
+  useFocusAfterOwnAction(isResolved, justResolvedRef, resolvedStatementRef);
 
   // The alert region is mounted once and only its content changes, so assistive technology
   // announces each warning or error as it arrives.
@@ -215,6 +218,15 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
       refreshAlertRef.current?.hide();
     }
   }, [refreshAlert]);
+
+  // Only restores focus to the button if the user's focus is still on this row's progress
+  // message when the refresh ends - if they moved it elsewhere (e.g. to check on another row
+  // that's still refreshing), it's left where they put it.
+  useFocusDuringOperation(
+    isRefreshing,
+    refreshStatusRef,
+    `refresh-trustee-appointments-${order.id}`,
+  );
 
   function renderContent() {
     return (
@@ -260,24 +272,27 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
             <AppointmentsTable appointments={detail.appointments} />
             {order.status === 'pending' && (
               <>
-                <p className="refresh-guidance" data-testid="refresh-guidance">
-                  To fix this, a Trustee Admin must add or reactivate the appointment on the
-                  trustee&apos;s profile. Then{' '}
-                  <Button
-                    id={`refresh-trustee-appointments-${order.id}`}
-                    className="refresh-trustee-appointments-button"
-                    uswdsStyle={UswdsButtonStyle.Unstyled}
-                    onClick={refresh}
-                    aria-disabled={isRefreshing}
-                  >
-                    <Icon name="autorenew" />
-                    Refresh Trustee Appointments
-                  </Button>{' '}
-                  to check again.
-                </p>
+                {!isRefreshing && (
+                  <p className="refresh-guidance" data-testid="refresh-guidance">
+                    To fix this, a Trustee Admin must add or reactivate the appointment on the
+                    trustee&apos;s profile. Then{' '}
+                    <Button
+                      id={`refresh-trustee-appointments-${order.id}`}
+                      className="refresh-trustee-appointments-button"
+                      uswdsStyle={UswdsButtonStyle.Unstyled}
+                      onClick={refresh}
+                    >
+                      <Icon name="autorenew" />
+                      Refresh Trustee Appointments
+                    </Button>{' '}
+                    to check again.
+                  </p>
+                )}
                 <div
                   className="refresh-status"
                   role="status"
+                  ref={refreshStatusRef}
+                  tabIndex={-1}
                   data-testid={`refresh-status-${order.id}`}
                 >
                   {isRefreshing && (

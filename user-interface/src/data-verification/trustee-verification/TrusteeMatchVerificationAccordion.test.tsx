@@ -366,6 +366,33 @@ describe('TrusteeMatchVerificationAccordion', () => {
       expect(heading).toHaveAttribute('id', table.getAttribute('aria-labelledby'));
     });
 
+    test('shows a "2 matches" count under the Potential Matches heading for multiple candidates', async () => {
+      renderWithProps();
+      await mockDetailAndExpand();
+
+      expect(screen.getByText('2 matches')).toBeInTheDocument();
+    });
+
+    test('reads "CAMS Strongest Match" with no count line for a single candidate', async () => {
+      const candidates = [candidate('trustee-1', 'Jane Smith', exactScores)];
+      renderWithProps();
+      await mockDetailAndExpand({ ...sampleOrderDetail, findings: findings(candidates) });
+
+      expect(screen.getByRole('heading', { name: 'CAMS Strongest Match' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Potential Matches' })).not.toBeInTheDocument();
+      expect(screen.queryByText('1 match')).not.toBeInTheDocument();
+    });
+
+    test('gives the comparison table an accessible name via the CAMS Strongest Match heading for a single candidate', async () => {
+      const candidates = [candidate('trustee-1', 'Jane Smith', exactScores)];
+      renderWithProps();
+      await mockDetailAndExpand({ ...sampleOrderDetail, findings: findings(candidates) });
+
+      const heading = screen.getByRole('heading', { name: 'CAMS Strongest Match' });
+      const table = screen.getByTestId('trustee-comparison-table');
+      expect(heading).toHaveAttribute('id', table.getAttribute('aria-labelledby'));
+    });
+
     test('names the legend warning icon "warning" so screen readers do not announce "warning icon icon"', async () => {
       renderWithProps();
       await mockDetailAndExpand();
@@ -375,17 +402,18 @@ describe('TrusteeMatchVerificationAccordion', () => {
       expect(within(legend).getByRole('img', { name: 'warning' })).toBeInTheDocument();
     });
 
-    test('shows every candidate for a no-match task', async () => {
+    // mismatchReason isn't read anywhere in this component or buildTrusteeComparison - it has no
+    // bearing on how many candidates render. This only guards against the UI ever imposing its
+    // own cap on a longer candidate list.
+    test('shows more than two candidates without truncation', async () => {
       const candidates = [
         candidate('trustee-1', 'Jane Smith', exactScores),
         candidate('trustee-2', 'Janet Smith', exactScores),
         candidate('trustee-3', 'June Smith', exactScores),
       ];
-      const order = { ...sampleOrder, mismatchReason: 'no match' as const };
-      renderWithProps({ order });
+      renderWithProps();
       await mockDetailAndExpand({
         ...sampleOrderDetail,
-        mismatchReason: 'no match',
         findings: findings(candidates),
       });
 
@@ -514,7 +542,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
       const resolved = screen.getByTestId('resolved-statement');
       expect(resolved.textContent).toContain('Jane Smith');
-      expect(resolved.textContent).toContain('was appointed to case');
+      expect(resolved.textContent).toContain('was matched to case');
       const link = screen.getByRole('link', { name: /22-11111/, hidden: true });
       expect(link).toHaveAttribute('href', `/case-detail/${sampleOrder.caseId}`);
       expect(link).toHaveAttribute('target', '_blank');
@@ -540,7 +568,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       });
 
       expect(screen.getByTestId('resolved-statement').textContent).toBe(
-        'Trustee  was approved. No cases affected.',
+        'Trustee  was matched. No cases affected.',
       );
     });
 
@@ -564,7 +592,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       renderWithProps({ order: { ...resolvedOrder, affectedCaseCount: 0, affectedCaseIds: [] } });
 
       expect(screen.getByTestId('resolved-statement').textContent).toBe(
-        'Trustee Jane Smith was approved. No cases affected.',
+        'Trustee Jane Smith was matched. No cases affected.',
       );
       expect(
         screen.queryByRole('link', { name: /22-11111/, hidden: true }),
@@ -583,7 +611,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       });
 
       expect(screen.getByTestId('resolved-statement').textContent).toBe(
-        'Trustee Jane Smith was approved. No cases affected.',
+        'Trustee Jane Smith was matched. No cases affected.',
       );
     });
 
@@ -690,6 +718,29 @@ describe('TrusteeMatchVerificationAccordion', () => {
         expect(accordionButton(sampleOrder.id)).toHaveAttribute('aria-expanded', 'true'),
       );
 
+      expect(detailSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('does not refetch detail on collapse and re-expand after a failed load', async () => {
+      const detailSpy = vi
+        .spyOn(Api2, 'getTrusteeMatchVerificationDetail')
+        .mockRejectedValue(new Error('Network error'));
+      renderWithProps();
+      await expandAccordion(sampleOrder.id);
+      await screen.findByText('Failed to load candidate details. Please try again later.');
+      expect(detailSpy).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(accordionButton(sampleOrder.id));
+      await waitFor(() =>
+        expect(accordionButton(sampleOrder.id)).toHaveAttribute('aria-expanded', 'false'),
+      );
+      fireEvent.click(accordionButton(sampleOrder.id));
+      await waitFor(() =>
+        expect(accordionButton(sampleOrder.id)).toHaveAttribute('aria-expanded', 'true'),
+      );
+
+      // detailLoadError alone (no isLoadingDetail, no detail) must still guard fetchDetail -
+      // otherwise every re-expand after a failure would retry forever.
       expect(detailSpy).toHaveBeenCalledTimes(1);
     });
   });
@@ -817,7 +868,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       await waitFor(() => {
         expect(onOrderUpdate).toHaveBeenCalledWith(
           {
-            message: 'Trustee Jane Smith appointed to case 22-11111.',
+            message: 'Trustee Jane Smith matched to case 22-11111.',
             type: UswdsAlertStyle.Success,
             timeOut: 8,
           },
@@ -878,7 +929,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
       await waitFor(() => {
         expect(onOrderUpdate).toHaveBeenCalledWith(
-          expect.objectContaining({ message: 'Trustee Jane Smith appointed to 2 cases.' }),
+          expect.objectContaining({ message: 'Trustee Jane Smith matched to 2 cases.' }),
           expect.objectContaining({ status: 'approved' }),
         );
       });
@@ -901,7 +952,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
       await waitFor(() => {
         expect(onOrderUpdate).toHaveBeenCalledWith(
-          expect.objectContaining({ message: 'Trustee Jane Smith appointed. No cases affected.' }),
+          expect.objectContaining({ message: 'Trustee Jane Smith matched. No cases affected.' }),
           expect.objectContaining({ status: 'approved' }),
         );
       });
@@ -1390,6 +1441,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       expect(
         screen.queryByRole('link', { name: /22-11111/, hidden: true }),
       ).not.toBeInTheDocument();
+      expect(screen.getByTestId('affected-cases-loading')).toHaveTextContent('Loading…');
     });
 
     test('renders a link per affected case, sorted ascending, once detail loads', async () => {
@@ -1405,7 +1457,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       expect(links.map((link) => link.textContent)).toEqual(['22-11111', '22-22222', '22-33333']);
     });
 
-    test('shows a loading indicator instead of the live count while detail is being fetched', async () => {
+    test('shows only the candidate-detail spinner, not a duplicate loading line, while detail is being fetched', async () => {
       let resolveDetail: (value: { data: EnrichedTrusteeMatchVerification }) => void;
       const detailPromise = new Promise<{ data: EnrichedTrusteeMatchVerification }>((resolve) => {
         resolveDetail = resolve;
@@ -1416,8 +1468,19 @@ describe('TrusteeMatchVerificationAccordion', () => {
       fireEvent.click(screen.getByTestId(`accordion-button-order-list-${sampleOrder.id}`));
 
       await waitFor(() => {
-        expect(screen.getByTestId('affected-cases-loading')).toBeInTheDocument();
+        // A stable, order-scoped id - not LoadingSpinner's Date.now() fallback - so two rows
+        // loading in the same millisecond never collide on the same generated DOM id. Scoped
+        // to this element (rather than a document-wide getByRole('status')) so the query can't
+        // throw if another status region happens to render nearby.
+        const spinner = screen.getByTestId(`candidate-detail-progress-${sampleOrder.id}`);
+        // role="status" is LoadingSpinner's own external contract, not its internal markup -
+        // this fails if the spinner graphic is ever dropped in favor of bare text.
+        expect(spinner).toHaveAttribute('role', 'status');
+        expect(spinner).toHaveTextContent('Loading candidate details...');
       });
+      // The single fetch is already announced by the spinner above; a second, spinner-less
+      // "Loading..." line for the same fetch would be a duplicate loading indicator.
+      expect(screen.queryByTestId('affected-cases-loading')).not.toBeInTheDocument();
       expect(
         screen.queryByRole('link', { name: /22-11111/, hidden: true }),
       ).not.toBeInTheDocument();
