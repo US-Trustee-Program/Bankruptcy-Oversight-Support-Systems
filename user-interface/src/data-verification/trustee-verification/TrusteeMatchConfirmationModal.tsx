@@ -7,7 +7,7 @@ import { AccessibleFieldValue } from '@/lib/components/cams/AccessibleFieldValue
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import Api2 from '@/lib/models/api2';
 import { AppointmentTaskPreviewGroup } from '@common/cams/trustee-match-verification';
-import { DifferenceIcon } from './TrusteeComparisonTable';
+import { DifferenceIcon } from './DifferenceIcon';
 import {
   ComparisonRow,
   ComparisonRowKey,

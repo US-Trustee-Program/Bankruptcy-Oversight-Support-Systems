@@ -149,6 +149,8 @@ describe('TrusteeInformationReceivedTable', () => {
       );
 
       expect(screen.getAllByRole('columnheader')).toHaveLength(3);
+      const row = screen.getByRole('rowheader', { name: 'Jane Q. Doe' }).closest('tr')!;
+      expect(within(row).getAllByRole('cell')).toHaveLength(2);
     });
 
     test('omits the Action col by default', () => {

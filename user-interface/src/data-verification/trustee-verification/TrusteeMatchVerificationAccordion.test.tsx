@@ -444,6 +444,12 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
       expect(screen.getByTestId('approve-candidate-trustee-1')).toBeInTheDocument();
       expect(screen.getByTestId('approve-candidate-trustee-2')).toBeInTheDocument();
+    });
+
+    test('says there are no OTHER suggested matches when candidates are present', async () => {
+      renderWithProps();
+      await mockDetailAndExpand();
+
       const searchButton = screen.getByRole('button', {
         name: /Search for a trustee/,
         hidden: true,

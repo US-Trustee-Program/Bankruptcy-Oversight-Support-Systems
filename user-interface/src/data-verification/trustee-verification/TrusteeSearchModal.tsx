@@ -13,7 +13,7 @@ import { formatChapterType } from '@common/cams/trustees';
 import { formatAppointmentStatus } from '@common/cams/trustee-appointments';
 import { formatPhoneWithExtension } from '@/lib/utils/phone-extension.utils';
 import { AccessibleFieldValue } from '@/lib/components/cams/AccessibleFieldValue/AccessibleFieldValue';
-import { DifferenceIcon } from './TrusteeComparisonTable';
+import { DifferenceIcon } from './DifferenceIcon';
 import {
   normalizeAddressLine,
   normalizeEmail,
@@ -25,6 +25,10 @@ interface TrusteeSearchModalProps {
   id: string;
   sourceTrusteeName: string;
   sourceTrusteeAddressLines?: string[];
+  /** Used only to decide whether the Address field differs - never displayed. Defaults to
+   * sourceTrusteeAddressLines when omitted. See its call site for why a separate, cleaner value
+   * is worth passing here. */
+  sourceTrusteeAddressForComparison?: string[];
   sourceTrusteePhone?: string;
   sourceTrusteeEmail?: string;
   /** Pre-selects the Trustee District; the user can switch to any district or clear it. */
@@ -51,6 +55,7 @@ function TrusteeSearchModal_(
     id,
     sourceTrusteeName,
     sourceTrusteeAddressLines,
+    sourceTrusteeAddressForComparison,
     sourceTrusteePhone,
     sourceTrusteeEmail,
     courtId,
@@ -225,7 +230,9 @@ function TrusteeSearchModal_(
   const addressDiffers =
     addressLines.length > 0 &&
     normalizeAddressLine(addressLines.join(' ')) !==
-      normalizeAddressLine((sourceTrusteeAddressLines ?? []).join(' '));
+      normalizeAddressLine(
+        (sourceTrusteeAddressForComparison ?? sourceTrusteeAddressLines ?? []).join(' '),
+      );
   const phoneDiffers =
     !!normalizePhoneDigits(selectedTrustee?.phone?.number) &&
     normalizePhoneDigits(selectedTrustee?.phone?.number) !==
@@ -294,8 +301,17 @@ function TrusteeSearchModal_(
             disableFiltering={true}
             keepFilterOnClose={true}
           />
-          <p>Is this the same trustee as the information sent to CAMS?</p>
-          <div className="trustee-comparison">
+          {selectedTrustee && (
+            <p id={`trustee-search-modal-${id}-comparison-question`}>
+              Is this the same trustee as the information sent to CAMS?
+            </p>
+          )}
+          <div
+            className="trustee-comparison"
+            aria-describedby={
+              selectedTrustee ? `trustee-search-modal-${id}-comparison-question` : undefined
+            }
+          >
             <div className="court-trustee-details">
               <h4>Information Sent to CAMS</h4>
               <AccessibleFieldValue label="Name">{sourceTrusteeName}</AccessibleFieldValue>

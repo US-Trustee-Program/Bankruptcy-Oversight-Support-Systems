@@ -668,6 +668,29 @@ describe('TrusteeSearchModal', () => {
     });
   });
 
+  test('shows the comparison question, linked to the comparison region, once a trustee is selected', async () => {
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+    renderWithProps();
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('smith');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const question = screen.getByText(
+        'Is this the same trustee as the information sent to CAMS?',
+      );
+      expect(question).toBeInTheDocument();
+      expect(document.querySelector('.trustee-comparison')).toHaveAttribute(
+        'aria-describedby',
+        question.id,
+      );
+    });
+  });
+
   test('shows all address lines, including address2 and address3, when present', async () => {
     const resultWithFullAddress: TrusteeSearchResult = {
       trusteeId: 'trustee-full-address',
@@ -1147,9 +1170,11 @@ describe('TrusteeSearchModal', () => {
     act(() => modalRef.current?.show());
 
     await waitFor(() => {
+      // There's nothing to compare yet, so the comparison question doesn't show until a trustee
+      // is selected (see the dedicated test below).
       expect(
-        screen.getByText('Is this the same trustee as the information sent to CAMS?'),
-      ).toBeInTheDocument();
+        screen.queryByText('Is this the same trustee as the information sent to CAMS?'),
+      ).not.toBeInTheDocument();
       expect(screen.getByText('Information Sent to CAMS')).toBeInTheDocument();
       expect(screen.getByText('Selected CAMS Trustee')).toBeInTheDocument();
 
@@ -1194,6 +1219,30 @@ describe('TrusteeSearchModal', () => {
       ).toBeInTheDocument();
       expect(
         within(selectedDetails).getByTitle('Email differs from the source record'),
+      ).toBeInTheDocument();
+    });
+  });
+
+  test('shows a warning icon on Address when the court record has no address on file but the selected trustee does', async () => {
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+    renderWithProps(vi.fn(), vi.fn(), {
+      sourceTrusteeName: 'John Smith',
+      sourceTrusteeAddressLines: [],
+      sourceTrusteePhone: '(212) 555-0100',
+      sourceTrusteeEmail: 'john.smith@example.com',
+    });
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('smith');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const selectedDetails = document.querySelector('.trustee-details') as HTMLElement;
+      expect(
+        within(selectedDetails).getByTitle('Address differs from the source record'),
       ).toBeInTheDocument();
     });
   });
@@ -1265,6 +1314,41 @@ describe('TrusteeSearchModal', () => {
       ).not.toBeInTheDocument();
       expect(
         within(selectedDetails).queryByTitle('Email differs from the source record'),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  test('shows no warning icon when the raw source address carries DXTR noise a parsed comparison strips', async () => {
+    // John Smith (sampleResults[0]): address '123 Main St, New York, NY 10001'. The raw
+    // cityStateZipCountry DXTR/ACMS actually sends can carry an unreliable country suffix and a
+    // "-0000" zip+4 placeholder - sourceTrusteeAddressLines (displayed, untouched) keeps that
+    // noise, but sourceTrusteeAddressForComparison carries the already-parsed, clean city/state/
+    // zip the same way buildTrusteeComparison's source column does, so the comparison doesn't
+    // treat that noise as a real difference.
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+    renderWithProps(vi.fn(), vi.fn(), {
+      sourceTrusteeName: 'John Smith',
+      sourceTrusteeAddressLines: ['123 Main St', 'New York NY 10001-0000 United States'],
+      sourceTrusteeAddressForComparison: ['123 Main St', 'New York, NY 10001'],
+      sourceTrusteePhone: '(212) 555-0100',
+      sourceTrusteeEmail: 'john.smith@example.com',
+    });
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('smith');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const selectedDetails = document.querySelector('.trustee-details') as HTMLElement;
+      // The noisy raw text is still what's shown - comparison cleanliness never hides it.
+      expect(document.querySelector('.court-trustee-details')?.textContent).toContain(
+        'New York NY 10001-0000 United States',
+      );
+      expect(
+        within(selectedDetails).queryByTitle('Address differs from the source record'),
       ).not.toBeInTheDocument();
     });
   });

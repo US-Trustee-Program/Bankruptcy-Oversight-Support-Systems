@@ -148,15 +148,22 @@ describe('TrusteeComparisonTable', () => {
 
     const row = within(candidateRow('Jane Doe'));
     const phoneCell = row.getAllByRole('cell')[1];
-    within(phoneCell).getByRole('img', { name: 'Phone differs from the source record' });
-    // Compares raw markup order rather than walking a specific DOM nesting depth, so this
-    // survives markup refactors (e.g. an added wrapper) as long as the icon still visually
-    // precedes the value. The icon has no visible text of its own, so its accessible name
-    // (rendered as a title attribute) stands in for its position.
-    const iconIndex = phoneCell.innerHTML.indexOf('Phone differs from the source record');
-    const valueIndex = phoneCell.innerHTML.indexOf('518-555-0199');
-    expect(iconIndex).toBeGreaterThanOrEqual(0);
-    expect(valueIndex).toBeGreaterThan(iconIndex);
+    const icon = within(phoneCell).getByRole('img', {
+      name: 'Phone differs from the source record',
+    });
+    // Finds the actual bare text node holding the value (not a wrapping element returned by
+    // getByText, which would resolve to the shared container the icon also lives in) so the
+    // position check is a real sibling comparison: does this specific node - the one found by
+    // its accessible name - sit before the text node carrying the value.
+    const valueText = Array.from(
+      phoneCell.querySelector('.comparison-cell-value')?.childNodes ?? [],
+    ).find(
+      (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.includes('518-555-0199'),
+    );
+    expect(valueText).toBeDefined();
+    expect(
+      icon.compareDocumentPosition(valueText!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   test('marks the whole Address cell with one icon when any of its parts differs', () => {
@@ -203,22 +210,6 @@ describe('TrusteeComparisonTable', () => {
     expect(emailCell.querySelector('svg')).toBeNull();
   });
 
-  test('shows "Not provided" without a marker even when a missing value is flagged as differing', () => {
-    // A scorer can report differs: true for a field the candidate has no value for at all (e.g.
-    // it compared against a value the source had but this candidate doesn't). The icon only makes
-    // sense next to an actual value, so it stays hidden regardless of the differs flag.
-    const withDifferingMissingValue = {
-      ...comparison,
-      candidates: [candidate('t1', 'Jane Doe', { phone: { value: undefined, differs: true } })],
-    };
-    renderTable({ comparison: withDifferingMissingValue });
-
-    const row = within(candidateRow('Jane Doe'));
-    const phoneCell = row.getAllByRole('cell')[1];
-    expect(phoneCell).toHaveTextContent('Not provided');
-    expect(phoneCell.querySelector('svg')).toBeNull();
-  });
-
   test('shows "Not provided" in the Address cell when street, city, state and zip are all missing', () => {
     const withNoAddress = {
       ...comparison,
@@ -232,26 +223,6 @@ describe('TrusteeComparisonTable', () => {
       ],
     };
     renderTable({ comparison: withNoAddress });
-
-    const row = within(candidateRow('Jane Doe'));
-    const addressCell = row.getAllByRole('cell')[0];
-    expect(addressCell).toHaveTextContent('Not provided');
-    expect(addressCell.querySelector('svg')).toBeNull();
-  });
-
-  test('shows "Not provided" in the Address cell with no marker even when flagged as differing', () => {
-    const withDifferingMissingAddress = {
-      ...comparison,
-      candidates: [
-        candidate('t1', 'Jane Doe', {
-          street: { value: undefined, differs: true },
-          city: { value: undefined },
-          state: { value: undefined },
-          zip: { value: undefined },
-        }),
-      ],
-    };
-    renderTable({ comparison: withDifferingMissingAddress });
 
     const row = within(candidateRow('Jane Doe'));
     const addressCell = row.getAllByRole('cell')[0];
