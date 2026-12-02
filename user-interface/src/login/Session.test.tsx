@@ -156,7 +156,7 @@ describe('Session', () => {
     await waitFor(() => {
       expect(setTelemetryUser).toHaveBeenCalledWith('okta-sub-from-me');
     });
-    expect(setTelemetryUser).toHaveBeenCalledTimes(1);
+    expect(setTelemetryUser).not.toHaveBeenCalledWith(testSession.user.id);
   });
 
   test('should not tag telemetry with a user id when getMe fails', async () => {

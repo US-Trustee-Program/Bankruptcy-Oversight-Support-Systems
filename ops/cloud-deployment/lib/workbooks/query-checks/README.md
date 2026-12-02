@@ -13,6 +13,8 @@ expected results. Run it after changing any of these queries:
 
 Not covered yet: the browser Engaged vs. Occasional pie, `PeopleCohortNote` dropping its
 `isnotempty(who)` filter, and the _Browser-based feature history_ copies of the feature queries.
+Those copies share the person-based queries' Section/Tab route mapping, and the script stops if any
+of the four copies of that mapping differ.
 
 ## How it works
 

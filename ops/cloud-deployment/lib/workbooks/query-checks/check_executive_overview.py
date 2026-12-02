@@ -22,6 +22,7 @@ PAGE_VIEWS = re.compile(r"\bpageViews\b")
 class PageViews(str):
     """A pageViews datatable fixture, for the person-based feature queries that read bare pageViews."""
 
+
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--resource-group", default="rg-cams-app")
 parser.add_argument("--app", default="appi-ustp-cams-node-api")
@@ -61,6 +62,19 @@ failures = []
 for query_name, query_text in QUERIES.items():
     if '"{TimeRange:' in query_text or "'{TimeRange:" in query_text:
         die(f"Query {query_name} quotes a {{TimeRange:...}} token; use it bare: let RangeStart = {{TimeRange:start}};")
+
+# Workbook items can't share a let, so the Section/Tab route mapping is copied into each feature
+# query. The browser copies have no fixture checks, so stop if any copy drifts from the others.
+FEATURE_ROUTE_QUERIES = ["feature-adoption-table", "feature-adoption-trend",
+                         "browser-feature-adoption-table", "browser-feature-adoption-trend"]
+
+
+def route_mapping(query):
+    return query[query.index("| extend Section"):query.index('| where Section != "Other"')]
+
+
+if len({route_mapping(QUERIES[n]) for n in FEATURE_ROUTE_QUERIES}) != 1:
+    die("The Section/Tab route mapping differs between " + ", ".join(FEATURE_ROUTE_QUERIES) + ".")
 
 
 def run(name, events, start="2026-12-01T00:00:00Z", end="2026-12-08T00:00:00Z", now=None, section="value::all"):
@@ -487,8 +501,8 @@ check("browser cohort retention, no data", run("retention-cohort-trend", EMPTY_B
 #   the range start, so it counts. u-p7..u-p10 use one other tab each.
 #   That is 10 people with identified page views; 4 of them opened the Trustees list = 40.0%.
 #   Not counted: anonymous page views (empty user_AuthenticatedId) on the Trustees list and Case
-#   Notes; u-late, exactly at the range end; u-early, before the range; and a /admin visit
-#   (section "Other") that still makes u-p10 one of the 10 people.
+#   Notes; u-late, exactly at the range end; u-early, before the range; and u-p10's /admin visit
+#   (section "Other"; the OTHER_ONLY checks below cover a person seen only on such pages).
 def pv(rows):
     body = ",\n".join(f'    datetime({t}), "https://cams.example.gov{u}", "{b}", "{a}"' for t, u, b, a in rows)
     return PageViews(
@@ -530,6 +544,18 @@ check("feature adoption table, people", run("feature-adoption-table", VIEWS), [
     {"Section": "Trustees", "Tab": "Trustees List", "People": 4, "% of People": 40.0},
 ])
 check("feature adoption table, no data", run("feature-adoption-table", EMPTY_PV), [])
+# u-a opens the Trustees list; u-b is seen only on /admin (section "Other"). Both count in the
+# denominator, which is everyone with an identified page view: 1 of 2 = 50.0.
+OTHER_ONLY = pv([
+    ("2026-12-02T09:00:00Z", "/trustees", "b-a", "u-a"),
+    ("2026-12-02T10:00:00Z", "/admin", "b-b", "u-b"),
+])
+check("feature adoption table, a person seen only on other pages still counts",
+      run("feature-adoption-table", OTHER_ONLY),
+      [{"Section": "Trustees", "Tab": "Trustees List", "People": 1, "% of People": 50.0}])
+check("feature adoption trend, a person seen only on other pages still counts",
+      run("feature-adoption-trend", OTHER_ONLY),
+      [{"Tab": "Trustees List", "Week": "2026-11-29T00:00:00Z", "People": 1, "% of People": 50.0}])
 # Week 11-29 holds every visit but u-pat's 12-06 one; u-pat counts once in each week. The
 # denominator stays the whole range's 10 people.
 WEEK1, WEEK2 = "2026-11-29T00:00:00Z", "2026-12-06T00:00:00Z"

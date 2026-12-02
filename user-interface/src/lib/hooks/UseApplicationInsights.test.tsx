@@ -220,13 +220,51 @@ describe('UseApplicationInsights', () => {
     );
   });
 
+  test('should accept an id with ordinary punctuation', async () => {
+    const { setTelemetryUser, appInsightsInstance } = await setupUserContext(
+      'InstrumentationKey=test-key',
+    );
+
+    setTelemetryUser('00u1-ab_c.d');
+
+    expect(appInsightsInstance.setAuthenticatedUserContext).toHaveBeenCalledWith(
+      '00u1-ab_c.d',
+      undefined,
+      false,
+    );
+  });
+
+  test('should not let a telemetry error escape when setting the user', async () => {
+    const { setTelemetryUser, appInsightsInstance } = await setupUserContext(
+      'InstrumentationKey=test-key',
+    );
+    appInsightsInstance.setAuthenticatedUserContext.mockImplementation(() => {
+      throw new Error('SDK error');
+    });
+
+    expect(() => setTelemetryUser('00u1abcd2EFGH3ijk4l5')).not.toThrow();
+  });
+
+  test('should not let a telemetry error escape when clearing the user', async () => {
+    const { clearTelemetryUser, appInsightsInstance } = await setupUserContext(
+      'InstrumentationKey=test-key',
+    );
+    appInsightsInstance.clearAuthenticatedUserContext.mockImplementation(() => {
+      throw new Error('SDK error');
+    });
+
+    expect(() => clearTelemetryUser()).not.toThrow();
+  });
+
   test.each([
     ['is empty', ''],
     ['contains a comma', 'a,b'],
     ['contains a semicolon', 'a;b'],
-    ['contains an equals sign', '==MOCKUSER=user@fake.com=='],
+    ['contains an equals sign', 'a=b'],
     ['contains a pipe', 'a|b'],
     ['contains a space', 'a b'],
+    ['looks like an email', 'bert@fake.com'],
+    ['is the mock login id', '==MOCKUSER=user@fake.com=='],
   ])('should not set the authenticated user context when the id %s', async (_, id) => {
     const { setTelemetryUser, appInsightsInstance } = await setupUserContext(
       'InstrumentationKey=test-key',
@@ -241,15 +279,26 @@ describe('UseApplicationInsights', () => {
     ['undefined', undefined],
     ['empty string', ''],
   ])(
-    'should not touch the authenticated user context when connection string is %s',
+    'should not set the authenticated user context when connection string is %s',
     async (_, connectionString) => {
-      const { setTelemetryUser, clearTelemetryUser, appInsightsInstance } =
-        await setupUserContext(connectionString);
+      const { setTelemetryUser, appInsightsInstance } = await setupUserContext(connectionString);
 
       setTelemetryUser('00u1abcd2EFGH3ijk4l5');
-      clearTelemetryUser();
 
       expect(appInsightsInstance.setAuthenticatedUserContext).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    ['undefined', undefined],
+    ['empty string', ''],
+  ])(
+    'should not clear the authenticated user context when connection string is %s',
+    async (_, connectionString) => {
+      const { clearTelemetryUser, appInsightsInstance } = await setupUserContext(connectionString);
+
+      clearTelemetryUser();
+
       expect(appInsightsInstance.clearAuthenticatedUserContext).not.toHaveBeenCalled();
     },
   );
