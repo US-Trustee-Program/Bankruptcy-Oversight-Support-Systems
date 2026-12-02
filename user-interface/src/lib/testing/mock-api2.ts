@@ -2762,16 +2762,33 @@ async function patchTrusteeVerificationOrderApproval(
 
 /** Fakes a manual-search score: appends a plausible, all-exact-match candidate for the picked
  * trustee onto the stored detail's findings, same shape the real endpoint persists. Good enough
- * for local fake-API use - not used by any automated test, which mocks Api2 directly instead. */
+ * for local fake-API use - not used by any automated test, which mocks Api2 directly instead.
+ * A picked trustee came from searchTrustees (trusteeSearchResults), whose ids are never real
+ * trustees - the generic getTrustee()/get() mock ignores the id in its path and always returns
+ * the same hardcoded trustee, so a search-result id is read straight from trusteeSearchResults
+ * instead, splitting its one name string the same way DXTR/ACMS cityStateZipCountry-style data
+ * would need to be split in the real projection. */
 async function patchTrusteeMatchManualCandidate(
   id: string,
   trusteeId: string,
 ): Promise<ResponseBody<EnrichedTrusteeMatchVerification>> {
   const detail = trusteeMatchVerificationDetailsById[id] ?? trusteeMatchVerificationDetail;
-  const trusteeResponse = await getTrustee(trusteeId);
-  const trustee = trusteeResponse.data;
-  const candidate = {
-    camsRaw: {
+  const searched = trusteeSearchResults.find((t) => t.trusteeId === trusteeId);
+  let camsRaw: EnrichedTrusteeMatchVerification['findings']['candidates'][number]['camsRaw'];
+  if (searched) {
+    const [firstName, ...rest] = searched.name.split(' ');
+    camsRaw = {
+      trusteeId,
+      firstName,
+      lastName: rest.join(' '),
+      name: searched.name,
+      address: searched.address,
+      phone: searched.phone,
+      email: searched.email,
+    };
+  } else {
+    const trustee = (await getTrustee(trusteeId)).data;
+    camsRaw = {
       trusteeId,
       firstName: trustee.firstName,
       middleName: trustee.middleName,
@@ -2780,7 +2797,10 @@ async function patchTrusteeMatchManualCandidate(
       address: trustee.public?.address,
       phone: trustee.public?.phone,
       email: trustee.public?.email,
-    },
+    };
+  }
+  const candidate = {
+    camsRaw,
     camsNormalized: {},
     memo: {},
     scores: {
