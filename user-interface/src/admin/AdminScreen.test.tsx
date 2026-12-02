@@ -51,6 +51,10 @@ vi.mock('./trustee-task-regions/TrusteeTaskRegions', () => ({
   TrusteeTaskRegions: () => <div data-testid="mocked-trustee-task-regions" />,
 }));
 
+vi.mock('./trustee-data-report/TrusteeDataReportDifferences', () => ({
+  TrusteeDataReportDifferences: () => <div data-testid="mocked-trustee-data-report-differences" />,
+}));
+
 vi.mock('./bankruptcy-software/BankruptcySoftwareDetail', () => ({
   BankruptcySoftwareDetail: () => <div data-testid="mocked-bankruptcy-software-detail" />,
 }));
@@ -140,6 +144,12 @@ describe('Admin screen tests', () => {
   test('should not show admin nav when viewing bank detail', () => {
     renderAtPath('/admin/banks/bank-1');
     expect(screen.queryByTestId('banks-nav-link')).not.toBeInTheDocument();
+  });
+
+  test('should show the rows behind a trustee data report count on their own page, without the admin nav', () => {
+    renderAtPath('/admin/trustee-data-report/differences?kind=cams-only');
+    expect(screen.getByTestId('mocked-trustee-data-report-differences')).toBeInTheDocument();
+    expect(screen.queryByTestId('trustee-data-report-nav-link')).not.toBeInTheDocument();
   });
 
   test('should render BankruptcySoftwareDetail component when navigating to /admin/bankruptcy-software/:softwareId', () => {

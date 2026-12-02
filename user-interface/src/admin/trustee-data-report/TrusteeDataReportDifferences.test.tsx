@@ -1,0 +1,419 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import Api2 from '@/lib/models/api2';
+import { formatDateTime } from '@/lib/utils/datetime';
+import { TrusteeDataDifference, TrusteeDataReportRows } from '@common/cams/trustee-data-report';
+import { TrusteeDataReportDifferences } from './TrusteeDataReportDifferences';
+
+const FINISHED_AT = '2026-11-30T10:05:00.000Z';
+
+const PHONE_ROW: TrusteeDataDifference = {
+  kind: 'field',
+  camsTrusteeId: 'trustee-1',
+  todIds: ['101'],
+  trusteeName: 'Ann Able',
+  field: 'phone',
+  camsValue: '555-010-0101',
+  todValue: '555-010-0199',
+};
+
+function mockRows(rows: TrusteeDataDifference[], totalCount = rows.length, extra = {}) {
+  const data: TrusteeDataReportRows = { runId: 'run-1', finishedAt: FINISHED_AT, rows, ...extra };
+  return vi.spyOn(Api2, 'getTrusteeDataReportDifferences').mockResolvedValue({
+    data,
+    pagination: {
+      count: rows.length,
+      totalCount,
+      currentPage: 1,
+      totalPages: Math.max(1, Math.ceil(totalCount / 25)),
+      limit: 25,
+    },
+  });
+}
+
+function LocationSearch() {
+  return <div data-testid="location-search">{useLocation().search}</div>;
+}
+
+async function renderAt(search: string) {
+  render(
+    <MemoryRouter initialEntries={[`/admin/trustee-data-report/differences?${search}`]}>
+      <Routes>
+        <Route
+          path="/admin/trustee-data-report/differences"
+          element={
+            <>
+              <TrusteeDataReportDifferences />
+              <LocationSearch />
+            </>
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await waitFor(() =>
+    expect(screen.queryByTestId('trustee-data-report-differences-loading')).toBeNull(),
+  );
+}
+
+const columnHeaders = () => screen.getAllByRole('columnheader').map((header) => header.textContent);
+const cellsOf = (row: HTMLElement) =>
+  within(row)
+    .getAllByRole('cell')
+    .map((cell) => cell.textContent);
+const dataRows = () => screen.getAllByRole('row').slice(1);
+
+describe('TrusteeDataReportDifferences', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test("should show one field's differences with a heading, the run's date and a way back", async () => {
+    const get = mockRows([PHONE_ROW]);
+
+    await renderAt('kind=field&field=phone');
+
+    expect(get).toHaveBeenCalledWith({ kind: 'field', field: 'phone' }, { offset: 0, limit: 25 });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('1 phone difference');
+    expect(screen.getByTestId('trustee-data-report-differences-finished-at')).toHaveTextContent(
+      formatDateTime(FINISHED_AT),
+    );
+    expect(screen.getByRole('link', { name: /Back to Trustee Data Report/ })).toHaveAttribute(
+      'href',
+      '/admin/trustee-data-report',
+    );
+    expect(columnHeaders()).toEqual(['Trustee', 'TOD ID', 'Field', 'CAMS value', 'TOD value']);
+    expect(cellsOf(dataRows()[0])).toEqual([
+      'Ann Able',
+      '101',
+      'Phone',
+      '555-010-0101',
+      '555-010-0199',
+    ]);
+    // The profile opens in a new tab, so the list stays where the administrator left it.
+    const profile = screen.getByRole('link', { name: 'Ann Able opens in a new tab' });
+    expect(profile).toHaveAttribute('href', '/trustees/trustee-1');
+    expect(profile).toHaveAttribute('target', '_blank');
+    expect(profile).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  test('should show TOD-only trustees by name and TOD ID, with no CAMS link', async () => {
+    mockRows([
+      { kind: 'tod-only', todIds: ['204'], trusteeName: 'Tod Only', todStatusMissing: true },
+    ]);
+
+    await renderAt('kind=tod-only&statusMissing=true');
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      '1 trustee in TOD only with status missing',
+    );
+    expect(columnHeaders()).toEqual(['Trustee', 'TOD ID']);
+    expect(cellsOf(dataRows()[0])).toEqual(['Tod Only', '204']);
+    expect(screen.queryByRole('link', { name: /Tod Only/ })).toBeNull();
+  });
+
+  const APPOINTMENT = {
+    courtId: '0208',
+    courtName: 'Southern District of New York',
+    chapter: '7' as const,
+    appointmentType: 'panel' as const,
+  };
+
+  test.each([
+    {
+      search: 'kind=cams-only',
+      row: {
+        kind: 'cams-only' as const,
+        camsTrusteeId: 't-5',
+        trusteeName: 'Cam Only',
+        todIds: [],
+      },
+      headers: ['Trustee', 'TOD ID'],
+      cells: ['Cam Only', ''],
+    },
+    {
+      search: 'kind=appointment-tod-only',
+      row: {
+        kind: 'appointment-tod-only' as const,
+        camsTrusteeId: 't-6',
+        trusteeName: 'Ada Appt',
+        todIds: ['106'],
+        appointment: APPOINTMENT,
+      },
+      headers: ['Trustee', 'TOD ID', 'District', 'Chapter', 'Appointment type'],
+      cells: ['Ada Appt', '106', 'Southern District of New York', '7', 'Panel'],
+    },
+    {
+      search: 'kind=appointment-cams-only',
+      row: {
+        kind: 'appointment-cams-only' as const,
+        camsTrusteeId: 't-7',
+        trusteeName: 'Abe Appt',
+        todIds: ['107'],
+        appointment: APPOINTMENT,
+      },
+      headers: ['Trustee', 'TOD ID', 'District', 'Chapter', 'Appointment type'],
+      cells: ['Abe Appt', '107', 'Southern District of New York', '7', 'Panel'],
+    },
+  ])('should show the columns for $search', async ({ search, row, headers, cells }) => {
+    mockRows([row]);
+
+    await renderAt(search);
+
+    expect(columnHeaders()).toEqual(headers);
+    expect(cellsOf(dataRows()[0])).toEqual(cells);
+  });
+
+  test('should show the appointment and the differing values for appointment field rows', async () => {
+    mockRows([
+      {
+        kind: 'appointment-field',
+        camsTrusteeId: 'trustee-2',
+        todIds: ['102', '103'],
+        trusteeName: 'Bea Baker',
+        field: 'status',
+        appointment: {
+          courtId: '0208',
+          courtName: 'Southern District of New York',
+          chapter: '7',
+          appointmentType: 'panel',
+        },
+        camsValue: 'active',
+        todValue: 'resigned',
+      },
+    ]);
+
+    await renderAt('kind=appointment-field');
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      '1 appointment field difference',
+    );
+    expect(columnHeaders()).toEqual([
+      'Trustee',
+      'TOD ID',
+      'District',
+      'Chapter',
+      'Appointment type',
+      'Field',
+      'CAMS value',
+      'TOD value',
+    ]);
+    expect(cellsOf(dataRows()[0])).toEqual([
+      'Bea Baker',
+      '102, 103',
+      'Southern District of New York',
+      '7',
+      'Panel',
+      'Status',
+      'active',
+      'resigned',
+    ]);
+  });
+
+  test('should show the divisions in each system for narrowed divisions', async () => {
+    mockRows([
+      {
+        kind: 'appointment-divisions-narrowed',
+        camsTrusteeId: 'trustee-3',
+        todIds: ['104'],
+        trusteeName: 'Cy Cole',
+        appointment: { courtId: '0208', chapter: '7', appointmentType: 'panel' },
+        camsValue: '081',
+        todValue: '081, 087',
+      },
+    ]);
+
+    await renderAt('kind=appointment-divisions-narrowed');
+
+    expect(columnHeaders()).toEqual([
+      'Trustee',
+      'TOD ID',
+      'District',
+      'Chapter',
+      'Appointment type',
+      'Divisions in CAMS',
+      'Divisions in TOD',
+    ]);
+    // Without a court name, the court ID stands in for the district.
+    expect(cellsOf(dataRows()[0])).toEqual([
+      'Cy Cole',
+      '104',
+      '0208',
+      '7',
+      'Panel',
+      '081',
+      '081, 087',
+    ]);
+  });
+
+  test('should show each untranslated TOD appointment with why it was not translated', async () => {
+    mockRows([
+      {
+        kind: 'tod-appointment-not-translated',
+        camsTrusteeId: 'trustee-4',
+        todIds: ['68'],
+        trusteeName: 'Iris Apptuntranslated',
+        todAppointment: { district: 'Nowhere', state: 'Atlantis', chapter: '13', status: 'S' },
+        reason: 'Unmapped district',
+      },
+    ]);
+
+    await renderAt('kind=tod-appointment-not-translated');
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      '1 TOD appointment not translated',
+    );
+    expect(columnHeaders()).toEqual([
+      'Trustee',
+      'TOD ID',
+      'District',
+      'State',
+      'Chapter',
+      'Status',
+      'Reason',
+    ]);
+    expect(cellsOf(dataRows()[0])).toEqual([
+      'Iris Apptuntranslated',
+      '68',
+      'Nowhere',
+      'Atlantis',
+      '13',
+      'S',
+      'Unmapped district',
+    ]);
+  });
+
+  test('should say to run the report again when no untranslated appointments were saved', async () => {
+    mockRows([]);
+
+    await renderAt('kind=tod-appointment-not-translated');
+
+    expect(screen.getByTestId('trustee-data-report-differences-not-saved')).toHaveTextContent(
+      /run the report again/i,
+    );
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  test('should say there are no rows for an empty category', async () => {
+    mockRows([]);
+
+    await renderAt('kind=cams-only');
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('0 trustees in CAMS only');
+    expect(screen.getByTestId('trustee-data-report-differences-none')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  test('should say so when no report has completed', async () => {
+    vi.spyOn(Api2, 'getTrusteeDataReportDifferences').mockResolvedValue({
+      data: { rows: [] },
+      pagination: { count: 0, totalCount: 0, currentPage: 1, totalPages: 1, limit: 25 },
+    });
+
+    await renderAt('kind=cams-only');
+
+    expect(screen.getByTestId('trustee-data-report-differences-no-report')).toBeInTheDocument();
+    expect(screen.queryByTestId('trustee-data-report-differences-finished-at')).toBeNull();
+  });
+
+  test('should page through 25 rows at a time, keeping the page in the URL', async () => {
+    const get = mockRows(
+      Array.from({ length: 25 }, (_, i) => ({
+        kind: 'cams-only' as const,
+        camsTrusteeId: `t-${i}`,
+        trusteeName: `Trustee ${i}`,
+        todIds: [],
+      })),
+      30,
+    );
+
+    await renderAt('kind=cams-only');
+    // The heading counts every row, not just this page's.
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('30 trustees in CAMS only');
+    await userEvent.click(screen.getByTestId('pagination-button-next-results'));
+
+    await waitFor(() =>
+      expect(get).toHaveBeenLastCalledWith({ kind: 'cams-only' }, { offset: 25, limit: 25 }),
+    );
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?kind=cams-only&offset=25');
+  });
+
+  test('should not page a list that fits on one page', async () => {
+    mockRows([{ kind: 'cams-only', camsTrusteeId: 't-1', trusteeName: 'Only One', todIds: [] }]);
+
+    await renderAt('kind=cams-only');
+
+    expect(screen.queryByTestId('pagination-button-next-results')).toBeNull();
+  });
+
+  test('should keep showing the page asked for last when an earlier request answers late', async () => {
+    let answerFirst: (
+      value: Awaited<ReturnType<typeof Api2.getTrusteeDataReportDifferences>>,
+    ) => void = () => {};
+    const page = (name: string) => ({
+      data: {
+        runId: 'run-1',
+        finishedAt: FINISHED_AT,
+        rows: [{ kind: 'cams-only' as const, camsTrusteeId: name, trusteeName: name, todIds: [] }],
+      },
+      pagination: { count: 1, totalCount: 30, currentPage: 1, totalPages: 2, limit: 25 },
+    });
+    vi.spyOn(Api2, 'getTrusteeDataReportDifferences')
+      .mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+      .mockResolvedValueOnce(page('Second Page'));
+
+    render(
+      <MemoryRouter initialEntries={['/admin/trustee-data-report/differences?kind=cams-only']}>
+        <Routes>
+          <Route
+            path="/admin/trustee-data-report/differences"
+            element={
+              <>
+                <TrusteeDataReportDifferences />
+                <Link to="?kind=cams-only&offset=25">next</Link>
+              </>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole('link', { name: 'next' }));
+    await screen.findByText('Second Page');
+    await act(async () => answerFirst(page('First Page')));
+
+    expect(screen.getByText('Second Page')).toBeInTheDocument();
+    expect(screen.queryByText('First Page')).toBeNull();
+  });
+
+  test('should read the page from the URL, so a shared link shows the same rows', async () => {
+    const get = mockRows([], 30);
+
+    await renderAt('kind=cams-only&offset=25');
+
+    expect(get).toHaveBeenCalledWith({ kind: 'cams-only' }, { offset: 25, limit: 25 });
+  });
+
+  test.each(['kind=everything', 'kind=field&field=shoeSize', 'kind=cams-only&statusMissing=true'])(
+    'should not read rows for a list the report does not have: %s',
+    async (search) => {
+      const get = vi.spyOn(Api2, 'getTrusteeDataReportDifferences');
+
+      await renderAt(search);
+
+      expect(get).not.toHaveBeenCalled();
+      expect(screen.getByTestId('trustee-data-report-differences-unknown')).toBeInTheDocument();
+      expect(screen.getByTestId('trustee-data-report-differences-back')).toBeInTheDocument();
+    },
+  );
+
+  test('should show an error when the rows cannot be loaded', async () => {
+    vi.spyOn(Api2, 'getTrusteeDataReportDifferences').mockRejectedValue(new Error('Offline'));
+
+    await renderAt('kind=cams-only');
+
+    expect(
+      screen.getByTestId('alert-message-trustee-data-report-differences-error'),
+    ).toHaveTextContent('Offline');
+  });
+});
