@@ -260,7 +260,7 @@ function renderHistory(history: HistoryWeek[]): string[] {
     '',
     'Every week covered by this run and the stored DORA Metrics runs. Where they disagree about a week, this run is shown, then the newest stored run that also covered the week before.',
     '',
-    "Each point is a calendar month, and a week counts in the month its Monday falls in. Only weeks with data count: deployments are the month's average per week, change failure rate is the month's failed deployments out of all its deployments, and lead time and time to restore are the median of the weeks' medians.",
+    "Each point is a calendar month, and a week counts in the month its Monday falls in. The first and latest months can be partial: history can start mid-month, and the latest month has only its settled weeks. Only weeks with data count: deployments are the month's average per week, change failure rate is the month's failed deployments out of all its deployments, and lead time and time to restore are the median of the weeks' medians.",
     '',
     ...renderMonthCharts(summarizeMonths(history)),
   ];

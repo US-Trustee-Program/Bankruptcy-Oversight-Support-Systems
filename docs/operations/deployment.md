@@ -289,17 +289,18 @@ shows the page from the newest scheduled or manually dispatched run that rendere
 publish job does not hold it back.
 
 Below the 12-week trend, the page charts every week covered by that run and the runs stored before
-it (from Mon 2026-08-17), read back from storage, one point per calendar month so the charts stay
-readable as history grows. A week counts in the month its Monday falls in. The stored files keep
-only each week's median, so a month's lead time and time to restore are the median of its weeks'
-medians. The workflow's history job downloads each stored run's four by-period CSVs (never the
-detail CSVs, which hold issue text) with the publish job's identity, so no other role is needed. A
-week counts only once it had settled at its run (ended at least 7 days before). Where several runs
-cover a week, the current run's numbers are used; for older weeks, the newest stored run that also
-covered the week before. A run cannot see deployments from before its oldest week, so its copy of
-that week is used only when no other run has the week. Runs from before the calendar-week change are
-left out. On `main`, a failed read fails the run without a page, so the site keeps the previous
-page; runs off `main` skip the history job and render the page without the long-term section.
+it (from Mon 2026-02-09, after the 2026-12-01 backfill), read back from storage, one point per
+calendar month so the charts stay readable as history grows. A week counts in the month its Monday
+falls in, so the first and latest months can be partial. The stored files keep only each week's
+median, so a month's lead time and time to restore are the median of its weeks' medians. The
+workflow's history job downloads each stored run's four by-period CSVs (never the detail CSVs, which
+hold issue text) with the publish job's identity, so no other role is needed. A week counts only
+once it had settled at its run (ended at least 7 days before). Where several runs cover a week, the
+current run's numbers are used; for older weeks, the newest stored run that also covered the week
+before. A run cannot see deployments from before its oldest week, so its copy of that week is used
+only when no other run has the week. Runs from before the calendar-week change are left out. On
+`main`, a failed read fails the run without a page, so the site keeps the previous page; runs off
+`main` skip the history job and render the page without the long-term section.
 
 Lead time is measured per pull request merged into `main`, from its earliest commit to the
 Continuous Deployment run for its merge (`change-lead-time-by-period.csv`, with people's and
