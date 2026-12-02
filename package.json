@@ -101,6 +101,6 @@
     },
     "@grpc/grpc-js": "1.14.5",
     "proxy-addr": "2.0.8",
-    "fast-xml-parser": "5.12.0"
+    "fast-xml-parser": "5.12.1"
   }
 }
