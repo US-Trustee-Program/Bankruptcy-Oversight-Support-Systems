@@ -149,9 +149,9 @@ test.describe('Data Verification', () => {
 
     // Open the confirmation modal for the second candidate
     await page.locator('[data-testid="approve-candidate-seed-trustee-match-multi-b"]').click();
-    const cancelButton = page.locator(`[id="trustee-confirmation-modal-${taskId}-cancel-button"]`);
+    const cancelButton = page.locator(`[id="trustee-match-modal-${taskId}-cancel-button"]`);
     await expect(cancelButton).toBeVisible();
-    await expect(page.locator('[data-testid="confirm-match-selected"]')).toBeVisible();
+    await expect(page.locator('[data-testid="trustee-match-selected"]')).toBeVisible();
     // Let the modal's fade-in finish so axe doesn't read its text at partial opacity.
     await page.waitForTimeout(ANALYZE_DELAY);
 
@@ -181,11 +181,11 @@ test.describe('Data Verification', () => {
     await page.waitForTimeout(ANALYZE_DELAY);
     const searchModalScan = await createAxeBuilder(page).analyze();
     expect(searchModalScan.violations).toEqual([]);
-    await page.locator(`[id="trustee-search-modal-${taskId}-submit-button"]`).click();
+    await page.locator(`[id="trustee-match-modal-${taskId}-submit-button"]`).click();
 
-    const cancelButton = page.locator(`[id="trustee-confirmation-modal-${taskId}-cancel-button"]`);
+    const cancelButton = page.locator(`[id="trustee-match-modal-${taskId}-cancel-button"]`);
     await expect(cancelButton).toBeVisible();
-    await expect(page.locator('[data-testid="confirm-match-selected"]')).toContainText(
+    await expect(page.locator('[data-testid="trustee-match-selected"]')).toContainText(
       'Riley Searchable',
     );
     // Let the modal's fade-in finish so axe doesn't read its text at partial opacity.
@@ -215,9 +215,9 @@ test.describe('Data Verification', () => {
     expect(accessibilityScanResults.violations).toEqual([]);
 
     await page.locator('[data-testid="approve-candidate-seed-trustee-match-caseless-b"]').click();
-    const cancelButton = page.locator(`[id="trustee-confirmation-modal-${taskId}-cancel-button"]`);
+    const cancelButton = page.locator(`[id="trustee-match-modal-${taskId}-cancel-button"]`);
     await expect(cancelButton).toBeVisible();
-    await expect(page.locator('[data-testid="confirm-match-selected"]')).toContainText(
+    await expect(page.locator('[data-testid="trustee-match-selected"]')).toContainText(
       'Carter Caselessmatch',
     );
     // Let the modal's fade-in finish so axe doesn't read its text at partial opacity.
