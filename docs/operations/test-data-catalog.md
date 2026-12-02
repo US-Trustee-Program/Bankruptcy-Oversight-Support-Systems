@@ -200,7 +200,8 @@ every later permission from the Permissions screen. See
 
 **Removing a Super User.** Use Remove Permission on Administration > Permissions. A Super User can't
 remove their own Super User permission, and CAMS refuses a removal that would leave no active Super
-User. Never edit or delete a permission or its audit entries by hand.
+User, though that check is best effort (see **No Super User left** below). Never edit or delete a
+permission or its audit entries by hand.
 
 **No Super User left.** The last-Super-User check is best effort, not atomic (bead `cams-x52wz.9`):
 if two Super Users remove each other's Super User permission at the same moment, both removals can
