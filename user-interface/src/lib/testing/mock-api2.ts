@@ -84,6 +84,10 @@ import {
   UserRoleAssignment,
 } from '@common/cams/user-access';
 import {
+  TRUSTEE_PROFILE_FIELDS,
+  TrusteeDataDifference,
+  TrusteeDataDifferenceCategory,
+  TrusteeDataReportRows,
   TrusteeDataReportRun,
   TrusteeDataReportStatus,
   TrusteeDataReportSummary,
@@ -3683,7 +3687,8 @@ const MOCK_TRUSTEE_DATA_REPORT_SUMMARY: TrusteeDataReportSummary = {
   trusteesCompared: 1184,
   todOnly: 6,
   todOnlyStatusMissing: 1,
-  camsOnly: 3,
+  // More than one drill-in page (25 rows), so paging can be tried locally.
+  camsOnly: 30,
   fieldDifferences: 14,
   fieldDifferencesByField: {
     name: 2,
@@ -3731,6 +3736,124 @@ async function getTrusteeDataReport(): Promise<ResponseBody<TrusteeDataReportSta
     };
   }
   return { data: structuredClone(mockTrusteeDataReport) };
+}
+
+function mockDifferencesCount(
+  summary: TrusteeDataReportSummary,
+  { kind, field, statusMissing }: TrusteeDataDifferenceCategory,
+): number {
+  switch (kind) {
+    case 'tod-only':
+      return statusMissing ? summary.todOnlyStatusMissing : summary.todOnly;
+    case 'cams-only':
+      return summary.camsOnly;
+    case 'field':
+      return field
+        ? summary.fieldDifferencesByField[field as keyof typeof summary.fieldDifferencesByField]
+        : summary.fieldDifferences;
+    case 'appointment-tod-only':
+      return summary.appointmentsTodOnly;
+    case 'appointment-cams-only':
+      return summary.appointmentsCamsOnly;
+    case 'appointment-field':
+      return field
+        ? summary.appointmentFieldDifferencesByField[
+            field as keyof typeof summary.appointmentFieldDifferencesByField
+          ]
+        : summary.appointmentFieldDifferences;
+    case 'appointment-divisions-narrowed':
+      return summary.appointmentsDivisionsNarrowed;
+    case 'tod-appointment-not-translated':
+      return summary.todAppointmentsNotTranslated;
+  }
+}
+
+/** A made-up row of the category; index n gives each row its own trustee. */
+function mockDifferenceRow(
+  { kind, field, statusMissing }: TrusteeDataDifferenceCategory,
+  n: number,
+): TrusteeDataDifference {
+  const number = String(n + 1).padStart(2, '0');
+  const todId = String(1000 + n);
+  const inCams = { camsTrusteeId: `mock-trustee-${number}`, trusteeName: `Mock Trustee ${number}` };
+  const appointment = {
+    courtId: '0208',
+    courtName: 'Southern District of New York',
+    chapter: '7' as const,
+    appointmentType: 'panel' as const,
+  };
+  switch (kind) {
+    case 'tod-only':
+      return {
+        kind,
+        todIds: [todId],
+        trusteeName: `TOD Trustee ${number}`,
+        ...(statusMissing ? { todStatusMissing: true } : {}),
+      };
+    case 'cams-only':
+      return { kind, ...inCams, todIds: [] };
+    case 'field':
+      return {
+        kind,
+        ...inCams,
+        todIds: [todId],
+        field: field ?? TRUSTEE_PROFILE_FIELDS[n % TRUSTEE_PROFILE_FIELDS.length],
+        camsValue: `CAMS value ${number}`,
+        todValue: `TOD value ${number}`,
+      };
+    case 'appointment-field':
+      return {
+        kind,
+        ...inCams,
+        todIds: [todId],
+        appointment,
+        field: field ?? 'status',
+        camsValue: 'active',
+        todValue: 'resigned',
+      };
+    case 'appointment-divisions-narrowed':
+      return {
+        kind,
+        ...inCams,
+        todIds: [todId],
+        appointment,
+        camsValue: '081',
+        todValue: '081, 084, 087',
+      };
+    case 'tod-appointment-not-translated':
+      return {
+        kind,
+        ...inCams,
+        todIds: [todId],
+        todAppointment: { district: 'Nowhere', state: 'Atlantis', chapter: '13', status: 'S' },
+        reason: 'Unmapped district: Nowhere, Atlantis',
+      };
+    default:
+      return { kind, ...inCams, todIds: [todId], appointment };
+  }
+}
+
+async function getTrusteeDataReportDifferences(
+  category: TrusteeDataDifferenceCategory,
+  { offset, limit }: { offset: number; limit: number },
+): Promise<ResponseBody<TrusteeDataReportRows>> {
+  const run = mockTrusteeDataReport.latestCompletedRun;
+  const totalCount = run?.summary
+    ? mockDifferencesCount(MOCK_TRUSTEE_DATA_REPORT_SUMMARY, category)
+    : 0;
+  const rows = Array.from({ length: Math.max(0, Math.min(limit, totalCount - offset)) }, (_, i) =>
+    mockDifferenceRow(category, offset + i),
+  );
+  return {
+    data: { runId: run?.runId, finishedAt: run?.finishedAt, rows },
+    pagination: {
+      count: rows.length,
+      totalCount,
+      currentPage: Math.floor(offset / limit) + 1,
+      totalPages: Math.max(1, Math.ceil(totalCount / limit)),
+      limit,
+    },
+  };
 }
 
 async function postTrusteeDataReport(): Promise<ResponseBody<TrusteeDataReportRun>> {
@@ -4029,6 +4152,7 @@ const MockApi2 = {
   getOversightStaff,
   postCaseReload,
   getTrusteeDataReport,
+  getTrusteeDataReportDifferences,
   postTrusteeDataReport,
   getCaseTrusteeAppointment,
   getNotificationRouting,

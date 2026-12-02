@@ -32,5 +32,5 @@ app.http('trustee-data-report', {
   methods: ['GET', 'POST'],
   authLevel: 'anonymous',
   handler,
-  route: 'dev-tools/trustee-data-report',
+  route: 'dev-tools/trustee-data-report/{resource?}',
 });

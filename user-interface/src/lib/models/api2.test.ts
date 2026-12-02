@@ -718,6 +718,34 @@ describe('_Api2 functions', async () => {
     expect(getSpy).toHaveBeenCalledWith('/banks/bank-1/trustees', {});
   });
 
+  test('should call api.get with the category and page when calling getTrusteeDataReportDifferences', () => {
+    const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: { rows: [] } });
+    api2.default.getTrusteeDataReportDifferences(
+      { kind: 'tod-only', statusMissing: true },
+      { offset: 25, limit: 25 },
+    );
+    expect(getSpy).toHaveBeenCalledWith('/dev-tools/trustee-data-report/differences', {
+      kind: 'tod-only',
+      statusMissing: 'true',
+      offset: '25',
+      limit: '25',
+    });
+  });
+
+  test('should send the field when calling getTrusteeDataReportDifferences for one field', () => {
+    const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: { rows: [] } });
+    api2.default.getTrusteeDataReportDifferences(
+      { kind: 'field', field: 'phone' },
+      { offset: 0, limit: 25 },
+    );
+    expect(getSpy).toHaveBeenCalledWith('/dev-tools/trustee-data-report/differences', {
+      kind: 'field',
+      field: 'phone',
+      offset: '0',
+      limit: '25',
+    });
+  });
+
   test('should call api.get with the paging predicate when calling getCamsUsers', () => {
     const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: [] });
     api2.default.getCamsUsers({ limit: 20, offset: 40 });

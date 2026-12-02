@@ -179,6 +179,28 @@ ignore:
           Severity (CVE-2026-125336). Fixed in 1.4.3; also embargoed
           until 2026-11-18 (CAMS .npmrc min-release-age=14).
         expires: 2026-11-19T00:00:00.000Z
+  SNYK-JS-NODEFORGE-23188830:
+    - '*':
+        reason: >-
+          Missing Cryptographic Step (CVE-2026-140099,
+          GHSA-w73w-hhm4-q25p) in node-forge@1.4.3:
+          pki.privateKeyFromPem()/privateKeyFromAsn1() ignore an
+          RSAPrivateKey's version and otherPrimeInfos, so a multi-prime
+          RSA key loads as two-prime and its signatures can leak a factor
+          of the modulus. Unlike the 2026-11-11 batch above, this code
+          path IS reached: @okta/okta-sdk-nodejs@8.2.0 > node-jose@2.2.0
+          loads the Okta service-app private key (a JWK from config,
+          backend/lib/humble-objects/okta-humble.ts) and signs the client
+          assertion and DPoP proofs with it. It is only exploitable if
+          that key is multi-prime; Okta-console, OpenSSL and Node
+          generate two-prime keys by default. A multi-prime JWK carries
+          an "oth" member, so confirm the configured key has none (and
+          rotate it if it does). Fixed in 1.4.4 (published 2026-11-23),
+          blocked by CAMS's 14-day minimum npm release-age policy (.npmrc
+          min-release-age=14) until 2026-12-07. Bump the root
+          package.json node-forge override to 1.4.4 and remove this
+          ignore once the embargo lifts.
+        expires: 2026-12-08T00:00:00.000Z
   SNYK-JS-AZUREMSALNODE-21689163:
     - '*':
         reason: >-

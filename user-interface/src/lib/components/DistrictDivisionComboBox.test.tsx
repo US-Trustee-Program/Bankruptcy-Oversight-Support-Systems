@@ -8,6 +8,7 @@ import { CourtDivisionDetails } from '@common/cams/courts';
 import LocalStorage from '@/lib/utils/local-storage';
 import MockData from '@common/cams/test-utilities/mock-data';
 import { ComboOption } from '@/lib/components/combobox/ComboBox';
+import { ALL_DISTRICTS_VALUE } from '@/lib/utils/court-utils';
 
 const mockCourts: CourtDivisionDetails[] = [
   {
@@ -44,6 +45,17 @@ const mockCourts: CourtDivisionDetails[] = [
     regionName: 'Boston Region',
   },
 ];
+
+// A single-division district, for tests that need a selection to stop short of every district.
+const westernNewYork: CourtDivisionDetails = {
+  ...mockCourts[0],
+  officeName: 'Buffalo',
+  officeCode: '091',
+  courtId: 'NYWB',
+  courtName: 'Western District of New York',
+  courtDivisionCode: '091',
+  courtDivisionName: 'Buffalo',
+};
 
 function renderComboBox(
   onDivisionCodesChange = vi.fn(),
@@ -256,6 +268,41 @@ describe('DistrictDivisionComboBox', () => {
       );
     });
 
+    test('collapses preselected divisions to the district All option when they cover every division in the district', async () => {
+      const onDivisionCodesChange = vi.fn();
+      const onSelectionsChange = vi.fn();
+      renderComboBox(onDivisionCodesChange, ['081', '087'], onSelectionsChange);
+      await waitFor(() => expect(onSelectionsChange).toHaveBeenCalled());
+      const selections = onSelectionsChange.mock.calls[0][0] as ComboOption[];
+      expect(selections.map((s) => s.value)).toEqual(['NYSB|ALL']);
+      expect([...onDivisionCodesChange.mock.calls[0][0]].sort()).toEqual(['081', '087']);
+      // The user did nothing, so the load-time collapse is not announced.
+      const liveRegion = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
+      expect(liveRegion).toHaveTextContent('');
+    });
+
+    test('collapses preselected divisions to All Districts when they cover every district', async () => {
+      const onDivisionCodesChange = vi.fn();
+      const onSelectionsChange = vi.fn();
+      renderComboBox(onDivisionCodesChange, ['081', '087', '088'], onSelectionsChange);
+      await waitFor(() => expect(onSelectionsChange).toHaveBeenCalled());
+      const selections = onSelectionsChange.mock.calls[0][0] as ComboOption[];
+      expect(selections.map((s) => s.value)).toEqual([ALL_DISTRICTS_VALUE]);
+      expect([...onDivisionCodesChange.mock.calls[0][0]].sort()).toEqual(['081', '087', '088']);
+    });
+
+    test('keeps preselected divisions in options order when a district collapses to All', async () => {
+      vi.spyOn(Api2, 'getCourts').mockResolvedValue({
+        data: [...mockCourts, westernNewYork],
+        meta: { self: '' },
+      });
+      const onSelectionsChange = vi.fn();
+      renderComboBox(vi.fn(), ['091', '087', '081'], onSelectionsChange);
+      await waitFor(() => expect(onSelectionsChange).toHaveBeenCalled());
+      const selections = onSelectionsChange.mock.calls[0][0] as ComboOption[];
+      expect(selections.map((s) => s.value)).toEqual(['NYSB|ALL', 'NYWB|091']);
+    });
+
     test('does not call onDivisionCodesChange on mount when session has no offices', async () => {
       const onDivisionCodesChange = vi.fn();
       renderComboBox(onDivisionCodesChange);
@@ -366,6 +413,57 @@ describe('DistrictDivisionComboBox', () => {
       // Vermont (Rutland) is the user's default — it should appear first
       expect(options[0]).toHaveTextContent(/rutland/i);
     });
+
+    test('places a collapsed district All default at the top of the options list', async () => {
+      const user = userEvent.setup();
+      renderComboBox(vi.fn(), ['081', '087']);
+      const combo = await screen.findByRole('combobox', { name: /district \(division\)/i });
+      await user.click(combo);
+      const options = await screen.findAllByRole('option');
+      expect(options[0]).toHaveTextContent('Southern District of New York (All)');
+    });
+  });
+
+  describe('All Districts', () => {
+    test('lists All Districts as the first option', async () => {
+      const user = userEvent.setup();
+      renderComboBox();
+      const combo = await screen.findByRole('combobox', { name: /district \(division\)/i });
+      await user.click(combo);
+      const options = await screen.findAllByRole('option');
+      expect(options[0]).toHaveTextContent('All Districts');
+    });
+
+    test('selecting All Districts reports every division code', async () => {
+      const onDivisionCodesChange = vi.fn();
+      const user = userEvent.setup();
+      renderComboBox(onDivisionCodesChange);
+      const combo = await screen.findByRole('combobox', { name: /district \(division\)/i });
+      await user.click(combo);
+      await user.click(await screen.findByRole('option', { name: /all districts/i }));
+      await waitFor(() => {
+        expect([...onDivisionCodesChange.mock.calls.at(-1)![0]].sort()).toEqual([
+          '081',
+          '087',
+          '088',
+        ]);
+      });
+    });
+
+    test('announces All Districts when a selection comes to cover every district', async () => {
+      const user = userEvent.setup();
+      renderComboBox();
+      const combo = await screen.findByRole('combobox', { name: /district \(division\)/i });
+      await user.click(combo);
+      await user.click(
+        await screen.findByRole('option', { name: /southern district of new york \(all\)/i }),
+      );
+      await user.click(await screen.findByRole('option', { name: /rutland/i }));
+      await waitFor(() => {
+        const liveRegion = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
+        expect(liveRegion).toHaveTextContent('All Districts');
+      });
+    });
   });
 
   describe('selection behavior', () => {
@@ -449,6 +547,11 @@ describe('DistrictDivisionComboBox', () => {
     });
 
     test('mutual exclusion applies per-court only — selecting All for one court does not affect another court', async () => {
+      // A third, unselected district keeps the two selections from covering every district.
+      vi.spyOn(Api2, 'getCourts').mockResolvedValue({
+        data: [...mockCourts, westernNewYork],
+        meta: { self: '' },
+      });
       const onSelectionsChange = vi.fn();
       const user = userEvent.setup();
       renderComboBox(vi.fn(), undefined, onSelectionsChange);
@@ -511,6 +614,23 @@ describe('DistrictDivisionComboBox', () => {
       expect(
         await screen.findByRole('option', { name: /southern district of new york \(all\)/i }),
       ).toBeInTheDocument();
+    });
+
+    test('excludes All Districts when the allow list does not cover every division', async () => {
+      const user = userEvent.setup();
+      renderComboBox(vi.fn(), undefined, vi.fn(), ['081', '087']);
+      const combo = await screen.findByRole('combobox', { name: /district \(division\)/i });
+      await user.click(combo);
+      await screen.findByRole('option', { name: /manhattan/i });
+      expect(screen.queryByRole('option', { name: /all districts/i })).not.toBeInTheDocument();
+    });
+
+    test('includes All Districts when the allow list covers every division', async () => {
+      const user = userEvent.setup();
+      renderComboBox(vi.fn(), undefined, vi.fn(), ['081', '087', '088']);
+      const combo = await screen.findByRole('combobox', { name: /district \(division\)/i });
+      await user.click(combo);
+      expect(await screen.findByRole('option', { name: /all districts/i })).toBeInTheDocument();
     });
 
     test('defaults selection to every allow-listed division when initialDivisionCodes is empty', async () => {

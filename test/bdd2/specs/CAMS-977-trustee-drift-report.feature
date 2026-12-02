@@ -1,6 +1,6 @@
 # Ticket: CAMS-977 (GitHub #3318)
 # Beads epic: cams-f798g
-# Total Slices: 5
+# Total Slices: 6 (Slice 5 split into 5a and 5b on 2026-11-30)
 Feature: Administrators can see where CAMS and TOD trustee data disagree
   As an administrator responsible for trustee data quality
   I want a report of every trustee profile and appointment where CAMS and TOD disagree
@@ -187,14 +187,49 @@ Feature: Administrators can see where CAMS and TOD trustee data disagree
     Then the summary shows counts of CAMS-caused differences by notification email outcome
     And the summary says how far back the email records go
 
-  # SLICE 5: Review and share the details
+  # SLICE 5a: See the rows behind each count
   # Dependencies: Slice 1 (benefits from Slices 2-4)
-  # User Value: The administrator can review every difference in CAMS and download the
-  #             full list to work through with the Office of Oversight and the product owner.
-  Scenario: Reviewing the differences
+  # User Value: The administrator can open the trustees and appointments behind any count and
+  #             check each one against CAMS and TOD without database access.
+  Scenario: Seeing the rows behind a count
+    Given a completed trustee data report with 6 field differences
+    When I open the field differences count
+    Then I see the 6 differences, each with the trustee, field, CAMS value and TOD value
+    And I can return to the counts
+
+  Scenario: Seeing the differences for one field
+    Given a completed trustee data report with 1 phone difference
+    When I open the phone count
+    Then I see only the phone difference
+
+  Scenario: Going from a difference to the trustee
+    Given a difference for a trustee who is in CAMS
+    When I select the trustee's name
+    Then I see that trustee's profile in CAMS
+
+  Scenario: Seeing which TOD appointments were not translated
+    Given a completed trustee data report with TOD appointments that were not translated
+    When I open the not translated count
+    Then I see each appointment with its TOD trustee, district, chapter and why it was not translated
+
+  Scenario: Sharing a list
+    Given I am looking at the rows behind a count
+    When I send the page's link to another administrator
+    Then they see the same list from the latest completed report
+
+  Scenario: Long lists are paged
+    Given a count of more than 25 rows
+    When I open the count
+    Then I see the rows 25 at a time
+
+  # SLICE 5b: Download and share
+  # Dependencies: Slice 5a (benefits from Slices 2-4)
+  # User Value: The administrator can download the full list to work through with the Office of
+  #             Oversight and share counts with the product owner.
+  Scenario: Narrowing the differences by cause
     Given a completed trustee data report
     When I review the report's differences
-    Then I can narrow the list by type of difference, field, and cause
+    Then I can narrow the list by cause
 
   Scenario: Downloading the differences
     Given a completed trustee data report

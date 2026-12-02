@@ -12,8 +12,8 @@ API sends to its own Application Insights resource (`appi-<api function app name
 deployed by `ops/cloud-deployment/backend-api-deploy.bicep`, only in environments with Application
 Insights.
 
-The executive dashboard (**CAMS Executive Usage Overview**) does not show emails and does not link
-to this workbook.
+The executive dashboard (**CAMS Executive Usage Overview**) shows counts of active people, overall
+and by region, office, and role, but never emails, and does not link to this workbook.
 
 ## Who can produce the list
 
