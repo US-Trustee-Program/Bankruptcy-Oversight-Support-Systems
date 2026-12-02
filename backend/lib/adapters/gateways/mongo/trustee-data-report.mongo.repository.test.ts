@@ -413,6 +413,14 @@ describe('TrusteeDataReportMongoRepository', () => {
           $facet: expect.objectContaining({ data: [{ $skip: 25 }, { $limit: 25 }] }),
         }),
       ]);
+      // toEqual ignores key order, but Cosmos needs the sort keys in the index's order.
+      const [, sortStage] = renderedQuery(paginate) as [unknown, { $sort: object }];
+      expect(Object.entries(sortStage.$sort)).toEqual([
+        ['runId', 1],
+        ['kind', 1],
+        ['trusteeName', 1],
+        ['_id', 1],
+      ]);
     });
 
     test('should narrow the rows to one field', async () => {
