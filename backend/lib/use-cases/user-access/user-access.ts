@@ -122,10 +122,15 @@ function auditEntry(
 ): RoleAssignmentAuditEntry {
   // The top-level role and scope are read from the state so the two can't disagree.
   const { role, regionId, officeCode } = newState;
-  // Only a replacement records the replacing permission's scope, so the scope filter can match it.
-  const replacingScope = replacedBy
-    ? { replacedByRegionId: replacedBy.regionId, replacedByOfficeCode: replacedBy.officeCode }
-    : {};
+  // Only a replacement records the replacing permission and its scope, so the scope filter can
+  // match it.
+  const replacementLink = replacedBy
+    ? {
+        replacedByAssignmentId: replacedBy.id,
+        replacedByRegionId: replacedBy.regionId,
+        replacedByOfficeCode: replacedBy.officeCode,
+      }
+    : { replacedByAssignmentId: null };
   return {
     documentType: 'ROLE_ASSIGNMENT_AUDIT',
     id: randomUUID(),
@@ -141,8 +146,7 @@ function auditEntry(
     performedAt,
     previousState,
     newState,
-    replacedByAssignmentId: replacedBy?.id ?? null,
-    ...replacingScope,
+    ...replacementLink,
   };
 }
 

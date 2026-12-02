@@ -57,11 +57,20 @@ export type RoleAssignmentAuditEntry = {
   performedAt: string;
   previousState: RoleAssignmentState | null;
   newState: RoleAssignmentState;
-  replacedByAssignmentId: string | null;
-  /** Set together, on replacements only: the replacing permission's scope. */
-  replacedByRegionId?: string | null;
-  replacedByOfficeCode?: string | null;
-};
+} & ReplacementLink;
+
+/** A replacement records the replacing permission and its scope; no other record carries either. */
+export type ReplacementLink =
+  | {
+      replacedByAssignmentId: null;
+      replacedByRegionId?: undefined;
+      replacedByOfficeCode?: undefined;
+    }
+  | {
+      replacedByAssignmentId: string;
+      replacedByRegionId: string | null;
+      replacedByOfficeCode: string | null;
+    };
 
 /**
  * A permission as it was at the moment of a change: its role and where it applies (e.g. Trial
@@ -116,11 +125,11 @@ export function toPermissionChange(entry: RoleAssignmentAuditEntry): PermissionC
     return { ...row, kind: 'granted', previous: null, next: snapshotOf(entry.newState) };
   }
   const previous = snapshotOf(entry.previousState!);
-  if (entry.replacedByAssignmentId) {
+  if (entry.replacedByAssignmentId !== null) {
     const next = {
       role: entry.role,
-      regionId: entry.replacedByRegionId!,
-      officeCode: entry.replacedByOfficeCode!,
+      regionId: entry.replacedByRegionId,
+      officeCode: entry.replacedByOfficeCode,
     };
     return { ...row, kind: 'replaced', previous, next };
   }

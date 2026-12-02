@@ -9,6 +9,7 @@ import { CamsUserReference } from '@common/cams/users';
 import {
   RoleAssignmentAuditEntry,
   PermissionRemovalRequest,
+  ReplacementLink,
   RoleAssignmentGrantRequest,
   UserRoleAssignment,
 } from '@common/cams/user-access';
@@ -1323,10 +1324,7 @@ describe('UserAccessUseCase', () => {
       id: string,
       action: 'CREATED' | 'DEACTIVATED',
       performedAt: string,
-      states: Pick<
-        RoleAssignmentAuditEntry,
-        'previousState' | 'newState' | 'replacedByAssignmentId'
-      >,
+      states: Pick<RoleAssignmentAuditEntry, 'previousState' | 'newState'> & ReplacementLink,
     ): RoleAssignmentAuditEntry {
       const scope = (states.newState ?? states.previousState)!;
       return {
@@ -1350,15 +1348,13 @@ describe('UserAccessUseCase', () => {
       newState: { ...manhattan, active: true },
       replacedByAssignmentId: null,
     });
-    const replacement = {
-      ...audit('a2', 'DEACTIVATED', '2026-11-20T10:00:00.000Z', {
-        previousState: { ...manhattan, active: true },
-        newState: { ...manhattan, active: false },
-        replacedByAssignmentId: 'replacing-1',
-      }),
+    const replacement = audit('a2', 'DEACTIVATED', '2026-11-20T10:00:00.000Z', {
+      previousState: { ...manhattan, active: true },
+      newState: { ...manhattan, active: false },
+      replacedByAssignmentId: 'replacing-1',
       replacedByRegionId: allOfRegion2.regionId,
       replacedByOfficeCode: allOfRegion2.officeCode,
-    };
+    });
     const removed = audit('a3', 'DEACTIVATED', '2026-11-25T10:00:00.000Z', {
       previousState: { ...allOfRegion2, active: true },
       newState: { ...allOfRegion2, active: false },

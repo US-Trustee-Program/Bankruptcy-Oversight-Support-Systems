@@ -12,6 +12,7 @@ import {
   parseScopeFilters,
   scopeLabel,
   scopesOverlap,
+  ReplacementLink,
   RoleAssignmentAuditEntry,
   RoleAssignmentGrantRequest,
   roleAssignmentGrantRequestSpec,
@@ -24,7 +25,13 @@ const RICHMOND = 'USTP_CAMS_Region_4_Office_Richmond';
 
 // Each source of a scope gets a different one, so a test fails if a row reads the wrong one:
 // auditEntry's top-level fields are Manhattan and its newState is Buffalo.
-function auditEntry(overrides: Partial<RoleAssignmentAuditEntry> = {}): RoleAssignmentAuditEntry {
+type AuditFields = Omit<RoleAssignmentAuditEntry, keyof ReplacementLink>;
+
+// The replacement link is one argument so a fixture can't pair a replacement with a missing scope.
+function auditEntry(
+  overrides: Partial<AuditFields> = {},
+  link: ReplacementLink = { replacedByAssignmentId: null },
+): RoleAssignmentAuditEntry {
   return {
     documentType: 'ROLE_ASSIGNMENT_AUDIT',
     id: 'audit-1',
@@ -40,8 +47,8 @@ function auditEntry(overrides: Partial<RoleAssignmentAuditEntry> = {}): RoleAssi
     performedAt: '2026-11-20T15:00:00.000Z',
     previousState: null,
     newState: { role: CamsRole.TrialAttorney, regionId: '02', officeCode: BUFFALO, active: true },
-    replacedByAssignmentId: null,
     ...overrides,
+    ...link,
   };
 }
 
@@ -49,17 +56,29 @@ function auditEntry(overrides: Partial<RoleAssignmentAuditEntry> = {}): RoleAssi
  * A DEACTIVATED record by a different Super User than auditEntry's grant. Its previousState is
  * Region 2 - All Offices, distinct from the top-level and newState scopes.
  */
-function deactivation(overrides: Partial<RoleAssignmentAuditEntry> = {}): RoleAssignmentAuditEntry {
-  return auditEntry({
-    id: 'audit-2',
-    action: 'DEACTIVATED',
-    performedBy: 'super-2',
-    performedByName: 'Lisa Okafor',
-    performedAt: '2026-11-25T16:30:00.000Z',
-    previousState: { role: CamsRole.TrialAttorney, regionId: '02', officeCode: null, active: true },
-    newState: { role: CamsRole.TrialAttorney, regionId: '02', officeCode: BUFFALO, active: false },
-    ...overrides,
-  });
+function deactivation(link?: ReplacementLink): RoleAssignmentAuditEntry {
+  return auditEntry(
+    {
+      id: 'audit-2',
+      action: 'DEACTIVATED',
+      performedBy: 'super-2',
+      performedByName: 'Lisa Okafor',
+      performedAt: '2026-11-25T16:30:00.000Z',
+      previousState: {
+        role: CamsRole.TrialAttorney,
+        regionId: '02',
+        officeCode: null,
+        active: true,
+      },
+      newState: {
+        role: CamsRole.TrialAttorney,
+        regionId: '02',
+        officeCode: BUFFALO,
+        active: false,
+      },
+    },
+    link,
+  );
 }
 
 /** The fields every row copies from its audit record, for a record built by deactivation(). */
@@ -226,6 +245,28 @@ describe('user-access', () => {
     });
   });
 
+  describe('RoleAssignmentAuditEntry replacement link', () => {
+    // Compile-time checks: typecheck fails if either assignment below becomes allowed.
+    test('should require a replacement to record the replacing scope, and only a replacement', () => {
+      const { replacedByAssignmentId: _link, ...grant } = auditEntry();
+
+      // @ts-expect-error: a replacement must carry replacedByRegionId and replacedByOfficeCode.
+      const replacementWithoutScope: RoleAssignmentAuditEntry = {
+        ...grant,
+        replacedByAssignmentId: 'assignment-2',
+      };
+      // @ts-expect-error: a record that replaced nothing can't carry a replacing scope.
+      const removalWithScope: RoleAssignmentAuditEntry = {
+        ...grant,
+        replacedByAssignmentId: null,
+        replacedByRegionId: '04',
+        replacedByOfficeCode: RICHMOND,
+      };
+
+      expect([replacementWithoutScope, removalWithScope]).toHaveLength(2);
+    });
+  });
+
   describe('toPermissionChange', () => {
     test('should show a grant as a change from nothing to the granted permission', () => {
       const change = toPermissionChange(auditEntry());
@@ -260,7 +301,7 @@ describe('user-access', () => {
     });
 
     test('should show a removal as a change from the removed permission to nothing, by the remover', () => {
-      const change = toPermissionChange(deactivation({ replacedByAssignmentId: null }));
+      const change = toPermissionChange(deactivation());
 
       expect(change).toEqual({
         ...DEACTIVATION_ROW_FIELDS,

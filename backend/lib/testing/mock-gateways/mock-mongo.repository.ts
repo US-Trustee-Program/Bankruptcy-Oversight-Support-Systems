@@ -367,8 +367,8 @@ export class MockMongoRepository
       predicate.scopes.some((selected) => scopesEqual(scope, selected));
     // A replacement also matches by the replacing scope it recorded, as in the Mongo repository.
     const replacementInScopes = (entry: RoleAssignmentAuditEntry) =>
-      entry.replacedByRegionId !== undefined &&
-      inScopes({ regionId: entry.replacedByRegionId, officeCode: entry.replacedByOfficeCode! });
+      entry.replacedByAssignmentId !== null &&
+      inScopes({ regionId: entry.replacedByRegionId, officeCode: entry.replacedByOfficeCode });
     const filtered = audits.filter(
       (entry) =>
         (!predicate.userIds || predicate.userIds.includes(entry.userId)) &&
