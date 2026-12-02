@@ -12,6 +12,8 @@ import {
   formatAddress,
   selectedTrusteeFromSearch,
   sourceAddress,
+  toCandidate,
+  trusteeRowValues,
 } from './trustee-comparison';
 
 function candidate(
@@ -327,6 +329,78 @@ describe('selectedTrusteeFromSearch', () => {
       cells.zip.value,
       cells.email.value,
     ]).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+  });
+});
+
+describe('toCandidate', () => {
+  test('converts one serialized candidate standalone, without going through buildTrusteeComparison', () => {
+    const serialized = candidate('t1', { ...allExact, doesStateMatch: { pass: false } });
+
+    const result = toCandidate(serialized);
+
+    expect(result).toEqual({
+      trusteeId: 't1',
+      trusteeName: 'Trustee t1',
+      camsRaw: serialized.camsRaw,
+      cells: expect.objectContaining({ state: { value: 'NY', differs: true } }),
+    });
+  });
+
+  test('produces the SAME cells buildTrusteeComparison produces for the same candidate', () => {
+    const serialized = candidate('t1', allExact);
+    const { candidates } = buildTrusteeComparison(findings([serialized]), 'DXTR');
+
+    expect(toCandidate(serialized)).toEqual(candidates[0]);
+  });
+});
+
+describe('trusteeRowValues', () => {
+  test("maps a trustee's contact fields to comparison-row keys, with no differs flag", () => {
+    const searchResult: TrusteeSearchResult = {
+      trusteeId: 'searched-1',
+      name: 'Sam Searched',
+      address: {
+        address1: '9 Elm St',
+        address2: 'Floor 3',
+        city: 'Utica',
+        state: 'NY',
+        zipCode: '13501',
+        countryCode: 'US',
+      },
+      phone: { number: '315-555-0100', extension: '12' },
+      email: 'sam@example.com',
+      appointments: [],
+      matchType: 'exact',
+    };
+
+    expect(trusteeRowValues(searchResult)).toEqual({
+      name: 'Sam Searched',
+      phone: '315-555-0100 x12',
+      street: '9 Elm St, Floor 3',
+      city: 'Utica',
+      state: 'NY',
+      zip: '13501',
+      email: 'sam@example.com',
+    });
+  });
+
+  test('leaves missing fields undefined rather than substituting a placeholder', () => {
+    const sparse: TrusteeSearchResult = {
+      trusteeId: 'searched-2',
+      name: 'Pat Sparse',
+      appointments: [],
+      matchType: 'phonetic',
+    };
+
+    expect(trusteeRowValues(sparse)).toEqual({
+      name: 'Pat Sparse',
+      phone: undefined,
+      street: undefined,
+      city: undefined,
+      state: undefined,
+      zip: undefined,
+      email: undefined,
+    });
   });
 });
 
