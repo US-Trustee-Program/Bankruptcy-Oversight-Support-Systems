@@ -86,7 +86,8 @@ const trusteeCaseListFilterUseCase = (
     if (divisions.length === 0) {
       announce('District filter cleared');
     } else {
-      announce(`District filter: ${divisions.length} division(s) selected`);
+      // Count encoded codes, not pills: an (All) pill or All Districts covers many divisions.
+      announce(`District filter: ${codes?.length ?? 0} division(s) selected`);
     }
   };
 

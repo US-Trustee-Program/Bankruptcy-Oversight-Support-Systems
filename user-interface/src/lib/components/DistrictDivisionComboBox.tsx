@@ -6,6 +6,7 @@ import Api2 from '@/lib/models/api2';
 import LocalStorage from '@/lib/utils/local-storage';
 import { getAppInsights } from '@/lib/hooks/UseApplicationInsights';
 import {
+  ALL_DISTRICTS_VALUE,
   autoUpgradeToAll,
   encodeDivisionCodes,
   getDistrictDivisionComboOptions,
@@ -62,6 +63,9 @@ function filterOptionsToAllowList(
   }
 
   return allOptions.filter((opt) => {
+    if (opt.value === ALL_DISTRICTS_VALUE) {
+      return allCourts.every((court) => allowSet.has(court.courtDivisionCode));
+    }
     const { courtId, code, isAll } = parseDivisionOptionValue(opt.value);
     if (isAll) {
       const allDivisionsForCourt = divisionsByCourtId.get(courtId);
@@ -176,10 +180,9 @@ const DistrictDivisionComboBox_ = (
           return;
         }
 
-        const defaults = computeDefaultOptions(
-          allOptions,
-          initialDivisionCodes,
-          divisionCodeAllowList,
+        const defaults = autoUpgradeToAll(
+          computeDefaultOptions(allOptions, initialDivisionCodes, divisionCodeAllowList),
+          allCourts,
         );
         applyDefaults(defaults);
         const defaultOptionValues = new Set(defaults.map((d) => d.value));

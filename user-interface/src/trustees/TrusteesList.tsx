@@ -17,7 +17,11 @@ import { StatusFilterValue, TrusteeDistrictFilterRef } from './filters/trusteeDi
 import Icon from '@/lib/components/uswds/Icon';
 import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import { getAppInsights } from '@/lib/hooks/UseApplicationInsights';
-import { sortTrusteeAppointments, buildDivisionsDisplay } from '@/lib/utils/court-utils';
+import {
+  ALL_DISTRICTS_VALUE,
+  sortTrusteeAppointments,
+  buildDivisionsDisplay,
+} from '@/lib/utils/court-utils';
 import { CourtDivisionDetails } from '@common/cams/courts';
 import { Pagination } from '@/lib/components/uswds/Pagination';
 import { Pagination as PaginationModel } from '@common/api/pagination';
@@ -35,12 +39,19 @@ type DivisionFilterMap = Map<string, Set<string>>;
 
 function buildDivisionFilterMap(selectedDivisions: ComboOption[]): DivisionFilterMap {
   const courtFilter = new Map<string, Set<string>>();
+  // All Districts restricts nothing, which an empty map already means.
+  if (selectedDivisions.some((opt) => opt.value === ALL_DISTRICTS_VALUE)) return courtFilter;
   for (const opt of selectedDivisions) {
     const [courtId, code] = opt.value.split('|');
     if (!courtFilter.has(courtId)) courtFilter.set(courtId, new Set());
     courtFilter.get(courtId)!.add(code);
   }
   return courtFilter;
+}
+
+// All Districts restricts nothing, so it doesn't count as a district filter.
+function countDistrictFilterSelections(selectedDivisions: ComboOption[]): number {
+  return selectedDivisions.filter((opt) => opt.value !== ALL_DISTRICTS_VALUE).length;
 }
 
 function isAppointmentAllowedByDivisionMap(
@@ -279,7 +290,7 @@ export default function TrusteesList() {
     if (isExpanded && !hasExpandedOnceRef.current) {
       hasExpandedOnceRef.current = true;
       const resultCount = filteredTrustees.length;
-      const divisionCount = selectedDivisions.length;
+      const divisionCount = countDistrictFilterSelections(selectedDivisions);
       const chapterCount = selectedChapters.length;
       const hasNameFilter = nameSearch.length >= 2;
 
@@ -393,7 +404,7 @@ export default function TrusteesList() {
         selectedCount: selectedDivisions.length,
         resultCount: baseFilteredTrustees.length,
         chapterCount: selectedChapters.length,
-        divisionCount: selectedDivisions.length,
+        divisionCount: countDistrictFilterSelections(selectedDivisions),
       },
     );
   }, [selectedChapters, selectedDivisions, baseFilteredTrustees]);
@@ -410,7 +421,7 @@ export default function TrusteesList() {
       {
         selectedCount: selectedChapters.length,
         resultCount: baseFilteredTrustees.length,
-        districtCount: selectedDivisions.length,
+        districtCount: countDistrictFilterSelections(selectedDivisions),
         selectedChapterValues: selectedChapters.map((c) => c.value).join(','),
       },
     );
@@ -425,10 +436,10 @@ export default function TrusteesList() {
       {
         queryLength: nameSearchQueryLengthRef.current,
         resultCount: filteredTrustees.length,
-        districtCount: selectedDivisions.length,
+        districtCount: countDistrictFilterSelections(selectedDivisions),
         chapterCount: selectedChapters.length,
         searchResponseMs: nameSearchStartRef.current ?? undefined,
-        hasDistrictFilter: selectedDivisions.length > 0,
+        hasDistrictFilter: countDistrictFilterSelections(selectedDivisions) > 0,
         sessionSearchCount: nameSearchCountRef.current,
       },
     );
