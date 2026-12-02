@@ -407,8 +407,8 @@ describe('TrusteeDataReportMongoRepository', () => {
             ],
           },
         },
-        // _id breaks ties so rows sharing a trustee name keep one order from page to page.
-        { $sort: { trusteeName: 1, _id: 1 } },
+        // Cosmos serves a multi-field sort only from a compound index with the same keys.
+        { $sort: { runId: 1, kind: 1, trusteeName: 1, _id: 1 } },
         expect.objectContaining({
           $facet: expect.objectContaining({ data: [{ $skip: 25 }, { $limit: 25 }] }),
         }),
