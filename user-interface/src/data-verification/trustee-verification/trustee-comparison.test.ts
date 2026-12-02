@@ -9,6 +9,7 @@ import {
   buildTrusteeComparison,
   candidateAddress,
   ComparisonRowKey,
+  differingRows,
   formatAddress,
   selectedTrusteeFromSearch,
   sourceAddress,
@@ -82,7 +83,7 @@ const allExact: ScoreByScorer = {
   doesEmailMatch: { pass: true },
 };
 
-function differingRows(scores: ScoreByScorer): ComparisonRowKey[] {
+function getDifferingRowKeys(scores: ScoreByScorer): ComparisonRowKey[] {
   const comparison = buildTrusteeComparison(findings([candidate('t1', scores)]), 'DXTR');
   const column = comparison.candidates[0];
   return comparison.rows.map((row) => row.key).filter((key) => column.cells[key].differs);
@@ -181,12 +182,12 @@ describe('buildTrusteeComparison', () => {
   });
 
   test('marks nothing as differing when every field matches exactly', () => {
-    expect(differingRows(allExact)).toEqual([]);
+    expect(getDifferingRowKeys(allExact)).toEqual([]);
   });
 
   test('marks every field that does not match exactly as differing', () => {
     expect(
-      differingRows({
+      getDifferingRowKeys({
         doesNameMatch: { pass: true, quality: 'strong' },
         doesPhoneMatch: { pass: true, quality: 'strong', phoneDigitDistance: 1 },
         doesAddressMatch: { pass: true, quality: 'strong', points: 5.4, streetCloseness: 0.8 },
@@ -199,23 +200,23 @@ describe('buildTrusteeComparison', () => {
   });
 
   test('treats a weak or failed name match as differing', () => {
-    expect(differingRows({ ...allExact, doesNameMatch: { pass: true, quality: 'weak' } })).toEqual([
-      'name',
-    ]);
-    expect(differingRows({ ...allExact, doesNameMatch: { pass: false } })).toEqual(['name']);
+    expect(
+      getDifferingRowKeys({ ...allExact, doesNameMatch: { pass: true, quality: 'weak' } }),
+    ).toEqual(['name']);
+    expect(getDifferingRowKeys({ ...allExact, doesNameMatch: { pass: false } })).toEqual(['name']);
   });
 
   test('does not mark a field the pipeline could not compare', () => {
-    expect(differingRows({ doesNameMatch: { pass: true, quality: 'exact' } })).toEqual([]);
+    expect(getDifferingRowKeys({ doesNameMatch: { pass: true, quality: 'exact' } })).toEqual([]);
     expect(
-      differingRows({
+      getDifferingRowKeys({
         ...allExact,
         doesAddressMatch: { pass: true, quality: 'moderate', points: 3 },
       }),
     ).toEqual([]);
     // No doesNameMatch record at all - the pipeline never scored the name, same as every other
     // "nothing to compare" case above, so name is not marked as differing.
-    expect(differingRows({})).toEqual([]);
+    expect(getDifferingRowKeys({})).toEqual([]);
   });
 
   test('orders candidates by address points, then name quality', () => {
@@ -259,6 +260,50 @@ describe('buildTrusteeComparison', () => {
       undefined,
       undefined,
     ]);
+  });
+});
+
+describe('differingRows', () => {
+  test('marks every row false when every field matches exactly', () => {
+    expect(differingRows(allExact)).toEqual({
+      name: false,
+      phone: false,
+      street: false,
+      city: false,
+      state: false,
+      zip: false,
+      email: false,
+    });
+  });
+
+  test('marks only the rows that fail or are scored below exact', () => {
+    expect(
+      differingRows({
+        ...allExact,
+        doesNameMatch: { pass: true, quality: 'weak' },
+        doesCityMatch: { pass: false },
+      }),
+    ).toEqual({
+      name: true,
+      phone: false,
+      street: false,
+      city: true,
+      state: false,
+      zip: false,
+      email: false,
+    });
+  });
+
+  test('treats a field the pipeline never scored as not differing', () => {
+    expect(differingRows({})).toEqual({
+      name: false,
+      phone: false,
+      street: false,
+      city: false,
+      state: false,
+      zip: false,
+      email: false,
+    });
   });
 });
 
@@ -425,6 +470,10 @@ describe('formatAddress', () => {
       '1 Main St',
       'Albany, NY',
     ]);
+  });
+
+  test('still joins state and zip when city is missing', () => {
+    expect(formatAddress('1 Main St', undefined, 'NY', '12207')).toEqual(['1 Main St', 'NY 12207']);
   });
 
   test('returns no lines when every part is missing', () => {

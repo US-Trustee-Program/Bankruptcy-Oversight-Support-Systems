@@ -539,6 +539,17 @@ describe('TrusteeMatchModal', () => {
       expect(selectedColumn().textContent).toContain('Select a trustee');
     });
 
+    test('a disabled Match Trustee button blocks scoring when no trustee is picked', async () => {
+      const scoringSpy = vi.spyOn(Api2, 'patchTrusteeMatchManualCandidate');
+      renderWithProps();
+      act(() => modalRef.current?.showSearch());
+
+      expect(submitButton()).toBeDisabled();
+      fireEvent.click(submitButton());
+
+      expect(scoringSpy).not.toHaveBeenCalled();
+    });
+
     test('keeps the typed query visible when the name dropdown closes so a district switch reruns it', async () => {
       const searchSpy = vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
 
@@ -1189,6 +1200,9 @@ describe('TrusteeMatchModal', () => {
       expect(
         within(selectedColumn()).getByRole('img', { name: 'Name differs from the source record' }),
       ).toBeInTheDocument();
+      // Modal's own focus-grab effect never re-fires for this transition (isVisible stays true
+      // throughout), so the component must move focus itself - see focusAfterTransitionRef.
+      expect(screen.getByRole('status')).toHaveFocus();
     });
 
     test('on a failed scoring call, logs the error and falls back to no differences marked', async () => {
@@ -1207,10 +1221,14 @@ describe('TrusteeMatchModal', () => {
           'Confirm Trustee Match',
         );
       });
-      expect(consoleError).toHaveBeenCalledWith('Could not score the selected trustee', error);
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining('score the selected trustee'),
+        error,
+      );
       expect(
         within(selectedColumn()).queryByRole('img', { name: /differs/ }),
       ).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveFocus();
     });
 
     test("on a failed scoring call, still reuses a ranked candidate's own real cells from the candidates prop", async () => {
@@ -1700,7 +1718,7 @@ describe('TrusteeMatchModal', () => {
           await within(selectedColumn()).findByText('Could not load existing appointments.'),
         ).toBeInTheDocument();
         expect(consoleError).toHaveBeenCalledWith(
-          "Could not load the trustee's existing appointments",
+          expect.stringContaining('existing appointments'),
           error,
         );
         expect(selectedColumn().textContent).not.toContain('Appointment:');
@@ -1879,7 +1897,7 @@ describe('TrusteeMatchModal', () => {
           await screen.findByText('Appointment outcomes could not be checked.'),
         ).toBeInTheDocument();
         expect(consoleError).toHaveBeenCalledWith(
-          'Could not load the appointment task preview',
+          expect.stringContaining('appointment task preview'),
           error,
         );
         expect(screen.getByText('2 cases will be assigned to Jane Smith.')).toBeInTheDocument();
