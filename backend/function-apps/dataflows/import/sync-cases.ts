@@ -255,7 +255,7 @@ async function handlePage(message: SyncCasesPageMessage, invocationContext: Invo
         appContext.logger,
         {
           documentsWritten: 0,
-          documentsFailed: 1,
+          documentsFailed: events.length,
           success: false,
           error: 'rate-limit-retry-exhausted',
         },
@@ -275,17 +275,22 @@ async function handlePagePoison(
   const { logger } = context;
   const trace = context.observability.startTrace(invocationContext.invocationId);
 
-  logger.error(MODULE_NAME, `Poison message on page queue: ${JSON.stringify(message)}`);
+  const { events = [] } = message as Partial<SyncCasesPageMessage>;
+  const caseIds = events.map((event) => event.caseId);
+  logger.error(MODULE_NAME, `Poison message on page queue, case IDs: ${JSON.stringify(caseIds)}`);
   invocationContext.extraOutputs.set(DLQ, [
-    buildQueueError(
-      getCamsError(new Error('poison-message'), MODULE_NAME, 'handlePagePoison'),
-      MODULE_NAME,
-      'handlePagePoison',
-    ),
+    {
+      ...buildQueueError(
+        getCamsError(new Error('poison-message'), MODULE_NAME, 'handlePagePoison'),
+        MODULE_NAME,
+        'handlePagePoison',
+      ),
+      caseIds,
+    },
   ]);
   completeDataflowTrace(context.observability, trace, MODULE_NAME, 'handlePagePoison', logger, {
     documentsWritten: 0,
-    documentsFailed: 1,
+    documentsFailed: caseIds.length || 1,
     success: false,
     error: 'poison-message',
   });
