@@ -1,0 +1,174 @@
+import {
+  TRUSTEE_APPOINTMENT_FIELDS,
+  TRUSTEE_PROFILE_FIELDS,
+  TrusteeAppointmentField,
+  TrusteeDataDifferenceCategory,
+  TrusteeDataReportSummary,
+  TrusteeProfileField,
+} from '@common/cams/trustee-data-report';
+
+export const FIELD_LABELS: Record<TrusteeProfileField, string> = {
+  name: 'Name',
+  companyName: 'Company name',
+  publicAddress: 'Public address',
+  internalAddress: 'Internal address',
+  phone: 'Phone',
+  email: 'Email',
+};
+
+export const APPOINTMENT_FIELD_LABELS: Record<TrusteeAppointmentField, string> = {
+  status: 'Status',
+  appointedDate: 'Appointed date',
+  effectiveDate: 'Status effective date',
+};
+
+export const DIFFERENCES_PATH = '/admin/trustee-data-report/differences';
+
+/**
+ * One count on the Trustee Data Report tab. A count with a category links to the rows behind it,
+ * and `noun` names those rows so "36 trustees in TOD only" reads on its own.
+ */
+export type ReportCount = {
+  key: string;
+  label: string;
+  /** The count this row breaks down, when it is indented under one. */
+  parent?: string;
+  value: (summary: Partial<TrusteeDataReportSummary>) => number | undefined;
+  category?: TrusteeDataDifferenceCategory;
+  noun?: { one: string; many: string };
+};
+
+/** A count that links to the rows behind it. */
+export type LinkedCount = ReportCount & Required<Pick<ReportCount, 'category' | 'noun'>>;
+
+export const isLinked = (count: ReportCount): count is LinkedCount =>
+  !!count.category && !!count.noun;
+
+const TOD_ONLY_LABEL = 'In TOD only';
+const FIELD_DIFFERENCES_LABEL = 'Field differences';
+const APPOINTMENT_FIELD_DIFFERENCES_LABEL = 'Appointment field differences';
+
+const differences = (name: string) => ({
+  one: `${name} difference`,
+  many: `${name} differences`,
+});
+
+/** The tab's counts in table order. */
+export const REPORT_COUNTS: ReportCount[] = [
+  {
+    key: 'trustees-compared',
+    label: 'Trustees compared',
+    value: (s) => s.trusteesCompared,
+  },
+  {
+    key: 'tod-only',
+    label: TOD_ONLY_LABEL,
+    value: (s) => s.todOnly,
+    category: { kind: 'tod-only' },
+    noun: { one: 'trustee in TOD only', many: 'trustees in TOD only' },
+  },
+  {
+    key: 'tod-only-status-missing',
+    label: 'Status missing, needs review',
+    parent: TOD_ONLY_LABEL,
+    value: (s) => s.todOnlyStatusMissing,
+    category: { kind: 'tod-only', statusMissing: true },
+    noun: {
+      one: 'trustee in TOD only with status missing',
+      many: 'trustees in TOD only with status missing',
+    },
+  },
+  {
+    key: 'cams-only',
+    label: 'In CAMS only',
+    value: (s) => s.camsOnly,
+    category: { kind: 'cams-only' },
+    noun: { one: 'trustee in CAMS only', many: 'trustees in CAMS only' },
+  },
+  {
+    key: 'field-differences',
+    label: FIELD_DIFFERENCES_LABEL,
+    value: (s) => s.fieldDifferences,
+    category: { kind: 'field' },
+    noun: differences('field'),
+  },
+  ...TRUSTEE_PROFILE_FIELDS.map((field): ReportCount => ({
+    key: `field-${field}`,
+    label: FIELD_LABELS[field],
+    parent: FIELD_DIFFERENCES_LABEL,
+    value: (s) => s.fieldDifferencesByField?.[field],
+    category: { kind: 'field', field },
+    noun: differences(FIELD_LABELS[field].toLowerCase()),
+  })),
+  {
+    key: 'appointments-tod-only',
+    label: 'Appointments in TOD only',
+    value: (s) => s.appointmentsTodOnly,
+    category: { kind: 'appointment-tod-only' },
+    noun: { one: 'appointment in TOD only', many: 'appointments in TOD only' },
+  },
+  {
+    key: 'appointments-cams-only',
+    label: 'Appointments in CAMS only',
+    value: (s) => s.appointmentsCamsOnly,
+    category: { kind: 'appointment-cams-only' },
+    noun: { one: 'appointment in CAMS only', many: 'appointments in CAMS only' },
+  },
+  {
+    key: 'appointment-field-differences',
+    label: APPOINTMENT_FIELD_DIFFERENCES_LABEL,
+    value: (s) => s.appointmentFieldDifferences,
+    category: { kind: 'appointment-field' },
+    noun: differences('appointment field'),
+  },
+  ...TRUSTEE_APPOINTMENT_FIELDS.map((field): ReportCount => ({
+    key: `appointment-field-${field}`,
+    label: APPOINTMENT_FIELD_LABELS[field],
+    parent: APPOINTMENT_FIELD_DIFFERENCES_LABEL,
+    value: (s) => s.appointmentFieldDifferencesByField?.[field],
+    category: { kind: 'appointment-field', field },
+    // "Status" alone would read as a trustee status; say it is the appointment's.
+    noun: differences(
+      field === 'status' ? 'appointment status' : APPOINTMENT_FIELD_LABELS[field].toLowerCase(),
+    ),
+  })),
+  {
+    key: 'appointments-divisions-narrowed',
+    label: 'Divisions narrowed in CAMS',
+    value: (s) => s.appointmentsDivisionsNarrowed,
+    category: { kind: 'appointment-divisions-narrowed' },
+    noun: {
+      one: 'appointment with divisions narrowed in CAMS',
+      many: 'appointments with divisions narrowed in CAMS',
+    },
+  },
+  {
+    key: 'tod-appointments-not-translated',
+    label: 'TOD appointments not translated',
+    value: (s) => s.todAppointmentsNotTranslated,
+    category: { kind: 'tod-appointment-not-translated' },
+    noun: { one: 'TOD appointment not translated', many: 'TOD appointments not translated' },
+  },
+];
+
+/** "36 trustees in TOD only". */
+export function describeCount(count: LinkedCount, value: number): string {
+  return `${value.toLocaleString('en-US')} ${value === 1 ? count.noun.one : count.noun.many}`;
+}
+
+export function categoryQuery({ kind, field, statusMissing }: TrusteeDataDifferenceCategory) {
+  const params = new URLSearchParams({ kind });
+  if (field) params.set('field', field);
+  if (statusMissing) params.set('statusMissing', 'true');
+  return params.toString();
+}
+
+/** The count a drill-in URL's category names, if it names one the tab links to. */
+export function findCount(params: URLSearchParams): LinkedCount | undefined {
+  return REPORT_COUNTS.filter(isLinked).find(
+    ({ category }) =>
+      category.kind === params.get('kind') &&
+      (category.field ?? null) === params.get('field') &&
+      (category.statusMissing ? 'true' : null) === params.get('statusMissing'),
+  );
+}

@@ -54,6 +54,7 @@ import {
 import { TrusteeNote } from '@common/cams/trustee-notes';
 import {
   TrusteeDataDifference,
+  TrusteeDataDifferenceCategory,
   TrusteeDataReportRun,
   TrusteeDataReportSummary,
   StoredTrusteeDataReportSummary,
@@ -1074,6 +1075,26 @@ export class MockMongoRepository
     return MockMongoRepository.trusteeDataReportPages
       .filter((page) => page.runId === runId)
       .map((page) => page.summary);
+  }
+
+  async readDifferences(
+    runId: string,
+    { kind, field, statusMissing }: TrusteeDataDifferenceCategory,
+    { offset, limit }: { offset: number; limit: number },
+  ): Promise<{ rows: TrusteeDataDifference[]; totalCount: number }> {
+    const matching = MockMongoRepository.trusteeDataReportDifferences
+      .filter(
+        (row) =>
+          row.runId === runId &&
+          row.kind === kind &&
+          (!field || row.field === field) &&
+          (!statusMissing || row.todStatusMissing === true),
+      )
+      // A stable sort keeps rows that share a name in the order they were stored, as the real
+      // repository's _id tie-break does (Mongo's generated _id increases as rows are inserted).
+      .sort((a, b) => a.trusteeName.localeCompare(b.trusteeName))
+      .map(({ runId: _runId, pageKey: _pageKey, ...row }) => row);
+    return { rows: matching.slice(offset, offset + limit), totalCount: matching.length };
   }
 
   async deleteRunResults(runId: string): Promise<void> {

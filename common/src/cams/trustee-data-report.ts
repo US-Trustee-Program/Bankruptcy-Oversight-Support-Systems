@@ -3,8 +3,15 @@ import { AppointmentChapterType, AppointmentType } from './trustees';
 
 type TrusteeDataReportRunStatus = 'queued' | 'running' | 'completed' | 'failed';
 
-export type TrusteeProfileField =
-  'name' | 'companyName' | 'publicAddress' | 'internalAddress' | 'phone' | 'email';
+export const TRUSTEE_PROFILE_FIELDS = [
+  'name',
+  'companyName',
+  'publicAddress',
+  'internalAddress',
+  'phone',
+  'email',
+] as const;
+export type TrusteeProfileField = (typeof TRUSTEE_PROFILE_FIELDS)[number];
 
 export const TRUSTEE_APPOINTMENT_FIELDS = ['status', 'appointedDate', 'effectiveDate'] as const;
 export type TrusteeAppointmentField = (typeof TRUSTEE_APPOINTMENT_FIELDS)[number];
@@ -55,15 +62,19 @@ export type TrusteeDataReportRun = {
   summary?: StoredTrusteeDataReportSummary;
 };
 
-type TrusteeDataDifferenceKind =
-  | 'tod-only'
-  | 'cams-only'
-  | 'field'
-  | 'appointment-tod-only'
-  | 'appointment-cams-only'
-  | 'appointment-field'
+export const TRUSTEE_DATA_DIFFERENCE_KINDS = [
+  'tod-only',
+  'cams-only',
+  'field',
+  'appointment-tod-only',
+  'appointment-cams-only',
+  'appointment-field',
   /** A finding, not a difference: the CAMS appointment covers only some of its district's divisions. */
-  | 'appointment-divisions-narrowed';
+  'appointment-divisions-narrowed',
+  /** A TOD appointment the original load skipped or could not translate, so it was not compared. */
+  'tod-appointment-not-translated',
+] as const;
+export type TrusteeDataDifferenceKind = (typeof TRUSTEE_DATA_DIFFERENCE_KINDS)[number];
 
 /** Which appointment an appointment row is about. District, chapter and type identify it. */
 type TrusteeDataAppointmentIdentity = {
@@ -71,6 +82,14 @@ type TrusteeDataAppointmentIdentity = {
   courtName?: string;
   chapter: AppointmentChapterType;
   appointmentType: AppointmentType;
+};
+
+/** A TOD appointment row as TOD holds it; status is the raw TOD code. */
+type TrusteeDataTodAppointment = {
+  district: string;
+  state?: string;
+  chapter: string;
+  status?: string;
 };
 
 export type TrusteeDataDifference = {
@@ -85,6 +104,10 @@ export type TrusteeDataDifference = {
   todValue?: string;
   /** tod-only only: listed for review because the trustee's TOD status is empty, not active. */
   todStatusMissing?: boolean;
+  /** tod-appointment-not-translated only: the TOD appointment row, raw TOD values. */
+  todAppointment?: TrusteeDataTodAppointment;
+  /** tod-appointment-not-translated only: why the load did not translate it. */
+  reason?: string;
 };
 
 /**
@@ -95,4 +118,23 @@ export type TrusteeDataReportStatus = {
   activeRun?: TrusteeDataReportRun;
   latestCompletedRun?: TrusteeDataReportRun;
   latestFailedRun?: TrusteeDataReportRun;
+};
+
+/** Which rows to list: one kind, optionally narrowed to one field or to TOD-only rows with no status. */
+export type TrusteeDataDifferenceCategory = {
+  kind: TrusteeDataDifferenceKind;
+  /** field and appointment-field kinds only. */
+  field?: TrusteeProfileField | TrusteeAppointmentField;
+  /** tod-only only. */
+  statusMissing?: boolean;
+};
+
+/**
+ * GET /api/dev-tools/trustee-data-report/differences: one page of the latest completed run's rows
+ * in a category, sorted by trustee name. Without a completed run there are no rows and no run.
+ */
+export type TrusteeDataReportRows = {
+  runId?: string;
+  finishedAt?: string;
+  rows: TrusteeDataDifference[];
 };

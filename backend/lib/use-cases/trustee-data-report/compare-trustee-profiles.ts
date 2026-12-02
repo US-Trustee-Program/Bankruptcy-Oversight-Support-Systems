@@ -2,6 +2,7 @@ import { Address } from '@common/cams/contact';
 import { Trustee, TrusteeInput } from '@common/cams/trustees';
 import {
   TRUSTEE_APPOINTMENT_FIELDS,
+  TRUSTEE_PROFILE_FIELDS,
   TrusteeAppointmentField,
   TrusteeDataDifference,
   TrusteeDataReportSummary,
@@ -10,15 +11,6 @@ import {
 import { AtsTrusteeRecord } from '../../adapters/types/ats.types';
 import { transformTrusteeRecord } from '../../adapters/gateways/ats/cleansing/ats-mappings';
 import { selectPrimaryRecord } from '../dataflows/trustee-load-rules';
-
-const PROFILE_FIELDS: TrusteeProfileField[] = [
-  'name',
-  'companyName',
-  'publicAddress',
-  'internalAddress',
-  'phone',
-  'email',
-];
 
 type ProfileSource = Pick<Trustee, 'name' | 'public' | 'internal'> | TrusteeInput;
 
@@ -74,7 +66,7 @@ export function compareTrusteeProfile(
   const expected = transformTrusteeRecord(selectPrimaryRecord(linkedTodRecords));
   const todIds = linkedTodRecords.map((record) => record.ID.toString());
 
-  return PROFILE_FIELDS.flatMap((field) => {
+  return TRUSTEE_PROFILE_FIELDS.flatMap((field) => {
     const camsValue = profileValue(camsTrustee, field);
     const todValue = profileValue(expected, field);
     if (normalizeForComparison(field, camsValue) === normalizeForComparison(field, todValue)) {
@@ -121,17 +113,12 @@ export function findCamsOnly(
     }));
 }
 
-/**
- * @param todAppointmentsNotTranslated - TOD appointments the load skipped or could not translate.
- * They are not compared, so they have no difference rows.
- */
 export function summarize(
   differences: TrusteeDataDifference[],
   trusteesCompared: number,
-  todAppointmentsNotTranslated: number,
 ): TrusteeDataReportSummary {
   const fieldDifferencesByField = Object.fromEntries(
-    PROFILE_FIELDS.map((field) => [field, 0]),
+    TRUSTEE_PROFILE_FIELDS.map((field) => [field, 0]),
   ) as Record<TrusteeProfileField, number>;
   const summary: TrusteeDataReportSummary = {
     trusteesCompared,
@@ -147,7 +134,7 @@ export function summarize(
       TRUSTEE_APPOINTMENT_FIELDS.map((field) => [field, 0]),
     ) as Record<TrusteeAppointmentField, number>,
     appointmentsDivisionsNarrowed: 0,
-    todAppointmentsNotTranslated,
+    todAppointmentsNotTranslated: 0,
   };
 
   for (const difference of differences) {
@@ -168,6 +155,9 @@ export function summarize(
     }
     if (difference.kind === 'appointment-divisions-narrowed') {
       summary.appointmentsDivisionsNarrowed++;
+    }
+    if (difference.kind === 'tod-appointment-not-translated') {
+      summary.todAppointmentsNotTranslated++;
     }
   }
 
