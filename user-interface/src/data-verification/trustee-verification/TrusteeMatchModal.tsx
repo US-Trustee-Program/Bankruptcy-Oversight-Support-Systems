@@ -255,6 +255,8 @@ function TrusteeMatchModal_(
   // below: fall back to showing the pick with no differences marked, same as a candidate the
   // pipeline never scored at all.
   async function handleMatch() {
+    // The submit button is disabled whenever pickedResult is null, so this never actually
+    // returns early at runtime - it exists for TypeScript's narrowing of pickedResult below.
     if (!pickedResult) return;
     setIsScoring(true);
     try {
