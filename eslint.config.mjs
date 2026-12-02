@@ -47,6 +47,24 @@ const nodeConfig = eslintNodeConfig.map((configObject) => ({
   ],
 }));
 
+// Scripts in queries/ run in the mongosh REPL (Compass MongoSH), not Node, so they rely on the
+// shell's implicit globals. Declare them here rather than disabling no-undef.
+const mongoshGlobals = Object.fromEntries(
+  ['db', 'print', 'printjson', 'ISODate', 'ObjectId', 'NumberLong', 'UUID'].map((name) => [
+    name,
+    'readonly',
+  ]),
+);
+const mongoshConfig = eslintJsConfig.map((configObject) => ({
+  ...configObject,
+  files: ['queries/**/*.js'],
+  languageOptions: {
+    ...configObject.languageOptions,
+    sourceType: 'script',
+    globals: { ...configObject.languageOptions?.globals, ...mongoshGlobals },
+  },
+}));
+
 const jsonConfig = eslintJsonConfig.map((configObject) => ({
   ...configObject,
   files: ['**/package.json'],
@@ -72,6 +90,7 @@ const eslintConfig = [
   ...testConfig,
   ...jsConfig,
   ...nodeConfig,
+  ...mongoshConfig,
   ...jsonConfig,
 ];
 
