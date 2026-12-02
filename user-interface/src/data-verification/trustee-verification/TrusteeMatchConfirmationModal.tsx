@@ -9,9 +9,8 @@ import Api2 from '@/lib/models/api2';
 import { AppointmentTaskPreviewGroup } from '@common/cams/trustee-match-verification';
 import { TrusteeAppointment } from '@common/cams/trustee-appointments';
 import { CourtDivisionDetails } from '@common/cams/courts';
-import { formatChapterType } from '@common/cams/trustees';
-import { formatAppointmentStatus } from '@common/cams/trustee-appointments';
 import { DifferenceIcon } from './DifferenceIcon';
+import { formatAppointmentLine } from './appointment-line';
 import {
   ComparisonRow,
   ComparisonRowKey,
@@ -64,22 +63,6 @@ function placeholderFor(key: ComparisonRowKey): string {
   return key === 'email' ? 'Email not provided' : NOT_PROVIDED;
 }
 
-/** Prefers the courts list's own courtName (kept current) over the appointment record's own
- * courtName/courtId (a point-in-time snapshot that can go stale), falling back down the chain
- * when the courts list has no match. Example: "Eastern District of New York (Manhattan): Chap 7
- * - Active". */
-function formatAppointmentLine(
-  appointment: TrusteeAppointment,
-  courts: CourtDivisionDetails[],
-): string {
-  const courtName =
-    courts.find((c) => c.courtId === appointment.courtId)?.courtName ??
-    appointment.courtName ??
-    appointment.courtId;
-  const division = appointment.courtDivisionName ? ` (${appointment.courtDivisionName})` : '';
-  return `${courtName}${division}: Chap ${formatChapterType(appointment.chapter)} - ${formatAppointmentStatus(appointment.status)}`;
-}
-
 function TrusteeMatchConfirmationModal_(
   props: TrusteeMatchConfirmationModalProps,
   ref: React.Ref<TrusteeMatchConfirmationModalImperative>,
@@ -97,6 +80,7 @@ function TrusteeMatchConfirmationModal_(
   const [appointments, setAppointments] = useState<{
     requestKey: string;
     appointments: TrusteeAppointment[];
+    failed: boolean;
   } | null>(null);
   const processingRef = useRef<HTMLDivElement>(null);
 
@@ -146,19 +130,20 @@ function TrusteeMatchConfirmationModal_(
     let isCurrent = true;
     Api2.getTrusteeAppointments(trusteeId)
       .then((response) => {
-        if (isCurrent) setAppointments({ requestKey, appointments: response.data ?? [] });
+        if (isCurrent) setAppointments({ requestKey, appointments: response.data, failed: false });
       })
       .catch((error) => {
         console.error("Could not load the trustee's existing appointments", error);
-        if (isCurrent) setAppointments({ requestKey, appointments: [] });
+        if (isCurrent) setAppointments({ requestKey, appointments: [], failed: true });
       });
     return () => {
       isCurrent = false;
     };
   }, [trusteeId, requestKey]);
 
-  const currentAppointments =
-    appointments && appointments.requestKey === requestKey ? appointments.appointments : [];
+  const currentAppointmentsResult =
+    appointments && appointments.requestKey === requestKey ? appointments : null;
+  const currentAppointments = currentAppointmentsResult?.appointments ?? [];
 
   // Disabling the submit button drops focus, so move it to the processing status instead.
   useEffect(() => {
@@ -260,6 +245,9 @@ function TrusteeMatchConfirmationModal_(
                     {formatAppointmentLine(appointment, courts)}
                   </AccessibleFieldValue>
                 ))}
+                {currentAppointmentsResult?.failed && (
+                  <p role="alert">Could not load existing appointments.</p>
+                )}
               </section>
             </div>
             <h3>What Happens Next</h3>
