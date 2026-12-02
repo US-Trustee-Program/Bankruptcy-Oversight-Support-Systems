@@ -13,11 +13,18 @@ import {
   separateDefaultOptions,
   sortTrusteeAppointments,
   encodeDivisionCodes,
+  ALL_DISTRICTS_VALUE,
 } from './court-utils';
 import { CourtDivisionDetails } from '@common/cams/courts';
 import { ComboOption } from '@/lib/components/combobox/ComboBox';
 import MockData from '@common/cams/test-utilities/mock-data';
 import { CamsSession } from '@common/cams/session';
+
+const allDistrictsOption = {
+  value: ALL_DISTRICTS_VALUE,
+  label: 'All Districts',
+  selectedLabel: 'All Districts',
+};
 
 describe('court-utils', () => {
   describe('getStateNameFromCode', () => {
@@ -926,6 +933,24 @@ describe('court-utils', () => {
       expect(result).toHaveLength(2);
     });
 
+    test('expands All Districts to every division code', () => {
+      const rutland: CourtDivisionDetails = {
+        officeName: 'Rutland',
+        officeCode: '088-R',
+        courtId: 'VTB',
+        courtName: 'District of Vermont',
+        courtDivisionCode: '088',
+        courtDivisionName: 'Rutland',
+        groupDesignator: 'VT',
+        regionId: '01',
+        regionName: 'Region 1',
+        state: 'VT',
+      };
+      const result = encodeDivisionCodes([allDistrictsOption], [...courts, rutland]);
+      expect(result).toEqual(expect.arrayContaining(['081', '087', '088']));
+      expect(result).toHaveLength(3);
+    });
+
     test('returns undefined when an ALL selection matches no courts', () => {
       const result = encodeDivisionCodes([{ value: 'ZZZ|ALL', label: 'All' }], courts);
       expect(result).toBeUndefined();
@@ -1011,6 +1036,19 @@ describe('court-utils', () => {
       expect(mixedOptions.find((o) => o.value === 'VTB|ALL')).toBeUndefined();
       expect(mixedOptions.find((o) => o.value === 'VTB|088')).toBeDefined();
       expect(mixedOptions.find((o) => o.value === 'NYSB|ALL')).toBeDefined();
+    });
+
+    test('puts an All Districts option first when there is more than one district', () => {
+      const options = getDistrictDivisionComboOptions([
+        ...multiDivisionCourts,
+        ...singleDivisionCourt,
+      ]);
+      expect(options[0]).toEqual(allDistrictsOption);
+    });
+
+    test('omits All Districts when there is only one district', () => {
+      const options = getDistrictDivisionComboOptions(multiDivisionCourts);
+      expect(options.find((o) => o.value === ALL_DISTRICTS_VALUE)).toBeUndefined();
     });
   });
 
@@ -1184,7 +1222,20 @@ describe('autoUpgradeToAll', () => {
     },
   ];
 
-  const allDistricts = [...nysbDistricts, ...vtbDistricts];
+  // Most tests leave Western New York unselected, so their selections never cover every district.
+  const nywbDistricts = [
+    {
+      ...nysbDistricts[0],
+      officeName: 'Buffalo',
+      officeCode: '091',
+      courtId: 'NYWB',
+      courtName: 'Western District of New York',
+      courtDivisionCode: '091',
+      courtDivisionName: 'Buffalo',
+    },
+  ];
+
+  const allDistricts = [...nysbDistricts, ...vtbDistricts, ...nywbDistricts];
 
   test('returns selections unchanged when not all divisions are selected', () => {
     const selections: ComboOption[] = [
@@ -1228,6 +1279,90 @@ describe('autoUpgradeToAll', () => {
     expect(result.find((s) => s.value === 'NYSB|081')).toBeUndefined();
     expect(result.find((s) => s.value === 'NYSB|087')).toBeUndefined();
     expect(result.find((s) => s.value === 'VTB|088')).toBeDefined();
+  });
+
+  test('puts the ALL option where the district first appears so selections keep their order', () => {
+    const selections: ComboOption[] = [
+      { value: 'NYSB|081', label: 'Southern District of New York (Manhattan)' },
+      { value: 'VTB|088', label: 'District of Vermont (Rutland)' },
+      { value: 'NYSB|087', label: 'Southern District of New York (White Plains)' },
+    ];
+    const result = autoUpgradeToAll(selections, allDistricts);
+    expect(result.map((s) => s.value)).toEqual(['NYSB|ALL', 'VTB|088']);
+  });
+
+  test('upgrades to All Districts when every division in every district is selected', () => {
+    const selections: ComboOption[] = [
+      { value: 'NYSB|081', label: 'Southern District of New York (Manhattan)' },
+      { value: 'VTB|088', label: 'District of Vermont (Rutland)' },
+      { value: 'NYSB|087', label: 'Southern District of New York (White Plains)' },
+      { value: 'NYWB|091', label: 'Western District of New York (Buffalo)' },
+    ];
+    expect(autoUpgradeToAll(selections, allDistricts)).toEqual([allDistrictsOption]);
+  });
+
+  test('upgrades to All Districts when every district is covered by its All option or its only division', () => {
+    const selections: ComboOption[] = [
+      { value: 'NYSB|ALL', label: 'Southern District of New York (All)' },
+      { value: 'VTB|088', label: 'District of Vermont (Rutland)' },
+      { value: 'NYWB|091', label: 'Western District of New York (Buffalo)' },
+    ];
+    expect(autoUpgradeToAll(selections, allDistricts)).toEqual([allDistrictsOption]);
+  });
+
+  test('collapses two multi-division districts to their own All options, keeping their places', () => {
+    const nyebDistricts = [
+      {
+        ...nysbDistricts[0],
+        officeName: 'Brooklyn',
+        officeCode: '082',
+        courtId: 'NYEB',
+        courtName: 'Eastern District of New York',
+        courtDivisionCode: '082',
+        courtDivisionName: 'Brooklyn',
+      },
+      {
+        ...nysbDistricts[0],
+        officeName: 'Central Islip',
+        officeCode: '083',
+        courtId: 'NYEB',
+        courtName: 'Eastern District of New York',
+        courtDivisionCode: '083',
+        courtDivisionName: 'Central Islip',
+      },
+    ];
+    const selections: ComboOption[] = [
+      { value: 'NYEB|082', label: 'Eastern District of New York (Brooklyn)' },
+      { value: 'VTB|088', label: 'District of Vermont (Rutland)' },
+      { value: 'NYSB|081', label: 'Southern District of New York (Manhattan)' },
+      { value: 'NYEB|083', label: 'Eastern District of New York (Central Islip)' },
+      { value: 'NYSB|087', label: 'Southern District of New York (White Plains)' },
+    ];
+
+    const result = autoUpgradeToAll(selections, [...allDistricts, ...nyebDistricts]);
+
+    expect(result.map((s) => s.value)).toEqual(['NYEB|ALL', 'VTB|088', 'NYSB|ALL']);
+  });
+
+  test('does not upgrade to All Districts when a multi-division district is only partly selected', () => {
+    const selections: ComboOption[] = [
+      { value: 'NYSB|081', label: 'Southern District of New York (Manhattan)' },
+      { value: 'VTB|088', label: 'District of Vermont (Rutland)' },
+      { value: 'NYWB|091', label: 'Western District of New York (Buffalo)' },
+    ];
+    expect(autoUpgradeToAll(selections, allDistricts)).toEqual(selections);
+  });
+
+  test('collapses the only district to its All option, not All Districts', () => {
+    const selections: ComboOption[] = [
+      { value: 'NYSB|081', label: 'Southern District of New York (Manhattan)' },
+      { value: 'NYSB|087', label: 'Southern District of New York (White Plains)' },
+    ];
+    expect(autoUpgradeToAll(selections, nysbDistricts).map((s) => s.value)).toEqual(['NYSB|ALL']);
+  });
+
+  test('returns All Districts unchanged', () => {
+    expect(autoUpgradeToAll([allDistrictsOption], allDistricts)).toEqual([allDistrictsOption]);
   });
 
   test('never upgrades a single-division district to ALL', () => {
@@ -1288,6 +1423,28 @@ describe('resolveCombinedSelections', () => {
     ];
     expect(resolveCombinedSelections(previous, next)).toEqual([
       { value: 'NYSB|081', label: 'Manhattan' },
+    ]);
+  });
+
+  test('selecting All Districts removes every other selection', () => {
+    const previous = [
+      { value: 'NYSB|ALL', label: 'Southern District of New York (All)' },
+      { value: 'VTB|088', label: 'Rutland' },
+    ];
+    expect(resolveCombinedSelections(previous, [...previous, allDistrictsOption])).toEqual([
+      allDistrictsOption,
+    ]);
+  });
+
+  test.each([
+    { kind: 'division', added: { value: 'NYSB|081', label: 'Manhattan' } },
+    {
+      kind: 'district All option',
+      added: { value: 'NYSB|ALL', label: 'Southern District of New York (All)' },
+    },
+  ])('selecting a $kind removes All Districts', ({ added }) => {
+    expect(resolveCombinedSelections([allDistrictsOption], [allDistrictsOption, added])).toEqual([
+      added,
     ]);
   });
 

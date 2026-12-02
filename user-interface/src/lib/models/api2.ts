@@ -1,5 +1,10 @@
 import { CaseAssignment, StaffAssignmentAction } from '@common/cams/assignments';
-import { TrusteeDataReportRun, TrusteeDataReportStatus } from '@common/cams/trustee-data-report';
+import {
+  TrusteeDataDifferenceCategory,
+  TrusteeDataReportRows,
+  TrusteeDataReportRun,
+  TrusteeDataReportStatus,
+} from '@common/cams/trustee-data-report';
 import {
   CaseDetail,
   CaseDocket,
@@ -786,6 +791,18 @@ async function getTrusteeDataReport() {
   return api().get<TrusteeDataReportStatus>('/dev-tools/trustee-data-report');
 }
 
+async function getTrusteeDataReportDifferences(
+  { kind, field, statusMissing }: TrusteeDataDifferenceCategory,
+  { offset, limit }: { offset: number; limit: number },
+) {
+  const params: Record<string, string> = { kind };
+  if (field) params.field = field;
+  if (statusMissing) params.statusMissing = 'true';
+  params.offset = String(offset);
+  params.limit = String(limit);
+  return api().get<TrusteeDataReportRows>('/dev-tools/trustee-data-report/differences', params);
+}
+
 async function postTrusteeDataReport() {
   return api().post<TrusteeDataReportRun>('/dev-tools/trustee-data-report', {});
 }
@@ -916,6 +933,7 @@ export const _Api2 = {
   getOversightStaff,
   postCaseReload,
   getTrusteeDataReport,
+  getTrusteeDataReportDifferences,
   postTrusteeDataReport,
   getCaseTrusteeAppointment,
   getNotificationRouting,

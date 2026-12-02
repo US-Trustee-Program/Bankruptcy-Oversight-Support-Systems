@@ -1472,6 +1472,127 @@ describe('TrusteesList Component', () => {
     });
   });
 
+  describe('All Districts filter', () => {
+    const nysb = {
+      courtId: 'NYSB',
+      courtName: 'Southern District of New York',
+      officeCode: '081',
+      officeName: 'Manhattan',
+      courtDivisionCode: '081',
+      courtDivisionName: 'Manhattan',
+      groupDesignator: 'NY',
+      regionId: '02',
+      regionName: 'New York',
+    };
+    const vtb = {
+      ...nysb,
+      courtId: 'VTB',
+      courtName: 'District of Vermont',
+      officeCode: '088',
+      officeName: 'Rutland',
+      courtDivisionCode: '088',
+      courtDivisionName: 'Rutland',
+    };
+    const alice = makeListItem({
+      trusteeId: 'a',
+      firstName: 'Alice',
+      lastName: 'Alpha',
+      appointments: [makeAppointment({ courtId: 'NYSB', divisionCode: '081', chapter: '7' })],
+    });
+    const carol = makeListItem({
+      trusteeId: 'c',
+      firstName: 'Carol',
+      lastName: 'Gamma',
+      appointments: [makeAppointment({ courtId: 'VTB', divisionCode: '088' })],
+    });
+    // NYEB is not in the courts list, so only "no restriction" (not "every listed court") shows Erin.
+    const erin = makeListItem({
+      trusteeId: 'e',
+      firstName: 'Erin',
+      lastName: 'Epsilon',
+      appointments: [makeAppointment({ courtId: 'NYEB', divisionCode: '082' })],
+    });
+
+    // A session covering every listed division makes the default filter collapse to All Districts.
+    async function renderWithAllDistrictsDefault() {
+      vi.spyOn(Api2, 'getTrustees').mockResolvedValue({ data: [alice, carol, erin] });
+      vi.spyOn(Api2, 'getCourts').mockResolvedValue({ data: [nysb, vtb] });
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({
+        data: [{ ...alice, matchType: 'exact' }],
+      });
+      vi.spyOn(LocalStorage, 'getSession').mockReturnValue(
+        makeSessionWithDivisions([
+          { divisionCode: '081', courtId: 'NYSB', courtName: 'Southern District of New York' },
+          { divisionCode: '088', courtId: 'VTB', courtName: 'District of Vermont' },
+        ]),
+      );
+      renderWithRouter(<TrusteesList />);
+      expect(
+        await screen.findByRole('button', { name: /^All Districts selected.*click to deselect/i }),
+      ).toBeInTheDocument();
+      expect(await screen.findByText('3 Trustees', { selector: 'p' })).toBeInTheDocument();
+    }
+
+    test('defaults to All Districts and shows trustees in every district, even ones missing from the courts list', async () => {
+      await renderWithAllDistrictsDefault();
+
+      expect(screen.getByText('Epsilon, Erin')).toBeInTheDocument();
+    });
+
+    test('does not announce a district filter when All Districts is selected', async () => {
+      await renderWithAllDistrictsDefault();
+
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: /filters/i }));
+
+      await waitFor(() => {
+        expect(screen.getByRole('status')).toHaveTextContent(/^3 Trustees$/);
+      });
+    });
+
+    test('does not count All Districts as a district filter in District Filter Changed telemetry', async () => {
+      await renderWithAllDistrictsDefault();
+
+      await waitFor(() => {
+        expect(mockTrackEvent).toHaveBeenCalledWith(
+          { name: 'Trustee District Filter Changed' },
+          expect.objectContaining({ divisionCount: 0 }),
+        );
+      });
+    });
+
+    test('does not count All Districts as a district filter in Chapter Filter Changed telemetry', async () => {
+      await renderWithAllDistrictsDefault();
+
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: /filters/i }));
+      await user.click(await screen.findByLabelText('Chapter'));
+      await user.click(await screen.findByRole('option', { name: /Chapter 7/ }));
+
+      await waitFor(() => {
+        expect(mockTrackEvent).toHaveBeenCalledWith(
+          { name: 'Trustee Chapter Filter Changed' },
+          expect.objectContaining({ districtCount: 0 }),
+        );
+      });
+    });
+
+    test('does not count All Districts as a district filter in Name Filter Changed telemetry', async () => {
+      await renderWithAllDistrictsDefault();
+
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: /filters/i }));
+      await user.type(screen.getByRole('textbox', { name: /trustee name/i }), 'Al');
+
+      await waitFor(() => {
+        expect(mockTrackEvent).toHaveBeenCalledWith(
+          { name: 'Trustee Name Filter Changed' },
+          expect.objectContaining({ districtCount: 0, hasDistrictFilter: false }),
+        );
+      });
+    });
+  });
+
   describe('District Filtering', () => {
     test('should render district filter component and list trustees', async () => {
       const trustee = makeListItem({

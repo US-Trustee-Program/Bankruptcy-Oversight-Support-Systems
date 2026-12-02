@@ -6,96 +6,23 @@ import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import { formatDateTime } from '@/lib/utils/datetime';
 import HttpStatusCodes from '@common/api/http-status-codes';
+import { Link } from 'react-router-dom';
+import { TrusteeDataReportRun, TrusteeDataReportStatus } from '@common/cams/trustee-data-report';
 import {
-  TRUSTEE_APPOINTMENT_FIELDS,
-  TrusteeAppointmentField,
-  TrusteeDataReportRun,
-  TrusteeDataReportStatus,
-  TrusteeDataReportSummary,
-  TrusteeProfileField,
-} from '@common/cams/trustee-data-report';
+  DIFFERENCES_PATH,
+  REPORT_COUNTS,
+  categoryQuery,
+  describeCount,
+  isLinked,
+} from './trustee-data-report-categories';
 
 /** How often the tab checks on a run in progress. */
 export const POLL_INTERVAL_MS = 5000;
-
-const FIELD_LABELS: Record<TrusteeProfileField, string> = {
-  name: 'Name',
-  companyName: 'Company name',
-  publicAddress: 'Public address',
-  internalAddress: 'Internal address',
-  phone: 'Phone',
-  email: 'Email',
-};
-
-const APPOINTMENT_FIELD_LABELS: Record<TrusteeAppointmentField, string> = {
-  status: 'Status',
-  appointedDate: 'Appointed date',
-  effectiveDate: 'Status effective date',
-};
 
 // A stored run can predate a count added later, so a missing count must not break the tab, which
 // would also hide the button that starts the run that replaces it.
 const count = (value: number | undefined) =>
   value === undefined ? 'Not recorded' : value.toLocaleString('en-US');
-
-const TOD_ONLY_LABEL = 'In TOD only';
-const FIELD_DIFFERENCES_LABEL = 'Field differences';
-const APPOINTMENT_FIELD_DIFFERENCES_LABEL = 'Appointment field differences';
-
-type CountRow = { key: string; label: string; value: number | undefined; parent?: string };
-
-/** The summary's counts in table order. A row with a parent breaks that count down. */
-function countRows(summary: Partial<TrusteeDataReportSummary>): CountRow[] {
-  return [
-    { key: 'trustees-compared', label: 'Trustees compared', value: summary.trusteesCompared },
-    { key: 'tod-only', label: TOD_ONLY_LABEL, value: summary.todOnly },
-    {
-      key: 'tod-only-status-missing',
-      label: 'Status missing, needs review',
-      value: summary.todOnlyStatusMissing,
-      parent: TOD_ONLY_LABEL,
-    },
-    { key: 'cams-only', label: 'In CAMS only', value: summary.camsOnly },
-    { key: 'field-differences', label: FIELD_DIFFERENCES_LABEL, value: summary.fieldDifferences },
-    ...(Object.keys(FIELD_LABELS) as TrusteeProfileField[]).map((field) => ({
-      key: `field-${field}`,
-      label: FIELD_LABELS[field],
-      value: summary.fieldDifferencesByField?.[field],
-      parent: FIELD_DIFFERENCES_LABEL,
-    })),
-    {
-      key: 'appointments-tod-only',
-      label: 'Appointments in TOD only',
-      value: summary.appointmentsTodOnly,
-    },
-    {
-      key: 'appointments-cams-only',
-      label: 'Appointments in CAMS only',
-      value: summary.appointmentsCamsOnly,
-    },
-    {
-      key: 'appointment-field-differences',
-      label: APPOINTMENT_FIELD_DIFFERENCES_LABEL,
-      value: summary.appointmentFieldDifferences,
-    },
-    ...TRUSTEE_APPOINTMENT_FIELDS.map((field) => ({
-      key: `appointment-field-${field}`,
-      label: APPOINTMENT_FIELD_LABELS[field],
-      value: summary.appointmentFieldDifferencesByField?.[field],
-      parent: APPOINTMENT_FIELD_DIFFERENCES_LABEL,
-    })),
-    {
-      key: 'appointments-divisions-narrowed',
-      label: 'Divisions narrowed in CAMS',
-      value: summary.appointmentsDivisionsNarrowed,
-    },
-    {
-      key: 'tod-appointments-not-translated',
-      label: 'TOD appointments not translated',
-      value: summary.todAppointmentsNotTranslated,
-    },
-  ];
-}
 
 function liveStatusMessage(status: TrusteeDataReportStatus | null, isStarting: boolean): string {
   if (isStarting) return 'Starting the report.';
@@ -121,16 +48,32 @@ function CompletedRunSummary({ run }: Readonly<{ run: TrusteeDataReportRun }>) {
         <table className="usa-table usa-table--borderless">
           <caption className="usa-sr-only">Trustee data report counts</caption>
           <tbody>
-            {countRows(summary).map(({ key, label, value, parent }) => (
-              <tr key={key}>
-                <th scope="row" className={parent ? 'padding-left-4' : undefined}>
-                  {parent && <span className="usa-sr-only">{parent}:</span>}
-                  {parent && ' '}
-                  {label}
-                </th>
-                <td data-testid={`trustee-data-report-count-${key}`}>{count(value)}</td>
-              </tr>
-            ))}
+            {REPORT_COUNTS.map((reportCount) => {
+              const { key, label, parent } = reportCount;
+              const value = reportCount.value(summary);
+              return (
+                <tr key={key}>
+                  <th scope="row" className={parent ? 'padding-left-4' : undefined}>
+                    {parent && <span className="usa-sr-only">{parent}:</span>}
+                    {parent && ' '}
+                    {label}
+                  </th>
+                  <td data-testid={`trustee-data-report-count-${key}`}>
+                    {isLinked(reportCount) && value ? (
+                      <Link
+                        to={`${DIFFERENCES_PATH}?${categoryQuery(reportCount.category)}`}
+                        aria-label={describeCount(reportCount, value)}
+                        className="usa-link"
+                      >
+                        {count(value)}
+                      </Link>
+                    ) : (
+                      count(value)
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       )}

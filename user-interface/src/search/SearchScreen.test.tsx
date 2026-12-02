@@ -1,5 +1,6 @@
 import MockData from '@common/cams/test-utilities/mock-data';
 import { CasesPagination, SyncedCase } from '@common/cams/cases';
+import { CourtDivisionDetails } from '@common/cams/courts';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import SearchScreen, { validateFormData } from '@/search/SearchScreen';
@@ -156,12 +157,29 @@ describe('search screen', () => {
   });
 
   test('should render a list of cases by court division and clear selections', async () => {
+    const courts = MockData.getCourts();
     vi.spyOn(Api2, 'getCourts').mockResolvedValue({
       meta: {
         self: '',
       },
-      data: MockData.getCourts(),
+      data: courts,
     });
+    // One division from each of two districts the user has no divisions in, so neither selection
+    // completes a district and collapses to its All option.
+    const userCourtIds = new Set(
+      courts.filter((c) => userDivisions.includes(c.courtDivisionCode)).map((c) => c.courtId),
+    );
+    const [first, second] = courts
+      .filter((c) => !userCourtIds.has(c.courtId))
+      .filter((c, i, others) => others.findIndex((o) => o.courtId === c.courtId) === i);
+    expect(second).toBeDefined();
+    const selectDivision = async (court: CourtDivisionDetails) => {
+      const option = await screen.findByRole('option', {
+        name: `${court.courtName} (${court.courtDivisionName})`,
+      });
+      await userEvent.click(option);
+      await waitFor(() => expect(option).toHaveAttribute('aria-selected', 'true'));
+    };
 
     renderWithoutProps();
 
@@ -179,8 +197,7 @@ describe('search screen', () => {
 
     await userEvent.click(expandButton);
 
-    let itemToSelect = userDivisions.length + 1;
-    await TestingUtilities.toggleComboBoxItemSelection('court-selections-search', itemToSelect);
+    await selectDivision(first);
 
     await userEvent.click(expandButton);
 
@@ -208,13 +225,13 @@ describe('search screen', () => {
     expect(searchCasesSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({
         ...divisionSearchPredicate,
-        divisionCodes: [...userDivisions, expect.any(String)],
+        divisionCodes: [...userDivisions, first.courtDivisionCode],
       }),
       includeAssignments,
     );
 
     await userEvent.click(expandButton);
-    await TestingUtilities.toggleComboBoxItemSelection('court-selections-search', ++itemToSelect);
+    await selectDivision(second);
 
     await userEvent.click(expandButton);
 
@@ -234,7 +251,7 @@ describe('search screen', () => {
     expect(searchCasesSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({
         ...divisionSearchPredicate,
-        divisionCodes: [...userDivisions, expect.any(String), expect.any(String)],
+        divisionCodes: [...userDivisions, first.courtDivisionCode, second.courtDivisionCode],
       }),
       includeAssignments,
     );

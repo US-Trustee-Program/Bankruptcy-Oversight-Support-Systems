@@ -34,6 +34,12 @@ export type ExpectedDifference =
       todIds: string[];
     }
   | {
+      /** reason is the cleanser's notes, so the harness checks only that one is given. */
+      kind: 'tod-appointment-not-translated';
+      todAppointment: { district: string; state?: string; chapter: string; status?: string };
+      todIds: string[];
+    }
+  | {
       kind: 'appointment-divisions-narrowed';
       appointment: AppointmentIdentity;
       camsValue: string;
@@ -92,8 +98,6 @@ export type Scenario = {
   compared?: boolean;
   /** The CAMS trustee's appointments. */
   camsAppointments?: CamsAppointmentFixture[];
-  /** This scenario's TOD appointment rows that the load could not translate. */
-  todAppointmentsNotTranslated?: number;
 };
 
 export const TRUSTEE_ID_PREFIX = 'TDR-';
@@ -853,12 +857,18 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     id: 'S56',
-    title: 'A TOD appointment the load could not translate is counted, not listed as in TOD only',
+    title:
+      'A TOD appointment the load could not translate is listed as not translated, not as in TOD only',
     cams: apptTrustee('S56', 'Iris', 'Apptuntranslated', ['68']),
     camsAppointments: [ch7Panel()],
     compared: true,
-    todAppointmentsNotTranslated: 1,
-    expected: [],
+    expected: [
+      {
+        kind: 'tod-appointment-not-translated',
+        todAppointment: { district: 'Nowhere', state: 'Atlantis', chapter: '13', status: 'S' },
+        todIds: ['68'],
+      },
+    ],
   },
   {
     id: 'S57',
@@ -916,7 +926,7 @@ export function comparedTodIds(): string[] {
  *
  * @param rowsWithoutDistrict - compared trustees' CHAPTER_DETAILS rows with no district, counted
  * in ATS_INT. The Slice 1 rows (02-seed-chapter-details.sql) have none, so the load could not
- * translate them. Other untranslated rows are declared by their scenario.
+ * translate them. Other untranslated rows are declared in their scenario's expected rows.
  */
 export function expectedSummary(rowsWithoutDistrict: number, knownGaps = false) {
   const all = SCENARIOS.flatMap((scenario) =>
@@ -957,9 +967,7 @@ export function expectedSummary(rowsWithoutDistrict: number, knownGaps = false) 
     appointmentFieldDifferences: count('appointment-field'),
     appointmentFieldDifferencesByField,
     appointmentsDivisionsNarrowed: count('appointment-divisions-narrowed'),
-    todAppointmentsNotTranslated:
-      rowsWithoutDistrict +
-      SCENARIOS.reduce((sum, scenario) => sum + (scenario.todAppointmentsNotTranslated ?? 0), 0),
+    todAppointmentsNotTranslated: rowsWithoutDistrict + count('tod-appointment-not-translated'),
   };
 }
 
