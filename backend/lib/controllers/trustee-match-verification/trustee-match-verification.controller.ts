@@ -83,7 +83,9 @@ export class TrusteeMatchVerificationController {
     });
   }
 
-  private async handlePatch(context: ApplicationContext): Promise<CamsHttpResponseInit<undefined>> {
+  private async handlePatch(
+    context: ApplicationContext,
+  ): Promise<CamsHttpResponseInit<EnrichedTrusteeMatchVerification | undefined>> {
     const id = context.request.params['id'];
     if (!id) {
       throw new BadRequestError(MODULE_NAME, { message: 'Missing verification ID.' });
@@ -93,6 +95,7 @@ export class TrusteeMatchVerificationController {
       action?: string;
       resolvedTrusteeId?: string;
       resolvedTrusteeName?: string;
+      trusteeId?: string;
     };
     const useCase = new TrusteeMatchVerificationUseCase();
 
@@ -107,6 +110,19 @@ export class TrusteeMatchVerificationController {
         body.resolvedTrusteeName,
       );
       return httpSuccess({ statusCode: HttpStatusCodes.NO_CONTENT });
+    }
+
+    if (body?.action === 'score-manual-candidate') {
+      if (!body.trusteeId) {
+        throw new BadRequestError(MODULE_NAME, { message: 'Missing trusteeId.' });
+      }
+      const data = await useCase.scoreManualCandidate(context, id, body.trusteeId);
+      return httpSuccess({
+        body: {
+          meta: { self: context.request.url },
+          data,
+        },
+      });
     }
 
     throw new BadRequestError(MODULE_NAME, { message: 'Missing or invalid action.' });

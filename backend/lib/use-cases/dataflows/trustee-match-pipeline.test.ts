@@ -7,6 +7,7 @@ import {
   foldKleene,
   addCandidate,
   addScore,
+  createCandidate,
   createTrusteeInitialState as createInitialState,
   normalize,
   NormalizedMemo,
@@ -14,6 +15,7 @@ import {
   projectTrustee,
   promoteCandidate,
   runPipeline,
+  serializeCandidate,
   serializeState,
   TrusteeStage as Stage,
 } from './trustee-match-pipeline';
@@ -79,6 +81,51 @@ describe('createInitialState', () => {
       legacy: sourceRaw.legacy,
       fullName: sourceRaw.fullName,
     });
+  });
+});
+
+describe('createCandidate', () => {
+  test('builds a fresh, unscored candidate from a raw record, independent of any PipelineState', () => {
+    const trustee = makeTrustee({ trusteeId: 't1' });
+
+    const candidate = createCandidate(projectTrustee(trustee), 'test');
+
+    expect(candidate.camsRaw).toEqual(projectTrustee(trustee));
+    expect(candidate.scores).toEqual({});
+    expect(candidate.origin).toBe('test');
+  });
+
+  test("starts camsNormalized as a clone of camsRaw's scalar name/contact fields, excluding address/name (reshaped, not passthrough, fields)", () => {
+    const trustee = makeTrustee({
+      trusteeId: 't1',
+      firstName: 'Jane',
+      middleName: 'Q',
+      lastName: 'Smith',
+    });
+    const projected = projectTrustee(trustee);
+
+    const candidate = createCandidate(projected, 'test');
+
+    expect(candidate.camsNormalized).toEqual({
+      firstName: 'Jane',
+      middleName: 'Q',
+      lastName: 'Smith',
+      phone: projected.phone,
+      email: projected.email,
+      legacy: undefined,
+      fullName: undefined,
+    });
+  });
+
+  test('two calls for the same trusteeId produce two independent candidates - no pooling or dedup, unlike addCandidate', () => {
+    const trustee = makeTrustee({ trusteeId: 't1' });
+
+    const first = createCandidate(projectTrustee(trustee), 'test');
+    addScore(first, 'doesNameMatch', { pass: true, quality: 'exact' });
+    const second = createCandidate(projectTrustee(trustee), 'test');
+
+    expect(second).not.toBe(first);
+    expect(second.scores).toEqual({});
   });
 });
 
@@ -379,6 +426,35 @@ describe('runPipeline', () => {
 
     expect(firstStage).not.toHaveBeenCalled();
     expect(result).toBe(state);
+  });
+});
+
+describe('serializeCandidate', () => {
+  test('produces a JSON.stringify-safe plain object - the memo Map becomes a plain object', () => {
+    const candidate = createCandidate(
+      projectTrustee(makeTrustee({ trusteeId: 't1' })),
+      'manual-search',
+    );
+    candidate.camsNormalized.name = 'john doe';
+    normalize(candidate.memo, 'lastNameToken', 'John Doe', () => 'doe');
+    addScore(candidate, 'doesNameMatch', { pass: true, quality: 'exact' });
+
+    const serialized = serializeCandidate(candidate);
+    const roundTripped = JSON.parse(JSON.stringify(serialized));
+
+    expect(roundTripped).toEqual({
+      camsRaw: candidate.camsRaw,
+      camsNormalized: {
+        firstName: 'John',
+        lastName: 'Doe',
+        email: candidate.camsRaw.email,
+        phone: candidate.camsRaw.phone,
+        name: 'john doe',
+      },
+      memo: { lastNameToken: [{ key: 'John Doe', value: 'doe' }] },
+      scores: { doesNameMatch: { pass: true, quality: 'exact' } },
+      origin: 'manual-search',
+    });
   });
 });
 
