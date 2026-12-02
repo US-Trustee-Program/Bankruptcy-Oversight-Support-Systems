@@ -357,6 +357,9 @@ describe('TrusteeMatchVerificationAccordion', () => {
       expect(content.textContent).not.toContain('Sent By Court');
     });
 
+    // Wiring only: proves the accordion's generated heading id matches what it passed to
+    // TrusteeComparisonTable as labelledBy - the table's own rendering is covered in its own
+    // test file.
     test('gives the comparison table an accessible name via the Potential Matches heading', async () => {
       renderWithProps();
       await mockDetailAndExpand();
@@ -383,6 +386,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       expect(screen.queryByText('1 match')).not.toBeInTheDocument();
     });
 
+    // Wiring only: same labelledBy-id check as above, for the single-candidate heading variant.
     test('gives the comparison table an accessible name via the CAMS Strongest Match heading for a single candidate', async () => {
       const candidates = [candidate('trustee-1', 'Jane Smith', exactScores)];
       renderWithProps();
@@ -1392,79 +1396,10 @@ describe('TrusteeMatchVerificationAccordion', () => {
       await waitFor(() => expect(searchButton()).toHaveFocus());
     });
 
-    test('moves focus to the resolved statement after a manual-match approval', async () => {
-      vi.spyOn(Api2, 'patchTrusteeVerificationOrderApproval').mockResolvedValue(undefined);
-      setupSearchMocks();
-      mockScoring();
-      renderWithParentState();
-      await mockDetailAndExpand();
-
-      await selectTrusteeFromSearch();
-      fireEvent.click(confirmModalSubmit()!);
-
-      await waitFor(() => expect(screen.getByTestId('resolved-statement')).toHaveFocus());
-    });
-
-    test('ignores a second rapid manual-match submit while the first is still in flight', async () => {
-      let resolveApproval: () => void = () => {};
-      const approvalSpy = vi
-        .spyOn(Api2, 'patchTrusteeVerificationOrderApproval')
-        .mockImplementation(() => new Promise<void>((resolve) => (resolveApproval = resolve)));
-      setupSearchMocks();
-      mockScoring();
-      renderWithProps();
-      await mockDetailAndExpand();
-
-      await selectTrusteeFromSearch();
-      clickTwiceInSameBatch(confirmModalSubmit());
-
-      expect(approvalSpy).toHaveBeenCalledTimes(1);
-      resolveApproval();
-      await waitFor(() => expect(approvalSpy).toHaveBeenCalledTimes(1));
-    });
-
-    test('a failed manual approval reports the specific error message', async () => {
-      vi.spyOn(Api2, 'patchTrusteeVerificationOrderApproval').mockRejectedValue(
-        new Error('Network error'),
-      );
-      setupSearchMocks();
-      mockScoring();
-      const onOrderUpdate = vi.fn();
-      renderWithProps({ onOrderUpdate });
-      await mockDetailAndExpand();
-
-      await selectTrusteeFromSearch();
-      fireEvent.click(confirmModalSubmit()!);
-
-      await waitFor(() => {
-        expect(onOrderUpdate).toHaveBeenCalledWith(
-          expect.objectContaining({ type: UswdsAlertStyle.Error, message: 'Network error' }),
-          sampleOrder,
-        );
-      });
-    });
-
-    test('falls back to a generic message when the manual-match rejection is not an Error instance', async () => {
-      vi.spyOn(Api2, 'patchTrusteeVerificationOrderApproval').mockRejectedValue('not an Error');
-      setupSearchMocks();
-      mockScoring();
-      const onOrderUpdate = vi.fn();
-      renderWithProps({ onOrderUpdate });
-      await mockDetailAndExpand();
-
-      await selectTrusteeFromSearch();
-      fireEvent.click(confirmModalSubmit()!);
-
-      await waitFor(() => {
-        expect(onOrderUpdate).toHaveBeenCalledWith(
-          expect.objectContaining({
-            type: UswdsAlertStyle.Error,
-            message: 'Failed to confirm trustee match.',
-          }),
-          sampleOrder,
-        );
-      });
-    });
+    // The error-message, generic-fallback, focus, and reentrancy-guard behaviors above are not
+    // re-tested here for the manual-search entry point: once a candidate is confirmed, both
+    // entry points call the same shared handleApprove/approveTrustee, already covered from the
+    // ranked-candidate path in the 'approval' describe block above.
   });
 
   describe('affected case count/list display', () => {
