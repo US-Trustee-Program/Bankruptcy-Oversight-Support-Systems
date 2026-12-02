@@ -638,6 +638,48 @@ describe('TrusteeMatchVerificationAccordion', () => {
       expect(screen.getByTestId('resolved-statement')).not.toHaveFocus();
     });
 
+    test('shows the Original Trustee Information Received table from the list response, with no detail fetch', async () => {
+      const detailSpy = vi.spyOn(Api2, 'getTrusteeMatchVerificationDetail');
+      renderWithProps({
+        order: {
+          ...resolvedOrder,
+          sourceTrustee: {
+            fullName: 'John Doe',
+            legacy: {
+              address1: '27 Court St',
+              cityStateZipCountry: 'Buffalo NY 14202',
+              phone: '716-555-0100',
+              email: 'court.contact@example.com',
+              parsedCityStateZip: { city: 'Buffalo', state: 'NY', zipCode: '14202' },
+            },
+          },
+        },
+      });
+
+      expect(
+        screen.getByRole('heading', {
+          name: 'Original Trustee Information Received',
+          hidden: true,
+        }),
+      ).toBeInTheDocument();
+      const table = screen.getByTestId('trustee-information-received-table');
+      expect(table).toHaveTextContent('John Doe');
+      expect(table).toHaveTextContent('27 Court St');
+      expect(table).toHaveTextContent('Buffalo');
+      expect(table).toHaveTextContent('716-555-0100');
+      expect(table).toHaveTextContent('court.contact@example.com');
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(detailSpy).not.toHaveBeenCalled();
+    });
+
+    test('omits the Email column for an ACMS-sourced resolved task', () => {
+      renderWithProps({ order: { ...resolvedOrder, source: 'ACMS' } });
+
+      const table = screen.getByTestId('trustee-information-received-table');
+      expect(within(table).queryByText('Email')).not.toBeInTheDocument();
+    });
+
     test('does not fetch detail when manually expanded', async () => {
       const detailSpy = vi.spyOn(Api2, 'getTrusteeMatchVerificationDetail');
       renderWithProps({ order: resolvedOrder });
