@@ -7,6 +7,7 @@ import {
   SerializedCandidate,
   TrusteeSerializedState,
 } from '@common/cams/trustee-match-pipeline';
+import { CanonicalTrusteeSource } from '@common/cams/dataflow-events';
 import { TrusteeMatchSource } from '@common/cams/trustee-match-verification';
 import { TrusteeSearchResult } from '@common/cams/trustee-search';
 import { formatPhoneWithExtension } from '@/lib/utils/phone-extension.utils';
@@ -185,6 +186,36 @@ export function selectedTrusteeFromSearch(
   };
 }
 
+type ParsedCityStateZip = { city?: string; state?: string | null; zipCode?: string } | undefined;
+
+/**
+ * The source record's own row values and which rows apply (DXTR vs ACMS) - independent of any
+ * candidate, so it's reusable wherever only the original record is shown and there's nothing to
+ * compare it against (e.g. a resolved task's "Original Trustee Information Received" table, built
+ * straight from the list response with no candidates and no detail fetch).
+ */
+export function sourceTrusteeComparison(
+  sourceTrustee: CanonicalTrusteeSource,
+  source: TrusteeMatchSource,
+  parsed?: ParsedCityStateZip,
+): Pick<TrusteeComparison, 'rows' | 'source'> {
+  const legacy = sourceTrustee.legacy;
+  const resolvedParsed = parsed ?? legacy?.parsedCityStateZip ?? undefined;
+
+  return {
+    rows: source === 'DXTR' ? ROWS : ROWS.filter((row) => row.key !== 'email'),
+    source: {
+      name: sourceTrustee.fullName,
+      phone: legacy?.phone,
+      street: joinStreet([legacy?.address1, legacy?.address2, legacy?.address3]),
+      city: resolvedParsed?.city,
+      state: resolvedParsed?.state ?? undefined,
+      zip: resolvedParsed?.zipCode,
+      email: legacy?.email,
+    },
+  };
+}
+
 /**
  * Maps an identity task's stored findings to the comparison: the source record (rendered on its own
  * in the Trustee Information Received table), then one row per candidate in pipeline rank order
@@ -195,22 +226,18 @@ export function buildTrusteeComparison(
   source: TrusteeMatchSource,
 ): TrusteeComparison {
   const { sourceRaw, sourceNormalized } = findings;
-  const legacy = sourceRaw.legacy;
   // The pipeline caches the city/state/zip it parsed and compared on sourceNormalized.address;
-  // with no candidates it never parsed, so fall back to the sync's own parse of the record.
-  const parsed = sourceNormalized.address ?? legacy?.parsedCityStateZip ?? undefined;
+  // with no candidates it never parsed, so sourceTrusteeComparison falls back to the sync's own
+  // parse of the record.
+  const { rows, source: sourceRow } = sourceTrusteeComparison(
+    sourceRaw,
+    source,
+    sourceNormalized.address,
+  );
 
   return {
-    rows: source === 'DXTR' ? ROWS : ROWS.filter((row) => row.key !== 'email'),
-    source: {
-      name: sourceRaw.fullName,
-      phone: legacy?.phone,
-      street: joinStreet([legacy?.address1, legacy?.address2, legacy?.address3]),
-      city: parsed?.city,
-      state: parsed?.state ?? undefined,
-      zip: parsed?.zipCode,
-      email: legacy?.email,
-    },
+    rows,
+    source: sourceRow,
     candidates: rankCandidates(findings.candidates).map(toCandidate),
   };
 }

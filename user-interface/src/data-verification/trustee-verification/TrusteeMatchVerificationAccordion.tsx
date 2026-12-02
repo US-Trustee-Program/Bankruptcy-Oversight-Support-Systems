@@ -18,7 +18,11 @@ import TrusteeMatchModal, { TrusteeMatchModalImperative } from './TrusteeMatchMo
 import { ModalShowOptions } from '@/lib/components/uswds/modal/Modal';
 import TrusteeComparisonTable from './TrusteeComparisonTable';
 import TrusteeInformationReceivedTable from './TrusteeInformationReceivedTable';
-import { buildTrusteeComparison, SelectedTrustee } from './trustee-comparison';
+import {
+  buildTrusteeComparison,
+  SelectedTrustee,
+  sourceTrusteeComparison,
+} from './trustee-comparison';
 import { buildTrusteeExplanation } from './trustee-explanation';
 import { ResponseBody } from '@common/api/response';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
@@ -96,6 +100,16 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   const comparison = useMemo(
     () => (detail ? buildTrusteeComparison(detail.findings, detail.source) : null),
     [detail],
+  );
+  // The resolved view's own "Original Trustee Information Received" table: built straight from
+  // the list response's sourceTrustee, same as affectedCaseIds/resolvedTrusteeName above, so a
+  // resolved task never needs the detail fetch just to show what was originally received.
+  const resolvedSourceComparison = useMemo(
+    () => ({
+      ...sourceTrusteeComparison(order.sourceTrustee, order.source),
+      candidates: [],
+    }),
+    [order.sourceTrustee, order.source],
   );
   const explanation = useMemo(
     () => (detail ? buildTrusteeExplanation(detail.findings) : null),
@@ -366,29 +380,43 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
           data-testid={`accordion-content-${order.id}`}
         >
           {isResolved ? (
-            affectedCaseCount === 0 ? (
-              <p
-                className="resolved-statement"
-                data-testid="resolved-statement"
-                ref={resolvedStatementRef}
-                tabIndex={-1}
+            <>
+              {affectedCaseCount === 0 ? (
+                <p
+                  className="resolved-statement"
+                  data-testid="resolved-statement"
+                  ref={resolvedStatementRef}
+                  tabIndex={-1}
+                >
+                  Trustee {getResolvedTrusteeDisplayName()} was matched. No cases affected.
+                </p>
+              ) : (
+                <p
+                  className="resolved-statement"
+                  data-testid="resolved-statement"
+                  ref={resolvedStatementRef}
+                  tabIndex={-1}
+                >
+                  <span>
+                    Trustee {getResolvedTrusteeDisplayName()} was matched to{' '}
+                    {affectedCaseCount > 1 ? '' : 'case: '}
+                  </span>
+                  {caseLink}
+                </p>
+              )}
+              <div
+                className="trustee-match-candidate-section"
+                data-testid="original-candidate-info"
               >
-                Trustee {getResolvedTrusteeDisplayName()} was matched. No cases affected.
-              </p>
-            ) : (
-              <p
-                className="resolved-statement"
-                data-testid="resolved-statement"
-                ref={resolvedStatementRef}
-                tabIndex={-1}
-              >
-                <span>
-                  Trustee {getResolvedTrusteeDisplayName()} was matched to{' '}
-                  {affectedCaseCount > 1 ? '' : 'case: '}
-                </span>
-                {caseLink}
-              </p>
-            )
+                <h3 id={`original-information-received-heading-${order.id}`}>
+                  Original Trustee Information Received
+                </h3>
+                <TrusteeInformationReceivedTable
+                  comparison={resolvedSourceComparison}
+                  labelledBy={`original-information-received-heading-${order.id}`}
+                />
+              </div>
+            </>
           ) : (
             <>
               {isLoadingDetail ? null : explanation || detailLoadError ? (
