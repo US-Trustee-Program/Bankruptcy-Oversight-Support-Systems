@@ -480,6 +480,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
         sourceTrusteeAddressForComparison={comparableAddressLines}
         sourceTrusteePhone={legacy?.phone}
         sourceTrusteeEmail={legacy?.email}
+        sourceSystem={order.source}
         courtId={courtDetails?.courtId ?? order.courtId}
         onConfirm={handleSearchSelection}
       />
