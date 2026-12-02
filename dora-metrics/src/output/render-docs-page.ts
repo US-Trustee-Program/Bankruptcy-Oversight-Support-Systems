@@ -1,4 +1,6 @@
 import type { HistoryWeek } from '../metrics/history.js';
+import { ABOUT_METRICS } from './about-metrics.js';
+import { type MonthSummary, summarizeMonths } from '../metrics/monthly-summary.js';
 import type { DurationSummary, WeeklySummary } from '../metrics/weekly-summary.js';
 import { MS_PER_DAY } from '../metrics/period-window.js';
 
@@ -8,26 +10,24 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const NO_DATA = 'No data';
 // The recent trend's length. A backfill run covers many more settled weeks; the long-term section shows those.
 const TREND_WEEKS = 12;
-const NO_DATA_IN_WEEKS = 'No data in these weeks';
-const NO_CLOSED_INCIDENTS = 'No closed incidents in these weeks';
-// gaps is the caption under a chart that leaves out some weeks, given those weeks' start dates.
-type ChartNotes = { empty: string; gaps: (leftOut: Date[]) => string };
+// gaps is the caption under a chart that leaves out some points, given the left-out points' labels.
+type ChartNotes = { empty: string; gaps: (leftOut: string[]) => string };
 const DATA_NOTES: ChartNotes = {
-  empty: NO_DATA_IN_WEEKS,
+  empty: 'No data in these weeks',
   gaps: () => 'Weeks with no data are not plotted; see the table below.',
 };
 const RESTORE_NOTES: ChartNotes = {
-  empty: NO_CLOSED_INCIDENTS,
+  empty: 'No closed incidents in these weeks',
   gaps: () => 'Weeks without a closed incident are not plotted; see the table below.',
 };
-// The long-term section has no table, so its captions name the weeks left out.
+// The long-term section has no table, so its captions name the months left out.
 const HISTORY_DATA_NOTES: ChartNotes = {
-  empty: NO_DATA_IN_WEEKS,
-  gaps: (leftOut) => `No data for the weeks of ${weekLabels(leftOut)}.`,
+  empty: 'No data in these months',
+  gaps: (leftOut) => `No data in ${leftOut.join(', ')}.`,
 };
 const HISTORY_RESTORE_NOTES: ChartNotes = {
-  empty: NO_CLOSED_INCIDENTS,
-  gaps: (leftOut) => `No closed incident, or no data, for the weeks of ${weekLabels(leftOut)}.`,
+  empty: 'No closed incidents in these months',
+  gaps: (leftOut) => `No closed incident, or no data, in ${leftOut.join(', ')}.`,
 };
 // Mermaid's default xychart line is a pale lavender that barely shows on the white docs page.
 const CHART_THEME = '%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#005ea2"}}}}%%';
@@ -46,10 +46,6 @@ function formatDuration(hours: number): string {
 
 function shortDate(date: Date): string {
   return date.toISOString().slice(5, 10);
-}
-
-function weekLabels(weekStarts: Date[]): string {
-  return weekStarts.map(shortDate).join(', ');
 }
 
 function formatDate(date: Date): string {
@@ -97,22 +93,31 @@ function formatPercent(rate: number): string {
   return (rate * 100).toFixed(1);
 }
 
-// A chart point is only a week the metric has data for: Mermaid's xychart cannot leave a gap, and no data
-// must never be drawn as 0.
-type ChartPoint = { periodStart: Date; value: number };
+// A chart point is only a week or month the metric has data for: Mermaid's xychart cannot leave a gap,
+// and no data must never be drawn as 0.
+type ChartPoint = { label: string; value: number };
 
-function pointsFor(weeks: HistoryWeek[], value: (week: WeeklySummary) => number | null) {
-  return weeks.flatMap(({ periodStart, summary }): ChartPoint[] => {
-    const v = summary ? value(summary) : null;
-    return v === null ? [] : [{ periodStart, value: v }];
-  });
+// A chart's points, and the labels of every week or month it covers, plotted or not.
+type ChartData = { points: ChartPoint[]; labels: string[] };
+
+function chartData<T>(
+  items: T[],
+  label: (item: T) => string,
+  value: (item: T) => number | null,
+): ChartData {
+  return {
+    points: items.flatMap((item): ChartPoint[] => {
+      const v = value(item);
+      return v === null ? [] : [{ label: label(item), value: v }];
+    }),
+    labels: items.map(label),
+  };
 }
 
 // Labels are quoted: an unquoted 08-17 lexes as numbers in Mermaid's xychart grammar.
 function renderChart(
   title: string,
-  points: ChartPoint[],
-  weekStarts: Date[],
+  { points, labels }: ChartData,
   plot: (value: number) => string,
   notes: ChartNotes,
 ) {
@@ -123,16 +128,15 @@ function renderChart(
   // A top that shows as 0 (all zero, or too small to show) would flatten the axis, so use 1.
   const top = plot(Math.max(...points.map(({ value }) => value)));
   const axisTop = top === plot(0) ? '1' : top;
-  const labels = points.map(({ periodStart }) => `"${shortDate(periodStart)}"`);
-  const plotted = new Set(points.map(({ periodStart }) => periodStart.getTime()));
-  const leftOut = weekStarts.filter((start) => !plotted.has(start.getTime()));
+  const plotted = new Set(points.map(({ label }) => label));
+  const leftOut = labels.filter((label) => !plotted.has(label));
   return [
     `### ${title}`,
     '',
     '```mermaid',
     CHART_THEME,
     'xychart-beta',
-    `  x-axis [${labels.join(', ')}]`,
+    `  x-axis [${points.map(({ label }) => `"${label}"`).join(', ')}]`,
     `  y-axis 0 --> ${axisTop}`,
     // A one-point Mermaid line has zero length and draws nothing; a bar keeps the week visible.
     `  ${points.length === 1 ? 'bar' : 'line'} [${points.map(({ value }) => plot(value)).join(', ')}]`,
@@ -143,21 +147,16 @@ function renderChart(
 }
 
 // One unit per chart so the points compare: days if any point would show in days on its own.
-function renderDurationChart(
-  title: string,
-  points: ChartPoint[],
-  weekStarts: Date[],
-  notes: ChartNotes,
-) {
-  if (points.length === 0) {
-    return renderChart(`${title} (median)`, points, weekStarts, String, notes);
+// statistic names what each point is, e.g. "median".
+function renderDurationChart(title: string, statistic: string, data: ChartData, notes: ChartNotes) {
+  if (data.points.length === 0) {
+    return renderChart(`${title} (${statistic})`, data, String, notes);
   }
-  const inDays = points.some(({ value }) => value >= DAYS_THRESHOLD_HOURS);
+  const inDays = data.points.some(({ value }) => value >= DAYS_THRESHOLD_HOURS);
   const divisor = inDays ? HOURS_PER_DAY : 1;
   return renderChart(
-    `${title} (median, ${inDays ? 'days' : 'hours'})`,
-    points,
-    weekStarts,
+    `${title} (${statistic}, ${inDays ? 'days' : 'hours'})`,
+    data,
     (hours) => (hours / divisor).toFixed(1),
     notes,
   );
@@ -167,38 +166,67 @@ function formatMedian(summary: DurationSummary): string {
   return summary ? formatDuration(summary.medianHours) : NO_DATA;
 }
 
-// The four metric charts, one per metric, over the given weeks.
-function renderCharts(
-  weeks: HistoryWeek[],
-  notes: { data: ChartNotes; restore: ChartNotes },
-): string[] {
-  const weekStarts = weeks.map(({ periodStart }) => periodStart);
+// The four metric charts of the recent trend, one point per week.
+function renderWeekCharts(weeks: WeeklySummary[]): string[] {
+  const data = (value: (week: WeeklySummary) => number | null) =>
+    chartData(weeks, (week) => shortDate(week.periodStart), value);
   return [
     ...renderChart(
       'Deployments per week',
-      pointsFor(weeks, (week) => week.deploymentCount),
-      weekStarts,
+      data((week) => week.deploymentCount),
       String,
-      notes.data,
+      DATA_NOTES,
     ),
     ...renderDurationChart(
       'Lead time for changes',
-      pointsFor(weeks, (week) => week.leadTime?.medianHours ?? null),
-      weekStarts,
-      notes.data,
+      'median',
+      data((week) => week.leadTime?.medianHours ?? null),
+      DATA_NOTES,
     ),
     ...renderChart(
       'Change failure rate (%)',
-      pointsFor(weeks, (week) => week.changeFailure.rate),
-      weekStarts,
+      data((week) => week.changeFailure.rate),
       formatPercent,
-      notes.data,
+      DATA_NOTES,
     ),
     ...renderDurationChart(
       'Time to restore service',
-      pointsFor(weeks, (week) => week.restoreTime?.medianHours ?? null),
-      weekStarts,
-      notes.restore,
+      'median',
+      data((week) => week.restoreTime?.medianHours ?? null),
+      RESTORE_NOTES,
+    ),
+  ];
+}
+
+// The four metric charts of the long-term trend, one point per month, labeled with the year.
+function renderMonthCharts(months: MonthSummary[]): string[] {
+  const data = (value: (month: MonthSummary) => number | null) =>
+    chartData(months, (month) => month.month, value);
+  const ofWeeklyMedians = 'median of weekly medians';
+  return [
+    ...renderChart(
+      'Deployments per week (monthly average)',
+      data((month) => month.deploymentsPerWeek),
+      (count) => count.toFixed(1),
+      HISTORY_DATA_NOTES,
+    ),
+    ...renderDurationChart(
+      'Lead time for changes',
+      ofWeeklyMedians,
+      data((month) => month.leadTimeHours),
+      HISTORY_DATA_NOTES,
+    ),
+    ...renderChart(
+      'Change failure rate (%)',
+      data((month) => month.changeFailureRate),
+      formatPercent,
+      HISTORY_DATA_NOTES,
+    ),
+    ...renderDurationChart(
+      'Time to restore service',
+      ofWeeklyMedians,
+      data((month) => month.restoreTimeHours),
+      HISTORY_RESTORE_NOTES,
     ),
   ];
 }
@@ -213,10 +241,7 @@ function renderTrend(allWeeks: WeeklySummary[]): string[] {
   return [
     `## Last ${weeks.length} ${weeks.length === 1 ? 'week' : 'weeks'}`,
     '',
-    ...renderCharts(
-      weeks.map((week) => ({ periodStart: week.periodStart, summary: week })),
-      { data: DATA_NOTES, restore: RESTORE_NOTES },
-    ),
+    ...renderWeekCharts(weeks),
     '| Week of | Deployments | Lead time (median) | Bot lead time (median) | Change failure rate | Time to restore (median) |',
     '| --- | --- | --- | --- | --- | --- |',
     ...rows,
@@ -224,7 +249,8 @@ function renderTrend(allWeeks: WeeklySummary[]): string[] {
   ];
 }
 
-// Charts only: a table of every stored week would grow by a row each week.
+// Charts only: a table of every stored week would grow by a row each week. Monthly points keep the
+// x-axis labels readable as history grows (two years is 24 labels; a weekly axis would have 104).
 function renderHistory(history: HistoryWeek[]): string[] {
   if (history.length === 0) {
     return [];
@@ -234,7 +260,9 @@ function renderHistory(history: HistoryWeek[]): string[] {
     '',
     'Every week covered by this run and the stored DORA Metrics runs. Where they disagree about a week, this run is shown, then the newest stored run that also covered the week before.',
     '',
-    ...renderCharts(history, { data: HISTORY_DATA_NOTES, restore: HISTORY_RESTORE_NOTES }),
+    "Each point is a calendar month, and a week counts in the month its Monday falls in. The first and latest months can be partial: history can start mid-month, and the latest month has only its settled weeks. Only weeks with data count: deployments are the month's average per week, change failure rate is the month's failed deployments out of all its deployments, and lead time and time to restore are the median of the weeks' medians.",
+    '',
+    ...renderMonthCharts(summarizeMonths(history)),
   ];
 }
 
@@ -289,6 +317,7 @@ export function renderDocsPage(
     '| --- | --- |',
     ...headline.metrics.map(({ label, value }) => `| ${label} | ${value} |`),
     '',
+    ...ABOUT_METRICS,
     ...renderTrend(weeks),
     ...renderHistory(history),
     formatSource(context),

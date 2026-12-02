@@ -9,6 +9,8 @@ const RUN = {
   url: 'https://github.com/US-Trustee-Program/Bankruptcy-Oversight-Support-Systems/actions/runs/43955771750',
 };
 
+const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
+
 const THEME_LINE = `%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#005ea2"}}}}%%`;
 
 function summaryWith(overrides: Partial<WeeklySummary> = {}): WeeklySummary {
@@ -51,11 +53,18 @@ const THREE_WEEKS: WeeklySummary[] = [
   summaryWith(),
 ];
 
+// The page without its fixed "About these metrics" section, which has its own tests.
+function withoutAbout(page: string): string {
+  return (
+    page.slice(0, page.indexOf('## About these metrics')) + page.slice(page.indexOf('## Last'))
+  );
+}
+
 describe('renderDocsPage', () => {
   test('renders the headline for the newest week, then the trend for every week', () => {
     const page = renderDocsPage(THREE_WEEKS, { generatedAt: GENERATED_AT, run: RUN });
 
-    expect(page).toBe(
+    expect(withoutAbout(page)).toBe(
       [
         '# DORA Metrics',
         '',
@@ -284,7 +293,6 @@ describe('renderDocsPage', () => {
   });
 
   test('shows the 12 newest weeks in the trend when given more, with the newest as the headline', () => {
-    const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
     const first = new Date('2026-07-06T00:00:00.000Z').getTime();
     const weeks = Array.from({ length: 20 }, (_, i) =>
       summaryWith({
@@ -412,98 +420,193 @@ describe('renderDocsPage', () => {
   test('credits a local run without a link when no run is given', () => {
     const page = renderDocsPage([summaryWith()], { generatedAt: GENERATED_AT });
 
-    expect(page).toContain('Generated 2026-11-16T12:05:00.000Z from local run');
-    expect(page).not.toContain('](');
+    expect(page).toContain('Generated 2026-11-16T12:05:00.000Z from local run\n');
+    expect(page).not.toContain('[DORA Metrics run');
   });
+});
 
-  // The Pages fetch step rejects any page containing '<', and Docsify renders HTML inside markdown.
-  test('contains no angle bracket and does not call the deployments production', () => {
+function aboutSection(): string {
+  const page = renderDocsPage(THREE_WEEKS, { generatedAt: GENERATED_AT, run: RUN });
+  return page.slice(page.indexOf('## About these metrics'), page.indexOf('## Last'));
+}
+
+describe('renderDocsPage "About these metrics" section', () => {
+  test('comes after the headline table and before the recent trend', () => {
     const page = renderDocsPage(THREE_WEEKS, { generatedAt: GENERATED_AT, run: RUN });
 
-    expect(page).not.toContain('<');
-    expect(page.toLowerCase()).not.toContain('production');
+    expect(page).toContain(
+      '| Time to restore service | 11.9 days (mean 11.9 days) |\n\n## About these metrics\n',
+    );
+    expect(page.indexOf('## About these metrics')).toBeLessThan(page.indexOf('## Last 3 weeks'));
+  });
+
+  test('says the deployments counted are to dev and production is not measured yet', () => {
+    const about = aboutSection();
+
+    expect(about).toContain('every number on this page describes deployments to dev');
+    expect(about).toContain('Measuring deployments to production is a goal');
+  });
+
+  test('describes each metric under its headline label, in the headline order', () => {
+    const headings = [...aboutSection().matchAll(/^### (.+)$/gm)].map((match) => match[1]);
+
+    expect(headings).toEqual([
+      'Deployment frequency',
+      'Lead time for changes',
+      'Change failure rate',
+      'Time to restore service',
+      'Not measured',
+      'DORA performance levels',
+    ]);
+  });
+
+  test.each([
+    {
+      metric: 'Deployment frequency',
+      definition: 'The number of deployments over a given period or the time between deployments.',
+      calculation:
+        'CAMS counts the successful runs of the Continuous Deployment workflow on `main` each week',
+    },
+    {
+      metric: 'Lead time for changes',
+      definition:
+        'The amount of time it takes for a change to go from committed to version control to deployed in production.',
+      calculation:
+        'For each pull request merged to `main`, CAMS measures from its earliest commit to the start of the successful Continuous Deployment run for its merge',
+    },
+    {
+      metric: 'Change failure rate',
+      definition:
+        'The ratio of deployments that require immediate intervention following a deployment. Likely resulting in a rollback of the changes or a "hotfix" to quickly remediate any issues.',
+      calculation:
+        'A deployment counts as failed when an issue labeled `bug` and `severity:high` is opened within 24 hours after it.',
+    },
+    {
+      metric: 'Time to restore service',
+      definition:
+        'The time it takes to recover from a deployment that fails and requires immediate intervention.',
+      calculation:
+        'For each issue counted as a change failure, CAMS measures the time from the issue being opened to its being closed',
+    },
+  ])(
+    "explains how CAMS calculates $metric and quotes DORA's definition",
+    ({ metric, definition, calculation }) => {
+      const about = aboutSection();
+      const start = about.indexOf(`### ${metric}\n`);
+      const section = about.slice(start, about.indexOf('\n### ', start + 1));
+
+      expect(section).toContain(calculation);
+      expect(section).toContain(`"${definition}"`);
+      expect(section).toContain('CAMS matches');
+      expect(section).toContain('It differs');
+    },
+  );
+
+  test("describes lead time per pull request, with dependency bots' pull requests apart", () => {
+    expect(aboutSection()).toContain(
+      'Pull requests from dependency bots are reported on their own line',
+    );
+  });
+
+  test("says DORA's fifth metric, deployment rework rate, is not measured", () => {
+    const about = aboutSection();
+    const notMeasured = about.slice(about.indexOf('### Not measured'), about.indexOf('### DORA'));
+
+    expect(notMeasured).toContain('deployment rework rate');
+    expect(notMeasured).toContain('is not measured');
+  });
+
+  test('shows the DORA 2024 performance levels as published, with their source and caveats', () => {
+    const about = aboutSection();
+
+    expect(about).toContain(
+      '| Level | Change lead time | Deployment frequency | Change fail rate | Failed deployment recovery time | Share of respondents |',
+    );
+    for (const level of ['Elite', 'High', 'Medium', 'Low']) {
+      expect(about).toMatch(new RegExp(`^\\| ${level} \\|`, 'm'));
+    }
+    expect(about).toContain(
+      '[2024 Accelerate State of DevOps Report](https://dora.dev/research/2024/dora-report/), page 13',
+    );
+    expect(about).toContain("CAMS's definitions differ from DORA's");
+    expect(about).toContain('rough guide');
+    expect(about).toContain("DORA's 2025 report no longer publishes levels");
+    expect(about).toContain(
+      '"Improving should be more important to a team than reaching a particular performance level."',
+    );
+    expect(about).toContain('https://dora.dev/guides/dora-metrics-four-keys/');
   });
 });
 
 const THEME = `%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#005ea2"}}}}%%`;
 
-// Oldest first: a stored week, a week no run supplied, then the three current-run weeks.
+// One week per month, so each point is that week's value; monthly-summary.test.ts covers the monthly
+// maths. October's only week had no deployments, no deployed pull requests and no incidents.
 const HISTORY: HistoryWeek[] = [
-  {
-    periodStart: new Date('2026-10-05T00:00:00.000Z'),
-    summary: summaryWith({
-      periodStart: new Date('2026-10-05T00:00:00.000Z'),
-      periodEnd: new Date('2026-10-12T00:00:00.000Z'),
-      deploymentCount: 5,
-      deploymentsPerDay: 0.71,
-      leadTime: { medianHours: 2, meanHours: 2 },
-      changeFailure: { failedDeployments: 0, totalDeployments: 5, rate: 0 },
-      restoreTime: null,
-    }),
-  },
-  { periodStart: new Date('2026-10-12T00:00:00.000Z'), summary: null },
-  ...THREE_WEEKS.map((week) => ({ periodStart: week.periodStart, summary: week })),
+  { periodStart: new Date('2026-09-28T00:00:00.000Z'), summary: THREE_WEEKS[0] },
+  { periodStart: new Date('2026-10-26T00:00:00.000Z'), summary: THREE_WEEKS[1] },
+  { periodStart: new Date('2026-11-02T00:00:00.000Z'), summary: THREE_WEEKS[2] },
 ];
 
 describe('renderDocsPage long-term section', () => {
-  test('charts every stored week after the recent trend, naming the weeks each chart leaves out', () => {
+  test('charts every stored month after the recent trend, naming the months each chart leaves out', () => {
     const page = renderDocsPage(THREE_WEEKS, { generatedAt: GENERATED_AT, run: RUN }, HISTORY);
 
     expect(page).toContain(
       [
         '| Mon 2026-11-02 | 24 | 3.6 hours | 1.5 hours | 8.3% | 11.9 days |',
         '',
-        '## Since Mon 2026-10-05',
+        '## Since Mon 2026-09-28',
         '',
         'Every week covered by this run and the stored DORA Metrics runs. Where they disagree about a week, this run is shown, then the newest stored run that also covered the week before.',
         '',
-        '### Deployments per week',
+        "Each point is a calendar month, and a week counts in the month its Monday falls in. The first and latest months can be partial: history can start mid-month, and the latest month has only its settled weeks. Only weeks with data count: deployments are the month's average per week, change failure rate is the month's failed deployments out of all its deployments, and lead time and time to restore are the median of the weeks' medians.",
+        '',
+        '### Deployments per week (monthly average)',
         '',
         '```mermaid',
         THEME,
         'xychart-beta',
-        '  x-axis ["10-05", "10-19", "10-26", "11-02"]',
-        '  y-axis 0 --> 24',
-        '  line [5, 10, 0, 24]',
+        '  x-axis ["2026-09", "2026-10", "2026-11"]',
+        '  y-axis 0 --> 24.0',
+        '  line [10.0, 0.0, 24.0]',
         '```',
         '',
-        'No data for the weeks of 10-12.',
-        '',
-        '### Lead time for changes (median, hours)',
+        '### Lead time for changes (median of weekly medians, hours)',
         '',
         '```mermaid',
         THEME,
         'xychart-beta',
-        '  x-axis ["10-05", "10-19", "11-02"]',
+        '  x-axis ["2026-09", "2026-11"]',
         '  y-axis 0 --> 3.6',
-        '  line [2.0, 1.0, 3.6]',
+        '  line [1.0, 3.6]',
         '```',
         '',
-        'No data for the weeks of 10-12, 10-26.',
+        'No data in 2026-10.',
         '',
         '### Change failure rate (%)',
         '',
         '```mermaid',
         THEME,
         'xychart-beta',
-        '  x-axis ["10-05", "10-19", "11-02"]',
+        '  x-axis ["2026-09", "2026-11"]',
         '  y-axis 0 --> 8.3',
-        '  line [0.0, 0.0, 8.3]',
+        '  line [0.0, 8.3]',
         '```',
         '',
-        'No data for the weeks of 10-12, 10-26.',
+        'No data in 2026-10.',
         '',
-        '### Time to restore service (median, days)',
+        '### Time to restore service (median of weekly medians, days)',
         '',
         '```mermaid',
         THEME,
         'xychart-beta',
-        '  x-axis ["10-19", "11-02"]',
+        '  x-axis ["2026-09", "2026-11"]',
         '  y-axis 0 --> 11.9',
         '  line [0.2, 11.9]',
         '```',
         '',
-        'No closed incident, or no data, for the weeks of 10-05, 10-12, 10-26.',
+        'No closed incident, or no data, in 2026-10.',
         '',
         `Generated 2026-11-16T12:05:00.000Z from [DORA Metrics run 43955771750](${RUN.url})`,
         '',
@@ -511,16 +614,21 @@ describe('renderDocsPage long-term section', () => {
     );
   });
 
-  test('adds no caption to a chart that has every week', () => {
-    const history = THREE_WEEKS.map((week) => ({ periodStart: week.periodStart, summary: week }));
+  test('keeps the labels readable with two years of weekly history: one per month', () => {
+    const first = new Date('2025-01-06T00:00:00.000Z').getTime();
+    const history = Array.from({ length: 104 }, (_, i) => ({
+      periodStart: new Date(first + i * MS_PER_WEEK),
+      summary: summaryWith({ periodStart: new Date(first + i * MS_PER_WEEK) }),
+    }));
 
     const page = renderDocsPage(THREE_WEEKS, { generatedAt: GENERATED_AT }, history);
-    const section = page.slice(page.indexOf('## Since'));
+    const xAxis = page.slice(page.indexOf('## Since')).match(/x-axis \[(.*)\]/)?.[1] ?? '';
 
-    expect(section).toContain('  line [10, 0, 24]\n```\n\n### Lead time');
+    expect(xAxis.split(', ')).toHaveLength(24);
+    expect(xAxis).toMatch(/^"2025-01", .*"2026-12"$/);
   });
 
-  test('shows a metric with nothing to plot in any stored week as text instead of a chart', () => {
+  test('shows a metric with nothing to plot in any stored month as text instead of a chart', () => {
     const history: HistoryWeek[] = [
       { periodStart: THREE_WEEKS[1].periodStart, summary: THREE_WEEKS[1] },
       { periodStart: new Date('2026-11-02T00:00:00.000Z'), summary: null },
@@ -530,13 +638,37 @@ describe('renderDocsPage long-term section', () => {
     const section = page.slice(page.indexOf('## Since'));
 
     expect(section).toContain(
-      ['### Lead time for changes (median)', '', 'No data in these weeks', ''].join('\n'),
+      [
+        '### Lead time for changes (median of weekly medians)',
+        '',
+        'No data in these months',
+        '',
+      ].join('\n'),
     );
     expect(section).toContain(
-      ['### Time to restore service (median)', '', 'No closed incidents in these weeks', ''].join(
-        '\n',
-      ),
+      [
+        '### Time to restore service (median of weekly medians)',
+        '',
+        'No closed incidents in these months',
+        '',
+      ].join('\n'),
     );
+  });
+
+  test('names every month a chart leaves out', () => {
+    const history: HistoryWeek[] = [
+      { periodStart: new Date('2026-09-28T00:00:00.000Z'), summary: summaryWith() },
+      { periodStart: new Date('2026-10-05T00:00:00.000Z'), summary: null },
+      { periodStart: new Date('2026-11-02T00:00:00.000Z'), summary: null },
+      { periodStart: new Date('2026-12-07T00:00:00.000Z'), summary: summaryWith() },
+    ];
+
+    const page = renderDocsPage(THREE_WEEKS, { generatedAt: GENERATED_AT }, history);
+    const section = page.slice(page.indexOf('## Since'));
+
+    // Deployments, lead time and change failure rate.
+    expect(section.split('No data in 2026-10, 2026-11.')).toHaveLength(4);
+    expect(section).toContain('No closed incident, or no data, in 2026-10, 2026-11.');
   });
 
   test('renders no long-term section without history', () => {
@@ -545,10 +677,10 @@ describe('renderDocsPage long-term section', () => {
     expect(page).not.toContain('## Since');
   });
 
-  test('contains no angle bracket and does not call the deployments production', () => {
+  // The Pages fetch step rejects any page containing '<', and Docsify renders HTML inside markdown.
+  test('contains no angle bracket', () => {
     const page = renderDocsPage(THREE_WEEKS, { generatedAt: GENERATED_AT, run: RUN }, HISTORY);
 
     expect(page).not.toContain('<');
-    expect(page.toLowerCase()).not.toContain('production');
   });
 });
