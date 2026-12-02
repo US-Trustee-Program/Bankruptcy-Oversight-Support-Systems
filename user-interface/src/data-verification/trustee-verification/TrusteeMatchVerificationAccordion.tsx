@@ -14,20 +14,12 @@ import { formatDate } from '@/lib/utils/datetime';
 import { AlertDetails, UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import { getCaseNumber, getCaseIdParts } from '@common/cams/cases';
 import Api2 from '@/lib/models/api2';
-import TrusteeMatchConfirmationModal, {
-  TrusteeMatchConfirmationModalImperative,
-} from './TrusteeMatchConfirmationModal';
-import TrusteeSearchModal, { TrusteeSearchModalImperative } from './TrusteeSearchModal';
+import TrusteeMatchModal, { TrusteeMatchModalImperative } from './TrusteeMatchModal';
 import { ModalShowOptions } from '@/lib/components/uswds/modal/Modal';
 import TrusteeComparisonTable from './TrusteeComparisonTable';
 import TrusteeInformationReceivedTable from './TrusteeInformationReceivedTable';
-import {
-  buildTrusteeComparison,
-  SelectedTrustee,
-  selectedTrusteeFromSearch,
-} from './trustee-comparison';
+import { buildTrusteeComparison, SelectedTrustee } from './trustee-comparison';
 import { buildTrusteeExplanation } from './trustee-explanation';
-import { TrusteeSearchResult } from '@common/cams/trustee-search';
 import { ResponseBody } from '@common/api/response';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 
@@ -88,8 +80,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   const [detail, setDetail] = useState<EnrichedTrusteeMatchVerification | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [detailLoadError, setDetailLoadError] = useState(false);
-  const confirmationModalRef = useRef<TrusteeMatchConfirmationModalImperative>(null);
-  const searchModalRef = useRef<TrusteeSearchModalImperative>(null);
+  const matchModalRef = useRef<TrusteeMatchModalImperative>(null);
   // The Search for a trustee button. Named explicitly as the return target of both the search
   // modal and any preview opened from its results, so focus comes back here on Cancel.
   const searchButtonRef = useRef<HTMLButtonElement>(null);
@@ -143,33 +134,6 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
 
   useFocusAfterOwnAction(isResolved, justApprovedRef, resolvedStatementRef);
 
-  const { legacy } = order.sourceTrustee;
-  const addressLines = [
-    legacy?.address1,
-    legacy?.address2,
-    legacy?.address3,
-    legacy?.cityStateZipCountry,
-  ].filter(Boolean) as string[];
-  // For comparison only, never displayed: legacy.cityStateZipCountry is the raw, as-received
-  // string, which can carry unreliable country text ("United States") and a "-0000" zip+4
-  // placeholder that would make an identical real address compare unequal against CAMS's own
-  // "City, State Zip" formatting. legacy.parsedCityStateZip is the same QC-parsed city/state/zip
-  // buildTrusteeComparison already uses for its own source column, with that noise stripped out.
-  const parsedCityStateZip = legacy?.parsedCityStateZip;
-  const comparableAddressLines = [
-    legacy?.address1,
-    legacy?.address2,
-    legacy?.address3,
-    parsedCityStateZip
-      ? [
-          parsedCityStateZip.city,
-          [parsedCityStateZip.state, parsedCityStateZip.zipCode].filter(Boolean).join(' '),
-        ]
-          .filter(Boolean)
-          .join(', ')
-      : legacy?.cityStateZipCountry,
-  ].filter(Boolean) as string[];
-
   async function approveTrustee({
     trusteeId,
     trusteeName,
@@ -215,28 +179,18 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
         order,
       );
     } finally {
-      confirmationModalRef.current?.hide();
+      matchModalRef.current?.hide();
       setIsProcessing(false);
       submittingGuard.exit();
     }
   }
 
   function openConfirmation(selected: SelectedTrustee, options?: ModalShowOptions) {
-    confirmationModalRef.current?.show(selected, options);
+    matchModalRef.current?.showConfirm(selected, options);
   }
 
   function openSearch() {
-    searchModalRef.current?.show({ openModalButtonRef: searchButtonRef });
-  }
-
-  function handleSearchSelection(result: TrusteeSearchResult) {
-    searchModalRef.current?.hide();
-    // The Search for a trustee button (the only way to reach this handler) only renders once
-    // comparison is truthy (see renderDetailSection's `if (!comparison) return null`), and
-    // comparison never reverts to null afterward.
-    openConfirmation(selectedTrusteeFromSearch(result, comparison!.candidates), {
-      openModalButtonRef: searchButtonRef,
-    });
+    matchModalRef.current?.showSearch({ openModalButtonRef: searchButtonRef });
   }
 
   function getResolvedTrusteeDisplayName(): string {
@@ -462,29 +416,19 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
         </section>
       </Accordion>
       {comparison && (
-        <TrusteeMatchConfirmationModal
-          ref={confirmationModalRef}
+        <TrusteeMatchModal
+          ref={matchModalRef}
           id={order.id}
           rows={comparison.rows}
           source={comparison.source}
+          candidates={comparison.candidates}
           caseCount={affectedCaseCount}
+          courtId={courtDetails?.courtId ?? order.courtId}
+          courts={courts}
           onConfirm={handleApprove}
           isProcessing={isProcessing}
-          courts={courts}
         />
       )}
-      <TrusteeSearchModal
-        ref={searchModalRef}
-        id={order.id}
-        sourceTrusteeName={order.sourceTrustee.fullName}
-        sourceTrusteeAddressLines={addressLines}
-        sourceTrusteeAddressForComparison={comparableAddressLines}
-        sourceTrusteePhone={legacy?.phone}
-        sourceTrusteeEmail={legacy?.email}
-        sourceSystem={order.source}
-        courtId={courtDetails?.courtId ?? order.courtId}
-        onConfirm={handleSearchSelection}
-      />
     </>
   );
 }

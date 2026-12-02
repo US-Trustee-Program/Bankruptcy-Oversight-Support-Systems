@@ -248,7 +248,7 @@ function clickTwiceInSameBatch(button: HTMLElement | null) {
 }
 
 function confirmModalSubmit(orderId = sampleOrder.id) {
-  return document.getElementById(`trustee-confirmation-modal-${orderId}-submit-button`);
+  return document.getElementById(`trustee-match-modal-${orderId}-submit-button`);
 }
 
 describe('TrusteeMatchVerificationAccordion', () => {
@@ -786,11 +786,11 @@ describe('TrusteeMatchVerificationAccordion', () => {
       fireEvent.click(screen.getByTestId('approve-candidate-trustee-2'));
 
       expect(
-        within(screen.getByTestId('confirm-match-selected')).getByText('Janet Smith'),
+        within(screen.getByTestId('trustee-match-selected')).getByText('Janet Smith'),
       ).toBeInTheDocument();
-      expect(
-        screen.getByTestId(`modal-trustee-confirmation-modal-${sampleOrder.id}`),
-      ).toHaveTextContent('3');
+      expect(screen.getByTestId(`modal-trustee-match-modal-${sampleOrder.id}`)).toHaveTextContent(
+        '3',
+      );
     });
 
     test('passes its own courts list through to the confirmation modal', async () => {
@@ -824,7 +824,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       fireEvent.click(screen.getByTestId('approve-candidate-trustee-2'));
 
       await waitFor(() => {
-        const selected = screen.getByTestId('confirm-match-selected');
+        const selected = screen.getByTestId('trustee-match-selected');
         expect(selected.textContent).toContain(
           'Eastern District of New York (Manhattan): Chap 7 - Active',
         );
@@ -845,9 +845,9 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
       fireEvent.click(screen.getByTestId('approve-candidate-trustee-2'));
 
-      expect(
-        screen.getByTestId(`modal-trustee-confirmation-modal-${sampleOrder.id}`),
-      ).toHaveTextContent('No cases are affected yet.');
+      expect(screen.getByTestId(`modal-trustee-match-modal-${sampleOrder.id}`)).toHaveTextContent(
+        'No cases are affected yet.',
+      );
     });
 
     test('confirming calls patchTrusteeVerificationOrderApproval with the chosen candidate', async () => {
@@ -878,7 +878,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
       fireEvent.click(screen.getByTestId('approve-candidate-trustee-1'));
       fireEvent.click(
-        screen.getByTestId(`button-trustee-confirmation-modal-${sampleOrder.id}-cancel-button`),
+        screen.getByTestId(`button-trustee-match-modal-${sampleOrder.id}-cancel-button`),
       );
       fireEvent.click(screen.getByTestId('approve-candidate-trustee-2'));
       fireEvent.click(confirmModalSubmit()!);
@@ -971,11 +971,11 @@ describe('TrusteeMatchVerificationAccordion', () => {
       fireEvent.click(approveButton);
       await waitFor(() =>
         expect(
-          document.getElementById(`trustee-confirmation-modal-${sampleOrder.id}-wrapper`),
+          document.getElementById(`trustee-match-modal-${sampleOrder.id}-wrapper`),
         ).toHaveClass('is-visible'),
       );
       fireEvent.click(
-        screen.getByTestId(`button-trustee-confirmation-modal-${sampleOrder.id}-cancel-button`),
+        screen.getByTestId(`button-trustee-match-modal-${sampleOrder.id}-cancel-button`),
       );
 
       await waitFor(() => expect(approveButton).toHaveFocus());
@@ -1035,7 +1035,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       renderWithProps({ onOrderUpdate });
       await mockDetailAndExpand();
       const confirmationWrapper = () =>
-        document.getElementById(`trustee-confirmation-modal-${sampleOrder.id}-wrapper`);
+        document.getElementById(`trustee-match-modal-${sampleOrder.id}-wrapper`);
 
       fireEvent.click(screen.getByTestId('approve-candidate-trustee-1'));
       await waitFor(() => expect(confirmationWrapper()).toHaveClass('is-visible'));
@@ -1084,7 +1084,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
     async function openSearchModal() {
       fireEvent.click(searchButton());
       await waitFor(() => {
-        const wrapper = document.getElementById(`trustee-search-modal-${sampleOrder.id}-wrapper`);
+        const wrapper = document.getElementById(`trustee-match-modal-${sampleOrder.id}-wrapper`);
         expect(wrapper).toHaveClass('is-visible');
       });
     }
@@ -1102,17 +1102,49 @@ describe('TrusteeMatchVerificationAccordion', () => {
       fireEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
 
       const submitButton = screen.getByTestId(
-        `button-trustee-search-modal-${sampleOrder.id}-submit-button`,
+        `button-trustee-match-modal-${sampleOrder.id}-submit-button`,
       );
       await waitFor(() => expect(submitButton).toBeEnabled());
       return submitButton;
     }
 
-    /** Selects the first search result and hands it to Confirm Trustee Match. */
+    /** Scores the manually-picked trustee: a plain success response (no findings.candidates
+     * update of interest) unless a test cares about the specific scored cells. */
+    function mockScoring(
+      response: { data: Partial<EnrichedTrusteeMatchVerification> } = {
+        data: {
+          findings: {
+            sourceRaw: { fullName: 'John Doe' },
+            sourceNormalized: {},
+            memo: {},
+            candidates: [],
+            match: null,
+            skip: false,
+            error: null,
+          },
+        },
+      },
+    ) {
+      return vi
+        .spyOn(Api2, 'patchTrusteeMatchManualCandidate')
+        .mockResolvedValue(response as never);
+    }
+
+    /** Selects the first search result, clicks Match Trustee, and waits for the scoring call to
+     * resolve and the SAME dialog to transition into its confirm phase. Also waits for the
+     * confirm-phase submit button to report enabled: it's the same DOM node reused across both
+     * phases, and Button.tsx only resyncs its internal disabled state via its own effect, one
+     * render after the heading text itself updates - asserting on the heading alone can catch
+     * that one-render-stale gap. */
     async function selectTrusteeFromSearch() {
       await openSearchModal();
       fireEvent.click(await selectFirstSearchResult());
-      await waitFor(() => expect(screen.getByTestId('confirm-match-selected')).toBeVisible());
+      await waitFor(() => {
+        expect(document.querySelector('.usa-modal__heading')).toHaveTextContent(
+          'Confirm Trustee Match',
+        );
+        expect(confirmModalSubmit()).toBeEnabled();
+      });
     }
 
     test('offers search as a button, not a link', async () => {
@@ -1208,78 +1240,55 @@ describe('TrusteeMatchVerificationAccordion', () => {
       });
     });
 
-    // Proves the accordion threads order.sourceTrustee.legacy through to the search modal's court
-    // column. Only asserts on real forwarded values (the accordion's own contract) - not on
-    // TrusteeSearchModal's placeholder wording for missing fields, which is that component's own
-    // concern and is already covered by TrusteeSearchModal.test.tsx.
-    test.each([
-      {
-        label: 'full legacy contact info',
-        legacy: {
-          address1: '123 Main St',
-          address2: 'Suite 200',
-          cityStateZipCountry: 'New York, NY 10001',
-          phone: '555-1234',
-          email: 'john@example.com',
-        },
-        expectContains: [
-          'John Doe',
-          '123 Main St',
-          'Suite 200',
-          'New York, NY 10001',
-          '555-1234',
-          'john@example.com',
-        ],
-      },
-      {
-        label: 'partial legacy info (address only)',
-        legacy: { address1: '123 Main St', cityStateZipCountry: 'New York, NY 10001' },
-        expectContains: ['123 Main St', 'New York, NY 10001'],
-      },
-    ])("the search modal's court column shows $label", async ({ legacy, expectContains }) => {
-      renderWithProps({
-        order: { ...sampleOrder, sourceTrustee: { fullName: 'John Doe', legacy } },
-      });
+    // comparison (and so the modal's court column) is built from the fetched detail's own
+    // findings - not order.sourceTrustee directly - via buildTrusteeComparison, which is already
+    // exhaustively tested in trustee-comparison.test.ts. This only proves the accordion threads
+    // that comparison.source through to the modal correctly.
+    test("the search modal's court column shows the fetched detail's source record", async () => {
+      renderWithProps();
       await mockDetailAndExpand();
 
       fireEvent.click(searchButton());
 
       await waitFor(() => {
-        const details = document.querySelector('.court-trustee-details');
-        expectContains.forEach((text) => expect(details?.textContent).toContain(text));
+        const details = screen.getByTestId('trustee-match-source');
+        ['John Doe', '123 Main St', 'New York', 'NY', '10001', '212-555-0100'].forEach((text) =>
+          expect(details.textContent).toContain(text),
+        );
       });
     });
 
-    test('does not crash the search modal when the order has no legacy contact fields', async () => {
-      renderWithProps({
-        order: { ...sampleOrder, sourceTrustee: { fullName: 'John Doe', legacy: undefined } },
+    test('does not crash the search modal when the detail has no legacy contact fields', async () => {
+      renderWithProps();
+      await mockDetailAndExpand({
+        ...sampleOrderDetail,
+        findings: { ...sampleOrderDetail.findings, sourceRaw: { fullName: 'John Doe' } },
       });
-      await mockDetailAndExpand();
 
       fireEvent.click(searchButton());
 
       await waitFor(() => {
-        expect(document.querySelector('.court-trustee-details')).toBeInTheDocument();
+        expect(screen.getByTestId('trustee-match-source')).toBeInTheDocument();
       });
     });
 
-    test('selecting a search result closes search and opens Confirm Trustee Match for that trustee', async () => {
+    test('selecting a search result transitions the SAME dialog from search to Confirm Trustee Match', async () => {
       const approvalSpy = vi.spyOn(Api2, 'patchTrusteeVerificationOrderApproval');
       setupSearchMocks();
+      mockScoring();
       renderWithProps();
       await mockDetailAndExpand();
 
       await selectTrusteeFromSearch();
 
       // Wiring only: this proves the selected search result (not some other trustee) reached the
-      // modal. The modal's own href rendering is covered by TrusteeMatchConfirmationModal.test.tsx.
+      // modal. The modal's own href rendering is covered by TrusteeMatchModal.test.tsx.
       expect(
-        within(screen.getByTestId('confirm-match-selected')).getByText('Manual Match'),
+        within(screen.getByTestId('trustee-match-selected')).getByText('Manual Match'),
       ).toBeInTheDocument();
-      await waitFor(() =>
-        expect(
-          document.getElementById(`trustee-search-modal-${sampleOrder.id}-wrapper`),
-        ).toHaveClass('is-hidden'),
+      // Still the same dialog - one wrapper, visible throughout, not closed and reopened.
+      expect(document.getElementById(`trustee-match-modal-${sampleOrder.id}-wrapper`)).toHaveClass(
+        'is-visible',
       );
       expect(approvalSpy).not.toHaveBeenCalled();
     });
@@ -1293,36 +1302,43 @@ describe('TrusteeMatchVerificationAccordion', () => {
           ],
         },
       ]);
+      mockScoring();
       renderWithProps();
       await mockDetailAndExpand();
 
       await selectTrusteeFromSearch();
 
       expect(
-        within(screen.getByTestId('confirm-match-selected')).getByText('Manual Match'),
+        within(screen.getByTestId('trustee-match-selected')).getByText('Manual Match'),
       ).toBeInTheDocument();
     });
 
-    test("a searched trustee who is also a candidate keeps that candidate's stored markers", async () => {
+    test("falls back to a candidate's own stored markers when scoring the manual pick fails", async () => {
+      // Janet Smith (trustee-2) is already one of sampleOrderDetail's ranked candidates, with
+      // doesStateMatch: fail - this proves the accordion's own comparison.candidates prop really
+      // reaches the modal's fallback path (TrusteeMatchModal.test.tsx proves the fallback
+      // mechanism itself against a fabricated candidates prop; this proves real wiring).
       setupSearchMocks([
         { trusteeId: 'trustee-2', name: 'Janet Smith', appointments: [], matchType: 'exact' },
       ]);
+      vi.spyOn(Api2, 'patchTrusteeMatchManualCandidate').mockRejectedValue(new Error('down'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
       renderWithProps();
       await mockDetailAndExpand();
 
       await selectTrusteeFromSearch();
 
-      // Wiring only: that selectedTrusteeFromSearch reuses the candidate's stored cells (so the
-      // markers match) is proven in trustee-comparison.test.ts; the modal's own rendering of
-      // markers is proven in TrusteeMatchConfirmationModal.test.tsx.
+      const selectedColumn = screen.getByTestId('trustee-match-selected');
+      expect(within(selectedColumn).getByText('Janet Smith')).toBeInTheDocument();
       expect(
-        within(screen.getByTestId('confirm-match-selected')).getByText('Janet Smith'),
+        within(selectedColumn).getByRole('img', { name: 'State differs from the source record' }),
       ).toBeInTheDocument();
     });
 
     test('confirming a searched trustee calls the approval API and reports success', async () => {
       vi.spyOn(Api2, 'patchTrusteeVerificationOrderApproval').mockResolvedValue(undefined);
       setupSearchMocks();
+      mockScoring();
       const onOrderUpdate = vi.fn();
       renderWithProps({ onOrderUpdate });
       await mockDetailAndExpand();
@@ -1349,28 +1365,28 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
     test('keeps focus in the preview when a search result opens it', async () => {
       setupSearchMocks();
+      mockScoring();
       renderWithProps();
       await mockDetailAndExpand();
 
       searchButton().focus();
       await selectTrusteeFromSearch();
 
-      const preview = document.getElementById(
-        `trustee-confirmation-modal-${sampleOrder.id}-wrapper`,
-      );
+      const preview = document.getElementById(`trustee-match-modal-${sampleOrder.id}-wrapper`);
       await waitFor(() => expect(preview?.contains(document.activeElement)).toBe(true));
       expect(searchButton()).not.toHaveFocus();
     });
 
     test('returns focus to Search for a trustee when the search-selected preview is cancelled', async () => {
       setupSearchMocks();
+      mockScoring();
       renderWithProps();
       await mockDetailAndExpand();
 
       searchButton().focus();
       await selectTrusteeFromSearch();
       fireEvent.click(
-        screen.getByTestId(`button-trustee-confirmation-modal-${sampleOrder.id}-cancel-button`),
+        screen.getByTestId(`button-trustee-match-modal-${sampleOrder.id}-cancel-button`),
       );
 
       await waitFor(() => expect(searchButton()).toHaveFocus());
@@ -1379,6 +1395,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
     test('moves focus to the resolved statement after a manual-match approval', async () => {
       vi.spyOn(Api2, 'patchTrusteeVerificationOrderApproval').mockResolvedValue(undefined);
       setupSearchMocks();
+      mockScoring();
       renderWithParentState();
       await mockDetailAndExpand();
 
@@ -1394,6 +1411,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
         .spyOn(Api2, 'patchTrusteeVerificationOrderApproval')
         .mockImplementation(() => new Promise<void>((resolve) => (resolveApproval = resolve)));
       setupSearchMocks();
+      mockScoring();
       renderWithProps();
       await mockDetailAndExpand();
 
@@ -1410,6 +1428,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
         new Error('Network error'),
       );
       setupSearchMocks();
+      mockScoring();
       const onOrderUpdate = vi.fn();
       renderWithProps({ onOrderUpdate });
       await mockDetailAndExpand();
@@ -1428,6 +1447,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
     test('falls back to a generic message when the manual-match rejection is not an Error instance', async () => {
       vi.spyOn(Api2, 'patchTrusteeVerificationOrderApproval').mockRejectedValue('not an Error');
       setupSearchMocks();
+      mockScoring();
       const onOrderUpdate = vi.fn();
       renderWithProps({ onOrderUpdate });
       await mockDetailAndExpand();
