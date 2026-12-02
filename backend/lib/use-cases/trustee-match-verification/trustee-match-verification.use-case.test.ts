@@ -1687,18 +1687,29 @@ describe('TrusteeMatchVerificationUseCase', () => {
     test('throws when the verification is not pending', async () => {
       mockFindById.mockResolvedValue({ ...sampleVerification, status: 'approved' });
 
-      await expect(
-        useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual'),
-      ).rejects.toThrow();
+      const attempt = useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual');
+
+      await expect(attempt).rejects.toThrow(NotFoundError);
+      await expect(attempt).rejects.toThrow('Pending verification verification-1 not found.');
       expect(mockTrusteeRead).not.toHaveBeenCalled();
     });
 
     test('throws when updateIfPending reports the task is no longer pending (lost a race)', async () => {
       mockUpdateIfPending.mockResolvedValue(false);
 
+      const attempt = useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual');
+
+      await expect(attempt).rejects.toThrow(NotFoundError);
+      await expect(attempt).rejects.toThrow('Pending verification verification-1 not found.');
+    });
+
+    test('rethrows via getCamsError when the picked trustee cannot be read', async () => {
+      mockTrusteeRead.mockRejectedValue(new Error('trustee not found'));
+
       await expect(
-        useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual'),
+        useCase.scoreManualCandidate(context, 'verification-1', 'trustee-missing'),
       ).rejects.toThrow();
+      expect(mockUpdateIfPending).not.toHaveBeenCalled();
     });
   });
 });

@@ -7,6 +7,7 @@ import {
   foldKleene,
   addCandidate,
   addScore,
+  candidatePool,
   createCandidate,
   createTrusteeInitialState as createInitialState,
   normalize,
@@ -140,27 +141,14 @@ describe('addCandidate', () => {
     expect(candidate.scores).toEqual({});
   });
 
-  test("starts as a clone of camsRaw's scalar name/contact fields, excluding address/name (reshaped, not passthrough, fields)", () => {
+  test('builds its entry the same way createCandidate does - camsNormalized shape is covered there, not re-asserted here', () => {
     const state = createInitialState(makeDxtrTrustee());
-    const trustee = makeTrustee({
-      trusteeId: 't1',
-      firstName: 'Jane',
-      middleName: 'Q',
-      lastName: 'Smith',
-    });
-
-    const candidate = addCandidate(state, projectTrustee(trustee), 'test');
+    const trustee = makeTrustee({ trusteeId: 't1', firstName: 'Jane', middleName: 'Q' });
     const projected = projectTrustee(trustee);
 
-    expect(candidate.camsNormalized).toEqual({
-      firstName: 'Jane',
-      middleName: 'Q',
-      lastName: 'Smith',
-      phone: projected.phone,
-      email: projected.email,
-      legacy: undefined,
-      fullName: undefined,
-    });
+    const candidate = addCandidate(state, projected, 'test');
+
+    expect(candidate.camsNormalized).toEqual(createCandidate(projected, 'test').camsNormalized);
   });
 
   test('is idempotent - proposing the same trusteeId twice returns the SAME candidate, preserving prior scores', () => {
@@ -186,6 +174,22 @@ describe('addCandidate', () => {
     expect(state.candidates.size).toBe(2);
     expect(state.candidates.has('t1')).toBe(true);
     expect(state.candidates.has('t2')).toBe(true);
+  });
+});
+
+describe('candidatePool', () => {
+  test('returns the candidate Map as an array, reflecting insertion order', () => {
+    const state = createInitialState(makeDxtrTrustee());
+    const t1 = addCandidate(state, projectTrustee(makeTrustee({ trusteeId: 't1' })), 'test');
+    const t2 = addCandidate(state, projectTrustee(makeTrustee({ trusteeId: 't2' })), 'test');
+
+    expect(candidatePool(state)).toEqual([t1, t2]);
+  });
+
+  test('returns an empty array for a state with no candidates', () => {
+    const state = createInitialState(makeDxtrTrustee());
+
+    expect(candidatePool(state)).toEqual([]);
   });
 });
 
@@ -463,10 +467,10 @@ describe('serializeState', () => {
     const state = createInitialState(makeDxtrTrustee());
     state.sourceNormalized.name = 'john doe';
     normalize(state.memo, 'lastNameToken', 'John Doe', () => 'doe');
+    // Per-candidate serialization detail (camsNormalized/memo/scores shape) is covered once, in
+    // serializeCandidate's own test - this only needs to prove serializeState's own job: wrapping
+    // sourceNormalized/memo, and converting the candidates Map to an array via serializeCandidate.
     const candidate = addCandidate(state, projectTrustee(makeTrustee({ trusteeId: 't1' })), 'test');
-    candidate.camsNormalized.name = 'john doe';
-    normalize(candidate.memo, 'lastNameToken', 'John Doe', () => 'doe');
-    addScore(candidate, 'doesNameMatch', { pass: true, quality: 'exact' });
 
     const serialized = serializeState(state);
     const roundTripped = JSON.parse(JSON.stringify(serialized));
@@ -480,21 +484,7 @@ describe('serializeState', () => {
         name: 'john doe',
       },
       memo: { lastNameToken: [{ key: 'John Doe', value: 'doe' }] },
-      candidates: [
-        {
-          camsRaw: candidate.camsRaw,
-          camsNormalized: {
-            firstName: 'John',
-            lastName: 'Doe',
-            email: candidate.camsRaw.email,
-            phone: candidate.camsRaw.phone,
-            name: 'john doe',
-          },
-          memo: { lastNameToken: [{ key: 'John Doe', value: 'doe' }] },
-          scores: { doesNameMatch: { pass: true, quality: 'exact' } },
-          origin: 'test',
-        },
-      ],
+      candidates: [serializeCandidate(candidate)],
       match: null,
       skip: false,
       error: null,
