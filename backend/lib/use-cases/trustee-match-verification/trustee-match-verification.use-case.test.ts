@@ -1599,4 +1599,106 @@ describe('TrusteeMatchVerificationUseCase', () => {
       });
     });
   });
+
+  describe('scoreManualCandidate', () => {
+    let mockTrusteeRead: ReturnType<typeof vi.fn>;
+    const makeManualTrustee = (trusteeId: string) =>
+      MockData.getTrustee({
+        trusteeId,
+        firstName: 'Jane',
+        lastName: 'Smith',
+        name: 'Jane Smith',
+        public: {
+          address: {
+            address1: '123 Main St',
+            city: 'New York',
+            state: 'NY',
+            zipCode: '10001',
+            countryCode: 'US',
+          },
+          phone: { number: '212-555-0100' },
+          email: 'jane.smith@example.com',
+        },
+      });
+
+    beforeEach(() => {
+      mockTrusteeRead = vi
+        .fn()
+        .mockImplementation((trusteeId: string) => Promise.resolve(makeManualTrustee(trusteeId)));
+      vi.spyOn(factory, 'getTrusteesRepository').mockReturnValue(
+        mockRepo({ read: mockTrusteeRead }),
+      );
+    });
+
+    test('reads the picked trustee, scores it against the stored source, and persists it into findings.candidates', async () => {
+      await useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual');
+
+      expect(mockTrusteeRead).toHaveBeenCalledWith('trustee-manual');
+      expect(mockUpdateIfPending).toHaveBeenCalledWith(
+        'verification-1',
+        expect.objectContaining({
+          findings: expect.objectContaining({
+            candidates: expect.arrayContaining([
+              expect.objectContaining({
+                camsRaw: expect.objectContaining({ trusteeId: 'trustee-manual' }),
+                origin: 'manual-search',
+              }),
+            ]),
+          }),
+        }),
+      );
+    });
+
+    test('keeps the two existing (ranked) candidates alongside the newly-scored manual one', async () => {
+      await useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual');
+
+      const [, update] = mockUpdateIfPending.mock.calls[0];
+      expect(update.findings.candidates).toHaveLength(3);
+      expect(update.findings.candidates.map((c) => c.camsRaw.trusteeId)).toEqual(
+        expect.arrayContaining(['trustee-a', 'trustee-b', 'trustee-manual']),
+      );
+    });
+
+    test('replaces an existing candidate with the same trusteeId rather than duplicating it', async () => {
+      await useCase.scoreManualCandidate(context, 'verification-1', 'trustee-a');
+
+      const [, update] = mockUpdateIfPending.mock.calls[0];
+      const trusteeAEntries = update.findings.candidates.filter(
+        (c) => c.camsRaw.trusteeId === 'trustee-a',
+      );
+      expect(trusteeAEntries).toHaveLength(1);
+      expect(trusteeAEntries[0].origin).toBe('manual-search');
+    });
+
+    test("returns the enriched verification reflecting the newly-scored candidate's cells", async () => {
+      const result = await useCase.scoreManualCandidate(
+        context,
+        'verification-1',
+        'trustee-manual',
+      );
+
+      const manual = result.findings.candidates.find(
+        (c) => c.camsRaw.trusteeId === 'trustee-manual',
+      );
+      expect(manual).toBeDefined();
+      expect(manual!.scores).toBeDefined();
+    });
+
+    test('throws when the verification is not pending', async () => {
+      mockFindById.mockResolvedValue({ ...sampleVerification, status: 'approved' });
+
+      await expect(
+        useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual'),
+      ).rejects.toThrow();
+      expect(mockTrusteeRead).not.toHaveBeenCalled();
+    });
+
+    test('throws when updateIfPending reports the task is no longer pending (lost a race)', async () => {
+      mockUpdateIfPending.mockResolvedValue(false);
+
+      await expect(
+        useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual'),
+      ).rejects.toThrow();
+    });
+  });
 });
