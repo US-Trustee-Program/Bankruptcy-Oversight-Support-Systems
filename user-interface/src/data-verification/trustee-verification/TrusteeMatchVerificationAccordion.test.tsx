@@ -793,6 +793,45 @@ describe('TrusteeMatchVerificationAccordion', () => {
       ).toHaveTextContent('3');
     });
 
+    test('passes its own courts list through to the confirmation modal', async () => {
+      // Wiring only: formatAppointmentLine's own fallback-order behavior is covered by
+      // appointment-line.test.ts - this proves the accordion's courts prop actually reaches the
+      // confirmation modal, rather than the modal silently falling back to the appointment's own
+      // (possibly stale) courtName.
+      vi.spyOn(Api2, 'getTrusteeAppointments').mockResolvedValue({
+        data: [
+          MockData.getTrusteeAppointment({
+            courtId: '033',
+            courtName: 'Stale Appointment-Supplied Name',
+            courtDivisionName: 'Manhattan',
+            chapter: '7',
+            status: 'active',
+          }),
+        ],
+      } as never);
+      renderWithProps({
+        courts: [
+          {
+            courtId: '033',
+            courtDivisionCode: '033',
+            courtName: 'Eastern District of New York',
+            courtDivisionName: 'Manhattan',
+          } as CourtDivisionDetails,
+        ],
+      });
+      await mockDetailAndExpand();
+
+      fireEvent.click(screen.getByTestId('approve-candidate-trustee-2'));
+
+      await waitFor(() => {
+        const selected = screen.getByTestId('confirm-match-selected');
+        expect(selected.textContent).toContain(
+          'Eastern District of New York (Manhattan): Chap 7 - Active',
+        );
+        expect(selected.textContent).not.toContain('Stale Appointment-Supplied Name');
+      });
+    });
+
     test('passes a zero case count to the confirmation modal for a caseless task', async () => {
       // Wiring only: confirms the accordion no longer floors the case count to 1 before passing
       // it down. The modal's own zero-case sentence text is covered by its own tests.

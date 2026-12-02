@@ -9,11 +9,10 @@ import Api2 from '@/lib/models/api2';
 import { TrusteeSearchResult } from '@common/cams/trustee-search';
 import { CourtDivisionDetails } from '@common/cams/courts';
 import { NewTabLink } from '@/lib/components/cams/NewTabLink/NewTabLink';
-import { formatChapterType } from '@common/cams/trustees';
-import { formatAppointmentStatus } from '@common/cams/trustee-appointments';
 import { formatPhoneWithExtension } from '@/lib/utils/phone-extension.utils';
 import { AccessibleFieldValue } from '@/lib/components/cams/AccessibleFieldValue/AccessibleFieldValue';
 import { DifferenceIcon } from './DifferenceIcon';
+import { formatAppointmentLine } from './appointment-line';
 import {
   normalizeAddressLine,
   normalizeEmail,
@@ -250,12 +249,7 @@ function TrusteeSearchModal_(
     normalizeEmail(selectedTrustee?.email) !== normalizeEmail(sourceTrusteeEmail);
 
   const appointmentLines =
-    selectedTrustee?.appointments.map((appt) => {
-      const courtName =
-        courts.find((c) => c.courtId === appt.courtId)?.courtName ?? appt.courtName ?? appt.courtId;
-      const division = appt.courtDivisionName ? ` (${appt.courtDivisionName})` : '';
-      return `${courtName}${division}: Chap ${formatChapterType(appt.chapter)} - ${formatAppointmentStatus(appt.status)}`;
-    }) ?? [];
+    selectedTrustee?.appointments.map((appt) => formatAppointmentLine(appt, courts)) ?? [];
 
   const actionButtonGroup = {
     modalId: `trustee-search-modal-${id}`,

@@ -422,7 +422,7 @@ describe('TrusteeMatchConfirmationModal', () => {
       await waitFor(() => expect(appointments).toHaveBeenCalledWith('trustee-1'));
     });
 
-    test('shows one line per existing appointment, alongside the other selected-trustee fields', async () => {
+    test('shows one line per existing appointment, labeled and alongside the other selected-trustee fields', async () => {
       mockAppointments([
         MockData.getTrusteeAppointment({
           courtId: '033',
@@ -436,8 +436,10 @@ describe('TrusteeMatchConfirmationModal', () => {
       showSelected();
 
       await waitFor(() => {
+        // The accessible label ("Appointment: ") is visually hidden but present in textContent -
+        // asserting it here (not just the value) catches a changed/removed label attribute.
         expect(selectedColumn().textContent).toContain(
-          'Eastern District of New York (Manhattan): Chap 7 - Active',
+          'Appointment: Eastern District of New York (Manhattan): Chap 7 - Active',
         );
       });
     });
@@ -465,21 +467,28 @@ describe('TrusteeMatchConfirmationModal', () => {
     });
 
     test('shows nothing extra when the trustee has no existing appointment', async () => {
-      mockAppointments([]);
+      const appointments = mockAppointments([]);
       renderModal();
       showSelected();
 
-      await waitFor(() => {
-        // The fetch has settled (empty result), proven by the same absence holding steady.
-        expect(selectedColumn().textContent).not.toContain('Chap');
-      });
+      // Wait for the spy to be called, then flush microtasks so the mocked promise's .then()
+      // actually runs - otherwise the negative assertion below would pass just as well before
+      // the fetch ever resolved.
+      await waitFor(() => expect(appointments).toHaveBeenCalled());
+      // eslint-disable-next-line testing-library/no-unnecessary-act
+      await act(async () => {});
+
+      expect(selectedColumn().textContent).not.toContain('Chap');
     });
 
-    test('falls back to the courts list for a courtId the appointment record cannot name itself', async () => {
+    test('renders the existing appointment via the shared formatAppointmentLine, using the passed-in courts list', async () => {
+      // The full fallback-order matrix (courts list vs. stale appointment-supplied name vs. bare
+      // courtId) is exhaustively covered in appointment-line.test.ts - this only proves the
+      // courts prop actually reaches that shared formatter from this component.
       mockAppointments([
         MockData.getTrusteeAppointment({
           courtId: '033',
-          courtName: undefined,
+          courtName: 'Stale Appointment-Supplied Name',
           courtDivisionName: 'Manhattan',
           chapter: '7',
           status: 'active',
@@ -501,34 +510,106 @@ describe('TrusteeMatchConfirmationModal', () => {
         expect(selectedColumn().textContent).toContain(
           'Eastern District of New York (Manhattan): Chap 7 - Active',
         );
+        expect(selectedColumn().textContent).not.toContain('Stale Appointment-Supplied Name');
       });
     });
 
-    test('falls all the way back to the bare courtId when neither the courts list nor the appointment record can name the court', async () => {
-      mockAppointments([
-        MockData.getTrusteeAppointment({
-          courtId: '099',
-          courtName: undefined,
-          courtDivisionName: undefined,
-          chapter: '7',
-          status: 'active',
-        }),
-      ]);
-      renderModal({ courts: [] });
+    test('logs a failed appointments fetch, says it could not load, and still allows confirming', async () => {
+      const error = new Error('Network error');
+      vi.spyOn(Api2, 'getTrusteeAppointments').mockRejectedValue(error);
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { onConfirm } = renderModal();
       showSelected();
 
-      await waitFor(() => {
-        expect(selectedColumn().textContent).toContain('099: Chap 7 - Active');
-      });
-    });
-
-    test('does not block confirmation when the appointments fetch fails', async () => {
-      vi.spyOn(Api2, 'getTrusteeAppointments').mockRejectedValue(new Error('Network error'));
-      renderModal();
-      showSelected();
+      expect(
+        await within(selectedColumn()).findByText('Could not load existing appointments.'),
+      ).toBeInTheDocument();
+      expect(consoleError).toHaveBeenCalledWith(
+        "Could not load the trustee's existing appointments",
+        error,
+      );
+      expect(selectedColumn().textContent).not.toContain('Appointment:');
 
       await waitFor(() => expect(submitButton()).toBeEnabled());
-      expect(submitButton()).not.toBeDisabled();
+      fireEvent.click(submitButton());
+      expect(onConfirm).toHaveBeenCalledWith(selected);
+    });
+
+    test('refetches the existing appointments each time the modal is shown, even for the same trustee', async () => {
+      const appointments = mockAppointments([
+        MockData.getTrusteeAppointment({ courtName: 'Eastern District of New York' }),
+      ]);
+      renderModal();
+      showSelected();
+      await screen.findByText(/Eastern District of New York/);
+      expect(appointments).toHaveBeenCalledTimes(1);
+
+      appointments.mockResolvedValue({ data: [] } as never);
+      showSelected();
+
+      await waitFor(() => expect(appointments).toHaveBeenCalledTimes(2));
+      await waitFor(() =>
+        expect(screen.queryByText(/Eastern District of New York/)).not.toBeInTheDocument(),
+      );
+    });
+
+    test("does not show a previous trustee's existing appointments for a newly selected trustee", async () => {
+      mockAppointments([
+        MockData.getTrusteeAppointment({ courtName: 'Eastern District of New York' }),
+      ]);
+      renderModal();
+      showSelected();
+      await screen.findByText(/Eastern District of New York/);
+
+      mockAppointments([]);
+      act(() => modalRef.current?.show({ ...selected, trusteeId: 'trustee-2' }));
+
+      // Hidden straight away, not only after the new trustee's fetch resolves.
+      expect(screen.queryByText(/Eastern District of New York/)).not.toBeInTheDocument();
+    });
+
+    test('does not fetch appointments before a trustee is selected', () => {
+      const appointments = mockAppointments();
+      renderModal();
+
+      expect(appointments).not.toHaveBeenCalled();
+    });
+
+    test("ignores an earlier trustee's appointments response that resolves after a later one", async () => {
+      let resolveFirst!: (value: never) => void;
+      let resolveSecond!: (value: never) => void;
+      vi.spyOn(Api2, 'getTrusteeAppointments')
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirst = resolve;
+            }) as never,
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveSecond = resolve;
+            }) as never,
+        );
+      renderModal();
+      showSelected();
+      act(() => modalRef.current?.show({ ...selected, trusteeId: 'trustee-2' }));
+
+      // Resolve the later request first, then the earlier one - the earlier, stale response
+      // must not overwrite the later, correct one.
+      await act(async () =>
+        resolveSecond({
+          data: [MockData.getTrusteeAppointment({ courtName: 'Second Trustee Court' })],
+        } as never),
+      );
+      await act(async () =>
+        resolveFirst({
+          data: [MockData.getTrusteeAppointment({ courtName: 'First Trustee Court' })],
+        } as never),
+      );
+
+      expect(selectedColumn().textContent).toContain('Second Trustee Court');
+      expect(selectedColumn().textContent).not.toContain('First Trustee Court');
     });
   });
 
