@@ -87,16 +87,16 @@ function differingRows(scores: ScoreByScorer): ComparisonRowKey[] {
 }
 
 describe('buildTrusteeComparison', () => {
-  test('lists the rows Name, Phone, Street, City, State, Zip, Email for a DXTR source', () => {
+  test('lists the rows Name, Street, City, State, Zip, Phone, Email for a DXTR source', () => {
     const comparison = buildTrusteeComparison(findings([]), 'DXTR');
 
     expect(comparison.rows.map((row) => row.label)).toEqual([
       'Name',
-      'Phone',
       'Street',
       'City',
       'State',
       'Zip',
+      'Phone',
       'Email',
     ]);
   });
@@ -193,7 +193,7 @@ describe('buildTrusteeComparison', () => {
         doesZipCodeMatch: { pass: false },
         doesEmailMatch: { pass: false },
       }),
-    ).toEqual(['name', 'phone', 'street', 'city', 'state', 'zip', 'email']);
+    ).toEqual(['name', 'street', 'city', 'state', 'zip', 'phone', 'email']);
   });
 
   test('treats a weak or failed name match as differing', () => {
@@ -211,6 +211,9 @@ describe('buildTrusteeComparison', () => {
         doesAddressMatch: { pass: true, quality: 'moderate', points: 3 },
       }),
     ).toEqual([]);
+    // No doesNameMatch record at all - the pipeline never scored the name, same as every other
+    // "nothing to compare" case above, so name is not marked as differing.
+    expect(differingRows({})).toEqual([]);
   });
 
   test('orders candidates by address points, then name quality', () => {
@@ -239,7 +242,7 @@ describe('buildTrusteeComparison', () => {
     ]);
   });
 
-  test('leaves a missing value undefined so the table can show "Not Provided"', () => {
+  test('leaves a missing value undefined so the table can show "Not provided"', () => {
     const comparison = buildTrusteeComparison(
       findings([
         candidate('t1', allExact, { phone: undefined, email: undefined, address: undefined }),

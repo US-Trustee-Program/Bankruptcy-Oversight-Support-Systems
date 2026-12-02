@@ -94,6 +94,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   // modal and any preview opened from its results, so focus comes back here on Cancel.
   const searchButtonRef = useRef<HTMLButtonElement>(null);
   const submittingGuard = useReentrancyGuard();
+  const loadingDetailGuard = useReentrancyGuard();
   // Approving swaps the pending view for the resolved one, unmounting the button that opened the
   // modal, so focus is moved to the resolved statement instead of falling to <body>. Set only by
   // an approval made here, so a task that loads already approved never takes focus.
@@ -111,7 +112,8 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   );
 
   async function fetchDetail() {
-    if (detail || detailLoadError || isLoadingDetail) return;
+    if (detail || detailLoadError) return;
+    if (!loadingDetailGuard.tryEnter()) return;
     setIsLoadingDetail(true);
     try {
       const response = await Api2.getTrusteeMatchVerificationDetail(order.id);
@@ -119,6 +121,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     } catch {
       setDetailLoadError(true);
     } finally {
+      loadingDetailGuard.exit();
       setIsLoadingDetail(false);
     }
   }
@@ -146,6 +149,25 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     legacy?.address2,
     legacy?.address3,
     legacy?.cityStateZipCountry,
+  ].filter(Boolean) as string[];
+  // For comparison only, never displayed: legacy.cityStateZipCountry is the raw, as-received
+  // string, which can carry unreliable country text ("United States") and a "-0000" zip+4
+  // placeholder that would make an identical real address compare unequal against CAMS's own
+  // "City, State Zip" formatting. legacy.parsedCityStateZip is the same QC-parsed city/state/zip
+  // buildTrusteeComparison already uses for its own source column, with that noise stripped out.
+  const parsedCityStateZip = legacy?.parsedCityStateZip;
+  const comparableAddressLines = [
+    legacy?.address1,
+    legacy?.address2,
+    legacy?.address3,
+    parsedCityStateZip
+      ? [
+          parsedCityStateZip.city,
+          [parsedCityStateZip.state, parsedCityStateZip.zipCode].filter(Boolean).join(' '),
+        ]
+          .filter(Boolean)
+          .join(', ')
+      : legacy?.cityStateZipCountry,
   ].filter(Boolean) as string[];
 
   async function approveTrustee({
@@ -269,14 +291,14 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
       return (
         <LoadingSpinner
           id={`candidate-detail-progress-${order.id}`}
-          caption="Loading candidate details..."
+          caption="Loading task details..."
         />
       );
     }
     if (detailLoadError) {
       return (
         <p className="text-error" role="alert">
-          Failed to load candidate details. Please try again later.
+          Unable to load task details. Please try again.
         </p>
       );
     }
@@ -416,11 +438,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
           ) : (
             <>
               {isLoadingDetail ? null : explanation || detailLoadError ? (
-                !order.caseId ? (
-                  <p className="problem-statement" data-testid="problem-statement">
-                    {explanation ? `${explanation.sentence} ` : ''}No cases yet.
-                  </p>
-                ) : affectedCaseCount === 0 ? (
+                !order.caseId || affectedCaseCount === 0 ? (
                   <p className="problem-statement" data-testid="problem-statement">
                     {explanation ? `${explanation.sentence} ` : ''}No cases affected yet.
                   </p>
@@ -459,8 +477,10 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
         id={order.id}
         sourceTrusteeName={order.sourceTrustee.fullName}
         sourceTrusteeAddressLines={addressLines}
+        sourceTrusteeAddressForComparison={comparableAddressLines}
         sourceTrusteePhone={legacy?.phone}
         sourceTrusteeEmail={legacy?.email}
+        sourceSystem={order.source}
         courtId={courtDetails?.courtId ?? order.courtId}
         onConfirm={handleSearchSelection}
       />

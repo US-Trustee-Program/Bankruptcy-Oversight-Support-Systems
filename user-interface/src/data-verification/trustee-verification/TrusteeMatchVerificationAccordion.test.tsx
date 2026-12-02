@@ -217,7 +217,7 @@ function accordionButton(orderId: string) {
 async function expandAccordion(orderId: string) {
   fireEvent.click(screen.getByTestId(`accordion-button-order-list-${orderId}`));
   await waitFor(() => {
-    expect(screen.queryByText('Loading candidate details...')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading task details...')).not.toBeInTheDocument();
   });
 }
 
@@ -446,6 +446,19 @@ describe('TrusteeMatchVerificationAccordion', () => {
       expect(screen.getByTestId('approve-candidate-trustee-2')).toBeInTheDocument();
     });
 
+    test('says there are no OTHER suggested matches when candidates are present', async () => {
+      renderWithProps();
+      await mockDetailAndExpand();
+
+      const searchButton = screen.getByRole('button', {
+        name: /Search for a trustee/,
+        hidden: true,
+      });
+      expect(searchButton.closest('.search-link-container')).toHaveTextContent(
+        'There are no other suggested matches in CAMS.',
+      );
+    });
+
     test('keeps Match Trustee enabled when affected cases are not covered by the candidate', async () => {
       // CAMS-905 once disabled Match Trustee for uncovered cases; CAMS-956 opens an appointment
       // task for them instead, so nothing may block the action.
@@ -512,7 +525,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       await expandAccordion(sampleOrder.id);
 
       expect(
-        screen.getByText('Failed to load candidate details. Please try again later.'),
+        screen.getByText('Unable to load task details. Please try again.'),
       ).toBeInTheDocument();
       expect(screen.queryByTestId('affected-cases-loading')).not.toBeInTheDocument();
       expect(screen.getByRole('link', { name: /22-11111/, hidden: true })).toHaveAttribute(
@@ -727,7 +740,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
         .mockRejectedValue(new Error('Network error'));
       renderWithProps();
       await expandAccordion(sampleOrder.id);
-      await screen.findByText('Failed to load candidate details. Please try again later.');
+      await screen.findByText('Unable to load task details. Please try again.');
       expect(detailSpy).toHaveBeenCalledTimes(1);
 
       fireEvent.click(accordionButton(sampleOrder.id));
@@ -741,6 +754,21 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
       // detailLoadError alone (no isLoadingDetail, no detail) must still guard fetchDetail -
       // otherwise every re-expand after a failure would retry forever.
+      expect(detailSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('a same-tick double-click on the expand button starts no second fetch', () => {
+      const detailSpy = vi
+        .spyOn(Api2, 'getTrusteeMatchVerificationDetail')
+        .mockReturnValue(new Promise(() => {}) as never);
+      renderWithProps();
+
+      // Both clicks land before React commits a re-render in response to the first, so the
+      // Accordion's own uncontrolled-expanded state reads the same stale (not-yet-expanded)
+      // closure for both clicks and both call onExpand - the same race already fixed for
+      // TrusteeAppointmentVerificationRow's fetchDetail.
+      clickTwiceInSameBatch(accordionButton(sampleOrder.id));
+
       expect(detailSpy).toHaveBeenCalledTimes(1);
     });
   });
@@ -1411,7 +1439,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       ).not.toBeInTheDocument();
     });
 
-    test('shows "No cases yet." for a caseless task', async () => {
+    test('shows "No cases affected yet." for a caseless task', async () => {
       renderWithProps({ order: { ...sampleOrder, caseId: undefined, courtId: undefined } });
       await mockDetailAndExpand({
         ...sampleOrderDetail,
@@ -1424,12 +1452,39 @@ describe('TrusteeMatchVerificationAccordion', () => {
         .getByTestId(`accordion-content-${sampleOrder.id}`)
         .querySelector('.problem-statement');
       const { sentence } = buildTrusteeExplanation(sampleOrderDetail.findings);
-      expect(problemStatement?.textContent).toBe(`${sentence} No cases yet.`);
+      expect(problemStatement?.textContent).toBe(`${sentence} No cases affected yet.`);
       expect(problemStatement?.textContent).not.toContain('Cases attach as appointments sync.');
-      expect(problemStatement?.textContent).not.toContain('No cases affected yet.');
       expect(
         screen.queryByRole('link', { name: /22-11111/, hidden: true }),
       ).not.toBeInTheDocument();
+    });
+
+    test('shows "No cases affected yet." for a caseless task even when the list response carries a stale nonzero count', async () => {
+      // Caseless (no order.caseId) but affectedCaseCount is nonzero and detail never loads (fails
+      // below), so affectedCaseCount falls back to this stale list-response value instead of 0.
+      // Without the `!order.caseId` guard, `affectedCaseCount === 0` alone would be false here,
+      // and the component would try to render a case link from `[order.caseId]` - i.e.
+      // `[undefined]` - producing a broken link instead of the "no cases" message.
+      vi.spyOn(Api2, 'getTrusteeMatchVerificationDetail').mockRejectedValue(
+        new Error('Network error'),
+      );
+      renderWithProps({
+        order: {
+          ...sampleOrder,
+          caseId: undefined,
+          courtId: undefined,
+          affectedCaseCount: 2,
+        },
+      });
+
+      await expandAccordion(sampleOrder.id);
+
+      const problemStatement = screen
+        .getByTestId(`accordion-content-${sampleOrder.id}`)
+        .querySelector('.problem-statement');
+      expect(problemStatement?.textContent).toContain('No cases affected yet.');
+      expect(problemStatement?.textContent).not.toContain('Affects');
+      expect(problemStatement?.querySelector('a[href*="case-detail"]')).not.toBeInTheDocument();
     });
 
     test('shows no case count or links before expansion (the sentence needs findings)', () => {
@@ -1476,7 +1531,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
         // role="status" is LoadingSpinner's own external contract, not its internal markup -
         // this fails if the spinner graphic is ever dropped in favor of bare text.
         expect(spinner).toHaveAttribute('role', 'status');
-        expect(spinner).toHaveTextContent('Loading candidate details...');
+        expect(spinner).toHaveTextContent('Loading task details...');
       });
       // The single fetch is already announced by the spinner above; a second, spinner-less
       // "Loading..." line for the same fetch would be a duplicate loading indicator.

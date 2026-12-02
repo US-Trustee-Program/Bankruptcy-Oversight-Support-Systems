@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import TrusteeSearchModal, { TrusteeSearchModalImperative } from './TrusteeSearchModal';
 import Api2 from '@/lib/models/api2';
@@ -399,9 +399,7 @@ describe('TrusteeSearchModal', () => {
     await switchDistrict('Alaska');
 
     expect(submitButton).toBeDisabled();
-    expect(document.querySelector('.trustee-details')?.textContent).toContain(
-      'No Trustee selected',
-    );
+    expect(document.querySelector('.trustee-details')?.textContent).toContain('Select a trustee');
   });
 
   test('keeps the typed query visible when the name dropdown closes so a district switch reruns it', async () => {
@@ -670,6 +668,29 @@ describe('TrusteeSearchModal', () => {
     });
   });
 
+  test('shows the comparison question, linked to the comparison region, once a trustee is selected', async () => {
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+    renderWithProps();
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('smith');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const question = screen.getByText(
+        'Is this the same trustee as the information sent to CAMS?',
+      );
+      expect(question).toBeInTheDocument();
+      expect(document.querySelector('.trustee-comparison')).toHaveAttribute(
+        'aria-describedby',
+        question.id,
+      );
+    });
+  });
+
   test('shows all address lines, including address2 and address3, when present', async () => {
     const resultWithFullAddress: TrusteeSearchResult = {
       trusteeId: 'trustee-full-address',
@@ -807,6 +828,30 @@ describe('TrusteeSearchModal', () => {
 
     await waitFor(() => {
       expect(onCancel).toHaveBeenCalled();
+    });
+  });
+
+  test('hides the modal when Cancel is clicked with no onCancel provided', async () => {
+    render(
+      <BrowserRouter>
+        <TrusteeSearchModal
+          ref={modalRef}
+          id={modalId}
+          sourceTrusteeName="DOE, JOHN"
+          onConfirm={vi.fn()}
+        />
+      </BrowserRouter>,
+    );
+    act(() => modalRef.current?.show());
+
+    const cancelButton = screen.getByTestId(`button-trustee-search-modal-${modalId}-cancel-button`);
+    await waitFor(() => expect(cancelButton).toBeEnabled());
+    await userEvent.click(cancelButton);
+
+    await waitFor(() => {
+      expect(document.getElementById(`trustee-search-modal-${modalId}-wrapper`)).toHaveClass(
+        'is-hidden',
+      );
     });
   });
 
@@ -1108,7 +1153,7 @@ describe('TrusteeSearchModal', () => {
     });
   });
 
-  test('renders both column headings, court data, and "No Trustee selected" before any selection', async () => {
+  test('renders both column headings, court data, and "Select a trustee" before any selection', async () => {
     render(
       <BrowserRouter>
         <TrusteeSearchModal
@@ -1125,8 +1170,13 @@ describe('TrusteeSearchModal', () => {
     act(() => modalRef.current?.show());
 
     await waitFor(() => {
-      expect(screen.getByText('Information Sent by Court')).toBeInTheDocument();
-      expect(screen.getByText('Selected Trustee')).toBeInTheDocument();
+      // There's nothing to compare yet, so the comparison question doesn't show until a trustee
+      // is selected (see the dedicated test below).
+      expect(
+        screen.queryByText('Is this the same trustee as the information sent to CAMS?'),
+      ).not.toBeInTheDocument();
+      expect(screen.getByText('Information Sent to CAMS')).toBeInTheDocument();
+      expect(screen.getByText('Selected CAMS Trustee')).toBeInTheDocument();
 
       const courtDetails = document.querySelector('.court-trustee-details');
       expect(courtDetails?.textContent).toContain('DOE, JOHN');
@@ -1136,7 +1186,239 @@ describe('TrusteeSearchModal', () => {
       expect(courtDetails?.textContent).toContain('court.contact@example.com');
 
       const selectedDetails = document.querySelector('.trustee-details');
-      expect(selectedDetails?.textContent).toContain('No Trustee selected');
+      expect(selectedDetails?.textContent).toContain('Select a trustee');
+    });
+  });
+
+  test('shows a warning icon only on selected-trustee fields that differ from the source record', async () => {
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+    renderWithProps(vi.fn(), vi.fn(), {
+      sourceTrusteeName: 'John Smith',
+      sourceTrusteeAddressLines: ['999 Nowhere Ln'],
+      sourceTrusteePhone: '(212) 555-0100',
+      sourceTrusteeEmail: 'different@example.com',
+    });
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('smith');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const selectedDetails = document.querySelector('.trustee-details') as HTMLElement;
+      expect(
+        within(selectedDetails).queryByTitle('Name differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Phone differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).getByTitle('Address differs from the source record'),
+      ).toBeInTheDocument();
+      expect(
+        within(selectedDetails).getByTitle('Email differs from the source record'),
+      ).toBeInTheDocument();
+    });
+  });
+
+  test('suppresses the email-differs icon for an ACMS-sourced task, even when the emails differ', async () => {
+    // ACMS's own professional record has no email column at all - any "court-side" email here is
+    // not a real value to compare against, unlike DXTR, where an email difference is meaningful.
+    // Mirrors the same source-aware exclusion trustee-comparison.ts already applies to the main
+    // comparison table (`source === 'DXTR' ? ROWS : ROWS.filter((row) => row.key !== 'email')`).
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+    renderWithProps(vi.fn(), vi.fn(), {
+      sourceTrusteeName: 'John Smith',
+      sourceTrusteeEmail: 'different@example.com',
+      sourceSystem: 'ACMS',
+    });
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('smith');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const selectedDetails = document.querySelector('.trustee-details') as HTMLElement;
+      expect(within(selectedDetails).getByText('john.smith@example.com')).toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Email differs from the source record'),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  test('shows a warning icon on Address when the court record has no address on file but the selected trustee does', async () => {
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+    renderWithProps(vi.fn(), vi.fn(), {
+      sourceTrusteeName: 'John Smith',
+      sourceTrusteeAddressLines: [],
+      sourceTrusteePhone: '(212) 555-0100',
+      sourceTrusteeEmail: 'john.smith@example.com',
+    });
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('smith');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const selectedDetails = document.querySelector('.trustee-details') as HTMLElement;
+      expect(
+        within(selectedDetails).getByTitle('Address differs from the source record'),
+      ).toBeInTheDocument();
+    });
+  });
+
+  test('shows a warning icon on Name and Phone when only those fields differ', async () => {
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+    renderWithProps(vi.fn(), vi.fn(), {
+      sourceTrusteeName: 'Someone Else',
+      sourceTrusteeAddressLines: ['123 Main St', 'New York, NY 10001'],
+      sourceTrusteePhone: '555-0000',
+      sourceTrusteeEmail: 'john.smith@example.com',
+    });
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('smith');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const selectedDetails = document.querySelector('.trustee-details') as HTMLElement;
+      expect(
+        within(selectedDetails).getByTitle('Name differs from the source record'),
+      ).toBeInTheDocument();
+      expect(
+        within(selectedDetails).getByTitle('Phone differs from the source record'),
+      ).toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Address differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Email differs from the source record'),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  test('shows no warning icon when a field is the same real-world value in a different format', async () => {
+    // John Smith (sampleResults[0]): address '123 Main St, New York, NY 10001', phone
+    // '(212) 555-0100'. The source values below are the exact same name/address/phone, just in
+    // DXTR/ACMS's own formatting conventions (no comma before the state, a dash-separated phone,
+    // different case, and - for name - a trailing "(TR)" role marker DXTR appends) - a naive
+    // raw-string (or even a bare case-insensitive) comparison would flag all four as "differs"
+    // even though nothing about the underlying identity actually differs.
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+    renderWithProps(vi.fn(), vi.fn(), {
+      sourceTrusteeName: 'JOHN SMITH (TR)',
+      sourceTrusteeAddressLines: ['123 Main St.', 'New York NY 10001'],
+      sourceTrusteePhone: '212-555-0100',
+      sourceTrusteeEmail: 'JOHN.SMITH@EXAMPLE.COM',
+    });
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('smith');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const selectedDetails = document.querySelector('.trustee-details') as HTMLElement;
+      expect(within(selectedDetails).getByText('John Smith')).toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Name differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Address differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Phone differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Email differs from the source record'),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  test('shows no warning icon when the raw source address carries DXTR noise a parsed comparison strips', async () => {
+    // John Smith (sampleResults[0]): address '123 Main St, New York, NY 10001'. The raw
+    // cityStateZipCountry DXTR/ACMS actually sends can carry an unreliable country suffix and a
+    // "-0000" zip+4 placeholder - sourceTrusteeAddressLines (displayed, untouched) keeps that
+    // noise, but sourceTrusteeAddressForComparison carries the already-parsed, clean city/state/
+    // zip the same way buildTrusteeComparison's source column does, so the comparison doesn't
+    // treat that noise as a real difference.
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+    renderWithProps(vi.fn(), vi.fn(), {
+      sourceTrusteeName: 'John Smith',
+      sourceTrusteeAddressLines: ['123 Main St', 'New York NY 10001-0000 United States'],
+      sourceTrusteeAddressForComparison: ['123 Main St', 'New York, NY 10001'],
+      sourceTrusteePhone: '(212) 555-0100',
+      sourceTrusteeEmail: 'john.smith@example.com',
+    });
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('smith');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const selectedDetails = document.querySelector('.trustee-details') as HTMLElement;
+      // The noisy raw text is still what's shown - comparison cleanliness never hides it.
+      expect(document.querySelector('.court-trustee-details')?.textContent).toContain(
+        'New York NY 10001-0000 United States',
+      );
+      expect(
+        within(selectedDetails).queryByTitle('Address differs from the source record'),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  test('shows no warning icon on a field the selected trustee has no value for', async () => {
+    const noContactInfo: TrusteeSearchResult = {
+      trusteeId: 'trustee-no-contact',
+      name: 'No Contact Trustee',
+      appointments: [],
+      matchType: 'exact',
+    };
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: [noContactInfo] });
+    renderWithProps(vi.fn(), vi.fn(), {
+      sourceTrusteeName: 'No Contact Trustee',
+      sourceTrusteeAddressLines: ['123 Main St'],
+      sourceTrusteePhone: '(518) 555-0199',
+      sourceTrusteeEmail: 'someone@example.com',
+    });
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('contact');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const selectedDetails = document.querySelector('.trustee-details') as HTMLElement;
+      expect(within(selectedDetails).getByText('Address not provided')).toBeInTheDocument();
+      expect(within(selectedDetails).getByText('Phone not provided')).toBeInTheDocument();
+      expect(within(selectedDetails).getByText('Email not provided')).toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Address differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Phone differs from the source record'),
+      ).not.toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Email differs from the source record'),
+      ).not.toBeInTheDocument();
     });
   });
 

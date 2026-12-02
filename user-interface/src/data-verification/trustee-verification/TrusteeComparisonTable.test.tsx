@@ -151,14 +151,19 @@ describe('TrusteeComparisonTable', () => {
     const icon = within(phoneCell).getByRole('img', {
       name: 'Phone differs from the source record',
     });
-    // Walk up from the icon itself (not a specific wrapper class) to find its containing
-    // element's siblings, and confirm the value is one of the later ones.
-    const iconContainer = icon.parentElement!;
-    const siblings = Array.from(iconContainer.parentElement!.childNodes);
-    const textAfterIcon = siblings
-      .slice(siblings.indexOf(iconContainer) + 1)
-      .some((node) => node.textContent?.includes('518-555-0199'));
-    expect(textAfterIcon).toBe(true);
+    // Finds the actual bare text node holding the value (not a wrapping element returned by
+    // getByText, which would resolve to the shared container the icon also lives in) so the
+    // position check is a real sibling comparison: does this specific node - the one found by
+    // its accessible name - sit before the text node carrying the value.
+    const valueText = Array.from(
+      phoneCell.querySelector('.comparison-cell-value')?.childNodes ?? [],
+    ).find(
+      (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.includes('518-555-0199'),
+    );
+    expect(valueText).toBeDefined();
+    expect(
+      icon.compareDocumentPosition(valueText!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   test('marks the whole Address cell with one icon when any of its parts differs', () => {
@@ -196,16 +201,16 @@ describe('TrusteeComparisonTable', () => {
     expect(screen.getByLabelText('Name differs from the source record')).toBeInTheDocument();
   });
 
-  test('shows "Not Provided" without a marker for a missing value', () => {
+  test('shows "Not provided" without a marker for a missing value', () => {
     renderTable();
 
     const row = within(candidateRow('Janet Doe'));
     const emailCell = row.getAllByRole('cell')[2];
-    expect(emailCell).toHaveTextContent('Not Provided');
+    expect(emailCell).toHaveTextContent('Not provided');
     expect(emailCell.querySelector('svg')).toBeNull();
   });
 
-  test('shows "Not Provided" in the Address cell when street, city, state and zip are all missing', () => {
+  test('shows "Not provided" in the Address cell when street, city, state and zip are all missing', () => {
     const withNoAddress = {
       ...comparison,
       candidates: [
@@ -221,8 +226,17 @@ describe('TrusteeComparisonTable', () => {
 
     const row = within(candidateRow('Jane Doe'));
     const addressCell = row.getAllByRole('cell')[0];
-    expect(addressCell).toHaveTextContent('Not Provided');
+    expect(addressCell).toHaveTextContent('Not provided');
     expect(addressCell.querySelector('svg')).toBeNull();
+  });
+
+  test('wires the labelledBy prop to the table for an accessible name', () => {
+    renderTable({ labelledBy: 'potential-matches-heading' });
+
+    expect(screen.getByTestId('trustee-comparison-table')).toHaveAttribute(
+      'aria-labelledby',
+      'potential-matches-heading',
+    );
   });
 
   test('offers Match Trustee for each candidate and reports the chosen one', () => {

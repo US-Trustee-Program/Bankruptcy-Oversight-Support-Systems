@@ -7,8 +7,13 @@ import { AccessibleFieldValue } from '@/lib/components/cams/AccessibleFieldValue
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import Api2 from '@/lib/models/api2';
 import { AppointmentTaskPreviewGroup } from '@common/cams/trustee-match-verification';
-import { DifferenceIcon } from './TrusteeComparisonTable';
-import { ComparisonRow, ComparisonRowKey, SelectedTrustee } from './trustee-comparison';
+import { DifferenceIcon } from './DifferenceIcon';
+import {
+  ComparisonRow,
+  ComparisonRowKey,
+  NOT_PROVIDED,
+  SelectedTrustee,
+} from './trustee-comparison';
 
 interface TrusteeMatchConfirmationModalProps {
   id: string;
@@ -47,6 +52,11 @@ function appointmentTaskSentence(group: AppointmentTaskPreviewGroup): string {
     ? `${group.courtName} (${group.courtDivisionName})`
     : (group.courtName ?? 'this court');
   return `${cases} in ${court}, Chapter ${group.chapter} will become a Trustee Appointment task.`;
+}
+
+/** Email gets its own, field-named placeholder; every other row falls back to the generic one. */
+function placeholderFor(key: ComparisonRowKey): string {
+  return key === 'email' ? 'Email not provided' : NOT_PROVIDED;
 }
 
 function TrusteeMatchConfirmationModal_(
@@ -167,7 +177,7 @@ function TrusteeMatchConfirmationModal_(
                 <h3>Information Sent to CAMS</h3>
                 {rows.map(({ key, label }) => (
                   <AccessibleFieldValue key={key} label={label}>
-                    {source[key] ?? 'Not Provided'}
+                    {source[key] ?? placeholderFor(key)}
                   </AccessibleFieldValue>
                 ))}
               </section>
@@ -186,7 +196,7 @@ function TrusteeMatchConfirmationModal_(
                           label={selected.trusteeName}
                         />
                       ) : (
-                        (value ?? 'Not Provided')
+                        (value ?? placeholderFor(key))
                       )}
                     </AccessibleFieldValue>
                   );

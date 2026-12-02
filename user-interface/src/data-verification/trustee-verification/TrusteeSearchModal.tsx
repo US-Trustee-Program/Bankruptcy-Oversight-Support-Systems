@@ -13,13 +13,30 @@ import { formatChapterType } from '@common/cams/trustees';
 import { formatAppointmentStatus } from '@common/cams/trustee-appointments';
 import { formatPhoneWithExtension } from '@/lib/utils/phone-extension.utils';
 import { AccessibleFieldValue } from '@/lib/components/cams/AccessibleFieldValue/AccessibleFieldValue';
+import { DifferenceIcon } from './DifferenceIcon';
+import {
+  normalizeAddressLine,
+  normalizeEmail,
+  normalizeNameForMatching,
+  normalizePhoneDigits,
+} from '@common/cams/trustee-identity-normalization';
+import { TrusteeMatchSource } from '@common/cams/trustee-match-verification';
 
 interface TrusteeSearchModalProps {
   id: string;
   sourceTrusteeName: string;
   sourceTrusteeAddressLines?: string[];
+  /** Used only to decide whether the Address field differs - never displayed. Defaults to
+   * sourceTrusteeAddressLines when omitted. See its call site for why a separate, cleaner value
+   * is worth passing here. */
+  sourceTrusteeAddressForComparison?: string[];
   sourceTrusteePhone?: string;
   sourceTrusteeEmail?: string;
+  /** Which legacy system produced this task's source record. ACMS's own professional record has
+   * no email column at all, so an ACMS-sourced email is never a real value to compare against -
+   * mirrors the same exclusion trustee-comparison.ts already applies to the main comparison table
+   * for a ranked candidate. Omitted (e.g. no task context) defaults to comparing, same as DXTR. */
+  sourceSystem?: TrusteeMatchSource;
   /** Pre-selects the Trustee District; the user can switch to any district or clear it. */
   courtId?: string;
   /** Receives the chosen trustee; the caller decides what selecting it means. */
@@ -44,8 +61,10 @@ function TrusteeSearchModal_(
     id,
     sourceTrusteeName,
     sourceTrusteeAddressLines,
+    sourceTrusteeAddressForComparison,
     sourceTrusteePhone,
     sourceTrusteeEmail,
+    sourceSystem,
     courtId,
     onConfirm,
     onCancel,
@@ -164,11 +183,6 @@ function TrusteeSearchModal_(
     // onUpdateFilter, so the remembered query no longer matches what the input shows.
     lastQueryRef.current = '';
     if (options.length > 0) {
-      // ComboBox only ever emits a value drawn from the options list this component itself
-      // gave it (comboOptions, built from searchResults), so `selected` should never
-      // actually be undefined here in practice. The `?? null` is a defensive fallback for
-      // that "shouldn't happen" case (e.g. searchResults changing between render and this
-      // callback firing) rather than a reachable behavior to drive from a test.
       const selected = searchResults.find((r) => r.trusteeId === options[0].value);
       setSelectedTrustee(selected ?? null);
     } else {
@@ -205,6 +219,35 @@ function TrusteeSearchModal_(
           .join(', '),
       ].filter(Boolean)
     : [];
+
+  const selectedPhone = formatPhoneWithExtension(selectedTrustee?.phone);
+
+  // These compare a legacy-system (DXTR/ACMS) value against a CAMS value - two systems with
+  // different formatting conventions for the same real-world data (e.g. DXTR's "Albany NY 12207"
+  // vs CAMS's "Albany, NY 12207"), so a raw equality check would flag a difference on nearly
+  // every field. Normalizing only changes whether the icon lights up - the raw, unnormalized
+  // values are always what gets displayed, so a real difference is never hidden from the
+  // verifier. This trustee was never scored by the matching pipeline (it's a manual search
+  // selection, not a ranked candidate), so there's no backend-computed verdict to reuse here the
+  // way the candidate tables do - this is a simpler, display-only approximation of that same
+  // intent.
+  const nameDiffers =
+    !!selectedTrustee &&
+    normalizeNameForMatching(selectedTrustee.name) !== normalizeNameForMatching(sourceTrusteeName);
+  const addressDiffers =
+    addressLines.length > 0 &&
+    normalizeAddressLine(addressLines.join(' ')) !==
+      normalizeAddressLine(
+        (sourceTrusteeAddressForComparison ?? sourceTrusteeAddressLines ?? []).join(' '),
+      );
+  const phoneDiffers =
+    !!normalizePhoneDigits(selectedTrustee?.phone?.number) &&
+    normalizePhoneDigits(selectedTrustee?.phone?.number) !==
+      normalizePhoneDigits(sourceTrusteePhone);
+  const emailDiffers =
+    sourceSystem !== 'ACMS' &&
+    !!normalizeEmail(selectedTrustee?.email) &&
+    normalizeEmail(selectedTrustee?.email) !== normalizeEmail(sourceTrusteeEmail);
 
   const appointmentLines =
     selectedTrustee?.appointments.map((appt) => {
@@ -266,9 +309,19 @@ function TrusteeSearchModal_(
             disableFiltering={true}
             keepFilterOnClose={true}
           />
-          <div className="trustee-comparison">
+          {selectedTrustee && (
+            <p id={`trustee-search-modal-${id}-comparison-question`}>
+              Is this the same trustee as the information sent to CAMS?
+            </p>
+          )}
+          <div
+            className="trustee-comparison"
+            aria-describedby={
+              selectedTrustee ? `trustee-search-modal-${id}-comparison-question` : undefined
+            }
+          >
             <div className="court-trustee-details">
-              <h4>Information Sent by Court</h4>
+              <h4>Information Sent to CAMS</h4>
               <AccessibleFieldValue label="Name">{sourceTrusteeName}</AccessibleFieldValue>
               <AccessibleFieldValue label="Address">
                 {sourceTrusteeAddressLines && sourceTrusteeAddressLines.length > 0 ? (
@@ -285,16 +338,22 @@ function TrusteeSearchModal_(
               </AccessibleFieldValue>
             </div>
             <div className="trustee-details">
-              <h4>Selected Trustee</h4>
+              <h4>Selected CAMS Trustee</h4>
               {selectedTrustee ? (
                 <>
                   <AccessibleFieldValue label="Name">
+                    {nameDiffers && (
+                      <DifferenceIcon description="Name differs from the source record" />
+                    )}
                     <NewTabLink
                       to={`/trustees/${selectedTrustee.trusteeId}`}
                       label={selectedTrustee.name}
                     />
                   </AccessibleFieldValue>
                   <AccessibleFieldValue label="Address">
+                    {addressDiffers && (
+                      <DifferenceIcon description="Address differs from the source record" />
+                    )}
                     {addressLines.length > 0 ? (
                       addressLines.map((line, i) => <div key={i}>{line}</div>)
                     ) : (
@@ -302,9 +361,15 @@ function TrusteeSearchModal_(
                     )}
                   </AccessibleFieldValue>
                   <AccessibleFieldValue label="Phone">
-                    {fieldOrPlaceholder('Phone', formatPhoneWithExtension(selectedTrustee.phone))}
+                    {phoneDiffers && (
+                      <DifferenceIcon description="Phone differs from the source record" />
+                    )}
+                    {fieldOrPlaceholder('Phone', selectedPhone)}
                   </AccessibleFieldValue>
                   <AccessibleFieldValue label="Email">
+                    {emailDiffers && (
+                      <DifferenceIcon description="Email differs from the source record" />
+                    )}
                     {fieldOrPlaceholder('Email', selectedTrustee.email)}
                   </AccessibleFieldValue>
                   {appointmentLines.map((line, i) => (
@@ -312,7 +377,7 @@ function TrusteeSearchModal_(
                   ))}
                 </>
               ) : (
-                <div>No Trustee selected</div>
+                <div>Select a trustee</div>
               )}
             </div>
           </div>
