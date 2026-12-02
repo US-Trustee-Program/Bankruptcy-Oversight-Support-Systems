@@ -283,6 +283,33 @@ describe('TrusteeMatchVerificationController', () => {
       expect(response.statusCode).toBe(204);
     });
 
+    test('should call useCase.scoreManualCandidate and return the enriched verification', async () => {
+      context.request.body = { action: 'score-manual-candidate', trusteeId: 'trustee-manual' };
+      const enriched = { ...sampleOrder, affectedCaseIds: [] };
+      vi.spyOn(TrusteeMatchVerificationUseCase.prototype, 'scoreManualCandidate').mockResolvedValue(
+        enriched,
+      );
+
+      const controller = new TrusteeMatchVerificationController();
+      const response = await controller.handleRequest(context);
+
+      expect(TrusteeMatchVerificationUseCase.prototype.scoreManualCandidate).toHaveBeenCalledWith(
+        context,
+        'verification-1',
+        'trustee-manual',
+      );
+      expect(response.statusCode).toBe(200);
+      expect(response.body.data).toEqual(enriched);
+    });
+
+    test('should throw BadRequestError when trusteeId is missing for score-manual-candidate', async () => {
+      context.request.body = { action: 'score-manual-candidate' };
+
+      const controller = new TrusteeMatchVerificationController();
+
+      await expect(controller.handleRequest(context)).rejects.toThrow('Missing trusteeId.');
+    });
+
     test('should throw BadRequestError for reject action since rejection is no longer supported', async () => {
       context.request.body = { action: 'reject', reason: 'Not the right trustee' };
 
