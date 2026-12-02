@@ -7,7 +7,10 @@ import { AccessibleFieldValue } from '@/lib/components/cams/AccessibleFieldValue
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import Api2 from '@/lib/models/api2';
 import { AppointmentTaskPreviewGroup } from '@common/cams/trustee-match-verification';
+import { TrusteeAppointment } from '@common/cams/trustee-appointments';
+import { CourtDivisionDetails } from '@common/cams/courts';
 import { DifferenceIcon } from './DifferenceIcon';
+import { formatAppointmentLine } from './appointment-line';
 import {
   ComparisonRow,
   ComparisonRowKey,
@@ -23,6 +26,7 @@ interface TrusteeMatchConfirmationModalProps {
   onConfirm: (selected: SelectedTrustee) => void;
   onCancel?: () => void;
   isProcessing?: boolean;
+  courts?: CourtDivisionDetails[];
 }
 
 export type TrusteeMatchConfirmationModalImperative = {
@@ -63,7 +67,7 @@ function TrusteeMatchConfirmationModal_(
   props: TrusteeMatchConfirmationModalProps,
   ref: React.Ref<TrusteeMatchConfirmationModalImperative>,
 ) {
-  const { id, rows, source, caseCount, onConfirm, onCancel, isProcessing } = props;
+  const { id, rows, source, caseCount, onConfirm, onCancel, isProcessing, courts = [] } = props;
   const modalRef = useRef<ModalRefType>(null);
   const [selected, setSelected] = useState<SelectedTrustee | null>(null);
   // Bumped on every show() so reopening the modal refetches, even for the same trustee.
@@ -71,6 +75,13 @@ function TrusteeMatchConfirmationModal_(
   // The preview belongs to the request key that produced it, so a result for a previous
   // trustee or showing is never rendered for the current one.
   const [preview, setPreview] = useState<PreviewResult | null>(null);
+  // Same requestKey convention as preview, kept in its own state since this is an independent
+  // fetch - one failing doesn't affect the other.
+  const [appointments, setAppointments] = useState<{
+    requestKey: string;
+    appointments: TrusteeAppointment[];
+    failed: boolean;
+  } | null>(null);
   const processingRef = useRef<HTMLDivElement>(null);
 
   function show(trustee: SelectedTrustee, options?: ModalShowOptions) {
@@ -109,6 +120,30 @@ function TrusteeMatchConfirmationModal_(
 
   const currentPreview = preview?.requestKey === requestKey ? preview : null;
   const isLoadingPreview = !!requestKey && !currentPreview;
+
+  // The trustee's own existing appointment(s), shown alongside the other selected-trustee
+  // fields so the verifier can see it without leaving this dialog. Independent of the
+  // appointment-task preview above (what approving would create) - this fetch never blocks
+  // confirmation either.
+  useEffect(() => {
+    if (!trusteeId || !requestKey) return;
+    let isCurrent = true;
+    Api2.getTrusteeAppointments(trusteeId)
+      .then((response) => {
+        if (isCurrent) setAppointments({ requestKey, appointments: response.data, failed: false });
+      })
+      .catch((error) => {
+        console.error("Could not load the trustee's existing appointments", error);
+        if (isCurrent) setAppointments({ requestKey, appointments: [], failed: true });
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [trusteeId, requestKey]);
+
+  const currentAppointmentsResult =
+    appointments && appointments.requestKey === requestKey ? appointments : null;
+  const currentAppointments = currentAppointmentsResult?.appointments ?? [];
 
   // Disabling the submit button drops focus, so move it to the processing status instead.
   useEffect(() => {
@@ -201,6 +236,18 @@ function TrusteeMatchConfirmationModal_(
                     </AccessibleFieldValue>
                   );
                 })}
+                {currentAppointments.map((appointment) => (
+                  <AccessibleFieldValue
+                    key={appointment.id}
+                    label="Appointment"
+                    className="confirm-match-field"
+                  >
+                    {formatAppointmentLine(appointment, courts)}
+                  </AccessibleFieldValue>
+                ))}
+                {currentAppointmentsResult?.failed && (
+                  <p role="alert">Could not load existing appointments.</p>
+                )}
               </section>
             </div>
             <h3>What Happens Next</h3>
