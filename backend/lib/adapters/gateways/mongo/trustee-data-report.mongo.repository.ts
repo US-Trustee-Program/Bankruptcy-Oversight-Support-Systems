@@ -4,8 +4,10 @@ import { getCamsError } from '../../../common-errors/error-utilities';
 import { isNotFoundError } from '../../../common-errors/not-found-error';
 import { BaseMongoRepository } from './utils/base-mongo-repository';
 import { TrusteeDataReportRepository } from '../../../use-cases/gateways.types';
+import QueryPipeline from '../../../query/query-pipeline';
 import {
   TrusteeDataDifference,
+  TrusteeDataDifferenceCategory,
   TrusteeDataReportRun,
   TrusteeDataReportSummary,
   StoredTrusteeDataReportSummary,
@@ -34,6 +36,16 @@ type PageDocument = {
   summary: StoredTrusteeDataReportSummary;
 };
 type ReportDocument = RunDocument | DifferenceDocument | PageDocument;
+
+function toDifference({
+  _id,
+  documentType: _documentType,
+  runId: _runId,
+  pageKey: _pageKey,
+  ...difference
+}: DifferenceDocument & { _id?: unknown }): TrusteeDataDifference {
+  return difference;
+}
 
 function toRun({
   documentType: _documentType,
@@ -202,6 +214,39 @@ export class TrusteeDataReportMongoRepository
         and(page('documentType').equals('TRUSTEE_DATA_REPORT_PAGE'), page('runId').equals(runId)),
       );
       return pages.map((doc) => doc.summary);
+    } catch (originalError) {
+      throw getCamsError(originalError, MODULE_NAME);
+    }
+  }
+
+  public async readDifferences(
+    runId: string,
+    { kind, field, statusMissing }: TrusteeDataDifferenceCategory,
+    { offset, limit }: { offset: number; limit: number },
+  ): Promise<{ rows: TrusteeDataDifference[]; totalCount: number }> {
+    const { match, sort, ascending, paginate, pipeline, source } = QueryPipeline;
+    try {
+      const doc = using<DifferenceDocument>();
+      const [trusteeName, id] = source<DifferenceDocument & { _id: unknown }>().fields(
+        'trusteeName',
+        '_id',
+      );
+      const spec = pipeline(
+        match(
+          and(
+            doc('documentType').equals('TRUSTEE_DATA_REPORT_DIFFERENCE'),
+            doc('runId').equals(runId),
+            doc('kind').equals(kind),
+            ...(field ? [doc('field').equals(field)] : []),
+            ...(statusMissing ? [doc('todStatusMissing').equals(true)] : []),
+          ),
+        ),
+        // _id breaks ties so rows sharing a trustee name keep one order from page to page.
+        sort(ascending(trusteeName), ascending(id)),
+        paginate(offset, limit),
+      );
+      const result = await this.getAdapter<DifferenceDocument>().paginate(spec);
+      return { rows: result.data.map(toDifference), totalCount: result.metadata?.total ?? 0 };
     } catch (originalError) {
       throw getCamsError(originalError, MODULE_NAME);
     }

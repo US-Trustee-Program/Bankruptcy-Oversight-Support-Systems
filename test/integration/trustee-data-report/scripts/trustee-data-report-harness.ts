@@ -255,6 +255,7 @@ async function waitForRun(db: Db, runId: string): Promise<RunDocument | null> {
 
 type DifferenceDocument = ExpectedDifference & {
   runId: string;
+  reason?: string;
   camsTrusteeId?: string;
   trusteeName?: string;
   field?: string;
@@ -334,6 +335,7 @@ async function seedSql() {
 async function createIndexes(db: Db) {
   await db.collection(REPORT_COLLECTION).createIndex({ documentType: 1, runId: 1 });
   await db.collection(REPORT_COLLECTION).createIndex({ runId: 1, pageKey: 1 });
+  await db.collection(REPORT_COLLECTION).createIndex({ runId: 1, kind: 1, trusteeName: 1, _id: 1 });
   await db.collection('trustees').createIndex({ 'legacy.truIds': 1 });
   info('Created the bicep-declared indexes');
 }
@@ -441,6 +443,14 @@ function comparable(difference: DifferenceDocument | ExpectedDifference) {
       };
     case 'cams-only':
       return { kind: d.kind, todIds: d.todIds };
+    case 'tod-appointment-not-translated': {
+      const { district, state, chapter, status } = d.todAppointment;
+      return {
+        kind: d.kind,
+        todAppointment: { district, state, chapter, status },
+        todIds: d.todIds,
+      };
+    }
     case 'appointment-tod-only':
     case 'appointment-cams-only':
     case 'appointment-field':
@@ -468,9 +478,17 @@ function belongsTo(scenario: Scenario, difference: DifferenceDocument): boolean 
   );
 }
 
+/** Slice 1's CHAPTER_DETAILS rows have no district; S59 checks their not-translated rows by count. */
+const isSlice1RowWithoutDistrict = (d: DifferenceDocument) =>
+  d.kind === 'tod-appointment-not-translated' && !d.todAppointment.district;
+
 function assertScenarios(differences: DifferenceDocument[]) {
   for (const scenario of SCENARIOS) {
-    const actual = sortedJson(differences.filter((d) => belongsTo(scenario, d)).map(comparable));
+    const actual = sortedJson(
+      differences
+        .filter((d) => belongsTo(scenario, d) && !isSlice1RowWithoutDistrict(d))
+        .map(comparable),
+    );
     const expected = sortedJson(scenario.expected.map(comparable));
     const ok = JSON.stringify(actual) === JSON.stringify(expected);
     const matchesKnownGap =
@@ -518,8 +536,19 @@ async function countRowsWithoutDistrict(): Promise<number> {
   }
 }
 
-async function assertSummary(summary: RunDocument['summary']) {
+async function assertSummary(summary: RunDocument['summary'], rows: DifferenceDocument[]) {
   const rowsWithoutDistrict = await countRowsWithoutDistrict();
+  const notTranslated = rows.filter((d) => d.kind === 'tod-appointment-not-translated');
+  const expectedNotTranslated = expectedSummary(rowsWithoutDistrict).todAppointmentsNotTranslated;
+  record(
+    'S59',
+    'The run stores one not-translated row, with a reason, per untranslated TOD appointment it counts',
+    notTranslated.length === summary?.todAppointmentsNotTranslated &&
+      notTranslated.length === expectedNotTranslated &&
+      notTranslated.filter(isSlice1RowWithoutDistrict).length === rowsWithoutDistrict &&
+      notTranslated.every((d) => !!d.reason),
+    `rows ${notTranslated.length} (without district ${notTranslated.filter(isSlice1RowWithoutDistrict).length}), counted ${summary?.todAppointmentsNotTranslated}, expected ${expectedNotTranslated} (without district ${rowsWithoutDistrict}), without reason ${notTranslated.filter((d) => !d.reason).length}`,
+  );
   const counted = (s: RunDocument['summary']) => ({
     trusteesCompared: s?.trusteesCompared,
     camsOnly: s?.camsOnly,
@@ -573,6 +602,47 @@ async function assertSummary(summary: RunDocument['summary']) {
   );
 }
 
+/**
+ * Reads the run's field differences through the drill-in use case two rows at a time, against
+ * real Mongo: every row once, sorted by trustee name, and the phone filter returns only phone rows.
+ */
+async function assertDrillIn(runId: string, differences: DifferenceDocument[]) {
+  startContext ??= await buildStartContext();
+  const { listTrusteeDataReportRows } =
+    await import('../../../../backend/lib/use-cases/trustee-data-report/list-trustee-data-report-rows');
+  const read = [];
+  let runRead: string | undefined;
+  for (let offset = 0; ; offset += 2) {
+    const { report, totalCount } = await listTrusteeDataReportRows(
+      startContext,
+      { kind: 'field' },
+      { offset, limit: 2 },
+    );
+    runRead = report.runId;
+    read.push(...report.rows);
+    if (offset + 2 >= totalCount) break;
+  }
+  const names = read.map((row) => row.trusteeName);
+  const stored = differences.filter((d) => d.kind === 'field');
+  const phone = await listTrusteeDataReportRows(
+    startContext,
+    { kind: 'field', field: 'phone' },
+    { offset: 0, limit: 25 },
+  );
+  const storedPhone = stored.filter((d) => d.field === 'phone');
+  record(
+    'S60',
+    'The drill-in reads every field difference once, sorted by trustee name, and narrows to one field',
+    runRead === runId &&
+      JSON.stringify(sortedJson(read.map((row) => comparable(row as DifferenceDocument)))) ===
+        JSON.stringify(sortedJson(stored.map(comparable))) &&
+      names.every((name, index) => index === 0 || names[index - 1].localeCompare(name) <= 0) &&
+      phone.totalCount === storedPhone.length &&
+      phone.report.rows.every((row) => row.field === 'phone'),
+    `run ${runRead} (expected ${runId}); read ${read.length} of ${stored.length} field rows in order ${JSON.stringify(names)}; phone ${phone.totalCount} of ${storedPhone.length}`,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // run
 // ---------------------------------------------------------------------------
@@ -605,7 +675,8 @@ async function run() {
     console.log('\nScenarios (run 1)\n');
     const firstDifferences = await readDifferences(db, firstRunId);
     assertScenarios(firstDifferences);
-    await assertSummary(first.summary);
+    await assertSummary(first.summary, firstDifferences);
+    await assertDrillIn(firstRunId, firstDifferences);
     record(
       'L2',
       'The lock is released when a run completes',

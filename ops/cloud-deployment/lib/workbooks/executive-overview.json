@@ -147,6 +147,72 @@
     {
       "type": 1,
       "content": {
+        "json": "**Who is using CAMS** shows how many distinct people signed in during the selected time range in each region, role, and office, using the regions, offices, and roles they held when they signed in. Temporarily granted (Privileged Identity Management) access counts under the offices it granted and under the *Privileged Identity Management* role. A person in several groups counts once in each, so the groups add up to more than Active People. Only groups with at least one active person are listed. Sign-ins with no work email are not counted."
+      },
+      "name": "people-by-group-header"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let RangeStart = {TimeRange:start};\nlet RangeEnd = {TimeRange:end};\nlet signIns = app('{NodeApiAppInsights:name}').customEvents\n    | where name == \"CAMS Sign-In\"\n    | where timestamp >= RangeStart and timestamp < RangeEnd\n    | extend who = tostring(customDimensions.email)\n    | where isnotempty(who);\nsignIns\n| extend regionIds = parse_json(tostring(customDimensions.regionIds)), regionNames = parse_json(tostring(customDimensions.regionNames))\n| mv-expand regionId = regionIds to typeof(string), regionName = regionNames to typeof(string)\n| where isnotempty(regionId)\n| summarize RegionName = max(regionName) by who, RegionNumber = toint(regionId)\n| summarize People = count(), RegionName = max(RegionName) by RegionNumber\n| order by RegionNumber asc\n| project Region = iff(isempty(RegionName), strcat(\"Region \", RegionNumber), strcat(\"Region \", RegionNumber, \" (\", RegionName, \")\")), People\n",
+        "size": 0,
+        "title": "Active people by region",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "barchart",
+        "chartSettings": {
+          "xAxis": "Region"
+        },
+        "timeContext": {
+          "durationMs": 63072000000
+        },
+        "noDataMessage": "No sign-ins in the selected time range."
+      },
+      "name": "people-by-region",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let roleLabels = datatable(role: string, label: string) [\n    \"SuperUser\", \"Super User\",\n    \"PrivilegedIdentityUser\", \"Privileged Identity Management\",\n    \"CaseAssignmentManager\", \"Case Assignment Manager\",\n    \"TrialAttorney\", \"Trial Attorney\",\n    \"LeadTrialAttorney\", \"Lead Trial Attorney\",\n    \"DataVerifier\", \"Data Verifier\",\n    \"TrusteeAdmin\", \"Trustee Admin\",\n    \"Auditor\", \"Auditor\",\n    \"Paralegal\", \"Paralegal\"\n];\nlet RangeStart = {TimeRange:start};\nlet RangeEnd = {TimeRange:end};\nlet signIns = app('{NodeApiAppInsights:name}').customEvents\n    | where name == \"CAMS Sign-In\"\n    | where timestamp >= RangeStart and timestamp < RangeEnd\n    | extend who = tostring(customDimensions.email)\n    | where isnotempty(who);\nsignIns\n| mv-expand role = parse_json(tostring(customDimensions.roles)) to typeof(string)\n| where isnotempty(role)\n| distinct who, role\n| summarize People = count() by role\n| lookup kind=leftouter roleLabels on role\n| project Role = coalesce(label, role), People\n| order by People desc, Role asc\n",
+        "size": 0,
+        "title": "Active people by role",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "barchart",
+        "chartSettings": {
+          "xAxis": "Role"
+        },
+        "timeContext": {
+          "durationMs": 63072000000
+        },
+        "noDataMessage": "No sign-ins in the selected time range."
+      },
+      "name": "people-by-role",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let RangeStart = {TimeRange:start};\nlet RangeEnd = {TimeRange:end};\nlet signIns = app('{NodeApiAppInsights:name}').customEvents\n    | where name == \"CAMS Sign-In\"\n    | where timestamp >= RangeStart and timestamp < RangeEnd\n    | extend who = tostring(customDimensions.email)\n    | where isnotempty(who);\nsignIns\n| extend officeCodes = parse_json(tostring(customDimensions.officeCodes)), officeNames = parse_json(tostring(customDimensions.officeNames))\n| mv-expand officeCode = officeCodes to typeof(string), officeName = officeNames to typeof(string)\n| where isnotempty(officeCode)\n| summarize OfficeName = max(officeName) by who, officeCode\n| summarize People = count(), OfficeName = max(OfficeName) by officeCode\n| extend RegionNumber = toint(extract(@\"^USTP_CAMS_Region_(\\d+)_Office_\", 1, officeCode))\n| extend Office = case(\n    isempty(OfficeName), officeCode,\n    isnull(RegionNumber), OfficeName,\n    strcat(OfficeName, \" (Region \", RegionNumber, \")\"))\n| order by People desc, Office asc\n| project Office, People\n",
+        "size": 0,
+        "title": "Active people by office",
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 63072000000
+        },
+        "noDataMessage": "No sign-ins in the selected time range."
+      },
+      "name": "people-by-office"
+    },
+    {
+      "type": 1,
+      "content": {
         "json": "**DAU / WAU / MAU** count distinct people who signed in per day, over a rolling 7-day window, and over a rolling 30-day window, for each day of the selected range from the date counting started. **Stickiness** (DAU÷MAU) is a standard engagement measure — the higher it is, the more the monthly total is made up of people who show up daily rather than just once a month. For the first 30 days after counting started, WAU and MAU only include days since that date, so MAU reads low and Stickiness reads high. The last day shown is usually today, still in progress, so its DAU and Stickiness read low."
       },
       "name": "dau-wau-mau-header"

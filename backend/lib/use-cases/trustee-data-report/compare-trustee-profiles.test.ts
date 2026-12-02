@@ -331,7 +331,7 @@ describe('summarize', () => {
       },
     ];
 
-    expect(summarize(differences, 10, 0)).toEqual({
+    expect(summarize(differences, 10)).toEqual({
       trusteesCompared: 10,
       todOnly: 2,
       todOnlyStatusMissing: 1,
@@ -372,9 +372,17 @@ describe('summarize', () => {
       { kind: 'appointment-field', ...row, field: 'effectiveDate', camsValue: 'a', todValue: 'b' },
       { kind: 'appointment-field', ...row, field: 'effectiveDate', camsValue: 'a', todValue: 'b' },
       { kind: 'appointment-divisions-narrowed', ...row, camsValue: '081', todValue: '081, 082' },
+      ...Array.from({ length: 4 }, () => ({
+        kind: 'tod-appointment-not-translated' as const,
+        camsTrusteeId: 't1',
+        todIds: ['1'],
+        trusteeName: 'A',
+        todAppointment: { district: 'Middle', chapter: '7' },
+        reason: 'Skipped by the override file',
+      })),
     ];
 
-    expect(summarize(differences, 1, 4)).toEqual(
+    expect(summarize(differences, 1)).toEqual(
       expect.objectContaining({
         trusteesCompared: 1,
         todOnly: 0,
