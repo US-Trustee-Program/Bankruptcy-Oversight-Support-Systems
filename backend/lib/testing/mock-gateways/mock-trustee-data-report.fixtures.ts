@@ -14,7 +14,8 @@ import { transformTrusteeRecord } from '../../adapters/gateways/ats/cleansing/at
 //   - TOD 2's chapter 7 panel with a different appointed date, and a chapter 13 standing
 //     appointment in CAMS only
 //   - TOD 3's chapter 7 panel in TOD only
-//   - 8 TOD appointments not translated, the other mock rows of TOD 1-3
+//   - 8 TOD appointments not translated, the other mock rows of TOD 1-3: TOD 1's chapter 12CBC
+//     row skipped by the mock override file, and 7 the cleanser rejects
 
 const AUDIT = {
   updatedOn: '2026-11-17T00:00:00.000Z',

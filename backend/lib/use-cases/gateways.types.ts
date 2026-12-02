@@ -2,6 +2,7 @@ import { RoleAssignmentAuditEntry, UserRoleAssignment } from '@common/cams/user-
 import { CamsRoleType } from '@common/cams/roles';
 import {
   TrusteeDataDifference,
+  TrusteeDataDifferenceCategory,
   TrusteeDataReportRun,
   TrusteeDataReportSummary,
   StoredTrusteeDataReportSummary,
@@ -597,6 +598,12 @@ export interface TrusteeDataReportRepository extends Releasable {
     summary: TrusteeDataReportSummary,
   ): Promise<void>;
   readPageSummaries(runId: string): Promise<StoredTrusteeDataReportSummary[]>;
+  /** One page of a run's difference rows in a category, sorted by trustee name. */
+  readDifferences(
+    runId: string,
+    category: TrusteeDataDifferenceCategory,
+    page: { offset: number; limit: number },
+  ): Promise<{ rows: TrusteeDataDifference[]; totalCount: number }>;
   /** Deletes the run's difference rows and page counts, keeping the run document. */
   deleteRunResults(runId: string): Promise<void>;
   /** Deletes the run document and all of its results. */

@@ -70,14 +70,19 @@ describe('ATS Gateway', () => {
       const result = await gateway.getTrusteeAppointmentsByIds(context, [1, 6]);
 
       expect([...result.keys()]).toEqual([1, 6]);
-      // The report's Southern New York row translates; the other fixture rows have no serving
-      // state, so the real cleansing cannot map their district.
+      // The report's Southern New York row translates; the mock override file skips the 12CBC
+      // row; the other fixture row has no serving state, so the real cleansing cannot map it.
       expect(result.get(1)).toEqual(
         expect.objectContaining({
           cleanAppointments: [
             expect.objectContaining({ courtId: '0208', chapter: '7', appointmentType: 'panel' }),
           ],
-          stats: expect.objectContaining({ total: 3, clean: 1, problematic: 2 }),
+          skippedAppointments: [
+            expect.objectContaining({
+              atsAppointment: expect.objectContaining({ CHAPTER: '12CBC' }),
+            }),
+          ],
+          stats: expect.objectContaining({ total: 3, clean: 1, problematic: 1, skipped: 1 }),
         }),
       );
       expect(result.get(6)?.stats).toEqual(expect.objectContaining({ total: 1, problematic: 1 }));
@@ -439,6 +444,9 @@ describe('ATS Gateway', () => {
 
         expect(result.get(123)?.stats).toEqual(expect.objectContaining({ total: 1, skipped: 1 }));
         expect(result.get(123)?.cleanAppointments).toEqual([]);
+        expect(result.get(123)?.skippedAppointments).toEqual([
+          expect.objectContaining({ atsAppointment: middleLouisiana(123, '7', '2023-01-15') }),
+        ]);
       });
 
       test.each([
@@ -498,6 +506,7 @@ describe('ATS Gateway', () => {
         expect(result.get(9)).toEqual({
           cleanAppointments: [],
           failedAppointments: [],
+          skippedAppointments: [],
           stats: {
             total: 0,
             clean: 0,
@@ -955,6 +964,26 @@ describe('ATS Gateway', () => {
 
       expect(result.stats.skipped).toBe(1);
       expect(result.cleanAppointments).toHaveLength(0);
+    });
+
+    test('should return each row the overrides skip with the override notes', async () => {
+      const pipelineModule = await import('./cleansing/ats-cleansing-pipeline');
+      vi.spyOn(pipelineModule, 'cleanseAndMapAppointment').mockReturnValue({
+        classification: CleansingClassification.SKIP,
+        courtIds: [],
+        mapType: 'OVERRIDE',
+        notes: ['skipped per override'],
+        skip: true,
+      });
+      const row = { TRU_ID: 1, DISTRICT: 'Middle', STATE: 'Louisiana', CHAPTER: '7', STATUS: 'PA' };
+      mockExecuteQuery.mockResolvedValue({ results: { recordset: [row] } });
+
+      const result = await gateway.getTrusteeAppointments(context, 1);
+
+      expect(result.skippedAppointments).toEqual([
+        { atsAppointment: row, notes: ['skipped per override'] },
+      ]);
+      expect(result.failedAppointments).toEqual([]);
     });
 
     test('should increment the uncleansable stat (not problematic) for an UNCLEANSABLE classification', async () => {

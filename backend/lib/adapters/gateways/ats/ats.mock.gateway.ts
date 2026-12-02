@@ -8,6 +8,7 @@ import {
 import { TrusteeAppointmentInput } from '@common/cams/trustee-appointments';
 import { DbTableFieldSpec, QueryResults } from '../../types/database';
 import { cleanseAppointments } from './cleansing/ats-cleansing-appointments';
+import { TrusteeOverride } from './cleansing/ats-cleansing-types';
 
 const MODULE_NAME = 'ATS-MOCK-GATEWAY';
 
@@ -84,6 +85,24 @@ const MOCK_REPORT_APPOINTMENT_ROWS: AtsAppointmentRecord[] = [
     EFFECTIVE_DATE: new Date('2017-05-01'),
   },
 ];
+
+/** The mock override file: skips TOD 1's chapter 12CBC row, so a local report lists a skipped row. */
+const MOCK_REPORT_OVERRIDES = new Map<string, TrusteeOverride[]>([
+  [
+    '1',
+    [
+      {
+        trusteeId: '1',
+        status: '1',
+        district: '02',
+        state: '',
+        chapter: '12CBC',
+        action: 'SKIP',
+        notes: 'Mock: skipped per override',
+      },
+    ],
+  ],
+]);
 
 /**
  * Mock implementation of ATS gateway for testing.
@@ -442,7 +461,7 @@ export class MockAtsGateway implements AtsGateway {
             ...MOCK_REPORT_APPOINTMENT_ROWS.filter((row) => row.TRU_ID === id),
             ...mockAppointmentRows(id),
           ],
-          new Map(),
+          MOCK_REPORT_OVERRIDES,
         ),
       ]),
     );

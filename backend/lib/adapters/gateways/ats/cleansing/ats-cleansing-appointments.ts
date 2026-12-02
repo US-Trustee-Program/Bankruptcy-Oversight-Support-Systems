@@ -2,6 +2,7 @@ import { ApplicationContext } from '../../../types/basic';
 import {
   AtsAppointmentRecord,
   FailedAppointment,
+  SkippedAppointment,
   TrusteeAppointmentsResult,
 } from '../../../types/ats.types';
 import { TrusteeAppointmentInput } from '@common/cams/trustee-appointments';
@@ -11,7 +12,7 @@ import { transformAppointmentRecord } from './ats-cleansing-transform';
 
 /**
  * Cleanses one TOD trustee's raw appointment rows the way the trustee migration does: SKIP rows
- * are dropped and counted, PROBLEMATIC and UNCLEANSABLE rows are returned as failed, and the rest
+ * are returned as skipped, PROBLEMATIC and UNCLEANSABLE rows as failed, and the rest
  * become CAMS appointments, one per court ID when a row maps to several. Logs under moduleName, the
  * caller's module.
  */
@@ -24,6 +25,7 @@ export function cleanseAppointments(
 ): TrusteeAppointmentsResult {
   const cleanAppointments: TrusteeAppointmentInput[] = [];
   const failedAppointments: FailedAppointment[] = [];
+  const skippedAppointments: SkippedAppointment[] = [];
   const stats = {
     total: atsAppointments.length,
     clean: 0,
@@ -47,6 +49,7 @@ export function cleanseAppointments(
         trusteeId,
         notes: cleansingResult.notes,
       });
+      skippedAppointments.push({ atsAppointment, notes: cleansingResult.notes });
       stats.skipped++;
       continue;
     }
@@ -110,5 +113,5 @@ export function cleanseAppointments(
     }
   }
 
-  return { cleanAppointments, failedAppointments, stats };
+  return { cleanAppointments, failedAppointments, skippedAppointments, stats };
 }
