@@ -122,12 +122,15 @@ export function differingRows(scores: ScoreByScorer): Record<ComparisonRowKey, b
 
 type TrusteeContact = Pick<ProjectedTrustee, 'name' | 'address' | 'phone' | 'email'>;
 
-function toCells(
+/** A trustee's contact fields, keyed the same way comparison rows are, with no differs flag -
+ * shared by toCells (which adds differs for a scored candidate) and by a plain, unscored preview
+ * of a trustee nothing has compared yet (e.g. the search modal's live combobox-selection preview,
+ * before the verifier has committed to it and triggered real scoring). */
+export function trusteeRowValues(
   trustee: TrusteeContact,
-  differs: Record<ComparisonRowKey, boolean>,
-): Record<ComparisonRowKey, ComparisonCell> {
+): Record<ComparisonRowKey, string | undefined> {
   const { address } = trustee;
-  const values: Record<ComparisonRowKey, string | undefined> = {
+  return {
     name: trustee.name,
     phone: formatPhoneWithExtension(trustee.phone),
     street: joinStreet([address?.address1, address?.address2, address?.address3]),
@@ -136,12 +139,22 @@ function toCells(
     zip: address?.zipCode,
     email: trustee.email,
   };
+}
+
+function toCells(
+  trustee: TrusteeContact,
+  differs: Record<ComparisonRowKey, boolean>,
+): Record<ComparisonRowKey, ComparisonCell> {
+  const values = trusteeRowValues(trustee);
   return Object.fromEntries(
     ROWS.map(({ key }) => [key, { value: values[key], differs: differs[key] }]),
   ) as Record<ComparisonRowKey, ComparisonCell>;
 }
 
-function toCandidate(candidate: SerializedCandidate<ProjectedTrustee>): ComparisonCandidate {
+/** Converts one scored candidate to its display cells, standalone - e.g. for a trustee just
+ * scored on demand (TrusteeMatchModal's manual-search path), without rebuilding the whole
+ * TrusteeComparison via buildTrusteeComparison. */
+export function toCandidate(candidate: SerializedCandidate<ProjectedTrustee>): ComparisonCandidate {
   const { camsRaw, scores } = candidate;
   const cells = toCells(camsRaw, differingRows(scores));
   return { trusteeId: camsRaw.trusteeId, trusteeName: camsRaw.name, camsRaw, cells };

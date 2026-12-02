@@ -2760,6 +2760,53 @@ async function patchTrusteeVerificationOrderApproval(
   return;
 }
 
+/** Fakes a manual-search score: appends a plausible, all-exact-match candidate for the picked
+ * trustee onto the stored detail's findings, same shape the real endpoint persists. Good enough
+ * for local fake-API use - not used by any automated test, which mocks Api2 directly instead. */
+async function patchTrusteeMatchManualCandidate(
+  id: string,
+  trusteeId: string,
+): Promise<ResponseBody<EnrichedTrusteeMatchVerification>> {
+  const detail = trusteeMatchVerificationDetailsById[id] ?? trusteeMatchVerificationDetail;
+  const trusteeResponse = await getTrustee(trusteeId);
+  const trustee = trusteeResponse.data;
+  const candidate = {
+    camsRaw: {
+      trusteeId,
+      firstName: trustee.firstName,
+      middleName: trustee.middleName,
+      lastName: trustee.lastName,
+      name: trustee.name,
+      address: trustee.public?.address,
+      phone: trustee.public?.phone,
+      email: trustee.public?.email,
+    },
+    camsNormalized: {},
+    memo: {},
+    scores: {
+      doesNameMatch: { pass: true, quality: 'exact' as const },
+      doesPhoneMatch: { pass: true, quality: 'exact' as const },
+      doesAddressMatch: { pass: true, quality: 'exact' as const, points: 6, streetCloseness: 1 },
+      doesCityMatch: { pass: true },
+      doesStateMatch: { pass: true },
+      doesZipCodeMatch: { pass: true },
+      doesEmailMatch: { pass: true },
+    },
+    origin: 'manual-search',
+  };
+  const data: EnrichedTrusteeMatchVerification = {
+    ...detail,
+    findings: {
+      ...detail.findings,
+      candidates: [
+        ...detail.findings.candidates.filter((c) => c.camsRaw.trusteeId !== trusteeId),
+        candidate,
+      ],
+    },
+  };
+  return { meta: { self: `/trustee-match-verification/${id}` }, data };
+}
+
 async function getOrderSuggestions(caseId: string): Promise<ResponseBody<CaseSummary[]>> {
   return get<CaseSummary[]>(`/orders-suggestions/${caseId}/`);
 }
@@ -3960,6 +4007,7 @@ const MockApi2 = {
   getTrusteeAppointmentVerificationDetail,
   refreshTrusteeAppointmentVerification,
   patchTrusteeVerificationOrderApproval,
+  patchTrusteeMatchManualCandidate,
   getOrderSuggestions,
   getPrivilegedIdentityUsers,
   getPrivilegedIdentityUser,
