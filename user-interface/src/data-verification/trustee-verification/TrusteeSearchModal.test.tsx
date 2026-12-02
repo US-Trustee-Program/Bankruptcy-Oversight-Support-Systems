@@ -1223,6 +1223,34 @@ describe('TrusteeSearchModal', () => {
     });
   });
 
+  test('suppresses the email-differs icon for an ACMS-sourced task, even when the emails differ', async () => {
+    // ACMS's own professional record has no email column at all - any "court-side" email here is
+    // not a real value to compare against, unlike DXTR, where an email difference is meaningful.
+    // Mirrors the same source-aware exclusion trustee-comparison.ts already applies to the main
+    // comparison table (`source === 'DXTR' ? ROWS : ROWS.filter((row) => row.key !== 'email')`).
+    vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+    renderWithProps(vi.fn(), vi.fn(), {
+      sourceTrusteeName: 'John Smith',
+      sourceTrusteeEmail: 'different@example.com',
+      sourceSystem: 'ACMS',
+    });
+    act(() => modalRef.current?.show());
+
+    await expandComboBoxAndType('smith');
+    await waitFor(() => {
+      expect(screen.getByTestId(`${comboBoxId}-option-item-0`)).toBeVisible();
+    });
+    await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-0`));
+
+    await waitFor(() => {
+      const selectedDetails = document.querySelector('.trustee-details') as HTMLElement;
+      expect(within(selectedDetails).getByText('john.smith@example.com')).toBeInTheDocument();
+      expect(
+        within(selectedDetails).queryByTitle('Email differs from the source record'),
+      ).not.toBeInTheDocument();
+    });
+  });
+
   test('shows a warning icon on Address when the court record has no address on file but the selected trustee does', async () => {
     vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
     renderWithProps(vi.fn(), vi.fn(), {

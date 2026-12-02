@@ -20,6 +20,7 @@ import {
   normalizeNameForMatching,
   normalizePhoneDigits,
 } from '@common/cams/trustee-identity-normalization';
+import { TrusteeMatchSource } from '@common/cams/trustee-match-verification';
 
 interface TrusteeSearchModalProps {
   id: string;
@@ -31,6 +32,11 @@ interface TrusteeSearchModalProps {
   sourceTrusteeAddressForComparison?: string[];
   sourceTrusteePhone?: string;
   sourceTrusteeEmail?: string;
+  /** Which legacy system produced this task's source record. ACMS's own professional record has
+   * no email column at all, so an ACMS-sourced email is never a real value to compare against -
+   * mirrors the same exclusion trustee-comparison.ts already applies to the main comparison table
+   * for a ranked candidate. Omitted (e.g. no task context) defaults to comparing, same as DXTR. */
+  sourceSystem?: TrusteeMatchSource;
   /** Pre-selects the Trustee District; the user can switch to any district or clear it. */
   courtId?: string;
   /** Receives the chosen trustee; the caller decides what selecting it means. */
@@ -58,6 +64,7 @@ function TrusteeSearchModal_(
     sourceTrusteeAddressForComparison,
     sourceTrusteePhone,
     sourceTrusteeEmail,
+    sourceSystem,
     courtId,
     onConfirm,
     onCancel,
@@ -238,6 +245,7 @@ function TrusteeSearchModal_(
     normalizePhoneDigits(selectedTrustee?.phone?.number) !==
       normalizePhoneDigits(sourceTrusteePhone);
   const emailDiffers =
+    sourceSystem !== 'ACMS' &&
     !!normalizeEmail(selectedTrustee?.email) &&
     normalizeEmail(selectedTrustee?.email) !== normalizeEmail(sourceTrusteeEmail);
 
