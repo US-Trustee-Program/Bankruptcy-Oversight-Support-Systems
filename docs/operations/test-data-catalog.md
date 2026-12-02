@@ -193,7 +193,9 @@ connected to that environment, after setting `USER_ID`, `USER_NAME`, `USER_EMAIL
 the top. It writes one Super User permission and its CREATED audit entry, and does nothing if the
 user already holds Super User. It stops without writing if `user-role-assignments` doesn't have its
 unique `{userId, activeKey}` index yet; deploy `cosmos-collections.bicep` to the environment first.
-The script comes from PR #3353. Grant every later permission from the Permissions screen. See
+The script comes from PR #3353. CAMS caches each session until its token expires, so a person who
+was already signed in must sign out of CAMS and sign back in before they hold Super User. Grant
+every later permission from the Permissions screen. See
 [ADR: Provision the first Super User with a Compass script](../architecture/decision-records/ProvisionFirstSuperUserWithCompassScript.md).
 
 **Removing a Super User.** Use Remove Permission on Administration > Permissions. A Super User can't
@@ -203,8 +205,8 @@ User. Never edit or delete a permission or its audit entries by hand.
 **No Super User left.** The last-Super-User check is best effort, not atomic (bead `cams-x52wz.9`):
 if two Super Users remove each other's Super User permission at the same moment, both removals can
 go through and leave CAMS with none. Nobody can then use Administration > Permissions. To recover,
-run the provisioning script above for one person, as when first setting up an environment, then
-grant everything else from the Permissions screen.
+run the provisioning script above for one person, as when first setting up an environment. That
+person signs out of CAMS and signs back in, then grants everything else from the Permissions screen.
 
 ### Bank and Software Assignments
 

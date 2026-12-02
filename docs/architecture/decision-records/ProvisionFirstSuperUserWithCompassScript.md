@@ -60,7 +60,8 @@ pastes into the MongoDB Compass shell on the PAW, connected to that environment'
 - The audit entry records a fixed performer that identifies the provisioning script, not the
   operator.
 - Revoking a Super User, and every grant after the first, belongs in the Permissions screen. Revoke
-  is not built yet and is out of scope for CAMS-940.
+  is not built yet and is out of scope for CAMS-940. _Superseded by CAMS-941: removal is on the
+  Permissions screen._
 - The dev-tools Super User command and the pipeline step are not kept.
 
 ## Status
