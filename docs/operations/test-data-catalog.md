@@ -196,51 +196,15 @@ unique `{userId, activeKey}` index yet; deploy `cosmos-collections.bicep` to the
 The script comes from PR #3353. Grant every later permission from the Permissions screen. See
 [ADR: Provision the first Super User with a Compass script](../architecture/decision-records/ProvisionFirstSuperUserWithCompassScript.md).
 
-**Removing a Super User.** There's no revoke on the Permissions screen yet; it's planned as future
-work. Until then, revoke in the same Compass shell with the update the app itself makes. Set
-`active: false` **and** replace `activeKey`: the unique `{userId, activeKey}` index ignores
-`active`, so a permission left with `activeKey: 'SuperUser|*|*'` would make a later grant for the
-same user fail. Never delete the permission or its audit entries.
+**Removing a Super User.** Use Remove Permission on Administration > Permissions. A Super User can't
+remove their own Super User permission, and CAMS refuses a removal that would leave no active Super
+User. Never edit or delete a permission or its audit entries by hand.
 
-```js
-const USER_ID = 'REPLACE_WITH_OKTA_USER_ID';
-const cams = db.getSiblingDB('cams');
-const held = cams.getCollection('user-role-assignments').findOne({
-  documentType: 'USER_ROLE_ASSIGNMENT',
-  userId: USER_ID,
-  activeKey: 'SuperUser|*|*',
-  active: true,
-});
-cams
-  .getCollection('user-role-assignments')
-  .updateOne(
-    { userId: held.userId, id: held.id, active: true },
-    { $set: { active: false, activeKey: 'inactive|' + held.id } },
-  );
-cams.getCollection('role-assignment-audit').insertOne({
-  documentType: 'ROLE_ASSIGNMENT_AUDIT',
-  id: UUID().toHexString(true),
-  assignmentId: held.id,
-  action: 'DEACTIVATED',
-  userId: held.userId,
-  userName: held.userName,
-  role: 'SuperUser',
-  regionId: null,
-  officeCode: null,
-  performedBy: 'SUPERUSER_MANUAL_REVOKE',
-  performedByName: 'Manual Super User revoke',
-  performedAt: new Date().toISOString(),
-  previousState: { role: 'SuperUser', regionId: null, officeCode: null, active: true },
-  newState: { role: 'SuperUser', regionId: null, officeCode: null, active: false },
-  replacedByAssignmentId: null,
-});
-cams.getCollection('user-session-cache').deleteMany({ 'user.id': USER_ID });
-```
-
-Set `USER_ID`, and replace `'cams'` if the environment's database has another name. If `held` is
-`null`, the user holds no active Super User and there's nothing to revoke. The last line clears the
-user's cached sessions. Without it, a session already signed in keeps Super User until its token
-expires, up to about an hour.
+**No Super User left.** The last-Super-User check is best effort, not atomic (bead `cams-x52wz.9`):
+if two Super Users remove each other's Super User permission at the same moment, both removals can
+go through and leave CAMS with none. Nobody can then use Administration > Permissions. To recover,
+run the provisioning script above for one person, as when first setting up an environment, then
+grant everything else from the Permissions screen.
 
 ### Bank and Software Assignments
 

@@ -93,4 +93,5 @@ Accepted (2026-11-23)
   its unique key released) and record the deactivation in the audit trail, never delete it; the
   test-data catalog gives the exact edit. The edit must also clear the user's cached sessions, which
   the Permissions screen does on every grant; otherwise a signed-in session keeps Super User until
-  its token expires.
+  its token expires. _Superseded by CAMS-941: removal is on the Permissions screen, and the manual
+  edit was removed from the test-data catalog._
