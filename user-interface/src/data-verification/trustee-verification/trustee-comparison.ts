@@ -208,7 +208,10 @@ export function sourceTrusteeComparison(
       name: sourceTrustee.fullName,
       phone: legacy?.phone,
       street: joinStreet([legacy?.address1, legacy?.address2, legacy?.address3]),
-      city: resolvedParsed?.city,
+      // When nothing parsed the address (parse failed, or no parse was ever attempted), the raw
+      // string still goes in City rather than leaving City/State/Zip all blank with the evidence
+      // gone entirely - State/Zip have no raw equivalent to fall back to.
+      city: resolvedParsed ? resolvedParsed.city : legacy?.cityStateZipCountry,
       state: resolvedParsed?.state ?? undefined,
       zip: resolvedParsed?.zipCode,
       email: legacy?.email,
