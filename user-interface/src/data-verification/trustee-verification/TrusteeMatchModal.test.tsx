@@ -235,6 +235,19 @@ describe('TrusteeMatchModal', () => {
     return vi.spyOn(Api2, 'patchTrusteeMatchManualCandidate').mockResolvedValue(response as never);
   }
 
+  /** A controllable manual-candidate scoring call, for tests exercising the in-flight state
+   * (the Checking Trustee... announcement, and closing the modal before it resolves). */
+  function deferredScoring() {
+    let resolve: (value: { data: EnrichedTrusteeMatchVerification }) => void = () => {};
+    let reject: (reason: unknown) => void = () => {};
+    const promise = new Promise<{ data: EnrichedTrusteeMatchVerification }>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    vi.spyOn(Api2, 'patchTrusteeMatchManualCandidate').mockReturnValue(promise as never);
+    return { promise, resolve, reject };
+  }
+
   function mockPreview(appointmentTaskPreview?: AppointmentTaskPreviewGroup[]) {
     return vi.spyOn(Api2, 'getTrusteeMatchVerificationDetail').mockResolvedValue({
       data: { appointmentTaskPreview } as EnrichedTrusteeMatchVerification,
@@ -1280,6 +1293,113 @@ describe('TrusteeMatchModal', () => {
           screen.getByText('Is this the same trustee as the information sent to CAMS?'),
         ).toBeInTheDocument();
       });
+    });
+
+    test('on a failed scoring call, shows a visible warning that the match could not be checked', async () => {
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+      vi.spyOn(Api2, 'patchTrusteeMatchManualCandidate').mockRejectedValue(new Error('down'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      renderWithProps();
+      act(() => modalRef.current?.showSearch());
+      await pickFirstResult('smith');
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      await userEvent.click(submitButton());
+
+      await waitFor(() => {
+        expect(document.querySelector('.usa-modal__heading')).toHaveTextContent(
+          'Confirm Trustee Match',
+        );
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /could not check this trustee.*differences may not be marked/i,
+      );
+    });
+
+    test('shows no scoring warning on a successful scoring call', async () => {
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+      mockScoring();
+      renderWithProps();
+      act(() => modalRef.current?.showSearch());
+      await pickFirstResult('smith');
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      await userEvent.click(submitButton());
+
+      await waitFor(() => {
+        expect(document.querySelector('.usa-modal__heading')).toHaveTextContent(
+          'Confirm Trustee Match',
+        );
+      });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    test('announces Checking trustee... and moves focus to it while a manual pick is scoring', async () => {
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+      const { promise, resolve } = deferredScoring();
+      renderWithProps();
+      act(() => modalRef.current?.showSearch());
+      await pickFirstResult('smith');
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+
+      submitButton().focus();
+      fireEvent.click(submitButton());
+
+      await waitFor(() => expect(submitButton()).toHaveTextContent('Checking Trustee...'));
+      expect(submitButton()).toBeDisabled();
+      const status = screen.getByRole('status');
+      expect(status).toHaveTextContent('Checking trustee...');
+      await waitFor(() => expect(status).toHaveFocus());
+
+      await act(async () => {
+        resolve(scoredResponse());
+        await promise;
+      });
+    });
+
+    test('does not reopen the modal if it was closed (Cancel) before a manual score resolves', async () => {
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+      const { promise, resolve } = deferredScoring();
+      renderWithProps();
+      act(() => modalRef.current?.showSearch());
+      await pickFirstResult('smith');
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      await userEvent.click(submitButton());
+      await waitFor(() => expect(submitButton()).toHaveTextContent('Checking Trustee...'));
+
+      await userEvent.click(cancelButton());
+      await waitFor(() => {
+        expect(document.getElementById(`${fullModalId}-wrapper`)).toHaveClass('is-hidden');
+      });
+
+      await act(async () => {
+        resolve(scoredResponse());
+        await promise;
+      });
+
+      expect(document.getElementById(`${fullModalId}-wrapper`)).toHaveClass('is-hidden');
+      expect(document.querySelector('.usa-modal__heading')).toHaveTextContent('Search for Trustee');
+    });
+
+    test('does not reopen the modal if it was closed (Escape) before a manual score resolves', async () => {
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+      const { promise, resolve } = deferredScoring();
+      renderWithProps();
+      act(() => modalRef.current?.showSearch());
+      await pickFirstResult('smith');
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      await userEvent.click(submitButton());
+      await waitFor(() => expect(submitButton()).toHaveTextContent('Checking Trustee...'));
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await waitFor(() => {
+        expect(document.getElementById(`${fullModalId}-wrapper`)).toHaveClass('is-hidden');
+      });
+
+      await act(async () => {
+        resolve(scoredResponse());
+        await promise;
+      });
+
+      expect(document.getElementById(`${fullModalId}-wrapper`)).toHaveClass('is-hidden');
     });
   });
 

@@ -99,6 +99,13 @@ function TrusteeMatchModal_(
   const [searchResults, setSearchResults] = useState<TrusteeSearchResult[]>([]);
   const [pickedResult, setPickedResult] = useState<TrusteeSearchResult | null>(null);
   const [isScoring, setIsScoring] = useState(false);
+  // Set when a manual pick's scoring call fails, so the confirm phase can warn that differences
+  // may be unmarked - without it, a failed score looked identical to a genuine clean match.
+  const [scoringFailed, setScoringFailed] = useState(false);
+  // Bumped by handleModalClose (Cancel/Escape/backdrop) and by every fresh showSearch/showConfirm,
+  // so a scoring call still in flight when the modal closes (or reopens for something else) can
+  // tell its own response is stale and skip reopening the dialog via showConfirm.
+  const matchTicketRef = useRef(0);
   const [districtCourts, setDistrictCourts] = useState<CourtDivisionDetails[]>([]);
   const [districtCourtsLoading, setDistrictCourtsLoading] = useState(true);
   const [selectedCourtId, setSelectedCourtId] = useState<string | undefined>(courtId);
@@ -155,10 +162,12 @@ function TrusteeMatchModal_(
 
   function showSearch(options?: ModalShowOptions) {
     invalidateSearches();
+    matchTicketRef.current += 1;
     lastQueryRef.current = '';
     setSearchResults([]);
     setPickedResult(null);
     setConfirmedSelection(null);
+    setScoringFailed(false);
     setSelectedCourtId(courtId);
     trusteeNameComboBoxRef.current?.clearSelections();
     trusteeNameComboBoxRef.current?.clearFilter();
@@ -166,8 +175,16 @@ function TrusteeMatchModal_(
     modalRef.current?.show(options ?? {});
   }
 
-  function showConfirm(selected: SelectedTrustee, options?: ModalShowOptions) {
+  // scoringDidFail is set only by handleMatch's own catch branch below - never by an external
+  // caller - so a single call here is the only place that writes scoringFailed, avoiding a batched
+  // double-write race between handleMatch and this function.
+  function showConfirm(
+    selected: SelectedTrustee,
+    options?: ModalShowOptions,
+    scoringDidFail: boolean = false,
+  ) {
     setConfirmedSelection(selected);
+    setScoringFailed(scoringDidFail);
     setPickedResult(null);
     setShowCount((count) => count + 1);
     modalRef.current?.show(options ?? {});
@@ -175,6 +192,13 @@ function TrusteeMatchModal_(
 
   function hide() {
     modalRef.current?.hide();
+  }
+
+  // Invalidates any manual-candidate scoring call still in flight (Cancel, Escape, and backdrop
+  // click all close through Modal's onClose) so a late response can't reopen a dialog the
+  // verifier already dismissed - see handleMatch's ticket check below.
+  function handleModalClose() {
+    matchTicketRef.current += 1;
   }
 
   useImperativeHandle(ref, () => ({ showSearch, showConfirm, hide }));
@@ -258,17 +282,23 @@ function TrusteeMatchModal_(
     // The submit button is disabled whenever pickedResult is null, so this never actually
     // returns early at runtime - it exists for TypeScript's narrowing of pickedResult below.
     if (!pickedResult) return;
+    // Claims this attempt's ticket; a later close (handleModalClose) or a fresh showSearch/
+    // showConfirm bumps matchTicketRef past it, so a response that arrives after either knows
+    // to skip reopening the dialog - see the two checks below.
+    const ticket = ++matchTicketRef.current;
     setIsScoring(true);
     try {
       const response = await Api2.patchTrusteeMatchManualCandidate(id, pickedResult.trusteeId);
+      if (ticket !== matchTicketRef.current) return;
       const { data } = response as ResponseBody<EnrichedTrusteeMatchVerification>;
       const scoredCandidates = data.findings.candidates.map(toCandidate);
       focusAfterTransitionRef.current = true;
       showConfirm(selectedTrusteeFromSearch(pickedResult, scoredCandidates));
     } catch (error) {
       console.error('Could not score the selected trustee', error);
+      if (ticket !== matchTicketRef.current) return;
       focusAfterTransitionRef.current = true;
-      showConfirm(selectedTrusteeFromSearch(pickedResult, candidates));
+      showConfirm(selectedTrusteeFromSearch(pickedResult, candidates), undefined, true);
     } finally {
       setIsScoring(false);
     }
@@ -343,12 +373,14 @@ function TrusteeMatchModal_(
     appointments && appointments.requestKey === requestKey ? appointments : null;
   const currentAppointments = currentAppointmentsResult?.appointments ?? [];
 
-  // Disabling the submit button drops focus, so move it to the processing status instead.
+  // Disabling the submit button drops focus, so move it to the processing status instead -
+  // covers both phases that disable it: isProcessing (confirm phase, approving) and isScoring
+  // (search phase, checking a manual pick).
   useEffect(() => {
-    if (isProcessing) {
+    if (isProcessing || isScoring) {
       processingRef.current?.focus();
     }
-  }, [isProcessing]);
+  }, [isProcessing, isScoring]);
 
   // See focusAfterTransitionRef above: picks up the focus move only handleMatch asked for.
   // Modal's own focus-trap effect never re-fires for this internal transition (it only runs on
@@ -416,7 +448,7 @@ function TrusteeMatchModal_(
         modalId,
         modalRef,
         submitButton: {
-          label: isScoring ? 'Matching Trustee...' : 'Match Trustee',
+          label: isScoring ? 'Checking Trustee...' : 'Match Trustee',
           disabled: !pickedResult || isScoring,
           // The confirm phase takes over this same dialog once scoring completes.
           closeOnClick: false,
@@ -439,10 +471,17 @@ function TrusteeMatchModal_(
       forceAction={!!confirmedSelection && isProcessing}
       heading={confirmedSelection ? 'Confirm Trustee Match' : 'Search for Trustee'}
       data-testid={modalId}
+      onClose={handleModalClose}
       content={
         confirmedSelection ? (
           <>
             <p>Is this the same trustee as the information sent to CAMS?</p>
+            {scoringFailed && (
+              <p role="alert">
+                Could not check this trustee against the information sent to CAMS. Differences may
+                not be marked below.
+              </p>
+            )}
             <div className="trustee-match-comparison">
               {sourceColumn}
               <section className="confirm-match-column" data-testid="trustee-match-selected">
@@ -547,6 +586,12 @@ function TrusteeMatchModal_(
             <>
               <LoadingSpinner aria-hidden="true" />
               <span>Matching trustee...</span>
+            </>
+          )}
+          {isScoring && (
+            <>
+              <LoadingSpinner aria-hidden="true" />
+              <span>Checking trustee...</span>
             </>
           )}
         </div>
