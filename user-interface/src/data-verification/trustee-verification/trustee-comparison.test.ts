@@ -92,40 +92,10 @@ function getDifferingRowKeys(scores: ScoreByScorer): ComparisonRowKey[] {
 }
 
 describe('buildTrusteeComparison', () => {
-  test('lists the rows Name, Street, City, State, Zip, Phone, Email for a DXTR source', () => {
-    const comparison = buildTrusteeComparison(findings([]), 'DXTR');
-
-    expect(comparison.rows.map((row) => row.label)).toEqual([
-      'Name',
-      'Street',
-      'City',
-      'State',
-      'Zip',
-      'Phone',
-      'Email',
-    ]);
-  });
-
-  test('omits the Email row for an ACMS source', () => {
-    const comparison = buildTrusteeComparison(findings([]), 'ACMS');
-
-    expect(comparison.rows.map((row) => row.key)).not.toContain('email');
-  });
-
-  test('reads the source column from the stored source record', () => {
-    const comparison = buildTrusteeComparison(findings([]), 'DXTR');
-
-    expect(comparison.source).toEqual({
-      name: 'Jane Q. Doe',
-      phone: '518-555-0100',
-      street: '1 Main St, Suite 2',
-      city: 'Albany',
-      state: 'NY',
-      zip: '12207',
-      email: 'jane@example.com',
-    });
-  });
-
+  // rows/source-column mapping and the no-parse fallback are the sourceTrusteeComparison
+  // function's own job, already exhaustively covered in that describe block below -
+  // buildTrusteeComparison only needs to prove it delegates there and prefers
+  // sourceNormalized.address, which the next test does.
   test('prefers the city, state and zip the pipeline parsed and compared', () => {
     const comparison = buildTrusteeComparison(
       findings([], {
@@ -135,20 +105,6 @@ describe('buildTrusteeComparison', () => {
     );
 
     expect(comparison.source).toMatchObject({ city: 'Troy', state: 'NY', zip: '12180' });
-  });
-
-  test('leaves city, state and zip undefined when neither the pipeline nor the legacy parse supplied them', () => {
-    const comparison = buildTrusteeComparison(
-      findings([], {
-        sourceRaw: {
-          fullName: 'Jane Q. Doe',
-          legacy: { address1: '1 Main St', phone: '518-555-0100' },
-        },
-      }),
-      'DXTR',
-    );
-
-    expect(comparison.source).toMatchObject({ city: undefined, state: undefined, zip: undefined });
   });
 
   test('reads each candidate column from the stored CAMS record', () => {
@@ -335,6 +291,45 @@ describe('sourceTrusteeComparison', () => {
     );
 
     expect(source).toMatchObject({ city: undefined, state: undefined, zip: undefined });
+  });
+
+  test('converts a parsed null state to undefined rather than leaving it null', () => {
+    // parseCityStateZip legitimately returns state: null for a real city+zip with no state token
+    // (e.g. "Corinth 12345") or an invalid one - the comparison's Record<..., string | undefined>
+    // contract must never leak that null through, since UI null-checks downstream key off
+    // undefined specifically (e.g. the ?? placeholder pattern and strict-equality tests like this
+    // one - a looser matcher would not catch null slipping through here).
+    const { source } = sourceTrusteeComparison(
+      {
+        fullName: 'Jane Q. Doe',
+        legacy: {
+          address1: '1 Main St',
+          cityStateZipCountry: 'Corinth 12345',
+          parsedCityStateZip: { city: 'Corinth', state: null, zipCode: '12345' },
+        },
+      },
+      'DXTR',
+    );
+
+    expect(source.city).toBe('Corinth');
+    expect(source.state).toBe(undefined);
+    expect(source.zip).toBe('12345');
+  });
+
+  test('reads the source column when the record has no legacy data at all', () => {
+    // Exactly the accordion's resolved-view fixture (a bare { fullName }, no legacy block) - the
+    // no-candidates "Original Trustee Information Received" path this function was fixed for.
+    const { source } = sourceTrusteeComparison({ fullName: 'Jane Q. Doe' }, 'DXTR');
+
+    expect(source).toEqual({
+      name: 'Jane Q. Doe',
+      phone: undefined,
+      street: undefined,
+      city: undefined,
+      state: undefined,
+      zip: undefined,
+      email: undefined,
+    });
   });
 });
 
