@@ -310,6 +310,20 @@ describe('TrusteeMatchVerificationController', () => {
       await expect(controller.handleRequest(context)).rejects.toThrow('Missing trusteeId.');
     });
 
+    test('should throw BadRequestError when trusteeId is not a string for score-manual-candidate', async () => {
+      // The request body is untyped JSON over the wire - `!body.trusteeId` alone only rejects
+      // falsy values, so a truthy non-string (e.g. an object, used to probe for operator
+      // injection in a downstream repo query) would otherwise reach the use case unchecked.
+      context.request.body = {
+        action: 'score-manual-candidate',
+        trusteeId: { $ne: null },
+      };
+
+      const controller = new TrusteeMatchVerificationController();
+
+      await expect(controller.handleRequest(context)).rejects.toThrow('Missing trusteeId.');
+    });
+
     test('should throw BadRequestError for reject action since rejection is no longer supported', async () => {
       context.request.body = { action: 'reject', reason: 'Not the right trustee' };
 
@@ -328,6 +342,17 @@ describe('TrusteeMatchVerificationController', () => {
 
     test('should throw BadRequestError when resolvedTrusteeId is missing for approve', async () => {
       context.request.body = { action: 'approve' };
+
+      const controller = new TrusteeMatchVerificationController();
+
+      await expect(controller.handleRequest(context)).rejects.toThrow('Missing resolvedTrusteeId.');
+    });
+
+    test('should throw BadRequestError when resolvedTrusteeId is not a string for approve', async () => {
+      context.request.body = {
+        action: 'approve',
+        resolvedTrusteeId: { $ne: null },
+      };
 
       const controller = new TrusteeMatchVerificationController();
 

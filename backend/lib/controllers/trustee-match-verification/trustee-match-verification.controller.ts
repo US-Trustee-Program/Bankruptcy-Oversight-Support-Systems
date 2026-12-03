@@ -100,7 +100,7 @@ export class TrusteeMatchVerificationController {
     const useCase = new TrusteeMatchVerificationUseCase();
 
     if (body?.action === 'approve') {
-      if (!body.resolvedTrusteeId) {
+      if (typeof body.resolvedTrusteeId !== 'string' || !body.resolvedTrusteeId) {
         throw new BadRequestError(MODULE_NAME, { message: 'Missing resolvedTrusteeId.' });
       }
       await useCase.approveVerification(
@@ -113,7 +113,7 @@ export class TrusteeMatchVerificationController {
     }
 
     if (body?.action === 'score-manual-candidate') {
-      if (!body.trusteeId) {
+      if (typeof body.trusteeId !== 'string' || !body.trusteeId) {
         throw new BadRequestError(MODULE_NAME, { message: 'Missing trusteeId.' });
       }
       const data = await useCase.scoreManualCandidate(context, id, body.trusteeId);
