@@ -319,6 +319,12 @@ describe('user-access', () => {
         next: { role: CamsRole.TrialAttorney, regionId: null, officeCode: null },
       },
       {
+        case: 'a whole region',
+        replacedByRegionId: '04',
+        replacedByOfficeCode: null,
+        next: { role: CamsRole.TrialAttorney, regionId: '04', officeCode: null },
+      },
+      {
         case: 'an office',
         replacedByRegionId: '04',
         replacedByOfficeCode: RICHMOND,

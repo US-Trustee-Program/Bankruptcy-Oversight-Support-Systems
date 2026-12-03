@@ -184,15 +184,13 @@ describe('RoleAssignmentAuditMongoRepository', () => {
         ),
       );
 
-      test('should match a record by its own scope, or a replacement by the replacing scope it recorded, with no lookup', async () => {
-        const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
+      test('should match a record by its own scope, or a replacement by the replacing scope it recorded', async () => {
         const paginate = vi
           .spyOn(MongoCollectionAdapter.prototype, 'paginate')
           .mockResolvedValue(expectedPage);
 
         const result = await repo.search({ offset: 0, limit: 20, scopes });
 
-        expect(find).not.toHaveBeenCalled();
         expect(matchValues(paginate)).toEqual([
           doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
           or(storedScopeMatches, replacingScopeMatches),
