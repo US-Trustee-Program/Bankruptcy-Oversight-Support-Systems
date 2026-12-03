@@ -3998,6 +3998,32 @@ describe('SyncTrusteeCaseAppointments', () => {
         });
       });
 
+      // Real backtest finding (pipeline-replay-backtest.ts, 2026-09-25 export): 71 real ACMS
+      // records carry a city+state with no zip at all. The pipeline's own re-parse at scoring
+      // time already recovers this shape; this enrichment must store the same recovery so a
+      // caller reading the stored field directly (no candidates found, so no pipeline re-parse to
+      // fall back to - see trustee-comparison.ts's sourceTrusteeComparison) doesn't see it go blank.
+      test('populates dxtrTrustee.legacy.parsedCityStateZip for a zipless city+state address', async () => {
+        const event: TrusteeAppointmentSyncEvent = {
+          ...makeEvent('case-001', 'Jordan Roe'),
+          sourceTrustee: {
+            fullName: 'Jordan Roe',
+            legacy: { cityStateZipCountry: 'San Diego CA' },
+          },
+        };
+
+        await SyncTrusteeCaseAppointments.processAppointments(
+          SyncTrusteeCaseAppointments.createDeps(context),
+          [event],
+        );
+
+        expect(event.sourceTrustee.legacy?.parsedCityStateZip).toEqual({
+          city: 'San Diego',
+          state: 'CA',
+          zipCode: '',
+        });
+      });
+
       test('sets dxtrTrustee.legacy.parsedCityStateZip to null when cityStateZipCountry is present but unparseable', async () => {
         const event: TrusteeAppointmentSyncEvent = {
           ...makeEvent('case-001', 'John Doe'),

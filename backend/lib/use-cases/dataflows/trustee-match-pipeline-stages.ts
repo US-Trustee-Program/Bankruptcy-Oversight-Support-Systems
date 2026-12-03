@@ -1,6 +1,5 @@
 import { ApplicationContext } from '../../adapters/types/basic';
 import { Trustee } from '@common/cams/trustees';
-import { usStates } from '@common/cams/us-states';
 import {
   AddressMatchQuality,
   AddressMatchScore,
@@ -21,6 +20,7 @@ import {
   matchTrusteeByName,
   normalizeAddressLine,
   parseCityStateZip,
+  parseSourceCityStateZip,
   stripParentheticalAnnotations,
   tokenizeNameForIntersection,
 } from './trustee-match.helpers';
@@ -244,32 +244,6 @@ function matchName(
     return { pass: true, quality: 'strong', firstNameBySpellingOnly: true };
   }
   return { pass: true, quality: exact ? 'exact' : 'strong' };
-}
-
-const VALID_STATE_CODES = new Set(usStates.map((s) => s.code));
-
-/**
- * parseCityStateZip, plus a fallback for a zipless "CITY ST" address common in ACMS. The shared
- * parser stays strict because DXTR paths use it. A recovered address has zipCode ''.
- */
-function parseSourceCityStateZip(
-  cityStateZipCountry?: string,
-): ReturnType<typeof parseCityStateZip> {
-  const parsed = parseCityStateZip(cityStateZipCountry);
-  if (parsed) return parsed;
-  if (!cityStateZipCountry) return null;
-
-  const tokens = cityStateZipCountry.replaceAll(',', ' ').trim().split(/\s+/);
-  const trailingToken = tokens[tokens.length - 1];
-  const trailingIsState =
-    trailingToken !== undefined &&
-    /^[A-Za-z]{2}$/.test(trailingToken) &&
-    VALID_STATE_CODES.has(trailingToken.toUpperCase());
-  if (!trailingIsState) return null;
-
-  const city = tokens.slice(0, tokens.length - 1).join(' ');
-  if (!city) return null;
-  return { city, state: trailingToken, zipCode: '' };
 }
 
 /** Case-insensitive email equality; null when either side has no email. */
