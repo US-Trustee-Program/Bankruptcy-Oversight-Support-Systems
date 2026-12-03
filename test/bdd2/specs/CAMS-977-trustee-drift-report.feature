@@ -160,9 +160,38 @@ Feature: Administrators can see where CAMS and TOD trustee data disagree
     When the trustee data report runs
     Then the difference says it has differed since the load
 
+  Scenario: A change to a different field is not the cause
+    Given a CAMS user changed only a trustee's email after the original load
+    And the trustee's CAMS and TOD phones differ
+    When the trustee data report runs
+    Then the phone difference says it has differed since the load
+
+  Scenario: System changes are not CAMS user changes
+    Given the only change to a trustee's phone since the original load was made by the system
+    And the CAMS and TOD phones differ
+    When the trustee data report runs
+    Then the phone difference says it has differed since the load
+
+  Scenario: An appointment difference caused by a CAMS user's change
+    Given a CAMS user changed an appointment's status after the original load
+    And the TOD appointment status was not updated
+    When the trustee data report runs
+    Then the appointment status difference says it was changed in CAMS, by whom, and when
+
+  Scenario: A trustee created in CAMS
+    Given a CAMS user created a trustee that is not linked to any TOD trustee ID
+    When the trustee data report runs
+    Then the trustee listed in CAMS only says it was created in CAMS, by whom, and when
+
+  Scenario: Differences that exist only in TOD have no cause
+    Given TOD has an in-scope trustee whose ID is not linked to any CAMS trustee
+    When the trustee data report runs
+    Then the trustee listed in TOD only shows no cause
+
   Scenario: Summary counts by cause
     When the trustee data report finishes
-    Then the summary shows counts of differences by cause
+    Then the summary shows how many differences were changed or created in CAMS
+    And how many have differed since the load
 
   # SLICE 4: Whether the Office of Oversight was told
   # Dependencies: Slice 3

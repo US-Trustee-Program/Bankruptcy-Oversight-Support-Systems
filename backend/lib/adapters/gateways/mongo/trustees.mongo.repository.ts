@@ -467,6 +467,27 @@ export class TrusteesMongoRepository extends BaseMongoRepository implements Trus
     }
   }
 
+  async listTrusteeHistoryForTrustees(
+    trusteeIds: string[],
+    documentTypes: TrusteeHistory['documentType'][],
+  ): Promise<TrusteeHistory[]> {
+    if (trusteeIds.length === 0 || documentTypes.length === 0) return [];
+    try {
+      const doc = using<TrusteeHistory>();
+      const query = and(
+        doc('documentType').contains(documentTypes),
+        doc('trusteeId').contains(trusteeIds),
+      );
+      return await this.getAdapter<TrusteeHistory>().find(query);
+    } catch (originalError) {
+      const message = `Failed to get trustee history for ${trusteeIds.length} trustees.`;
+      throw getCamsErrorWithStack(originalError, MODULE_NAME, {
+        message,
+        camsStackInfo: { message, module: MODULE_NAME },
+      });
+    }
+  }
+
   async read(id: string): Promise<Trustee> {
     try {
       const doc = using<TrusteeDocument>();
