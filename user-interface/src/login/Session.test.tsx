@@ -170,4 +170,31 @@ describe('Session', () => {
     });
     expect(setTelemetryUser).not.toHaveBeenCalled();
   });
+
+  test('should report only the stored user id when getMe fails', async () => {
+    const trackEvent = vi.spyOn(applicationInsights.getAppInsights().appInsights, 'trackEvent');
+    vi.spyOn(LocalStorage, 'getSession').mockReturnValue({
+      ...testSession,
+      user: { id: 'stored-id', name: 'Stored Person', email: 'stored.person@example.gov' },
+    });
+    vi.spyOn(Api2, 'getMe').mockRejectedValue(new Error('user does not exist'));
+
+    renderWithProps();
+
+    await waitFor(() => {
+      expect(trackEvent).toHaveBeenCalledWith(
+        { name: 'Api2.getMe() error' },
+        expect.objectContaining({
+          localStorageSession: {
+            user: { id: 'stored-id' },
+            provider: testSession.provider,
+            issuer: testSession.issuer,
+          },
+        }),
+      );
+    });
+    const properties = JSON.stringify(trackEvent.mock.calls[0][1]);
+    expect(properties).not.toContain('stored.person@example.gov');
+    expect(properties).not.toContain('Stored Person');
+  });
 });
