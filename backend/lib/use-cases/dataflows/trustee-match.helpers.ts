@@ -60,23 +60,9 @@ export function escapeRegex(str: string): string {
  * Symmetrically, some ACMS records omit the city entirely (e.g. "TX 79417-0000") - city: '' is
  * returned rather than discarding the whole parse, so a real state+zip match still corroborates.
  *
- * Real bug, confirmed via pipeline-replay-backtest.ts against the 2026-09-25 export: a record with
- * NO zip token at all (e.g. "SAN DIEGO CA" - no zip ever recorded for this ACMS professional) used
- * to return null unconditionally the instant no zip-like token was found (the OLD first check
- * below), discarding a genuine, comparable city+state pair sitting right there in the string. 71
- * real records share this exact shape - a real city+state match this genuine, with the ACMS side
- * carrying no other comparable data (no street address, "0" phone sentinel), previously produced
- * ZERO city/state/zip/address evidence anywhere in the pipeline, even though a human reviewer can
- * see the match immediately (a real shape, name synthesized: ACMS "Jordan Roe", "San Diego CA" - no
- * zip - vs. the sole CAMS candidate "Jordan A. Roe" whose own address is also San Diego, CA).
- * zipIndex === -1 now falls back to treating the trailing token as a potential state (same
- * STATE_TOKEN/VALID_STATE_CODES check the zip-anchored path already uses) and everything before it
- * as the city, with zipCode: '' (never null - every real caller already treats a
- * shorter-than-5-digit zip as "not comparable," so an empty string flows through safely to the same
- * "no record when data unavailable" outcome the zip-comparison scorers already produce for a
- * genuinely absent zip - see scoreZipCodeMatch's own zip5 comparison). Only when
- * NEITHER a zip token NOR a recognizable trailing state token exists does this return null - the
- * same "too weak to trust" bar the zip-anchored path already enforces below.
+ * Returns null when no zip-like token exists at all (e.g. "SAN DIEGO CA") - DXTR paths that use
+ * this parser directly need the stricter bar. parseSourceCityStateZip below wraps this with a
+ * recovery for that exact shape.
  */
 const STATE_TOKEN = /^[A-Za-z]{2}$/;
 const ZIP_TOKEN = /^\d{5}(?:-\d{4})?$/;
@@ -126,6 +112,44 @@ export function parseCityStateZip(cityStateZipCountry?: string): {
 
   if (!city && !state) return null;
   return { city, state, zipCode };
+}
+
+/**
+ * parseCityStateZip, plus a fallback for a zipless "CITY ST" address common in ACMS (e.g. "SAN
+ * DIEGO CA" - no zip ever recorded for this ACMS professional). The shared parser stays strict
+ * because DXTR paths use it directly; this wrapper recovers the zipless shape for callers that
+ * read a legacy address for matching/display rather than for DXTR's own stricter comparisons.
+ *
+ * Real bug, confirmed via pipeline-replay-backtest.ts against the 2026-09-25 export: 71 real
+ * records share this exact shape - a genuine city+state match, with the ACMS side carrying no
+ * other comparable data (no street address, "0" phone sentinel) - previously produced ZERO
+ * city/state/zip/address evidence anywhere in the pipeline, even though a human reviewer can see
+ * the match immediately (a real shape, name synthesized: ACMS "Jordan Roe", "San Diego CA" - no
+ * zip - vs. the sole CAMS candidate "Jordan A. Roe" whose own address is also San Diego, CA).
+ * A recovered address has zipCode: '' (never null - every real caller already treats a
+ * shorter-than-5-digit zip as "not comparable," so an empty string flows through safely to the
+ * same "no record when data unavailable" outcome the zip-comparison scorers already produce for a
+ * genuinely absent zip). Only when NEITHER a zip token NOR a recognizable trailing state token
+ * exists does this return null - the same "too weak to trust" bar parseCityStateZip enforces.
+ */
+export function parseSourceCityStateZip(
+  cityStateZipCountry?: string,
+): ReturnType<typeof parseCityStateZip> {
+  const parsed = parseCityStateZip(cityStateZipCountry);
+  if (parsed) return parsed;
+  if (!cityStateZipCountry) return null;
+
+  const tokens = cityStateZipCountry.replaceAll(',', ' ').trim().split(/\s+/);
+  const trailingToken = tokens[tokens.length - 1];
+  const trailingIsState =
+    trailingToken !== undefined &&
+    STATE_TOKEN.test(trailingToken) &&
+    VALID_STATE_CODES.has(trailingToken.toUpperCase());
+  if (!trailingIsState) return null;
+
+  const city = tokens.slice(0, tokens.length - 1).join(' ');
+  if (!city) return null;
+  return { city, state: trailingToken, zipCode: '' };
 }
 
 /**
