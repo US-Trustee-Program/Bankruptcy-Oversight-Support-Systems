@@ -18,6 +18,7 @@ import { CourtsUseCase } from '../courts/courts';
 import CaseManagement from '../cases/case-management';
 import { TrusteeVerificationRemapMessage } from '@common/cams/dataflow-events';
 import MockData from '@common/cams/test-utilities/mock-data';
+import { Trustee } from '@common/cams/trustees';
 
 /** A fresh MockMongoRepository with the given methods overridden by mocks. */
 function mockRepo<T extends object>(overrides: T) {
@@ -1602,26 +1603,40 @@ describe('TrusteeMatchVerificationUseCase', () => {
 
   describe('scoreManualCandidate', () => {
     let mockTrusteeRead: ReturnType<typeof vi.fn>;
-    const makeManualTrustee = (trusteeId: string) =>
+
+    // Real pipeline-generated findings (see trustee-match-findings.scenarios.ts): an exact name
+    // match whose contact fields all differ, so sourceNormalized.firstName/lastName are
+    // populated the way a real stored task's are - scoring directly against the test's own
+    // hand-built {} sourceNormalized would make every scorer return a tautological "nothing to
+    // compare" result.
+    const scenarioFindings = MockData.getTrusteeMatchScenarioFindings('oneCandidateExactName');
+    const verificationWithRealSource: TrusteeMatchVerification = {
+      ...sampleVerification,
+      findings: { ...scenarioFindings, candidates: [alice, bob] },
+    };
+
+    const makeManualTrustee = (trusteeId: string, overrides: Partial<Trustee['public']> = {}) =>
       MockData.getTrustee({
         trusteeId,
-        firstName: 'Jane',
-        lastName: 'Smith',
-        name: 'Jane Smith',
+        firstName: 'Rowan',
+        lastName: 'Relocated',
+        name: 'Rowan Relocated',
         public: {
           address: {
-            address1: '123 Main St',
-            city: 'New York',
-            state: 'NY',
-            zipCode: '10001',
+            address1: '1 Any St',
+            city: 'Phoenix',
+            state: 'AZ',
+            zipCode: '85004',
             countryCode: 'US',
           },
-          phone: { number: '212-555-0100' },
-          email: 'jane.smith@example.com',
+          phone: { number: '602-555-0155' },
+          email: 'rowan@relocated.example.com',
+          ...overrides,
         },
       });
 
     beforeEach(() => {
+      mockFindById.mockResolvedValue(verificationWithRealSource);
       mockTrusteeRead = vi
         .fn()
         .mockImplementation((trusteeId: string) => Promise.resolve(makeManualTrustee(trusteeId)));
@@ -1630,47 +1645,28 @@ describe('TrusteeMatchVerificationUseCase', () => {
       );
     });
 
-    test('reads the picked trustee, scores it against the stored source, and persists it into findings.candidates', async () => {
-      await useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual');
+    test('reads the picked trustee and scores it against the stored source with the real scorer, finding every field matches', async () => {
+      const result = await useCase.scoreManualCandidate(
+        context,
+        'verification-1',
+        'trustee-manual',
+      );
 
       expect(mockTrusteeRead).toHaveBeenCalledWith('trustee-manual');
-      expect(mockUpdateIfPending).toHaveBeenCalledWith(
-        'verification-1',
-        expect.objectContaining({
-          findings: expect.objectContaining({
-            candidates: expect.arrayContaining([
-              expect.objectContaining({
-                camsRaw: expect.objectContaining({ trusteeId: 'trustee-manual' }),
-                origin: 'manual-search',
-              }),
-            ]),
-          }),
-        }),
+      const manual = result.findings.candidates.find(
+        (c) => c.camsRaw.trusteeId === 'trustee-manual',
       );
+      expect(manual!.origin).toBe('manual-search');
+      expect(manual!.scores.doesNameMatch).toEqual({ pass: true, quality: 'exact' });
+      expect(manual!.scores.doesStateMatch).toEqual({ pass: true });
+      expect(manual!.scores.doesEmailMatch).toEqual({ pass: true });
     });
 
-    test('keeps the two existing (ranked) candidates alongside the newly-scored manual one', async () => {
-      await useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual');
-
-      const [, update] = mockUpdateIfPending.mock.calls[0];
-      expect(update.findings.candidates).toHaveLength(3);
-      expect(update.findings.candidates.map((c) => c.camsRaw.trusteeId)).toEqual(
-        expect.arrayContaining(['trustee-a', 'trustee-b', 'trustee-manual']),
+    test('scores a genuine mismatch as a fail, not just "defined"', async () => {
+      mockTrusteeRead.mockResolvedValue(
+        makeManualTrustee('trustee-manual', { phone: { number: '000-000-0000' } }),
       );
-    });
 
-    test('replaces an existing candidate with the same trusteeId rather than duplicating it', async () => {
-      await useCase.scoreManualCandidate(context, 'verification-1', 'trustee-a');
-
-      const [, update] = mockUpdateIfPending.mock.calls[0];
-      const trusteeAEntries = update.findings.candidates.filter(
-        (c) => c.camsRaw.trusteeId === 'trustee-a',
-      );
-      expect(trusteeAEntries).toHaveLength(1);
-      expect(trusteeAEntries[0].origin).toBe('manual-search');
-    });
-
-    test("returns the enriched verification reflecting the newly-scored candidate's cells", async () => {
       const result = await useCase.scoreManualCandidate(
         context,
         'verification-1',
@@ -1680,12 +1676,49 @@ describe('TrusteeMatchVerificationUseCase', () => {
       const manual = result.findings.candidates.find(
         (c) => c.camsRaw.trusteeId === 'trustee-manual',
       );
-      expect(manual).toBeDefined();
-      expect(manual!.scores).toBeDefined();
+      expect(manual!.scores.doesPhoneMatch).toEqual(expect.objectContaining({ pass: false }));
+    });
+
+    test('never persists the manual pick - only a preview for the confirm screen', async () => {
+      await useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual');
+
+      expect(mockUpdateIfPending).not.toHaveBeenCalled();
+    });
+
+    test('does not mutate the stored sourceNormalized object while scoring', async () => {
+      const storedSourceNormalized = verificationWithRealSource.findings.sourceNormalized;
+      const before = structuredClone(storedSourceNormalized);
+
+      await useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual');
+
+      expect(storedSourceNormalized).toEqual(before);
+    });
+
+    test('keeps the two existing (ranked) candidates alongside the newly-scored manual one, in the returned preview only', async () => {
+      const result = await useCase.scoreManualCandidate(
+        context,
+        'verification-1',
+        'trustee-manual',
+      );
+
+      expect(result.findings.candidates).toHaveLength(3);
+      expect(result.findings.candidates.map((c) => c.camsRaw.trusteeId)).toEqual(
+        expect.arrayContaining(['trustee-a', 'trustee-b', 'trustee-manual']),
+      );
+    });
+
+    test('replaces an existing candidate with the same trusteeId rather than duplicating it, in the returned preview', async () => {
+      const result = await useCase.scoreManualCandidate(context, 'verification-1', 'trustee-a');
+
+      const trusteeAEntries = result.findings.candidates.filter(
+        (c) => c.camsRaw.trusteeId === 'trustee-a',
+      );
+      expect(trusteeAEntries).toHaveLength(1);
+      expect(trusteeAEntries[0].origin).toBe('manual-search');
     });
 
     test('throws when the verification is not pending', async () => {
-      mockFindById.mockResolvedValue({ ...sampleVerification, status: 'approved' });
+      mockFindById.mockResolvedValue({ ...verificationWithRealSource, status: 'approved' });
 
       const attempt = useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual');
 
@@ -1694,22 +1727,12 @@ describe('TrusteeMatchVerificationUseCase', () => {
       expect(mockTrusteeRead).not.toHaveBeenCalled();
     });
 
-    test('throws when updateIfPending reports the task is no longer pending (lost a race)', async () => {
-      mockUpdateIfPending.mockResolvedValue(false);
-
-      const attempt = useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual');
-
-      await expect(attempt).rejects.toThrow(NotFoundError);
-      await expect(attempt).rejects.toThrow('Pending verification verification-1 not found.');
-    });
-
     test('rethrows via getCamsError when the picked trustee cannot be read', async () => {
       mockTrusteeRead.mockRejectedValue(new Error('trustee not found'));
 
       await expect(
         useCase.scoreManualCandidate(context, 'verification-1', 'trustee-missing'),
       ).rejects.toThrow();
-      expect(mockUpdateIfPending).not.toHaveBeenCalled();
     });
   });
 });
