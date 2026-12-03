@@ -459,10 +459,10 @@ describe('sync-cases handleStart', () => {
     expect(dlqRecord.error.message).toBe('boom');
   });
 
-  test('should report success with no pages and no DLQ entry when getCaseIds finds no changed cases', async () => {
+  test('should store runtime state and report success without queuing pages when getCaseIds finds no changed cases', async () => {
     const { handleStart } = await import('./sync-cases');
     const invocationContext = makeInvocationContext();
-    const { pageSend, startSend } = await setupMocks(0);
+    const { pageSend, startSend, storeRuntimeStateSpy } = await setupMocks(0);
     const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
 
     await handleStart({}, invocationContext);
@@ -470,6 +470,11 @@ describe('sync-cases handleStart', () => {
     expect(sentBodies(pageSend)).toEqual([]);
     expect(sentBodies(startSend)).toEqual([]);
     expect(getDlqOutput(invocationContext)).toBeUndefined();
+    expect(storeRuntimeStateSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      '2026-10-01T00:00:00Z',
+      '2026-10-02T00:00:00Z',
+    );
     expect(telemetrySpy).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.anything(),

@@ -86,15 +86,6 @@ async function handleStart(
       startMessage.lastSyncDate,
     );
 
-    if (!events.length) {
-      completeDataflowTrace(observability, trace, MODULE_NAME, 'handleStart', logger, {
-        documentsWritten: 0,
-        documentsFailed: 0,
-        success: true,
-      });
-      return;
-    }
-
     let start = 0;
     let end = 0;
 
