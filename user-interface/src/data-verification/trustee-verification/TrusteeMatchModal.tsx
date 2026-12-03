@@ -351,10 +351,16 @@ function TrusteeMatchModal_(
   }, [isProcessing]);
 
   // See focusAfterTransitionRef above: picks up the focus move only handleMatch asked for.
+  // Modal's own focus-trap effect never re-fires for this internal transition (it only runs on
+  // isVisible, which never toggles here), so without refreshFocusTrap Tab would keep trapping
+  // against the now-unmounted search-phase elements (CAMS-956 design-review fix, PR #3428
+  // review). focusHeading then announces the phase change to screen readers, the way a genuine
+  // dialog open already does via its own heading.
   useEffect(() => {
     if (confirmedSelection && focusAfterTransitionRef.current) {
       focusAfterTransitionRef.current = false;
-      processingRef.current?.focus();
+      modalRef.current?.refreshFocusTrap?.();
+      modalRef.current?.focusHeading?.();
     }
   }, [confirmedSelection]);
 
