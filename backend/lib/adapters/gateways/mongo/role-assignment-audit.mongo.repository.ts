@@ -1,7 +1,7 @@
 import { PermissionScope, RoleAssignmentAuditEntry } from '@common/cams/user-access';
 import { RoleAssignmentAuditSearchPredicate } from '@common/api/search';
 import { getCamsError } from '../../../common-errors/error-utilities';
-import QueryBuilder, { ConditionOrConjunction, pick } from '../../../query/query-builder';
+import QueryBuilder, { ConditionOrConjunction } from '../../../query/query-builder';
 import {
   CamsPaginationResponse,
   RoleAssignmentAuditRepository,
@@ -17,11 +17,28 @@ const { and, or, using } = QueryBuilder;
 const doc = using<RoleAssignmentAuditEntry>();
 const { descending, match, paginate, pipeline, sort, source } = QueryPipeline;
 
-/** A record's own scope is exactly one of the scopes; the query form of scopesEqual. */
-function storedScopeMatches(scopes: PermissionScope[]) {
+type ScopeFields = ['regionId', 'officeCode'] | ['replacedByRegionId', 'replacedByOfficeCode'];
+
+/** The fields hold exactly one of the scopes; the query form of scopesEqual. */
+function scopeMatches(scopes: PermissionScope[], [regionField, officeField]: ScopeFields) {
   return or(
     ...scopes.map((scope) =>
-      and(doc('regionId').equals(scope.regionId), doc('officeCode').equals(scope.officeCode)),
+      and(doc(regionField).equals(scope.regionId), doc(officeField).equals(scope.officeCode)),
+    ),
+  );
+}
+
+/**
+ * A record's own scope is a grant's new scope and a removal's or replacement's previous one. A
+ * replacement's new scope is the replacing scope it recorded. Mongo's null match also matches a
+ * missing field, so the exists check keeps All Regions from matching records without one.
+ */
+function scopeCondition(scopes: PermissionScope[]) {
+  return or(
+    scopeMatches(scopes, ['regionId', 'officeCode']),
+    and(
+      doc('replacedByRegionId').exists(),
+      scopeMatches(scopes, ['replacedByRegionId', 'replacedByOfficeCode']),
     ),
   );
 }
@@ -93,7 +110,7 @@ export class RoleAssignmentAuditMongoRepository
         conditions.push(doc('userId').contains(predicate.userIds));
       }
       if (predicate.scopes?.length) {
-        conditions.push(await this.scopeCondition(conditions, predicate.scopes));
+        conditions.push(scopeCondition(predicate.scopes));
       }
       const spec = pipeline(
         match(and(...conditions)),
@@ -110,26 +127,5 @@ export class RoleAssignmentAuditMongoRepository
         'Unable to search role assignment audit records.',
       );
     }
-  }
-
-  /**
-   * A record's own scope is a grant's new scope and a removal's or replacement's previous one. A
-   * replacement's new scope is its replacing permission's, recorded on that permission's CREATED
-   * record, so look those up first and also match the replacements that point to them.
-   */
-  private async scopeCondition(
-    baseConditions: ConditionOrConjunction<RoleAssignmentAuditEntry>[],
-    scopes: PermissionScope[],
-  ) {
-    const byScope = storedScopeMatches(scopes);
-    const grants = await this.getAdapter<RoleAssignmentAuditEntry>().find(
-      and(...baseConditions, doc('action').equals('CREATED'), byScope),
-      undefined,
-      undefined,
-      pick<RoleAssignmentAuditEntry>('assignmentId'),
-    );
-    if (grants.length === 0) return byScope;
-    const grantIds = grants.map((grant) => grant.assignmentId);
-    return or(byScope, doc('replacedByAssignmentId').contains(grantIds));
   }
 }

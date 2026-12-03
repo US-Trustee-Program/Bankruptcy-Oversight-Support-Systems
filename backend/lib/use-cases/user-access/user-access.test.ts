@@ -9,6 +9,7 @@ import { CamsUserReference } from '@common/cams/users';
 import {
   RoleAssignmentAuditEntry,
   PermissionRemovalRequest,
+  ReplacementLink,
   RoleAssignmentGrantRequest,
   UserRoleAssignment,
 } from '@common/cams/user-access';
@@ -739,6 +740,8 @@ describe('UserAccessUseCase', () => {
               active: false,
             },
             replacedByAssignmentId: result.permission.id,
+            replacedByRegionId: MANHATTAN.regionId,
+            replacedByOfficeCode: null,
           })),
         );
         expect(traceSpy).toHaveBeenCalledTimes(3); // one CREATED, two DEACTIVATED
@@ -790,9 +793,16 @@ describe('UserAccessUseCase', () => {
         const { result } = await useCase.grantPermission(context, { ...request, ...grant });
 
         expect(result.replaced.map((p) => p.id)).toEqual([existing.id]);
-        expect(
-          auditWrites(createSpy).find((a) => a.action === 'DEACTIVATED')?.replacedByAssignmentId,
-        ).toEqual(result.permission.id);
+        const replacement = auditWrites(createSpy).find((a) => a.action === 'DEACTIVATED')!;
+        expect({
+          replacedByAssignmentId: replacement.replacedByAssignmentId,
+          replacedByRegionId: replacement.replacedByRegionId,
+          replacedByOfficeCode: replacement.replacedByOfficeCode,
+        }).toEqual({
+          replacedByAssignmentId: result.permission.id,
+          replacedByRegionId: result.permission.regionId,
+          replacedByOfficeCode: result.permission.officeCode,
+        });
       });
 
       test('should finish replacing overlapping permissions after another grant wrote the same permission', async () => {
@@ -1314,10 +1324,7 @@ describe('UserAccessUseCase', () => {
       id: string,
       action: 'CREATED' | 'DEACTIVATED',
       performedAt: string,
-      states: Pick<
-        RoleAssignmentAuditEntry,
-        'previousState' | 'newState' | 'replacedByAssignmentId'
-      >,
+      states: Pick<RoleAssignmentAuditEntry, 'previousState' | 'newState'> & ReplacementLink,
     ): RoleAssignmentAuditEntry {
       const scope = (states.newState ?? states.previousState)!;
       return {
@@ -1341,21 +1348,18 @@ describe('UserAccessUseCase', () => {
       newState: { ...manhattan, active: true },
       replacedByAssignmentId: null,
     });
-    const replaced = audit('a2', 'DEACTIVATED', '2026-11-20T10:00:00.000Z', {
+    const replacement = audit('a2', 'DEACTIVATED', '2026-11-20T10:00:00.000Z', {
       previousState: { ...manhattan, active: true },
       newState: { ...manhattan, active: false },
       replacedByAssignmentId: 'replacing-1',
+      replacedByRegionId: allOfRegion2.regionId,
+      replacedByOfficeCode: allOfRegion2.officeCode,
     });
     const removed = audit('a3', 'DEACTIVATED', '2026-11-25T10:00:00.000Z', {
       previousState: { ...allOfRegion2, active: true },
       newState: { ...allOfRegion2, active: false },
       replacedByAssignmentId: null,
     });
-    const replacing: UserRoleAssignment = {
-      ...assignmentFor('user-a', MANHATTAN),
-      id: 'replacing-1',
-      ...allOfRegion2,
-    };
 
     function spyOnAudits(data: RoleAssignmentAuditEntry[], total = data.length) {
       return vi
@@ -1452,7 +1456,6 @@ describe('UserAccessUseCase', () => {
       // Without a name, Change History never reads the CAMS users from Okta.
       const groupSpy = spyOnMembers();
       const searchSpy = spyOnAudits([removed, granted], 41);
-      vi.spyOn(MockMongoRepository.prototype, 'findByIds').mockResolvedValue([]);
 
       const result = await useCase.getPermissionChanges(context, { limit: 20, offset: 20 });
 
@@ -1487,96 +1490,20 @@ describe('UserAccessUseCase', () => {
       });
     });
 
-    test('should show what replaced a permission, reading the replacing permissions once, by user and id', async () => {
-      spyOnAudits([replaced]);
-      const findByIdsSpy = vi
-        .spyOn(MockMongoRepository.prototype, 'findByIds')
-        .mockResolvedValue([replacing]);
+    test('should show a replacement as the replacing scope it recorded, reading no permissions', async () => {
+      spyOnAudits([replacement]);
+      const findByIdsSpy = vi.spyOn(MockMongoRepository.prototype, 'findByIds');
 
       const { data } = await useCase.getPermissionChanges(context, { limit: 20, offset: 0 });
 
-      expect(findByIdsSpy).toHaveBeenCalledTimes(1);
-      expect(findByIdsSpy).toHaveBeenCalledWith([{ userId: 'user-a', id: 'replacing-1' }]);
+      expect(findByIdsSpy).not.toHaveBeenCalled();
       expect(data).toEqual([
         expect.objectContaining({ kind: 'replaced', previous: manhattan, next: allOfRegion2 }),
       ]);
     });
 
-    test("should match each replacement to its own user's replacing permission, even when ids repeat", async () => {
-      const replacedForB: RoleAssignmentAuditEntry = {
-        ...replaced,
-        id: 'b2',
-        userId: 'user-b',
-        userName: 'Bob Brown',
-      };
-      const replacingForB: UserRoleAssignment = {
-        ...replacing,
-        userId: 'user-b',
-        regionId: null,
-        officeCode: null,
-      };
-      spyOnAudits([replaced, replacedForB]);
-      const findByIdsSpy = vi
-        .spyOn(MockMongoRepository.prototype, 'findByIds')
-        .mockResolvedValue([replacingForB, replacing]);
-
-      const { data } = await useCase.getPermissionChanges(context, { limit: 20, offset: 0 });
-
-      expect(findByIdsSpy).toHaveBeenCalledTimes(1);
-      expect(findByIdsSpy).toHaveBeenCalledWith([
-        { userId: 'user-a', id: 'replacing-1' },
-        { userId: 'user-b', id: 'replacing-1' },
-      ]);
-
-      expect(data.map(({ userId, next }) => ({ userId, next }))).toEqual([
-        { userId: 'user-a', next: allOfRegion2 },
-        {
-          userId: 'user-b',
-          next: { role: CamsRole.TrialAttorney, regionId: null, officeCode: null },
-        },
-      ]);
-    });
-
-    test("should match each of one user's replacements to its own replacing permission", async () => {
-      const replacedAgain: RoleAssignmentAuditEntry = {
-        ...replaced,
-        id: 'a4',
-        replacedByAssignmentId: 'replacing-2',
-      };
-      const replacingAgain: UserRoleAssignment = {
-        ...replacing,
-        id: 'replacing-2',
-        regionId: null,
-        officeCode: null,
-      };
-      spyOnAudits([replacedAgain, replaced]);
-      vi.spyOn(MockMongoRepository.prototype, 'findByIds').mockResolvedValue([
-        replacing,
-        replacingAgain,
-      ]);
-
-      const { data } = await useCase.getPermissionChanges(context, { limit: 20, offset: 0 });
-
-      expect(data.map(({ auditId, next }) => ({ auditId, next }))).toEqual([
-        { auditId: 'a4', next: { role: CamsRole.TrialAttorney, regionId: null, officeCode: null } },
-        { auditId: 'a2', next: allOfRegion2 },
-      ]);
-    });
-
-    test('should leave New empty for a replacement whose replacing permission cannot be read', async () => {
-      spyOnAudits([replaced]);
-      vi.spyOn(MockMongoRepository.prototype, 'findByIds').mockResolvedValue([]);
-
-      const { data } = await useCase.getPermissionChanges(context, { limit: 20, offset: 0 });
-
-      expect(data).toEqual([
-        expect.objectContaining({ kind: 'replaced', previous: manhattan, next: null }),
-      ]);
-    });
-
     test('should accept a limit of 100', async () => {
       const searchSpy = spyOnAudits([]);
-      vi.spyOn(MockMongoRepository.prototype, 'findByIds').mockResolvedValue([]);
 
       await useCase.getPermissionChanges(context, { limit: 100, offset: 0 });
 
@@ -1600,7 +1527,7 @@ describe('UserAccessUseCase', () => {
     });
   });
 
-  describe('with the DATABASE_MOCK repository and no spies on it', () => {
+  describe("with the DATABASE_MOCK repository's in-memory data", () => {
     beforeEach(() => {
       MockMongoRepository.clearRoleAssignments();
     });
@@ -1937,6 +1864,33 @@ describe('UserAccessUseCase', () => {
           ]),
         );
         expect(await activePermissions()).toEqual([allRegions]);
+      });
+
+      // CAMS-941 (cams-x52wz.11): the scope filter and New read the replacing scope from the
+      // replacement's own record, so a replacing grant whose audit write failed still counts.
+      test('a replacement whose replacing grant was not audited: found by the scope that replaced it', async () => {
+        await grant(manhattan);
+        const create = MockMongoRepository.prototype.create;
+        vi.spyOn(MockMongoRepository.prototype, 'create').mockImplementation(function (
+          this: MockMongoRepository,
+          item,
+        ) {
+          if (item.documentType === 'ROLE_ASSIGNMENT_AUDIT' && item.action === 'CREATED') {
+            return Promise.reject(new Error('audit write failed'));
+          }
+          return create.call(this, item);
+        });
+        await grant(region2);
+
+        const { data } = await useCase.getPermissionChanges(context, {
+          limit: 100,
+          offset: 0,
+          scopes: [{ regionId: '2', officeCode: 'all' }],
+        });
+
+        expect(data.map(({ kind, previous, next }) => ({ kind, previous, next }))).toEqual([
+          { kind: 'replaced', previous: manhattan, next: region2 },
+        ]);
       });
 
       test('a removal: one row, the role and scope to (none)', async () => {

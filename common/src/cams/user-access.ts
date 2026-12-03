@@ -38,7 +38,7 @@ type RoleAssignmentState = {
  * An append-only record of a change to a UserRoleAssignment. There are three kinds:
  * - CREATED: a grant. previousState is null.
  * - DEACTIVATED with replacedByAssignmentId set: replaced by that permission, written by the grant
- *   that replaced it.
+ *   that replaced it, with that permission's scope in replacedByRegionId and replacedByOfficeCode.
  * - DEACTIVATED with replacedByAssignmentId null: removed by a Super User (performedBy is the
  *   remover).
  */
@@ -57,8 +57,20 @@ export type RoleAssignmentAuditEntry = {
   performedAt: string;
   previousState: RoleAssignmentState | null;
   newState: RoleAssignmentState;
-  replacedByAssignmentId: string | null;
-};
+} & ReplacementLink;
+
+/** A replacement records the replacing permission and its scope; no other record carries either. */
+export type ReplacementLink =
+  | {
+      replacedByAssignmentId: null;
+      replacedByRegionId?: undefined;
+      replacedByOfficeCode?: undefined;
+    }
+  | {
+      replacedByAssignmentId: string;
+      replacedByRegionId: string | null;
+      replacedByOfficeCode: string | null;
+    };
 
 /**
  * A permission as it was at the moment of a change: its role and where it applies (e.g. Trial
@@ -71,8 +83,7 @@ export type PermissionSnapshot = PermissionScope & { role: CamsRoleType };
  * One Change History row. Each ROLE_ASSIGNMENT_AUDIT record is one row (decided 2026-11-26), so a
  * grant that replaces N permissions shows as N + 1 rows with the same performedAt.
  * - granted:  previous null, next the granted permission
- * - replaced: previous the replaced permission, next the permission that replaced it (null only if
- *   that permission could not be read)
+ * - replaced: previous the replaced permission, next the replacing scope the replacement recorded
  * - removed:  previous the removed permission, next null
  */
 export type PermissionChange = {
@@ -97,13 +108,10 @@ function snapshotOf(permission: PermissionSnapshot): PermissionSnapshot {
 }
 
 /**
- * The Change History row for an audit record. A replacement's next side comes from the permission
- * that replaced it (the record's replacedByAssignmentId), which the caller reads and passes in.
+ * The Change History row for an audit record. A replacement's next side is the replacing scope it
+ * recorded.
  */
-export function toPermissionChange(
-  entry: RoleAssignmentAuditEntry,
-  replacingPermission?: UserRoleAssignment,
-): PermissionChange {
+export function toPermissionChange(entry: RoleAssignmentAuditEntry): PermissionChange {
   const row = {
     auditId: entry.id,
     assignmentId: entry.assignmentId,
@@ -117,8 +125,12 @@ export function toPermissionChange(
     return { ...row, kind: 'granted', previous: null, next: snapshotOf(entry.newState) };
   }
   const previous = snapshotOf(entry.previousState!);
-  if (entry.replacedByAssignmentId) {
-    const next = replacingPermission ? snapshotOf(replacingPermission) : null;
+  if (entry.replacedByAssignmentId !== null) {
+    const next = {
+      role: entry.role,
+      regionId: entry.replacedByRegionId,
+      officeCode: entry.replacedByOfficeCode,
+    };
     return { ...row, kind: 'replaced', previous, next };
   }
   return { ...row, kind: 'removed', previous, next: null };

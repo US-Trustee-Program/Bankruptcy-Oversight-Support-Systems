@@ -40,9 +40,9 @@ $change-history-columns-min-width: 2 * $col-name-floor + 2 * $col-permission-flo
   }
 
   // Figma "Change History - FIltering" (the frame's own spelling): one row of pills below all the
-  // filters.
+  // filters, 20px below the inputs (measured in Figma 2026-12-02).
   .change-history__pills {
-    margin-top: 1rem;
+    margin-top: 1.25rem;
   }
 }
 

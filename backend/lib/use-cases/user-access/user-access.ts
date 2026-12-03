@@ -118,10 +118,19 @@ function auditEntry(
   newState: RoleAssignmentAuditEntry['newState'],
   performer: CamsUserReference,
   performedAt: string,
-  replacedByAssignmentId: string | null,
+  replacedBy: UserRoleAssignment | null,
 ): RoleAssignmentAuditEntry {
   // The top-level role and scope are read from the state so the two can't disagree.
   const { role, regionId, officeCode } = newState;
+  // Only a replacement records the replacing permission and its scope, so the scope filter can
+  // match it.
+  const replacementLink = replacedBy
+    ? {
+        replacedByAssignmentId: replacedBy.id,
+        replacedByRegionId: replacedBy.regionId,
+        replacedByOfficeCode: replacedBy.officeCode,
+      }
+    : { replacedByAssignmentId: null };
   return {
     documentType: 'ROLE_ASSIGNMENT_AUDIT',
     id: randomUUID(),
@@ -137,7 +146,7 @@ function auditEntry(
     performedAt,
     previousState,
     newState,
-    replacedByAssignmentId,
+    ...replacementLink,
   };
 }
 
@@ -272,7 +281,7 @@ export class UserAccessUseCase {
           stateOf(deactivated),
           performer,
           now,
-          permission.id,
+          permission,
         ),
       );
     }
@@ -283,12 +292,12 @@ export class UserAccessUseCase {
   }
 
   /**
-   * Change History: one row per audit record, newest first. A replacement shows the permission that
-   * replaced it, read in one call; if that can't be read, the row's next side is null. A name keeps
-   * only the changes to "USTP Cams Users" members whose name contains it, ignoring case, as the CAMS
-   * Users list matches names. It never matches the Super User who made a change, and a former member
-   * can't be found by name. It matches the member's current name, not the name saved on each row, so
-   * after a rename the user's older rows are found by the new name while still showing the old one.
+   * Change History: one row per audit record, newest first. A replacement shows the replacing scope
+   * it recorded. A name keeps only the changes to "USTP Cams Users" members whose name contains it,
+   * ignoring case, as the CAMS Users list matches names. It never matches the Super User who made a
+   * change, and a former member can't be found by name. It matches the member's current name, not
+   * the name saved on each row, so after a rename the user's older rows are found by the new name
+   * while still showing the old one.
    * Scopes keep the changes whose previous or next permission matches any selection
    * (matchesScopeFilter), including a replacement whose replacing permission matches; they combine
    * with the name.
@@ -316,20 +325,10 @@ export class UserAccessUseCase {
       userIds,
       scopes: scopes?.map(filterScope),
     });
-    const replacingRefs = page.data
-      .filter((entry) => entry.replacedByAssignmentId)
-      .map((entry) => ({ userId: entry.userId, id: entry.replacedByAssignmentId! }));
-    const replacing = await this.assignmentRepository.findByIds(replacingRefs);
-    const data = page.data.map((entry) =>
-      toPermissionChange(
-        entry,
-        replacing.find(
-          (permission) =>
-            permission.userId === entry.userId && permission.id === entry.replacedByAssignmentId,
-        ),
-      ),
-    );
-    return { data, totalCount: page.metadata.total };
+    return {
+      data: page.data.map((entry) => toPermissionChange(entry)),
+      totalCount: page.metadata.total,
+    };
   }
 
   /**

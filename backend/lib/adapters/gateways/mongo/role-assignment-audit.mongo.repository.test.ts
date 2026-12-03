@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 import { ApplicationContext } from '../../types/basic';
 import { createMockApplicationContext } from '../../../testing/testing-utilities';
 import { closeDeferred } from '../../../deferrable/defer-close';
-import QueryBuilder, { Conjunction, pick, using } from '../../../query/query-builder';
+import QueryBuilder, { using } from '../../../query/query-builder';
 import { CamsPaginationResponse } from '../../../use-cases/gateways.types';
 import { MongoCollectionAdapter } from './utils/mongo-adapter';
 import { RoleAssignmentAuditMongoRepository } from './role-assignment-audit.mongo.repository';
@@ -172,96 +172,57 @@ describe('RoleAssignmentAuditMongoRepository', () => {
         return spec.stages.find((stage) => stage.stage === 'MATCH')!.values;
       }
 
-      test('should match a record by its own scope, or a replacement by its replacing grant', async () => {
-        const find = vi
-          .spyOn(MongoCollectionAdapter.prototype, 'find')
-          .mockResolvedValue([
-            { assignmentId: 'assignment-7' },
-            { assignmentId: 'assignment-9' },
-          ] as RoleAssignmentAuditEntry[]);
+      // A replacement written with its replacing scope matches by it. Mongo's null match also matches
+      // a missing field, so the exists check keeps All Regions from matching records that have no
+      // replacing scope (e.g. CREATED and removal audits).
+      const replacingScopeMatches = and(
+        doc('replacedByRegionId').exists(),
+        or(
+          and(doc('replacedByRegionId').equals(null), doc('replacedByOfficeCode').equals(null)),
+          and(doc('replacedByRegionId').equals('3'), doc('replacedByOfficeCode').equals(null)),
+          and(doc('replacedByRegionId').equals('2'), doc('replacedByOfficeCode').equals(MANHATTAN)),
+        ),
+      );
+
+      test('should match a record by its own scope, or a replacement by the replacing scope it recorded', async () => {
         const paginate = vi
           .spyOn(MongoCollectionAdapter.prototype, 'paginate')
           .mockResolvedValue(expectedPage);
 
         const result = await repo.search({ offset: 0, limit: 20, scopes });
 
-        expect(find).toHaveBeenCalledWith(
-          and(
-            doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
-            doc('action').equals('CREATED'),
-            storedScopeMatches,
-          ),
-          undefined,
-          undefined,
-          pick<RoleAssignmentAuditEntry>('assignmentId'),
-        );
         expect(matchValues(paginate)).toEqual([
           doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
-          or(
-            storedScopeMatches,
-            doc('replacedByAssignmentId').contains(['assignment-7', 'assignment-9']),
-          ),
+          or(storedScopeMatches, replacingScopeMatches),
         ]);
         expect(result).toEqual(expectedPage);
       });
 
-      test('should match by stored scope only when no grant is in the selected scopes', async () => {
-        vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
-        const paginate = vi
-          .spyOn(MongoCollectionAdapter.prototype, 'paginate')
-          .mockResolvedValue(expectedPage);
-
-        await repo.search({ offset: 0, limit: 20, scopes });
-
-        expect(matchValues(paginate)).toEqual([
-          doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
-          storedScopeMatches,
-        ]);
-      });
-
       // An empty selection list is no filter, as when scopes is absent (an empty $or is an error).
-      test('should not filter by scope or look up grants when scopes is empty', async () => {
-        const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find');
+      test('should not filter by scope when scopes is empty', async () => {
         const paginate = vi
           .spyOn(MongoCollectionAdapter.prototype, 'paginate')
           .mockResolvedValue(expectedPage);
 
         await repo.search({ offset: 0, limit: 20, scopes: [] });
 
-        expect(find).not.toHaveBeenCalled();
         expect(matchValues(paginate)).toEqual([
           doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
         ]);
       });
 
-      // The replacement matching itself is the first test's; this covers only where userIds go.
-      test('should limit both the lookup and the page to the userIds', async () => {
-        const find = vi
-          .spyOn(MongoCollectionAdapter.prototype, 'find')
-          .mockResolvedValue([{ assignmentId: 'assignment-7' }] as RoleAssignmentAuditEntry[]);
+      test('should limit the page to the userIds, alongside the scope match', async () => {
         const paginate = vi
           .spyOn(MongoCollectionAdapter.prototype, 'paginate')
           .mockResolvedValue(expectedPage);
 
         await repo.search({ offset: 0, limit: 20, userIds: ['user-1'], scopes });
 
-        const lookup = find.mock.calls[0][0] as Conjunction;
-        expect(lookup.values).toContainEqual(doc('userId').contains(['user-1']));
-        expect(matchValues(paginate)).toContainEqual(doc('userId').contains(['user-1']));
-      });
-
-      test('should throw a CamsError when the replacement lookup fails', async () => {
-        vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(
-          new Error('connection error'),
-        );
-
-        await expect(repo.search({ offset: 0, limit: 20, scopes })).rejects.toThrow(
-          expect.objectContaining({
-            message: 'Unable to search role assignment audit records.',
-            status: 500,
-            module: 'ROLE-ASSIGNMENT-AUDIT-MONGO-REPOSITORY',
-          }),
-        );
+        expect(matchValues(paginate)).toEqual([
+          doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
+          doc('userId').contains(['user-1']),
+          or(storedScopeMatches, replacingScopeMatches),
+        ]);
       });
     });
 
