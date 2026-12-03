@@ -8,6 +8,7 @@ import MockData from '@common/cams/test-utilities/mock-data';
 import { ApplicationContext } from '../../adapters/types/basic';
 import { TooManyRequestsError } from '../../common-errors/too-many-requests-error';
 import { GatewayTimeoutError } from '../../common-errors/gateway-timeout';
+import { NotFoundError } from '../../common-errors/not-found-error';
 
 describe('getCaseIds tests', () => {
   let context: ApplicationContext;
@@ -16,29 +17,69 @@ describe('getCaseIds tests', () => {
     context = await createMockApplicationContext();
   });
 
-  test('should return empty events array when error is caught', async () => {
-    vi.spyOn(MockMongoRepository.prototype, 'read').mockRejectedValue(new Error('some error'));
+  const validSyncState: CasesSyncState = {
+    documentType: 'CASES_SYNC_STATE',
+    lastCasesSyncDate: '2025-01-01',
+    lastTransactionsSyncDate: '2025-01-01',
+  };
+
+  const failSyncStateRead = (error: Error) => {
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockRejectedValue(error);
+  };
+
+  const failCasesGateway = (error: Error) => {
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue(validSyncState);
+    vi.spyOn(CasesLocalGateway.prototype, 'getUpdatedCaseIds').mockRejectedValue(error);
+  };
+
+  test.each([
+    {
+      source: 'sync state read',
+      failSource: failSyncStateRead,
+      description: 'a NotFoundError',
+      error: new NotFoundError('SYNC-CASES'),
+    },
+    {
+      source: 'sync state read',
+      failSource: failSyncStateRead,
+      description: 'a transient 429',
+      error: new TooManyRequestsError('SYNC-CASES'),
+    },
+    {
+      source: 'cases gateway',
+      failSource: failCasesGateway,
+      description: 'a non-transient error',
+      error: new Error('DXTR query failed'),
+    },
+    {
+      source: 'cases gateway',
+      failSource: failCasesGateway,
+      description: 'a gateway timeout',
+      error: new GatewayTimeoutError('SYNC-CASES'),
+    },
+  ])('should reject with $description from the $source', async ({ failSource, error }) => {
+    failSource(error);
+
+    await expect(SyncCases.getCaseIds(context)).rejects.toBe(error);
+  });
+
+  test('should resolve with no events and the gateway sync dates when the gateway finds no changed cases', async () => {
+    const latestCasesSyncDate = '2025-02-11T10:30:00.124Z';
+    const latestTransactionsSyncDate = '2025-02-11T12:45:00.789Z';
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue(validSyncState);
+    vi.spyOn(CasesLocalGateway.prototype, 'getUpdatedCaseIds').mockResolvedValue({
+      caseIds: [],
+      latestCasesSyncDate,
+      latestTransactionsSyncDate,
+    });
+
     const actual = await SyncCases.getCaseIds(context);
-    expect(actual).toEqual({ events: [] });
-  });
 
-  test('should rethrow a transient 429 from the runtime state read', async () => {
-    const tooManyRequests = new TooManyRequestsError('SYNC-CASES');
-    vi.spyOn(MockMongoRepository.prototype, 'read').mockRejectedValue(tooManyRequests);
-
-    await expect(SyncCases.getCaseIds(context)).rejects.toBe(tooManyRequests);
-  });
-
-  test('should rethrow a gateway timeout from the cases gateway', async () => {
-    const gatewayTimeout = new GatewayTimeoutError('SYNC-CASES');
-    vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue({
-      documentType: 'CASES_SYNC_STATE',
-      lastCasesSyncDate: '2025-01-01',
-      lastTransactionsSyncDate: '2025-01-01',
-    } as CasesSyncState);
-    vi.spyOn(CasesLocalGateway.prototype, 'getUpdatedCaseIds').mockRejectedValue(gatewayTimeout);
-
-    await expect(SyncCases.getCaseIds(context)).rejects.toBe(gatewayTimeout);
+    expect(actual).toEqual({
+      events: [],
+      lastCasesSyncDate: latestCasesSyncDate,
+      lastTransactionsSyncDate: latestTransactionsSyncDate,
+    });
   });
 
   test('should return events to sync and last sync date from gateway', async () => {
