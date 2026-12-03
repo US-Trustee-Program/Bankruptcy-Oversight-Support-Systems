@@ -102,6 +102,24 @@ appointments in TOD only, 2 in CAMS only, 3 appointment field differences, 1 div
 TOD appointment not translated. SDNY's divisions come from DXTR; if dev lists other than 081, 084
 and 087 for 0208, the seeded full-district appointments are also noted as narrowed.
 
+**Causes.** The original load wrote no trustee history, so a difference has a CAMS cause only where
+the scenario seeds history (`AUDIT_*` documents in `trustees`, all by the seeded editor **Casey
+Clerk** on 2026-11-25). Every other row with a cause reads "Differed since load".
+
+| Trustee                  | Seeded history                                  | Cause shown                                                                      |
+| ------------------------ | ----------------------------------------------- | -------------------------------------------------------------------------------- |
+| **Morgan Caller**        | Casey Clerk changed the phone                   | Phone difference: "Changed in CAMS by Casey Clerk on 11/25/2026"                 |
+| **Kai Mover**            | Casey Clerk changed only the email              | Address difference: "Differed since load" (the email edit is not blamed)         |
+| **Noel Mailer**          | The system changed the email                    | Email difference: "Differed since load" (system edits are not CAMS user changes) |
+| **Lane Backoffice**      | Casey Clerk changed the Ch 7 appointment status | Status difference: "Changed in CAMS by Casey Clerk on 11/25/2026"                |
+| **Xen Native**           | Casey Clerk created the trustee                 | In CAMS only: "Created in CAMS by Casey Clerk on 11/25/2026"                     |
+| Everyone else            | None                                            | "Differed since load"                                                            |
+| TOD only, not translated | None                                            | No cause (nothing in CAMS to attribute them to)                                  |
+
+Cause totals from these trustees: 3 changed or created in CAMS (Morgan's phone, Lane's status, Xen)
+and 10 differed since load (5 other field differences, 2 appointments in CAMS only, 2 other
+appointment field differences, 1 divisions narrowed).
+
 ### Administrative Data
 
 | Scenario                  | Source Script                                    | What It Tests                                                                                                 |

@@ -32,6 +32,9 @@ import { QueueServiceClient } from '@azure/storage-queue';
 import { Db, MongoClient } from 'mongodb';
 import * as sql from 'mssql';
 import {
+  CAUSE_SCENARIOS,
+  EDITED_ON,
+  ExpectedCause,
   ExpectedDifference,
   FILLER_TOD_IDS,
   SCENARIOS,
@@ -39,6 +42,7 @@ import {
   TRUSTEE_ID_PREFIX,
   comparedTodIds,
   expectedSummary,
+  hasCause,
 } from './trustee-data-report-fixtures';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../');
@@ -102,6 +106,7 @@ const RUN_TIMEOUT_MS = 3 * 60 * 1000;
 const KNOWN_GAPS: Record<string, string> = {
   S10: 'Latent: the comparison ignores the CAMS phone extension, and TOD keeps extension digits inside TELEPHONE, so once CAMS stores an extension separately the same phone is reported as a difference. No CAMS trustee has one today.',
   S45: 'Follows from S10: one false phone difference.',
+  S67: 'Follows from S10: the false phone difference is one more that differed since load.',
 };
 
 // ---------------------------------------------------------------------------
@@ -261,6 +266,7 @@ type DifferenceDocument = ExpectedDifference & {
   field?: string;
   camsValue?: string;
   todValue?: string;
+  cause?: ExpectedCause;
 };
 
 async function readDifferences(db: Db, runId: string): Promise<DifferenceDocument[]> {
@@ -357,6 +363,26 @@ async function seedCosmos() {
     );
     await db.collection('trustees').insertMany(trustees);
     info(`Seeded ${trustees.length} CAMS trustees`);
+
+    // Trustee history for the cause scenarios (S61-S65). Every other trustee has none, as after
+    // the original load, which wrote no history.
+    const history = CAUSE_SCENARIOS.flatMap(({ id, scenarioId, history }) => {
+      const trusteeId = SCENARIOS.find((scenario) => scenario.id === scenarioId)!.cams!.trusteeId;
+      return history.map(({ appointment, updatedBy, ...change }, index) => ({
+        ...change,
+        id: `${trusteeId}-history-${id}-${index}`,
+        trusteeId,
+        ...(appointment
+          ? { appointmentId: `${trusteeId}-${appointment.chapter}-${appointment.appointmentType}` }
+          : {}),
+        updatedOn: EDITED_ON,
+        updatedBy,
+        createdOn: EDITED_ON,
+        createdBy: updatedBy,
+      }));
+    });
+    await db.collection('trustees').insertMany(history);
+    info(`Seeded ${history.length} CAMS trustee history documents`);
 
     await db
       .collection(APPOINTMENTS_COLLECTION)
@@ -517,6 +543,50 @@ function assertScenarios(differences: DifferenceDocument[]) {
   if (fillerReported) info('A filler TOD trustee was reported');
 }
 
+/** The cause a row should have: named by a cause scenario, else since load, or none if only TOD has it. */
+function expectedCause(difference: DifferenceDocument): ExpectedCause | undefined {
+  if (!hasCause(difference.kind)) return undefined;
+  for (const { scenarioId, causes } of CAUSE_SCENARIOS) {
+    const scenario = SCENARIOS.find((s) => s.id === scenarioId)!;
+    if (!belongsTo(scenario, difference)) continue;
+    const named = causes.find(
+      (c) => c.kind === difference.kind && (c.field === undefined || c.field === difference.field),
+    );
+    if (named) return named.cause;
+  }
+  return { type: 'since-load' };
+}
+
+/**
+ * Each cause scenario's rows, then every other row: rows with a cause read since-load, and rows
+ * only TOD has carry none. Done separately from assertScenarios, which ignores causes.
+ */
+function assertCauses(differences: DifferenceDocument[]) {
+  const causeOf = (d: DifferenceDocument) => JSON.stringify(d.cause ?? null);
+  for (const { id, title, scenarioId, causes } of CAUSE_SCENARIOS) {
+    const scenario = SCENARIOS.find((s) => s.id === scenarioId)!;
+    const rows = differences.filter(
+      (d) =>
+        belongsTo(scenario, d) &&
+        causes.some((c) => c.kind === d.kind && (c.field === undefined || c.field === d.field)),
+    );
+    record(
+      id,
+      title,
+      rows.length === causes.length &&
+        rows.every((d) => causeOf(d) === JSON.stringify(expectedCause(d))),
+      `expected ${JSON.stringify(causes.map((c) => c.cause))}\nactual   ${JSON.stringify(rows.map((d) => d.cause ?? null))}`,
+    );
+  }
+  const wrong = differences.filter((d) => causeOf(d) !== JSON.stringify(expectedCause(d) ?? null));
+  record(
+    'S66',
+    'Every other difference with a cause reads since load, and rows only TOD has carry no cause',
+    wrong.length === 0,
+    `wrong: ${JSON.stringify(wrong.map((d) => [d.kind, d.field, d.todIds, d.cause ?? null]))}`,
+  );
+}
+
 /**
  * Split in two so the known gaps, which only change difference counts, cannot hide a change in
  * which trustees are compared: most scenarios expect no rows and pass whether compared or not.
@@ -592,6 +662,18 @@ async function assertSummary(summary: RunDocument['summary'], rows: DifferenceDo
       appointmentsDivisionsNarrowed: s?.appointmentsDivisionsNarrowed,
       todAppointmentsNotTranslated: s?.todAppointmentsNotTranslated,
     }),
+  );
+  const causeTotals = (s: RunDocument['summary']) => ({
+    changedOrCreatedInCams: s?.changedOrCreatedInCams,
+    differedSinceLoad: s?.differedSinceLoad,
+  });
+  compare(
+    'S67',
+    'The run counts differences changed or created in CAMS, and those that differed since load, as the scenarios add up to',
+    causeTotals,
+    // S10's false phone difference is one more row with a cause, since load.
+    JSON.stringify(causeTotals(summary)) ===
+      JSON.stringify(causeTotals(expectedSummary(rowsWithoutDistrict, true))),
   );
   compare(
     'S45',
@@ -675,6 +757,7 @@ async function run() {
     console.log('\nScenarios (run 1)\n');
     const firstDifferences = await readDifferences(db, firstRunId);
     assertScenarios(firstDifferences);
+    assertCauses(firstDifferences);
     await assertSummary(first.summary, firstDifferences);
     await assertDrillIn(firstRunId, firstDifferences);
     record(

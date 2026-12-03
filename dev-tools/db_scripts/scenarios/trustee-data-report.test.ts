@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import type { SeedOperation } from '../../runner.js';
-import { generate, MISSING_TOD_ID } from './trustee-data-report.js';
+import { generate, MISSING_TOD_ID, SEED_EDITOR } from './trustee-data-report.js';
 import { TOD_SEED_ID_MAX, TOD_SEED_ID_MIN } from '../lib/tod-seed-ids.js';
 
 type Row = Record<string, unknown>;
@@ -173,7 +173,9 @@ describe('trustee-data-report scenario', () => {
   test.each(['trustees', 'trustee-appointments'])(
     'should give every %s document a unique seed- id, so unseed removes it',
     async (collection) => {
-      const docs = rowsOf(await generate(), collection) as { id: string }[];
+      const docs = (await generate())
+        .filter((op) => op.collectionOrTable === collection)
+        .flatMap((op) => op.data) as { id: string }[];
 
       expect(docs.length).toBeGreaterThan(0);
       docs.forEach((doc) => expect(doc.id).toMatch(/^seed-/));
@@ -190,7 +192,84 @@ describe('trustee-data-report scenario', () => {
       ['ats', 'TRUSTEES', 'ID'],
       ['ats', 'CHAPTER_DETAILS', ['TRU_ID', 'CHAPTER']],
       ['cams', 'trustees', undefined],
+      ['cams', 'trustees', undefined],
       ['cams', 'trustee-appointments', undefined],
     ]);
+  });
+
+  describe('cause history', () => {
+    type History = {
+      id: string;
+      documentType: string;
+      trusteeId: string;
+      appointmentId?: string;
+      before?: Record<string, unknown>;
+      after?: Record<string, unknown>;
+      updatedBy: { id: string; name: string };
+    };
+    const historyOf = async () => {
+      const ops = await generate();
+      return ops
+        .filter((op) => op.collectionOrTable === 'trustees')
+        .flatMap((op) => op.data)
+        .filter((doc) => String(doc.documentType).startsWith('AUDIT_')) as History[];
+    };
+    const forTrustee = async (slug: string) =>
+      (await historyOf()).filter((h) => h.trusteeId === `seed-trustee-data-report-${slug}`);
+
+    test('should seed history only for the five cause cases, all for seeded trustees', async () => {
+      const ops = await generate();
+      const trusteeIds = new Set(
+        (rowsOf(ops, 'trustees') as CamsTrustee[]).map((t) => t.trusteeId),
+      );
+      const history = await historyOf();
+
+      expect(
+        history.map((h) => h.trusteeId.replace('seed-trustee-data-report-', '')).sort(),
+      ).toEqual(['cams-only', 'email', 'internal-address', 'phone', 'public-address']);
+      history.forEach((h) => expect(trusteeIds.has(h.trusteeId)).toBe(true));
+    });
+
+    test("should record a user's change to Morgan Caller's phone, and nothing else changed", async () => {
+      const [edit] = await forTrustee('phone');
+      expect(edit.updatedBy).toEqual(SEED_EDITOR);
+      expect(edit.before).toEqual({
+        ...edit.after,
+        phone: { number: '217-555-0125' },
+      });
+    });
+
+    test('should record an email-only change for Kai Mover, whose address differs', async () => {
+      const [edit] = await forTrustee('public-address');
+      expect(edit.updatedBy).toEqual(SEED_EDITOR);
+      expect({ ...edit.before, email: undefined }).toEqual({ ...edit.after, email: undefined });
+      expect(edit.before?.email).not.toEqual(edit.after?.email);
+    });
+
+    test("should record the system's change to Noel Mailer's email", async () => {
+      const [edit] = await forTrustee('email');
+      expect(edit.updatedBy.id).toBe('SYSTEM');
+    });
+
+    test("should record a status change on Lane Backoffice's seeded chapter 7 appointment", async () => {
+      const [edit] = await forTrustee('internal-address');
+      const ops = await generate();
+      const appointment = (rowsOf(ops, 'trustee-appointments') as CamsAppointment[]).find(
+        (a) => a.id === edit.appointmentId,
+      )!;
+
+      expect(edit.documentType).toBe('AUDIT_APPOINTMENT');
+      expect(edit.before?.status).toBe('active');
+      expect(edit.after?.status).toBe(appointment.status);
+    });
+
+    test('should record the creation of the CAMS-only trustee with no before value', async () => {
+      const [edit] = await forTrustee('cams-only');
+      expect(edit).toEqual(
+        expect.objectContaining({ documentType: 'AUDIT_NAME', after: 'Xen Native' }),
+      );
+      expect(edit).not.toHaveProperty('before');
+      expect(edit.updatedBy).toEqual(SEED_EDITOR);
+    });
   });
 });
