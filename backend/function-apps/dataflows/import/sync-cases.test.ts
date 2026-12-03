@@ -397,6 +397,89 @@ describe('sync-cases handleStart', () => {
     );
   });
 
+  test('should write a DLQ entry, report failure, and skip runtime state when getCaseIds rejects with a non-transient error', async () => {
+    const { handleStart } = await import('./sync-cases');
+    const invocationContext = makeInvocationContext();
+    const { pageSend, startSend, storeRuntimeStateSpy } = await setupMocks();
+    vi.spyOn(SyncCases, 'getCaseIds').mockRejectedValue(new Error('DXTR query failed'));
+    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+
+    await handleStart({}, invocationContext);
+
+    expect(sentBodies(pageSend)).toEqual([]);
+    expect(sentBodies(startSend)).toEqual([]);
+    expect(storeRuntimeStateSpy).not.toHaveBeenCalled();
+    expect(getDlqOutput(invocationContext)?.[1]).toHaveProperty('type', 'QUEUE_ERROR');
+    expect(telemetrySpy).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'SYNC-CASES',
+      'handleStart',
+      expect.anything(),
+      expect.objectContaining({ success: false }),
+    );
+  });
+
+  test('should carry the getCaseIds failure message into the DLQ record, the error log, and the trace', async () => {
+    const { handleStart } = await import('./sync-cases');
+    const invocationContext = makeInvocationContext();
+    await setupMocks();
+    vi.spyOn(SyncCases, 'getCaseIds').mockRejectedValue(new Error('DXTR query failed'));
+    const logger = ApplicationContextCreator.getLogger(invocationContext);
+    vi.spyOn(ApplicationContextCreator, 'getLogger').mockReturnValue(logger);
+    const camsErrorSpy = vi.spyOn(logger, 'camsError');
+    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+
+    await handleStart({}, invocationContext);
+
+    const dlqRecord = JSON.parse(JSON.stringify(getDlqOutput(invocationContext)?.[1]));
+    expect(dlqRecord.error.message).toBe('DXTR query failed');
+    expect(camsErrorSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ module: 'SYNC-CASES', message: 'DXTR query failed' }),
+    );
+    expect(telemetrySpy).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'SYNC-CASES',
+      'handleStart',
+      expect.anything(),
+      expect.objectContaining({ success: false, error: 'DXTR query failed' }),
+    );
+  });
+
+  test('should use the string form of a non-Error rejection as the DLQ record message', async () => {
+    const { handleStart } = await import('./sync-cases');
+    const invocationContext = makeInvocationContext();
+    await setupMocks();
+    vi.spyOn(SyncCases, 'getCaseIds').mockRejectedValue('boom');
+
+    await handleStart({}, invocationContext);
+
+    const dlqRecord = JSON.parse(JSON.stringify(getDlqOutput(invocationContext)?.[1]));
+    expect(dlqRecord.error.message).toBe('boom');
+  });
+
+  test('should report success with no pages and no DLQ entry when getCaseIds finds no changed cases', async () => {
+    const { handleStart } = await import('./sync-cases');
+    const invocationContext = makeInvocationContext();
+    const { pageSend, startSend } = await setupMocks(0);
+    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+
+    await handleStart({}, invocationContext);
+
+    expect(sentBodies(pageSend)).toEqual([]);
+    expect(sentBodies(startSend)).toEqual([]);
+    expect(getDlqOutput(invocationContext)).toBeUndefined();
+    expect(telemetrySpy).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'SYNC-CASES',
+      'handleStart',
+      expect.anything(),
+      expect.objectContaining({ success: true }),
+    );
+  });
+
   test('should route a throttled context creation to the DLQ without sending to any queue', async () => {
     const { handleStart } = await import('./sync-cases');
     const invocationContext = makeInvocationContext();
