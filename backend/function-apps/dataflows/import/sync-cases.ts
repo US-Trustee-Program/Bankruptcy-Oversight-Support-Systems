@@ -275,8 +275,8 @@ async function handlePagePoison(
   const { logger } = context;
   const trace = context.observability.startTrace(invocationContext.invocationId);
 
-  const { events = [] } = message as Partial<SyncCasesPageMessage>;
-  const caseIds = events.map((event) => event.caseId);
+  const events = (message as Partial<SyncCasesPageMessage> | null)?.events;
+  const caseIds = (Array.isArray(events) ? events : []).map((event) => event?.caseId);
   logger.error(MODULE_NAME, `Poison message on page queue, case IDs: ${JSON.stringify(caseIds)}`);
   invocationContext.extraOutputs.set(DLQ, [
     {

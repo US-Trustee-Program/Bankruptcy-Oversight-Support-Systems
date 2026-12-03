@@ -511,20 +511,42 @@ describe('sync-cases handlePagePoison', () => {
 
     await handlePagePoison(message, invocationContext);
 
+    expect(dlqRecordsOf(invocationContext)).toEqual([
+      {
+        type: 'QUEUE_ERROR',
+        module: 'SYNC-CASES',
+        activityName: 'handlePagePoison',
+        error: expect.any(CamsError),
+        caseIds: ['001-25-00001'],
+      },
+    ]);
     expect(JSON.stringify(dlqRecordsOf(invocationContext))).not.toContain('PRIVATE DEBTOR');
   });
 
-  test('should still write a DLQ record when the poison message has no events array', async () => {
-    const { handlePagePoison } = await import('./sync-cases');
-    const invocationContext = makeInvocationContext();
-    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
-      await createMockApplicationContext(),
-    );
+  test.each([
+    { description: 'message is null', message: null, expectedCaseIds: [] },
+    { description: 'events is missing', message: { unexpected: 'shape' }, expectedCaseIds: [] },
+    { description: 'events is null', message: { events: null }, expectedCaseIds: [] },
+    { description: 'events is not an array', message: { events: 'x' }, expectedCaseIds: [] },
+    {
+      description: 'an event is null (kept as an unidentified entry)',
+      message: { events: [null, { caseId: '081-24-12345' }] },
+      expectedCaseIds: [undefined, '081-24-12345'],
+    },
+  ])(
+    'should write a DLQ record with caseIds when the poison message is malformed: $description',
+    async ({ message, expectedCaseIds }) => {
+      const { handlePagePoison } = await import('./sync-cases');
+      const invocationContext = makeInvocationContext();
+      vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
+        await createMockApplicationContext(),
+      );
 
-    await handlePagePoison({ unexpected: 'shape' }, invocationContext);
+      await handlePagePoison(message as unknown as Record<string, unknown>, invocationContext);
 
-    expect(dlqRecordsOf(invocationContext)[0]).toHaveProperty('caseIds', []);
-  });
+      expect(dlqRecordsOf(invocationContext)[0]).toHaveProperty('caseIds', expectedCaseIds);
+    },
+  );
 
   test('should report one documentsFailed per case on the poison page', async () => {
     const { handlePagePoison } = await import('./sync-cases');
