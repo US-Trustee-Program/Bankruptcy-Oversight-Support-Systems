@@ -9,7 +9,7 @@ import { CamsSession } from '@common/cams/session';
 import { CamsUser } from '@common/cams/users';
 import useCamsNavigator from '@/lib/hooks/UseCamsNavigator';
 import { initializeSessionEndLogout } from './session-end-logout';
-import { getAppInsights } from '@/lib/hooks/UseApplicationInsights';
+import { getAppInsights, setTelemetryUser } from '@/lib/hooks/UseApplicationInsights';
 
 type SessionState = {
   isLoaded: boolean;
@@ -38,6 +38,7 @@ function useStateAndActions() {
       .then((response) => {
         const session = response.data;
         LocalStorage.setSession(session);
+        setTelemetryUser(session.user.id);
         postLoginTasks(session);
       })
       .catch((error) => {

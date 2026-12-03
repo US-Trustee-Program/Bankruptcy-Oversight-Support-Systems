@@ -4,6 +4,7 @@ import { SessionEnd } from './SessionEnd';
 import { BrowserRouter } from 'react-router-dom';
 import LocalStorage from '@/lib/utils/local-storage';
 import * as useCamsNavigatorModule from '@/lib/hooks/UseCamsNavigator';
+import * as applicationInsights from '@/lib/hooks/UseApplicationInsights';
 
 describe('SessionEnd', () => {
   const navigateTo = vi.fn();
@@ -36,6 +37,16 @@ describe('SessionEnd', () => {
     );
     expect(removeSession).toHaveBeenCalled();
     expect(removeAck).toHaveBeenCalled();
+  });
+
+  test('should stop tagging telemetry with the user id', () => {
+    const clearTelemetryUser = vi.spyOn(applicationInsights, 'clearTelemetryUser');
+    render(
+      <BrowserRouter>
+        <SessionEnd></SessionEnd>
+      </BrowserRouter>,
+    );
+    expect(clearTelemetryUser).toHaveBeenCalled();
   });
 
   test('should have a login button that can be clicked', () => {

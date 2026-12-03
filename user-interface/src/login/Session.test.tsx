@@ -10,6 +10,7 @@ import Api2 from '@/lib/models/api2';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
 import * as sessionEndLogout from './session-end-logout';
 import TestingUtilities from '@/lib/testing/testing-utilities';
+import * as applicationInsights from '@/lib/hooks/UseApplicationInsights';
 
 vi.mock('react-router', { spy: true });
 
@@ -142,5 +143,32 @@ describe('Session', () => {
         expect.objectContaining({ user: { id: '', name: '' } }),
       );
     });
+  });
+
+  test('should tag telemetry with the user id from the getMe response', async () => {
+    const setTelemetryUser = vi.spyOn(applicationInsights, 'setTelemetryUser');
+    const meSession = MockData.getCamsSession({
+      user: { id: 'okta-sub-from-me', name: 'Mock Name' },
+    });
+    vi.spyOn(Api2, 'getMe').mockResolvedValue(MockData.getNonPaginatedResponseBody(meSession));
+
+    renderWithProps();
+
+    await waitFor(() => {
+      expect(setTelemetryUser).toHaveBeenCalledWith('okta-sub-from-me');
+    });
+    expect(setTelemetryUser).not.toHaveBeenCalledWith(testSession.user.id);
+  });
+
+  test('should not tag telemetry with a user id when getMe fails', async () => {
+    const setTelemetryUser = vi.spyOn(applicationInsights, 'setTelemetryUser');
+    vi.spyOn(Api2, 'getMe').mockRejectedValue(new Error('user does not exist'));
+
+    renderWithProps();
+
+    await waitFor(() => {
+      expect(document.querySelector('.usa-alert__heading')).toHaveTextContent('Access Denied');
+    });
+    expect(setTelemetryUser).not.toHaveBeenCalled();
   });
 });

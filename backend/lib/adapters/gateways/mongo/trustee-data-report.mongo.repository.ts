@@ -227,10 +227,9 @@ export class TrusteeDataReportMongoRepository
     const { match, sort, ascending, paginate, pipeline, source } = QueryPipeline;
     try {
       const doc = using<DifferenceDocument>();
-      const [trusteeName, id] = source<DifferenceDocument & { _id: unknown }>().fields(
-        'trusteeName',
-        '_id',
-      );
+      const [runIdField, kindField, trusteeName, id] = source<
+        DifferenceDocument & { _id: unknown }
+      >().fields('runId', 'kind', 'trusteeName', '_id');
       const spec = pipeline(
         match(
           and(
@@ -241,8 +240,10 @@ export class TrusteeDataReportMongoRepository
             ...(statusMissing ? [doc('todStatusMissing').equals(true)] : []),
           ),
         ),
-        // _id breaks ties so rows sharing a trustee name keep one order from page to page.
-        sort(ascending(trusteeName), ascending(id)),
+        // Cosmos serves a multi-field sort only from a compound index whose keys match the sort
+        // exactly, so the sort leads with the matched runId and kind (constant here, so the order
+        // is by trustee name). _id breaks ties so rows sharing a name keep one order across pages.
+        sort(ascending(runIdField), ascending(kindField), ascending(trusteeName), ascending(id)),
         paginate(offset, limit),
       );
       const result = await this.getAdapter<DifferenceDocument>().paginate(spec);

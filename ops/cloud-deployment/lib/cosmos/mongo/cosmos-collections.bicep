@@ -944,7 +944,8 @@ resource trusteeDataReportCollection 'Microsoft.DocumentDB/databaseAccounts/mong
         }
         {
           // The drill-in lists one run's rows of one kind, sorted by trustee name with _id breaking
-          // ties: equality fields first, then the sort fields, so one index serves filter and sort.
+          // ties. Cosmos serves a multi-field sort only from an index whose keys match it exactly,
+          // so the query sorts on all four keys; runId and kind are constant within the match.
           key: {
             keys: [
               'runId'
