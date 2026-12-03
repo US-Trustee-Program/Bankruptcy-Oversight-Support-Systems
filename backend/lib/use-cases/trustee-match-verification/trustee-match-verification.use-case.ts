@@ -688,17 +688,22 @@ export class TrusteeMatchVerificationUseCase {
   /**
    * Scores a trustee a verifier picked by hand (TrusteeSearchModal), rather than one the async
    * pipeline already ranked, using the same scorer the pipeline uses for a ranked candidate
-   * (scoreCandidate) - never a frontend-only approximation. Persisted into the same
-   * findings.candidates array a ranked candidate lives in (tagged origin: 'manual-search'), so
-   * trustee-comparison.ts's existing buildTrusteeComparison/selectedTrusteeFromSearch render it
-   * with the real cells, with no new frontend cell-computation logic needed.
+   * (scoreCandidate) - never a frontend-only approximation. Pure preview, never persisted: an
+   * earlier version of this method saved the scored pick into findings.candidates as soon as the
+   * verifier clicked "Match Trustee" in the search phase, before any confirmation - a write with
+   * no way to undo on Cancel and no updatedBy/updatedOn audit trail, and findings.candidates is
+   * documented as stored unchanged after creation (common/src/cams/trustee-match-verification.ts).
+   * Only approveVerification may change a verification's stored state, and only once the verifier
+   * actually confirms (CAMS-956 design-review fix, PR #3428 review).
    *
    * Skips shouldEvictFromDiscovery (the recall-time eviction addAndScoreCandidate applies to a
    * freshly-discovered candidate): the verifier's explicit choice is never silently dropped for
    * a coarse state/name mismatch the way an auto-discovered one can be.
    *
-   * A second call for the same trusteeId (e.g. re-opening search and re-picking it) replaces,
-   * rather than duplicates, its candidates entry.
+   * Scores against a clone of the stored sourceNormalized, never the stored object itself:
+   * scoreCandidate's scorers cache derived values (parsed address, normalized name) on whatever
+   * object they are given, and this preview is never written back, so cloning keeps that
+   * computation from touching the stored document even transiently.
    */
   async scoreManualCandidate(
     context: ApplicationContext,
@@ -715,7 +720,7 @@ export class TrusteeMatchVerificationUseCase {
       const trustee = await factory.getTrusteesRepository(context).read(trusteeId);
       const camsRaw = projectTrustee(trustee);
       const scored = scoreCandidate(
-        verification.findings.sourceNormalized,
+        structuredClone(verification.findings.sourceNormalized),
         createCandidate(camsRaw, 'manual-search'),
       );
       const serializedCandidate = serializeCandidate(scored);
@@ -726,14 +731,7 @@ export class TrusteeMatchVerificationUseCase {
       ];
       const findings = { ...verification.findings, candidates };
 
-      const updated = await repo.updateIfPending(id, { findings });
-      if (!updated) {
-        throw pendingVerificationNotFound(id);
-      }
-
-      // Enriches the verification just written above directly, rather than re-reading it back -
-      // repo.updateIfPending hands back only a boolean, not the updated document.
-      return await this.enrichVerification(context, { ...verification, findings }, trusteeId);
+      return await this.enrichVerification(context, { ...verification, findings });
     } catch (originalError) {
       throw getCamsError(originalError, MODULE_NAME);
     }
