@@ -62,8 +62,10 @@ function Modal_(props: ModalProps, ref: React.Ref<ModalRefType>) {
   const [firstElement, setFirstElement] = useState<HTMLElement | null>(null);
 
   const modalShellRef = useRef<HTMLInputElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   const submitCancelButtonGroupRef = useRef<SubmitCancelButtonGroupRef>(null);
   const returnFocusRef = useRef<ReturnFocus | null>(null);
+  const lastInteractiveElementsRef = useRef<NodeListOf<Element> | null>(null);
 
   if (props.forceAction) {
     data['data-force-action'] = true;
@@ -158,10 +160,76 @@ function Modal_(props: ModalProps, ref: React.Ref<ModalRefType>) {
   const closeRef = useRef(close);
   closeRef.current = close;
 
+  function clearFocusTrapHandlers() {
+    const elements = lastInteractiveElementsRef.current;
+    if (!elements) return;
+    for (const el of elements) {
+      (el as HTMLElement).onkeydown = null;
+    }
+  }
+
+  /**
+   * (Re)builds the focus trap from the modal's current contents: queries every focusable
+   * descendant, wires each one's Tab/Shift+Tab wrap-around, and records the first one. The
+   * effect below only runs this once per open (keyed on isVisible), so a modal whose content
+   * changes shape without closing - an internal phase switch, e.g. TrusteeMatchModal's search ->
+   * confirm - would otherwise keep trapping Tab against unmounted elements. Exposed via the ref
+   * as refreshFocusTrap for exactly that case. Never moves focus itself, so it can't fight with
+   * whatever explicit focus the caller's own transition makes.
+   */
+  function scanFocusTrap(): HTMLElement | null {
+    if (!modalShellRef.current) return null;
+    clearFocusTrapHandlers();
+
+    const interactiveElements = modalShellRef.current.querySelectorAll(
+      'button, [href], input, textarea, select, [tabindex]:not([tabindex="-1"])',
+    );
+    lastInteractiveElementsRef.current = interactiveElements;
+
+    let firstEl: HTMLElement | null = null;
+    for (const el of interactiveElements) {
+      const element = el as HTMLElement;
+      if (!firstEl) {
+        firstEl = element;
+        if (firstEl.classList.contains('usa-radio__input')) {
+          const inputLabel = firstEl.parentElement?.querySelector('label');
+          if (inputLabel) {
+            const labelButton = inputLabel.querySelector('button.usa-radio__label');
+            if (labelButton) {
+              firstEl = labelButton as HTMLElement;
+            }
+          }
+        } else if (firstEl.classList.contains('usa-checkbox__input')) {
+          const labelSpan = firstEl.parentElement?.querySelector('.usa-checkbox__label');
+          if (labelSpan) {
+            firstEl = labelSpan as HTMLElement;
+          }
+        }
+      }
+
+      const existingHandler = element.onkeydown;
+      element.onkeydown = (event: KeyboardEvent) => {
+        if (existingHandler) {
+          existingHandler.call(element, event);
+        }
+        handleTab(event, firstEl);
+      };
+    }
+
+    setFirstElement(firstEl ?? (modalShellRef.current as HTMLElement));
+    return firstEl;
+  }
+
   useImperativeHandle(ref, () => ({
     hide: closeModal,
     show: showModal,
     buttons: submitCancelButtonGroupRef,
+    refreshFocusTrap: () => {
+      scanFocusTrap();
+    },
+    focusHeading: () => {
+      headingRef.current?.focus();
+    },
   }));
 
   useEffect(() => {
@@ -178,58 +246,18 @@ function Modal_(props: ModalProps, ref: React.Ref<ModalRefType>) {
   }, [isVisible, props.modalId]);
 
   useEffect(() => {
-    let firstEl: HTMLElement | null = null;
-    if (isVisible && modalShellRef.current) {
-      const interactiveElements = modalShellRef.current.querySelectorAll(
-        'button, [href], input, textarea, select, [tabindex]:not([tabindex="-1"])',
-      );
-
-      for (const el of interactiveElements) {
-        const element = el as HTMLElement;
-        if (!firstEl) {
-          firstEl = element;
-          if (firstEl.classList.contains('usa-radio__input')) {
-            const inputLabel = firstEl.parentElement?.querySelector('label');
-            if (inputLabel) {
-              const labelButton = inputLabel.querySelector('button.usa-radio__label');
-              if (labelButton) {
-                firstEl = labelButton as HTMLElement;
-              }
-            }
-          } else if (firstEl.classList.contains('usa-checkbox__input')) {
-            const labelSpan = firstEl.parentElement?.querySelector('.usa-checkbox__label');
-            if (labelSpan) {
-              firstEl = labelSpan as HTMLElement;
-            }
-          }
-        }
-
-        const existingHandler = element.onkeydown;
-
-        element.onkeydown = (event: KeyboardEvent) => {
-          if (existingHandler) {
-            existingHandler.call(element, event);
-          }
-          handleTab(event, firstEl);
-        };
-      }
-
-      if (firstEl) {
-        setFirstElement(firstEl);
-      } else {
-        setFirstElement(modalShellRef.current as HTMLElement);
-      }
-
-      if (firstEl) {
-        firstEl.focus();
-      }
-
-      return () => {
-        for (const el of interactiveElements) {
-          (el as HTMLElement).onkeydown = null;
-        }
-      };
+    if (!isVisible) {
+      return;
     }
+    const firstEl = scanFocusTrap();
+    if (firstEl) {
+      firstEl.focus();
+    }
+    return () => {
+      clearFocusTrapHandlers();
+      lastInteractiveElementsRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps, @eslint-react/exhaustive-deps
   }, [isVisible]);
 
   useEffect(() => {
@@ -325,9 +353,11 @@ function Modal_(props: ModalProps, ref: React.Ref<ModalRefType>) {
             <div className="usa-modal__main">
               {props.heading && (
                 <h2
+                  ref={headingRef}
                   className="usa-modal__heading"
                   id={props.modalId + '-heading'}
                   title={headingTooltip ?? undefined}
+                  tabIndex={-1}
                 >
                   {props.heading}
                 </h2>
