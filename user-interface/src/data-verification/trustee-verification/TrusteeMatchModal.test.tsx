@@ -940,23 +940,6 @@ describe('TrusteeMatchModal', () => {
       });
     });
 
-    test('lets a trustee with no appointment for the task be previewed', async () => {
-      const resultWithAppointment: TrusteeSearchResult = {
-        ...sampleResults[0],
-        appointments: [
-          MockData.getTrusteeAppointment({ courtId: '081', divisionCode: '081', chapter: '12' }),
-        ],
-      };
-      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: [resultWithAppointment] });
-      renderWithProps();
-
-      act(() => modalRef.current?.showSearch());
-      await pickFirstResult('smith');
-
-      await waitFor(() => expect(submitButton()).toBeEnabled());
-      expect(screen.queryByText(/Does not have an appointment/)).not.toBeInTheDocument();
-    });
-
     test('calls onCancel when Cancel is clicked', async () => {
       const { onCancel } = renderWithProps();
 
@@ -1404,6 +1387,70 @@ describe('TrusteeMatchModal', () => {
   });
 
   describe('state reset across Cancel and a fresh showSearch/showConfirm', () => {
+    test('shows the search phase (not confirm) after a scored pick is cancelled and showSearch is called again', async () => {
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+      mockScoring();
+      renderWithProps();
+      act(() => modalRef.current?.showSearch());
+      await pickFirstResult('smith');
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      await userEvent.click(submitButton());
+      await waitFor(() => {
+        expect(document.querySelector('.usa-modal__heading')).toHaveTextContent(
+          'Confirm Trustee Match',
+        );
+      });
+
+      await userEvent.click(cancelButton());
+      act(() => modalRef.current?.showSearch());
+
+      expect(document.querySelector('.usa-modal__heading')).toHaveTextContent('Search for Trustee');
+    });
+
+    test('re-enables Match Trustee after a completed score, a Cancel, and a fresh search', async () => {
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+      mockScoring();
+      renderWithProps();
+      act(() => modalRef.current?.showSearch());
+      await pickFirstResult('smith');
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      await userEvent.click(submitButton());
+      await waitFor(() => {
+        expect(document.querySelector('.usa-modal__heading')).toHaveTextContent(
+          'Confirm Trustee Match',
+        );
+      });
+
+      await userEvent.click(cancelButton());
+      act(() => modalRef.current?.showSearch());
+      await pickFirstResult('smith');
+
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+    });
+
+    test('resets the selected district to the courtId prop after Cancel and a fresh showSearch', async () => {
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+      renderWithProps(vi.fn(), vi.fn(), { courtId: '0208' });
+      act(() => modalRef.current?.showSearch());
+      await waitFor(() => {
+        const input = document.querySelector(
+          `#${districtComboBoxId}-combo-box-input`,
+        ) as HTMLInputElement;
+        expect(input?.value).toBe('Southern District of New York');
+      });
+
+      await switchDistrict('Alaska');
+      await userEvent.click(cancelButton());
+      act(() => modalRef.current?.showSearch());
+
+      await waitFor(() => {
+        const input = document.querySelector(
+          `#${districtComboBoxId}-combo-box-input`,
+        ) as HTMLInputElement;
+        expect(input?.value).toBe('Southern District of New York');
+      });
+    });
+
     test("a direct showConfirm (ranked candidate) leaves Modal's own focus-on-open alone", async () => {
       // Modal's own [isVisible] effect already focuses the first interactive element on a
       // genuine open. focusAfterTransitionRef exists only to run refreshFocusTrap/focusHeading

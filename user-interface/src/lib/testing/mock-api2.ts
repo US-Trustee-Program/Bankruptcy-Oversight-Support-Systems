@@ -914,6 +914,32 @@ const trusteeMatchVerificationManyCandidatesDetail: EnrichedTrusteeMatchVerifica
   affectedCaseIds: ['091-99-21596'],
 };
 
+// One approved DXTR identity task: a resolved-view fixture (status: approved,
+// resolvedTrusteeId/resolvedTrusteeName set), exercising the "Original Trustee Information
+// Received" table the accordion renders straight from the list response. Never added to
+// trusteeMatchVerificationDetailsById - the resolved view never fetches detail (see
+// TrusteeMatchVerificationAccordion's own "does not fetch detail when manually expanded" test).
+const trusteeMatchVerificationApprovedDetail: EnrichedTrusteeMatchVerification = {
+  id: 'e8c1f0a2-identity-task-approved',
+  documentType: 'TRUSTEE_MATCH_VERIFICATION',
+  taskType: 'trustee-match',
+  caseId: '081-22-44444',
+  courtId: '0881',
+  status: 'approved',
+  mismatchReason: 'ambiguous',
+  source: 'DXTR',
+  sourceTrustee: trusteeMatchFindings.sourceRaw,
+  resolvedTrusteeId: 'trustee-1',
+  resolvedTrusteeName: 'Pat Approved',
+  findings: trusteeMatchFindings,
+  fingerprint: 'mock-fingerprint-approved',
+  variant: 'a approvedmatch',
+  taskDate: '2026-01-18T10:00:00.000Z',
+  updatedOn: '2026-01-18T10:00:00.000Z',
+  updatedBy: { id: 'SYSTEM', name: 'SYSTEM' },
+  affectedCaseIds: ['081-22-44444'],
+};
+
 function toListItem(detail: EnrichedTrusteeMatchVerification): TrusteeMatchVerificationListItem {
   return {
     id: detail.id,
@@ -941,6 +967,7 @@ const trusteeMatchVerificationOrders: TrusteeMatchVerificationListItem[] = [
   toListItem(trusteeMatchVerificationDetail),
   toListItem(trusteeMatchVerificationCaselessDetail),
   toListItem(trusteeMatchVerificationManyCandidatesDetail),
+  toListItem(trusteeMatchVerificationApprovedDetail),
 ];
 
 const trusteeAppointmentVerifications: TrusteeAppointmentVerificationListItem[] = [
