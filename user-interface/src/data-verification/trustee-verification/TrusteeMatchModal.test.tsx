@@ -1202,7 +1202,7 @@ describe('TrusteeMatchModal', () => {
       ).toBeInTheDocument();
       // Modal's own focus-grab effect never re-fires for this transition (isVisible stays true
       // throughout), so the component must move focus itself - see focusAfterTransitionRef.
-      expect(screen.getByRole('status')).toHaveFocus();
+      expect(screen.getByRole('heading', { name: 'Confirm Trustee Match' })).toHaveFocus();
     });
 
     test('on a failed scoring call, logs the error and falls back to no differences marked', async () => {
@@ -1228,7 +1228,7 @@ describe('TrusteeMatchModal', () => {
       expect(
         within(selectedColumn()).queryByRole('img', { name: /differs/ }),
       ).not.toBeInTheDocument();
-      expect(screen.getByRole('status')).toHaveFocus();
+      expect(screen.getByRole('heading', { name: 'Confirm Trustee Match' })).toHaveFocus();
     });
 
     test("on a failed scoring call, still reuses a ranked candidate's own real cells from the candidates prop", async () => {
@@ -1280,6 +1280,26 @@ describe('TrusteeMatchModal', () => {
           screen.getByText('Is this the same trustee as the information sent to CAMS?'),
         ).toBeInTheDocument();
       });
+    });
+  });
+
+  describe('state reset across Cancel and a fresh showSearch/showConfirm', () => {
+    test("a direct showConfirm (ranked candidate) leaves Modal's own focus-on-open alone", async () => {
+      // Modal's own [isVisible] effect already focuses the first interactive element on a
+      // genuine open. focusAfterTransitionRef exists only to run refreshFocusTrap/focusHeading
+      // for the search->confirm transition inside one already-open dialog, where Modal's effect
+      // never re-fires; a direct showConfirm (a real open) must not also call focusHeading and
+      // steal focus away from Modal's own choice.
+      renderWithProps();
+
+      act(() => modalRef.current?.showConfirm(selected));
+
+      await waitFor(() => {
+        expect(document.querySelector('.usa-modal__heading')).toHaveTextContent(
+          'Confirm Trustee Match',
+        );
+      });
+      expect(screen.getByRole('heading', { name: 'Confirm Trustee Match' })).not.toHaveFocus();
     });
   });
 
