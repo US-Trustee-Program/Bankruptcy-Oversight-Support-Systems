@@ -157,16 +157,16 @@ async function handleStart(
       }
     }
 
+    const message = originalError instanceof Error ? originalError.message : String(originalError);
+    const camsError = getCamsError(originalError as Error, MODULE_NAME, message);
+    logger.camsError(camsError);
     completeDataflowTrace(observability, trace, MODULE_NAME, 'handleStart', logger, {
       documentsWritten: 0,
       documentsFailed: 0,
       success: false,
-      error: originalError instanceof Error ? originalError.message : String(originalError),
+      error: camsError.message,
     });
-    invocationContext.extraOutputs.set(
-      DLQ,
-      buildQueueError(originalError, MODULE_NAME, HANDLE_START),
-    );
+    invocationContext.extraOutputs.set(DLQ, buildQueueError(camsError, MODULE_NAME, HANDLE_START));
   }
 }
 
