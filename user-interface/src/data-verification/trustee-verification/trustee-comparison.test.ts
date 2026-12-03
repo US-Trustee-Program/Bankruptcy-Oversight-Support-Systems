@@ -316,6 +316,30 @@ describe('sourceTrusteeComparison', () => {
     expect(source.zip).toBe('12345');
   });
 
+  test('falls back to the raw cityStateZipCountry string when parsing failed', () => {
+    // A legacy address that parseSourceCityStateZip itself couldn't recover (no zip token, no
+    // trailing state token) - rather than rendering City/State/Zip all blank with the evidence
+    // gone entirely, the raw string surfaces in City so a verifier can still see what ACMS/DXTR
+    // actually sent.
+    const { source } = sourceTrusteeComparison(
+      {
+        fullName: 'Jane Q. Doe',
+        legacy: {
+          address1: '1 Main St',
+          cityStateZipCountry: 'Some Unparseable Address',
+          parsedCityStateZip: null,
+        },
+      },
+      'DXTR',
+    );
+
+    expect(source).toMatchObject({
+      city: 'Some Unparseable Address',
+      state: undefined,
+      zip: undefined,
+    });
+  });
+
   test('reads the source column when the record has no legacy data at all', () => {
     // Exactly the accordion's resolved-view fixture (a bare { fullName }, no legacy block) - the
     // no-candidates "Original Trustee Information Received" path this function was fixed for.
