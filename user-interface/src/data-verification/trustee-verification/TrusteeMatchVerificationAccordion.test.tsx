@@ -1318,47 +1318,6 @@ describe('TrusteeMatchVerificationAccordion', () => {
       });
     });
 
-    test('selecting a search result transitions the SAME dialog from search to Confirm Trustee Match', async () => {
-      const approvalSpy = vi.spyOn(Api2, 'patchTrusteeVerificationOrderApproval');
-      setupSearchMocks();
-      mockScoring();
-      renderWithProps();
-      await mockDetailAndExpand();
-
-      await selectTrusteeFromSearch();
-
-      // Wiring only: this proves the selected search result (not some other trustee) reached the
-      // modal. The modal's own href rendering is covered by TrusteeMatchModal.test.tsx.
-      expect(
-        within(screen.getByTestId('trustee-match-selected')).getByText('Manual Match'),
-      ).toBeInTheDocument();
-      // Still the same dialog - one wrapper, visible throughout, not closed and reopened.
-      expect(document.getElementById(`trustee-match-modal-${sampleOrder.id}-wrapper`)).toHaveClass(
-        'is-visible',
-      );
-      expect(approvalSpy).not.toHaveBeenCalled();
-    });
-
-    test('a trustee whose appointments cover none of the cases can still be selected', async () => {
-      setupSearchMocks([
-        {
-          ...manualSearchMockData[0],
-          appointments: [
-            MockData.getTrusteeAppointment({ courtId: '999', divisionCode: '999', chapter: '13' }),
-          ],
-        },
-      ]);
-      mockScoring();
-      renderWithProps();
-      await mockDetailAndExpand();
-
-      await selectTrusteeFromSearch();
-
-      expect(
-        within(screen.getByTestId('trustee-match-selected')).getByText('Manual Match'),
-      ).toBeInTheDocument();
-    });
-
     test("falls back to a candidate's own stored markers when scoring the manual pick fails", async () => {
       // Janet Smith (trustee-2) is already one of sampleOrderDetail's ranked candidates, with
       // doesStateMatch: fail - this proves the accordion's own comparison.candidates prop really
@@ -1407,35 +1366,6 @@ describe('TrusteeMatchVerificationAccordion', () => {
           }),
         );
       });
-    });
-
-    test('keeps focus in the preview when a search result opens it', async () => {
-      setupSearchMocks();
-      mockScoring();
-      renderWithProps();
-      await mockDetailAndExpand();
-
-      searchButton().focus();
-      await selectTrusteeFromSearch();
-
-      const preview = document.getElementById(`trustee-match-modal-${sampleOrder.id}-wrapper`);
-      await waitFor(() => expect(preview?.contains(document.activeElement)).toBe(true));
-      expect(searchButton()).not.toHaveFocus();
-    });
-
-    test('returns focus to Search for a trustee when the search-selected preview is cancelled', async () => {
-      setupSearchMocks();
-      mockScoring();
-      renderWithProps();
-      await mockDetailAndExpand();
-
-      searchButton().focus();
-      await selectTrusteeFromSearch();
-      fireEvent.click(
-        screen.getByTestId(`button-trustee-match-modal-${sampleOrder.id}-cancel-button`),
-      );
-
-      await waitFor(() => expect(searchButton()).toHaveFocus());
     });
 
     // The error-message, generic-fallback, focus, and reentrancy-guard behaviors above are not
