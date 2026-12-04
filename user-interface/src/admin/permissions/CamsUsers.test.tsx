@@ -124,6 +124,8 @@ const lines = (user: CamsUserWithPermissions, column: 'Role' | 'Region' | 'Offic
 const table = () => document.querySelector('#cams-users-table');
 const heading = () => document.querySelector('#cams-users-count');
 const spinner = () => screen.queryByTestId('cams-users-loading');
+// The spinner is hidden from screen readers; this status is what they hear.
+const status = () => screen.getByTestId('cams-users-status');
 
 // jsdom applies no stylesheet and lays nothing out, so getClientRects is always empty. Stand in for
 // a layout that renders every element except those with the hidden class (as `display: none` does).
@@ -527,7 +529,7 @@ describe('CamsUsers', () => {
     expect(heading()).toHaveFocus();
   });
 
-  test('should page 20 at a time, focus the heading, and reload the current page after a grant', async () => {
+  test('should page 20 at a time and reload the current page after a grant', async () => {
     const pageOne = Array.from({ length: 20 }, (_, i) => ({
       ...ALEX,
       id: `p1-${i}`,
@@ -546,7 +548,6 @@ describe('CamsUsers', () => {
 
     await waitFor(() => expect(row(pageTwo)).toBeInTheDocument());
     expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 });
-    expect(heading()).toHaveFocus();
 
     spy.mockResolvedValueOnce(
       usersResponse([{ ...pageTwo, permissions: [permission(MANHATTAN)] }], 21, 20),
@@ -572,9 +573,11 @@ describe('CamsUsers', () => {
       act(() => void reload());
 
       expect(spinner()).toBeInTheDocument();
+      expect(status()).toHaveTextContent('Loading CAMS users...');
       expect(table()).not.toBeInTheDocument();
       await act(async () => reloaded.resolve(usersResponse([ALEX])));
       expect(spinner()).not.toBeInTheDocument();
+      expect(status()).toHaveTextContent('1 CAMS User');
       expect(document.querySelector(`#add-permission-${ALEX.id}`)).toHaveFocus();
     },
   );
@@ -590,38 +593,31 @@ describe('CamsUsers', () => {
     await userEvent.click(screen.getByTestId('pagination-button-next-results'));
 
     expect(spinner()).toBeInTheDocument();
+    expect(status()).toHaveTextContent('Loading CAMS users...');
     expect(table()).not.toBeInTheDocument();
     expect(heading()).toHaveFocus();
     await act(async () => nextPage.resolve(usersResponse([ALEX], 21, 20)));
     expect(table()).toBeInTheDocument();
+    expect(status()).toHaveTextContent('21 CAMS Users');
   });
 
-  test('should move focus to the heading when the reload after a grant fails', async () => {
-    const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX]));
-    render(<CamsUsers />);
-    await waitFor(() => expect(table()).toBeInTheDocument());
-    spy.mockRejectedValueOnce(new Error('500'));
-    const button = document.querySelector<HTMLElement>(`#add-permission-${ALEX.id}`)!;
-    button.focus();
-
-    await act(async () => modalProps!.onSuccess(ALEX.id));
-
-    expect(document.querySelector('#cams-users-load-error')).toBeInTheDocument();
-    expect(table()).not.toBeInTheDocument();
-    expect(button).not.toBeInTheDocument();
-    expect(heading()).toHaveFocus();
-  });
-
-  test('should move focus to the heading when the reload after a removal fails', async () => {
+  test.each([
+    { change: 'a grant', reload: () => modalProps!.onSuccess(SARAH.id) },
+    { change: 'a removal', reload: () => removeModalProps!.onSuccess(SARAH.id) },
+  ])('should move focus to the heading when the reload after $change fails', async ({ reload }) => {
     const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([SARAH]));
     render(<CamsUsers />);
     await waitFor(() => expect(table()).toBeInTheDocument());
     spy.mockRejectedValueOnce(new Error('500'));
+    // Focus starts on a row button, which goes away with the table.
+    const button = document.querySelector<HTMLElement>(`#add-permission-${SARAH.id}`)!;
+    button.focus();
 
-    await act(async () => removeModalProps!.onSuccess(SARAH.id));
+    await act(async () => reload());
 
     expect(document.querySelector('#cams-users-load-error')).toBeInTheDocument();
     expect(table()).not.toBeInTheDocument();
+    expect(button).not.toBeInTheDocument();
     expect(heading()).toHaveFocus();
   });
 
@@ -912,6 +908,25 @@ describe('CamsUsers', () => {
       expect(table()).not.toBeInTheDocument();
     });
 
+    test('should hide an earlier "no match" message while the next filter loads', async () => {
+      const spy = await showUsers();
+      spy.mockResolvedValueOnce(usersResponse([]));
+      typeInto(nameFilter(), 'zz');
+      await settle();
+      expect(emptyState()).toBeInTheDocument();
+      const next = pending<ReturnType<typeof usersResponse>>();
+      spy.mockReturnValueOnce(next.promise);
+
+      fireEvent.change(nameFilter(), { target: { value: 'sarah' } });
+      await settle();
+
+      expect(spinner()).toBeInTheDocument();
+      expect(emptyState()).not.toBeInTheDocument();
+      await act(async () => next.resolve(usersResponse([SARAH])));
+      expect(emptyState()).not.toBeInTheDocument();
+      expect(table()).toBeInTheDocument();
+    });
+
     // PermissionsTextFilter.test.tsx covers Clear itself (visibility, name, focus); here, only
     // that each filter reaches the API and that clearing it reloads everyone.
     test.each([
@@ -936,7 +951,7 @@ describe('CamsUsers', () => {
       const spy = await showUsers(usersResponse([ALEX, SARAH, MIA], 41));
       const filtered = pending<ReturnType<typeof usersResponse>>();
       spy.mockReturnValueOnce(filtered.promise);
-      const pagination = () => screen.queryByRole('navigation', { name: 'Pagination' });
+      const pagination = () => screen.queryByTestId('pagination-button-next-results');
       expect(pagination()).toBeInTheDocument();
       emailFilter().focus();
 
@@ -944,11 +959,13 @@ describe('CamsUsers', () => {
       await settle();
 
       expect(spinner()).toBeInTheDocument();
+      expect(status()).toHaveTextContent('Loading CAMS users...');
       expect(table()).not.toBeInTheDocument();
       expect(pagination()).not.toBeInTheDocument();
       expect(emailFilter()).toHaveFocus();
       await act(async () => filtered.resolve(usersResponse([ALEX, SARAH, MIA], 41)));
       expect(table()).toBeInTheDocument();
+      expect(status()).toHaveTextContent('41 CAMS Users');
       expect(pagination()).toBeInTheDocument();
       expect(emailFilter()).toHaveFocus();
     });
