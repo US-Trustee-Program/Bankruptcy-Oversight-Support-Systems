@@ -2484,23 +2484,58 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
   });
 
   describe('findStrandedActiveInTrusteePartition', () => {
-    test('should return the stranded row when an active document exists for a different trustee', async () => {
-      const strandedAppointment: CaseAppointment = {
-        ...baseAppointment,
-        trusteeId: 'TRUSTEE-OLD',
-      };
-      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([strandedAppointment]);
+    const OLD_TRUSTEE_ID = 'TRUSTEE-OLD';
+    const closedOldAppointment: CaseAppointment = {
+      ...baseAppointment,
+      id: 'appt-old',
+      trusteeId: OLD_TRUSTEE_ID,
+      assignedOn: '2023-06-01',
+      unassignedOn: '2024-01-14',
+    };
+    const strandedActiveOldAppointment: CaseAppointment = {
+      ...closedOldAppointment,
+      unassignedOn: undefined,
+    };
+
+    test('should return the trustee-partition row still active for a different trustee closed in the case partition', async () => {
+      const findSpy = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'find')
+        .mockResolvedValueOnce([closedOldAppointment])
+        .mockResolvedValueOnce([strandedActiveOldAppointment]);
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
       const result = await repo.findStrandedActiveInTrusteePartition(CASE_ID, TRUSTEE_ID);
 
-      expect(result).toEqual(strandedAppointment);
+      expect(result).toEqual(strandedActiveOldAppointment);
+      expect(findSpy).toHaveBeenCalledTimes(2);
       repo.release();
     });
 
-    test('should return null when no stranded document exists', async () => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
+    test('should return null without querying the trustee partition when the case has no closed rows for other trustees', async () => {
+      const findSpy = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValueOnce([
+        baseAppointment,
+        {
+          ...baseAppointment,
+          id: 'appt-open-other',
+          trusteeId: OLD_TRUSTEE_ID,
+          unassignedOn: undefined,
+        },
+      ]);
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      const result = await repo.findStrandedActiveInTrusteePartition(CASE_ID, TRUSTEE_ID);
+
+      expect(result).toBeNull();
+      expect(findSpy).toHaveBeenCalledTimes(1);
+      repo.release();
+    });
+
+    test('should return null when the closed row is already closed in the trustee partition', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find')
+        .mockResolvedValueOnce([closedOldAppointment])
+        .mockResolvedValueOnce([]);
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
@@ -2510,27 +2545,54 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       repo.release();
     });
 
-    test('should scope the query by caseId, excluded trusteeId, and active status', async () => {
-      const findSpy = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
+    test('should scope the trustee-partition query by the old trustee (shard key), caseId, assignedOn and active status', async () => {
+      const findSpy = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'find')
+        .mockResolvedValueOnce([closedOldAppointment])
+        .mockResolvedValueOnce([]);
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
       await repo.findStrandedActiveInTrusteePartition(CASE_ID, TRUSTEE_ID);
 
-      const query = findSpy.mock.calls[0][0];
+      const query = findSpy.mock.calls[1][0];
       const queryValues = (query as Record<string, unknown>).values as Record<string, unknown>[];
-      const trusteeIdCondition = queryValues.find(
-        (v) => (v.leftOperand as { name: string })?.name === 'trusteeId',
+      const conditionFor = (name: string) =>
+        queryValues.find((v) => (v.leftOperand as { name: string })?.name === name);
+      expect(conditionFor('trusteeId')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: OLD_TRUSTEE_ID }),
       );
-      const unassignedOnCondition = queryValues.find(
-        (v) => (v.leftOperand as { name: string })?.name === 'unassignedOn',
+      expect(conditionFor('caseId')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: CASE_ID }),
       );
-      expect(trusteeIdCondition).toEqual(
-        expect.objectContaining({ condition: 'NOT_EQUALS', rightOperand: TRUSTEE_ID }),
+      expect(conditionFor('assignedOn')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: '2023-06-01' }),
       );
-      expect(unassignedOnCondition).toEqual(
+      expect(conditionFor('unassignedOn')).toEqual(
         expect.objectContaining({ condition: 'EXISTS', rightOperand: false }),
       );
+      repo.release();
+    });
+
+    test('should check each closed row of a different trustee until one is stranded', async () => {
+      const otherClosed: CaseAppointment = {
+        ...closedOldAppointment,
+        id: 'appt-old-2',
+        trusteeId: 'TRUSTEE-OLDER',
+        assignedOn: '2022-01-01',
+      };
+      const findSpy = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'find')
+        .mockResolvedValueOnce([otherClosed, closedOldAppointment])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([strandedActiveOldAppointment]);
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      const result = await repo.findStrandedActiveInTrusteePartition(CASE_ID, TRUSTEE_ID);
+
+      expect(result).toEqual(strandedActiveOldAppointment);
+      expect(findSpy).toHaveBeenCalledTimes(3);
       repo.release();
     });
   });
