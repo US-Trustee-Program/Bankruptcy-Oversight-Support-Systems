@@ -185,7 +185,9 @@ export function normalizeAddressLine(line?: string): string {
 /**
  * Strips everything but digits and takes the last 10 - tolerates an inconsistently present
  * leading country-code digit (e.g. a leading "1"). Returns '' when fewer than 10 digits remain,
- * since a number that short is garbled/incomplete, not usefully comparable.
+ * since a number that short is garbled/incomplete, not usefully comparable. Also reused by
+ * compare-trustee-profiles.ts's normalizeForComparison for the trustee data-quality report's own
+ * phone-field comparison, so the two never diverge on what counts as "the same phone number".
  */
 export function normalizePhoneDigits(phone?: string): string {
   const digits = (phone ?? '').replace(/\D/g, '');
