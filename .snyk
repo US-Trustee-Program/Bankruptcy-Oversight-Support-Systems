@@ -226,3 +226,16 @@ ignore:
           the authorization-code flow. Re-check for an @azure/identity
           release that bumps msal-node to >=7.1.0.
         expires: 2026-11-23T00:00:00.000Z
+  SNYK-JS-PGPROTOCOL-23400642:
+    - '*':
+        reason: >-
+          Transitive dependency via natural@8.2.6 > pg@8.20.0 (and the
+          types-only @types/pg path via applicationinsights). No fixed
+          pg-protocol version exists. The flaw is NUL-byte injection in
+          StartupMessage connection parameters, which requires opening a
+          Postgres connection with user-influenced values. Not reachable
+          in CAMS: natural is used only for SoundEx, Metaphone, and
+          JaroWinklerDistance in
+          backend/lib/adapters/utils/phonetic-helper.ts, and CAMS never
+          connects to Postgres. Re-check for a fixed pg-protocol release.
+        expires: 2027-01-04T00:00:00.000Z
