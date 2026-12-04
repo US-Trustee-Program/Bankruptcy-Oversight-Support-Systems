@@ -1112,6 +1112,69 @@ describe('validators', () => {
         'Case 081-26-12345: SYNCED_CASE has no debtor',
       ]);
     });
+
+    describe('USER_ROLE_ASSIGNMENT', () => {
+      const MANHATTAN_CODE = 'USTP_CAMS_Region_2_Office_Manhattan';
+
+      function permissionOp(override: Record<string, unknown> = {}) {
+        return {
+          db: 'cams',
+          collectionOrTable: 'user-role-assignments',
+          data: [
+            {
+              documentType: 'USER_ROLE_ASSIGNMENT',
+              id: 'seed-permission-1',
+              userId: 'seed-user-1',
+              userName: 'Seed Attorney',
+              role: 'TrialAttorney',
+              regionId: '2',
+              officeCode: MANHATTAN_CODE,
+              assignedBy: 'SYSTEM_SEED',
+              assignedByName: 'Test Data Seeder',
+              assignedAt: '2026-12-04T00:00:00.000Z',
+              active: true,
+              activeKey: `TrialAttorney|2|${MANHATTAN_CODE}`,
+              ...override,
+            },
+          ],
+        };
+      }
+
+      test('passes a permission whose activeKey matches its role and scope', () => {
+        expect(validators.checkSeedOperations([permissionOp()])).toEqual({
+          errors: [],
+          checkedCount: 1,
+        });
+      });
+
+      test('catches an active permission whose activeKey does not match its role and scope', () => {
+        const ops = [permissionOp({ regionId: null, officeCode: null })];
+
+        expect(validators.validateAllSeedOperations(ops)).toEqual([
+          `UserRoleAssignment seed-permission-1: activeKey "TrialAttorney|2|${MANHATTAN_CODE}" should be "TrialAttorney|*|*"`,
+        ]);
+      });
+
+      test('passes an inactive permission without checking its activeKey', () => {
+        const ops = [permissionOp({ active: false, regionId: null, officeCode: null })];
+
+        expect(validators.checkSeedOperations(ops)).toEqual({ errors: [], checkedCount: 1 });
+      });
+
+      test.each([
+        { field: 'id', label: 'unknown' },
+        { field: 'userId', label: 'seed-permission-1' },
+        { field: 'userName', label: 'seed-permission-1' },
+        { field: 'role', label: 'seed-permission-1' },
+        { field: 'assignedBy', label: 'seed-permission-1' },
+      ])('catches a permission with no $field, and reports only that', ({ field, label }) => {
+        const ops = [permissionOp({ [field]: undefined })];
+
+        expect(validators.validateAllSeedOperations(ops)).toEqual([
+          `UserRoleAssignment ${label}: missing ${field}`,
+        ]);
+      });
+    });
   });
 
   describe('checkSeedOperations', () => {
@@ -1142,6 +1205,7 @@ describe('validators', () => {
         { id: 's-1', documentType: 'BANKRUPTCY_SOFTWARE', contact: { emails: ['x'] } },
       ],
       ['notification-routing', { id: 'r-1', documentType: 'NOTIFICATION_ROUTING' }],
+      ['user-role-assignments', { id: 'p-1', documentType: 'USER_ROLE_ASSIGNMENT' }],
     ])('checks a malformed %s document', (collection, doc) => {
       const result = validators.checkSeedOperations([op(collection, doc)]);
 
@@ -1159,6 +1223,7 @@ describe('validators', () => {
       ['trustee-match-verification', 'SOMETHING_ELSE'],
       ['bankruptcy-software', 'SOMETHING_ELSE'],
       ['notification-routing', 'SOMETHING_ELSE'],
+      ['user-role-assignments', 'SOMETHING_ELSE'],
     ])('skips a %s document of type %s', (collection, documentType) => {
       expect(validators.checkSeedOperations([op(collection, { id: 'x', documentType })])).toEqual({
         errors: [],
@@ -1166,7 +1231,7 @@ describe('validators', () => {
       });
     });
 
-    test.each(['banks', 'consolidations', 'AO_CS', 'user-role-assignments'])(
+    test.each(['banks', 'consolidations', 'AO_CS'])(
       'skips documents in the unchecked collection %s',
       (collection) => {
         expect(

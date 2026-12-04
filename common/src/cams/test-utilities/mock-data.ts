@@ -36,6 +36,7 @@ import {
   ConsolidationTo,
 } from '../events';
 import { CaseAssignment } from '../assignments';
+import { activeKeyFor, UserRoleAssignment } from '../user-access';
 import { ResponseBody } from '../../api/response';
 import { Action, ResourceActions } from '../actions';
 import {
@@ -967,6 +968,34 @@ function getCamsUserReference(override: Partial<CamsUserReference> = {}): CamsUs
   };
 }
 
+/**
+ * An active CAMS permission: Trial Attorney for Region 2 - Manhattan unless overridden. The
+ * activeKey follows the final role and scope, so overriding role, regionId or officeCode keeps it
+ * consistent; pass activeKey to break that on purpose.
+ */
+function getUserRoleAssignment(override: Partial<UserRoleAssignment> = {}): UserRoleAssignment {
+  const role = override.role ?? CamsRole.TrialAttorney;
+  const regionId = override.regionId !== undefined ? override.regionId : '2';
+  const officeCode =
+    override.officeCode !== undefined ? override.officeCode : 'USTP_CAMS_Region_2_Office_Manhattan';
+  const userId = override.userId ?? randomId();
+  return {
+    documentType: 'USER_ROLE_ASSIGNMENT',
+    id: `${userId}-${role}-${regionId ?? 'all'}-${officeCode ?? 'all'}`,
+    userId,
+    userName: faker.person.fullName(),
+    assignedBy: 'super-user-id',
+    assignedByName: 'Super User',
+    assignedAt: '2026-12-04T00:00:00.000Z',
+    active: true,
+    activeKey: activeKeyFor(role, regionId, officeCode),
+    ...override,
+    role,
+    regionId,
+    officeCode,
+  };
+}
+
 function getCamsUser(override: Partial<CamsUser> = {}): CamsUser {
   return {
     id: randomId(),
@@ -1297,6 +1326,7 @@ const MockData = {
   getDateBeforeToday,
   getCamsUserReference,
   getCamsUser,
+  getUserRoleAssignment,
   getCamsUserGroup,
   getAttorneyUser,
   getAuditorUser,

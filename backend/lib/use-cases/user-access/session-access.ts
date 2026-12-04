@@ -41,7 +41,7 @@ export function sessionAccessFrom(
  * permission is still active alongside its replacement. Without this, the broader permission would
  * union its scope into the session even though the grant intended to replace it.
  */
-function resolveOverlaps(permissions: UserRoleAssignment[]): UserRoleAssignment[] {
+export function resolveOverlaps(permissions: UserRoleAssignment[]): UserRoleAssignment[] {
   return permissions.filter(
     (permission) =>
       !permissions.some(

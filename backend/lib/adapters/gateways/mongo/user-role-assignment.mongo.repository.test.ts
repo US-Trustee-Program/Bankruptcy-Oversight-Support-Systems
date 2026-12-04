@@ -327,6 +327,40 @@ describe('UserRoleAssignmentMongoRepository', () => {
     });
   });
 
+  describe('findActiveByRoles', () => {
+    test('should query active assignments for the given roles across all users and return them', async () => {
+      const find = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'find')
+        .mockResolvedValue([assignment]);
+
+      const result = await repo.findActiveByRoles([CamsRole.TrialAttorney, CamsRole.Paralegal]);
+
+      const doc = using<UserRoleAssignment>();
+      expect(result).toEqual([assignment]);
+      expect(find).toHaveBeenCalledWith(
+        and(
+          doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
+          doc('active').equals(true),
+          doc('role').contains([CamsRole.TrialAttorney, CamsRole.Paralegal]),
+        ),
+      );
+    });
+
+    test('should throw a CamsError when the query fails', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(
+        new Error('connection error'),
+      );
+
+      await expect(repo.findActiveByRoles([CamsRole.TrialAttorney])).rejects.toThrow(
+        expect.objectContaining({
+          message: 'Unable to retrieve role assignments.',
+          status: 500,
+          module: 'USER-ROLE-ASSIGNMENT-MONGO-REPOSITORY',
+        }),
+      );
+    });
+  });
+
   describe('findByIds', () => {
     test('should query by user and id, so each lookup stays within its users, and return active and inactive assignments', async () => {
       const inactive: UserRoleAssignment = {

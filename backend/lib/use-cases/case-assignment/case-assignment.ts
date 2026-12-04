@@ -8,7 +8,8 @@ import { CamsUserReference, getCourtDivisionCodes } from '@common/cams/users';
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { AssignmentError } from './assignment.exception';
 import { createAuditRecord } from '@common/cams/auditable';
-import { mapDivisionCodeToUstpOffice } from '@common/cams/offices';
+import { mapDivisionCodeToUstpOffice, UstpOfficeDetails } from '@common/cams/offices';
+import { holdersOfRole } from '../user-access/staff-access';
 import { getCamsErrorWithStack } from '../../common-errors/error-utilities';
 
 const MODULE_NAME = 'CASE-ASSIGNMENT';
@@ -67,22 +68,14 @@ export class CaseAssignmentUseCase {
     }
   }
 
-  private async assignTrialAttorneys(
+  /** Today's check: each assignee is in the office's synced staff with the role and same name. */
+  private async validateAssigneesFromOfficeStaff(
     context: ApplicationContext,
-    caseId: string,
     newAssignees: CamsUserReference[],
-    role: string,
-  ): Promise<string[]> {
-    const casesRepo = factory.getCasesRepository(context);
-    const assignmentRepo = factory.getAssignmentRepository(context);
-    const bCase = await casesRepo.getSyncedCase(caseId);
-    const officesGateway = factory.getOfficesGateway(context);
-    const offices = await officesGateway.getOffices(context);
-    const divisionCodeMap = mapDivisionCodeToUstpOffice(offices);
-    const { officeCode } = divisionCodeMap.get(bCase.caseId.substring(0, 3));
-
+    assignableRole: string,
+    officeCode: string,
+  ): Promise<CamsUserReference[]> {
     const officesRepo = factory.getOfficesRepository(context);
-    const assignableRole = role === CamsRole.LeadTrialAttorney ? CamsRole.TrialAttorney : role;
     const calls = [];
     const validatedAssignments: CamsUserReference[] = [];
     newAssignees.forEach((assignee) => {
@@ -117,6 +110,58 @@ export class CaseAssignmentUseCase {
         }
       }
     });
+    return validatedAssignments;
+  }
+
+  /**
+   * Each assignee holds the role for the case's office (or its region, or all regions) as a CAMS
+   * permission, under the same name the list offered. Returns the holders that match.
+   */
+  private async validateAssigneesFromPermissions(
+    context: ApplicationContext,
+    newAssignees: CamsUserReference[],
+    assignableRole: CamsRoleType,
+    office: UstpOfficeDetails,
+  ): Promise<CamsUserReference[]> {
+    const permissions = await factory
+      .getUserRoleAssignmentRepository(context)
+      .findActiveByRoles([assignableRole]);
+    const holders = holdersOfRole(assignableRole, office, permissions);
+    return newAssignees
+      .map((assignee) => holders.find((h) => h.id === assignee.id && h.name === assignee.name))
+      .filter((holder) => holder !== undefined)
+      .map((holder) => ({ id: holder.id, name: holder.name }));
+  }
+
+  private async assignTrialAttorneys(
+    context: ApplicationContext,
+    caseId: string,
+    newAssignees: CamsUserReference[],
+    role: string,
+  ): Promise<string[]> {
+    const casesRepo = factory.getCasesRepository(context);
+    const assignmentRepo = factory.getAssignmentRepository(context);
+    const bCase = await casesRepo.getSyncedCase(caseId);
+    const officesGateway = factory.getOfficesGateway(context);
+    const offices = await officesGateway.getOffices(context);
+    const divisionCodeMap = mapDivisionCodeToUstpOffice(offices);
+    const office = divisionCodeMap.get(bCase.caseId.substring(0, 3));
+    const { officeCode } = office;
+
+    const assignableRole = role === CamsRole.LeadTrialAttorney ? CamsRole.TrialAttorney : role;
+    const validatedAssignments: CamsUserReference[] = context.featureFlags['cams-role-assignments']
+      ? await this.validateAssigneesFromPermissions(
+          context,
+          newAssignees,
+          assignableRole as CamsRoleType,
+          office,
+        )
+      : await this.validateAssigneesFromOfficeStaff(
+          context,
+          newAssignees,
+          assignableRole,
+          officeCode,
+        );
     if (validatedAssignments.length !== newAssignees.length) {
       throw new AssignmentError(MODULE_NAME, {
         message: 'Invalid assignments found.',
