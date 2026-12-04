@@ -701,7 +701,11 @@ async function seedCasesAndTrustees(db: Db, s: { cases: CaseSpec[]; cams?: Scena
     // Dual-written in production with ONE id (trustee-case-appointments.mongo.repository.ts upsert); the close
     // path replaces by documentType + id in both partitions, so the id must match or the close fails.
     await db.collection('case-trustee-appointments').insertOne({ ...doc });
-    await db.collection('trustee-case-appointments').insertOne({ ...doc });
+    // A stranded row keeps the trustee-partition copy open (see CamsState.existing).
+    const { unassignedOn: _closedOn, ...openDoc } = doc;
+    await db
+      .collection('trustee-case-appointments')
+      .insertOne(e.strandedInTrusteePartition ? { ...openDoc } : { ...doc });
   }
 }
 
