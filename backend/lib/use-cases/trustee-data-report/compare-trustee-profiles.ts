@@ -12,7 +12,7 @@ import { AtsTrusteeRecord } from '../../adapters/types/ats.types';
 import { transformTrusteeRecord } from '../../adapters/gateways/ats/cleansing/ats-mappings';
 import { selectPrimaryRecord } from '../dataflows/trustee-load-rules';
 
-type ProfileSource = Pick<Trustee, 'name' | 'public' | 'internal'> | TrusteeInput;
+export type ProfileSource = Partial<Pick<Trustee, 'name' | 'public' | 'internal'>> | TrusteeInput;
 
 /** A TOD record and whether it is in scope for "in TOD only", and if so, why. */
 export type ScopedTodRecord = {
@@ -29,7 +29,10 @@ function renderAddress(address: Partial<Address> | undefined): string {
     .join(', ');
 }
 
-function profileValue(source: ProfileSource, field: TrusteeProfileField): string | undefined {
+export function profileValue(
+  source: ProfileSource,
+  field: TrusteeProfileField,
+): string | undefined {
   switch (field) {
     case 'name':
       return source.name;
@@ -135,9 +138,13 @@ export function summarize(
     ) as Record<TrusteeAppointmentField, number>,
     appointmentsDivisionsNarrowed: 0,
     todAppointmentsNotTranslated: 0,
+    changedOrCreatedInCams: 0,
+    differedSinceLoad: 0,
   };
 
   for (const difference of differences) {
+    if (difference.cause?.type === 'since-load') summary.differedSinceLoad++;
+    else if (difference.cause) summary.changedOrCreatedInCams++;
     if (difference.kind === 'tod-only') {
       summary.todOnly++;
       if (difference.todStatusMissing) summary.todOnlyStatusMissing++;

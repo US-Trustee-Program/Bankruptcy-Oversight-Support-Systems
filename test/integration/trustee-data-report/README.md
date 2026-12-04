@@ -140,6 +140,13 @@ ones with their values.
 | S58 | The whole run                                                                     | Appointment, narrowed-division and not-translated counts add up             | Pass            |
 | S59 | The whole run                                                                     | One not-translated row with a reason per untranslated appointment counted   | Pass            |
 | S60 | The drill-in read, two rows at a time                                             | Every field difference once, sorted by trustee name; phone filter narrows   | Pass            |
+| S61 | A user changed the phone that differs (history on S16)                            | Changed in CAMS, naming the user and date                                   | Pass            |
+| S62 | A user changed only the email; the address differs (history on S14)               | Address difference: since load (the email edit is not blamed)               | Pass            |
+| S63 | The only edit to the differing email was by the system (history on S17)           | Since load (system edits are not CAMS user changes)                         | Pass            |
+| S64 | A user changed the status of the appointment whose status differs (S52)           | Changed in CAMS, naming the user and date                                   | Pass            |
+| S65 | A user created the trustee that is in CAMS only (history on S29)                  | Created in CAMS, naming the user and date                                   | Pass            |
+| S66 | Every other difference                                                            | With a cause: since load. Only in TOD: no cause                             | Pass            |
+| S67 | The whole run                                                                     | Changed-or-created and since-load totals add up                             | Known gap (S10) |
 | L1  | A run started through the start use case                                          | Completes on real infrastructure                                            | Pass            |
 | L2  | A run completes                                                                   | The lock is released                                                        | Pass            |
 | L3  | A second start while a run is active                                              | Refused with 409                                                            | Pass            |
@@ -156,7 +163,12 @@ ones with their values.
   (`503-555-0119 204`). The migration copies such a phone as-is. CAMS stores an extension in its own
   field, and the comparison reads only `phone.number` and compares digits, so once a trustee's
   number and extension are stored separately the same phone is reported as a `phone` difference.
-- **S45 (known gap).** Follows from S10: one false phone difference.
+- **S45 and S67 (known gaps).** Follow from S10: one false phone difference, which is one more
+  difference that differed since load.
+- **S61-S65 add trustee history, not TOD rows.** Each reuses the TOD data of the scenario it names,
+  so the TOD seed SQL is unchanged. Only these five trustees have history (`AUDIT_*` documents by
+  Casey Clerk, 2026-11-25); the original load wrote none, so every other difference differs since
+  the load.
 - **S44 and S41 (product decisions, passing since 2026-11-20).** Confirmed by the product owner
   (2026-11-18). Chapter 12 case-by-case status `2` is active, as the migration treats it
   (`CBC_STATUS_MAP`); ATS_SUB has 3 such appointment rows. An unlinked TOD trustee with no active

@@ -941,6 +941,50 @@ describe('TrusteesMongoRepository', () => {
     });
   });
 
+  describe('listTrusteeHistoryForTrustees', () => {
+    test('should read the given kinds of history for every trustee in one query', async () => {
+      const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
+
+      await repository.listTrusteeHistoryForTrustees(
+        ['t-1', 't-2'],
+        ['AUDIT_NAME', 'AUDIT_APPOINTMENT'],
+      );
+
+      expect(find).toHaveBeenCalledTimes(1);
+      expect(find).toHaveBeenCalledWith({
+        conjunction: 'AND',
+        values: [
+          {
+            condition: 'CONTAINS',
+            leftOperand: { name: 'documentType' },
+            rightOperand: ['AUDIT_NAME', 'AUDIT_APPOINTMENT'],
+          },
+          {
+            condition: 'CONTAINS',
+            leftOperand: { name: 'trusteeId' },
+            rightOperand: ['t-1', 't-2'],
+          },
+        ],
+      });
+    });
+
+    test('should not query when there are no trustees', async () => {
+      const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find');
+
+      await expect(repository.listTrusteeHistoryForTrustees([], ['AUDIT_NAME'])).resolves.toEqual(
+        [],
+      );
+      expect(find).not.toHaveBeenCalled();
+    });
+
+    test('should wrap database errors', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(new Error('down'));
+
+      await expect(
+        repository.listTrusteeHistoryForTrustees(['t-1'], ['AUDIT_NAME']),
+      ).rejects.toThrow('Failed to get trustee history for 1 trustees.');
+    });
+  });
   describe('getTrusteeOversightAssignments', () => {
     test('should retrieve oversight assignments for a trustee successfully', async () => {
       const trusteeId = 'trustee-123';

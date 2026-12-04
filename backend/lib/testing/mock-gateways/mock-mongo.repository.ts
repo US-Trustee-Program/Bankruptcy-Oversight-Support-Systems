@@ -643,6 +643,13 @@ export class MockMongoRepository
     throw new Error('Method not implemented.');
   }
 
+  listTrusteeHistoryForTrustees(
+    _ignore: string[],
+    _ignoreToo: string[],
+  ): Promise<TrusteeHistory[]> {
+    return Promise.resolve([]);
+  }
+
   getBankruptcySoftwareList(): Promise<BankruptcySoftwareList> {
     throw new Error('Method not implemented.');
   }
