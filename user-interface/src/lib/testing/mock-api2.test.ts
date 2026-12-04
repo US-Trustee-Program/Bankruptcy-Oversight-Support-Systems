@@ -28,3 +28,173 @@ describe('MockApi2.grantPermission', () => {
     expect(data.permission.assignedAt >= before).toBe(true);
   });
 });
+
+describe('MockApi2.removePermission', () => {
+  const userId = 'mock-cams-user-gray-baker';
+
+  async function grayBakersPermissions() {
+    const { data } = await MockApi2.getCamsUsers({ name: 'Gray Baker', limit: 20, offset: 0 });
+    return data[0].permissions;
+  }
+
+  test("should remove the permission with that id from the user's active permissions", async () => {
+    const { data } = await MockApi2.grantPermission({
+      userId,
+      role: CamsRole.TrialAttorney,
+      regionId: '2',
+      officeCode: 'all',
+    });
+    expect(await grayBakersPermissions()).toContainEqual(data.permission);
+
+    await MockApi2.removePermission({ userId, permissionId: data.permission.id });
+
+    expect(await grayBakersPermissions()).not.toContainEqual(
+      expect.objectContaining({ id: data.permission.id }),
+    );
+  });
+
+  test('should change nothing when the user does not hold a permission with that id', async () => {
+    await MockApi2.grantPermission({
+      userId,
+      role: CamsRole.Auditor,
+      regionId: 'all',
+      officeCode: 'all',
+    });
+    const before = await grayBakersPermissions();
+
+    await MockApi2.removePermission({ userId, permissionId: 'no-such-permission' });
+
+    expect(await grayBakersPermissions()).toEqual(before);
+  });
+});
+
+describe('MockApi2.getPermissionChanges', () => {
+  test('should return changes newest first, like the server', async () => {
+    const { data } = await MockApi2.getPermissionChanges({ limit: 100, offset: 0 });
+
+    const dates = data.map((change) => change.performedAt);
+    expect(dates.length).toBeGreaterThan(1);
+    expect(dates).toEqual([...dates].sort().reverse());
+  });
+
+  // The Change History table keys its rows by auditId.
+  test('should give every change its own audit id', async () => {
+    const { data } = await MockApi2.getPermissionChanges({ limit: 100, offset: 0 });
+
+    expect(new Set(data.map((change) => change.auditId)).size).toEqual(data.length);
+  });
+
+  test('should grant each permission to a user only once, so the history reads as one story', async () => {
+    const { data } = await MockApi2.getPermissionChanges({ limit: 100, offset: 0 });
+
+    const grants = data
+      .filter((change) => change.kind === 'granted')
+      .map((change) => JSON.stringify([change.userId, change.next]));
+    expect(new Set(grants).size).toEqual(grants.length);
+  });
+
+  test('should return the requested page with its pagination', async () => {
+    const all = await MockApi2.getPermissionChanges({ limit: 100, offset: 0 });
+
+    const page = await MockApi2.getPermissionChanges({ limit: 2, offset: 2 });
+
+    expect(page.data).toEqual(all.data.slice(2, 4));
+    expect(page.pagination).toEqual({
+      count: 2,
+      totalCount: all.data.length,
+      currentPage: 2,
+      totalPages: Math.ceil(all.data.length / 2),
+      limit: 2,
+    });
+  });
+
+  // As the server does: the affected user's name contains the text, ignoring case, before paging.
+  test('should keep only the changes to users whose name matches, and count only those', async () => {
+    const all = await MockApi2.getPermissionChanges({ limit: 100, offset: 0 });
+    const finleys = all.data.filter((change) => change.userName === 'Finley Adams');
+    expect(finleys.length).toBeGreaterThan(1);
+    expect(finleys.length).toBeLessThan(all.data.length);
+
+    const page = await MockApi2.getPermissionChanges({ limit: 1, offset: 1, name: 'fINLEY' });
+
+    expect(page.data).toEqual(finleys.slice(1, 2));
+    expect(page.pagination).toEqual(
+      expect.objectContaining({ totalCount: finleys.length, totalPages: finleys.length }),
+    );
+  });
+
+  // As the server does (matchesScopeFilter): a change matches when its Previous or New permission is
+  // in any selected scope.
+  describe('by Region and Offices', () => {
+    const WILMINGTON = 'USTP_CAMS_Region_3_Office_Wilmington';
+    const BUFFALO = 'USTP_CAMS_Region_2_Office_Buffalo';
+    const rows = (data: { userName: string; kind: string }[]) =>
+      data.map((change) => [change.userName, change.kind]);
+
+    // As on the server: an empty selection list is no filter.
+    test('should not filter by scope when nothing is selected', async () => {
+      const every = await MockApi2.getPermissionChanges({ limit: 100, offset: 0 });
+      const none = await MockApi2.getPermissionChanges({ limit: 100, offset: 0, scopes: [] });
+
+      expect(none.data).toEqual(every.data);
+      expect(none.data.length).toBeGreaterThan(0);
+    });
+
+    test("should match Devon Adams's replacement by its New scope as well as its Previous one", async () => {
+      const wilmington = await MockApi2.getPermissionChanges({
+        limit: 100,
+        offset: 0,
+        scopes: [{ regionId: '3', officeCode: WILMINGTON }],
+      });
+      const national = await MockApi2.getPermissionChanges({
+        limit: 100,
+        offset: 0,
+        scopes: [{ regionId: 'all', officeCode: 'all' }],
+      });
+
+      const replacement = wilmington.data.find((change) => change.kind === 'replaced');
+      expect(replacement?.userName).toEqual('Devon Adams');
+      expect(replacement?.previous?.officeCode).toEqual(WILMINGTON);
+      expect(replacement?.next?.regionId).toBeNull();
+      expect(national.data).toContainEqual(replacement);
+    });
+
+    test('should keep the changes in each selected scope, and count only those', async () => {
+      const page = await MockApi2.getPermissionChanges({
+        limit: 100,
+        offset: 0,
+        scopes: [
+          { regionId: '2', officeCode: 'all' },
+          { regionId: '2', officeCode: BUFFALO },
+        ],
+      });
+
+      // Region 2 - All Offices: Casey's region-wide replacement and grant only, not the Manhattan
+      // or Buffalo rows (exact, not hierarchical). Buffalo: Finley's removal and grant, Blair's grant.
+      expect(rows(page.data)).toEqual([
+        ['Finley Adams', 'removed'],
+        ['Casey Adams', 'replaced'],
+        ['Casey Adams', 'granted'],
+        ['Finley Adams', 'granted'],
+        ['Blair Adams', 'granted'],
+      ]);
+      expect(page.pagination.totalCount).toEqual(5);
+    });
+
+    test('should keep only the named user’s changes in the selected scopes', async () => {
+      // Devon has three changes; the national grant is outside Wilmington.
+      const page = await MockApi2.getPermissionChanges({
+        limit: 100,
+        offset: 0,
+        name: 'devon',
+        scopes: [{ regionId: '3', officeCode: WILMINGTON }],
+      });
+
+      expect(rows(page.data)).toEqual([
+        ['Devon Adams', 'replaced'],
+        ['Devon Adams', 'granted'],
+      ]);
+      expect(page.pagination.totalCount).toEqual(2);
+    });
+  });
+});
