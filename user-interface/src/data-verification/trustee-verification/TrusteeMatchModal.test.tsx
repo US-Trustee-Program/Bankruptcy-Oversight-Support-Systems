@@ -1234,8 +1234,8 @@ describe('TrusteeMatchModal', () => {
       expect(
         within(selectedColumn()).getByRole('img', { name: 'Name differs from the source record' }),
       ).toBeInTheDocument();
-      // Modal's own focus-grab effect never re-fires for this transition (isVisible stays true
-      // throughout), so the component must move focus itself - see focusAfterTransitionRef.
+      // isVisible stays true throughout this transition, so Modal's own focus-on-open effect
+      // never re-fires - its heading-change effect moves focus here instead (see Modal.tsx).
       expect(screen.getByRole('heading', { name: 'Confirm Trustee Match' })).toHaveFocus();
     });
 
@@ -1519,10 +1519,10 @@ describe('TrusteeMatchModal', () => {
 
     test("a direct showConfirm (ranked candidate) leaves Modal's own focus-on-open alone", async () => {
       // Modal's own [isVisible] effect already focuses the first interactive element on a
-      // genuine open. focusAfterTransitionRef exists only to run refreshFocusTrap/focusHeading
-      // for the search->confirm transition inside one already-open dialog, where Modal's effect
-      // never re-fires; a direct showConfirm (a real open) must not also call focusHeading and
-      // steal focus away from Modal's own choice.
+      // genuine open. Modal's heading-change effect is guarded against exactly this case (see
+      // wasVisibleRef in Modal.tsx) so a direct showConfirm (a real open, heading already
+      // "Confirm Trustee Match" the instant it becomes visible) doesn't also steal focus to the
+      // heading away from Modal's own choice.
       renderWithProps();
 
       act(() => modalRef.current?.showConfirm(selected));

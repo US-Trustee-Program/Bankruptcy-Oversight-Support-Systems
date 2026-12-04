@@ -146,13 +146,6 @@ function TrusteeMatchModal_(
     failed: boolean;
   } | null>(null);
   const processingRef = useRef<HTMLDivElement>(null);
-  // Modal's own focus-grab effect only re-fires when isVisible toggles false->true. The
-  // search->confirm transition below reuses the same, already-open dialog (isVisible stays
-  // true throughout), so that effect never runs for it - focus would otherwise be left on
-  // whatever the search phase's now-unmounted content last held. Flagged only for that
-  // internal transition, never for a direct showConfirm (ranked candidate), which Modal's
-  // own effect already handles correctly on its genuine open.
-  const focusAfterTransitionRef = useRef(false);
 
   // A query typed before the parent's courts list arrived went out unfiltered (see
   // handleFilterChange); rerun it once courts updates, so it ends up with the normalized
@@ -298,12 +291,10 @@ function TrusteeMatchModal_(
       if (ticket !== matchTicketRef.current) return;
       const { data } = response as ResponseBody<EnrichedTrusteeMatchVerification>;
       const scoredCandidates = data.findings.candidates.map(toCandidate);
-      focusAfterTransitionRef.current = true;
       showConfirm(selectedTrusteeFromSearch(pickedResult, scoredCandidates));
     } catch (error) {
       console.error('Could not score the selected trustee', error);
       if (ticket !== matchTicketRef.current) return;
-      focusAfterTransitionRef.current = true;
       showConfirm(selectedTrusteeFromSearch(pickedResult, candidates), undefined, true);
     } finally {
       setIsScoring(false);
@@ -387,20 +378,6 @@ function TrusteeMatchModal_(
       processingRef.current?.focus();
     }
   }, [isProcessing, isScoring]);
-
-  // See focusAfterTransitionRef above: picks up the focus move only handleMatch asked for.
-  // Modal's own focus-trap effect never re-fires for this internal transition (it only runs on
-  // isVisible, which never toggles here), so without refreshFocusTrap Tab would keep trapping
-  // against the now-unmounted search-phase elements (CAMS-956 design-review fix, PR #3428
-  // review). focusHeading then announces the phase change to screen readers, the way a genuine
-  // dialog open already does via its own heading.
-  useEffect(() => {
-    if (confirmedSelection && focusAfterTransitionRef.current) {
-      focusAfterTransitionRef.current = false;
-      modalRef.current?.refreshFocusTrap?.();
-      modalRef.current?.focusHeading?.();
-    }
-  }, [confirmedSelection]);
 
   const outcomes: Outcome[] = confirmedSelection
     ? [

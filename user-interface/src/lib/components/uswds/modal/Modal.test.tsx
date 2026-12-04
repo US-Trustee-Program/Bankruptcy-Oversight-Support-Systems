@@ -873,51 +873,66 @@ describe('Test Modal focus return and forceAction changes while open', () => {
   });
 });
 
-describe('Test Modal refreshFocusTrap and focusHeading (internal content changes while open)', () => {
+describe('Test Modal automatically rescans its focus trap and re-announces the heading when content changes while open', () => {
   const phaseModalId = 'phase-modal';
 
   /**
-   * A modal whose content swaps shape without closing - the pattern TrusteeMatchModal's
-   * search -> confirm transition uses (isVisible never toggles, so Modal's own [isVisible]
-   * focus-trap effect never re-runs on its own).
+   * A modal whose content (and heading) swap shape without closing - the pattern
+   * TrusteeMatchModal's search -> confirm transition uses (isVisible never toggles, so Modal's
+   * own [isVisible]-keyed effect never re-runs on its own). `openSecondPhaseDirectly` instead
+   * mirrors a direct showConfirm (ranked candidate): the heading/content are already "second"
+   * the instant the modal first becomes visible, never having shown "first" while open.
    */
   function PhaseHarness({ modalRef }: { modalRef: React.RefObject<ModalRefType | null> }) {
     const [phase, setPhase] = React.useState<'first' | 'second'>('first');
 
     return (
-      <Modal
-        modalId={phaseModalId}
-        ref={modalRef}
-        heading={phase === 'first' ? 'First Phase' : 'Second Phase'}
-        content={
-          phase === 'first' ? (
-            // Keyed distinctly so React actually unmounts this button on the phase switch below,
-            // rather than reusing the same DOM node (same type, same position) - matching how the
-            // real search/confirm phases (structurally different trees) genuinely unmount.
-            <button key="first" type="button" data-testid="first-phase-button">
-              First phase button
-            </button>
-          ) : (
-            <button key="second" type="button" data-testid="second-phase-button">
-              Second phase button
-            </button>
-          )
-        }
-        actionButtonGroup={{
-          modalId: phaseModalId,
-          modalRef,
-          submitButton: {
-            label: 'Advance',
-            closeOnClick: false,
-            onClick: () => setPhase('second'),
-          },
-          cancelButton: { label: 'Cancel' },
-        }}
-      />
+      <>
+        <button
+          type="button"
+          data-testid="open-second-phase-directly"
+          onClick={() => {
+            setPhase('second');
+            modalRef.current?.show({});
+          }}
+        >
+          Open Second Phase Directly
+        </button>
+        <Modal
+          modalId={phaseModalId}
+          ref={modalRef}
+          heading={phase === 'first' ? 'First Phase' : 'Second Phase'}
+          content={
+            phase === 'first' ? (
+              // Keyed distinctly so React actually unmounts this button on the phase switch
+              // below, rather than reusing the same DOM node (same type, same position) -
+              // matching how the real search/confirm phases (structurally different trees)
+              // genuinely unmount.
+              <button key="first" type="button" data-testid="first-phase-button">
+                First phase button
+              </button>
+            ) : (
+              <button key="second" type="button" data-testid="second-phase-button">
+                Second phase button
+              </button>
+            )
+          }
+          actionButtonGroup={{
+            modalId: phaseModalId,
+            modalRef,
+            submitButton: {
+              label: 'Advance',
+              closeOnClick: false,
+              onClick: () => setPhase('second'),
+            },
+            cancelButton: { label: 'Cancel' },
+          }}
+        />
+      </>
     );
   }
 
-  test('rebuilds the trap around new content: Tab from the close button reaches the new first element, not the unmounted old one', async () => {
+  test('automatically rebuilds the trap around new content: Tab from the close button reaches the new first element, not the unmounted old one', async () => {
     const modalRef = React.createRef<ModalRefType>();
     render(<PhaseHarness modalRef={modalRef} />);
     act(() => modalRef.current?.show({}));
@@ -928,8 +943,6 @@ describe('Test Modal refreshFocusTrap and focusHeading (internal content changes
     expect(screen.getByTestId('second-phase-button')).toBeInTheDocument();
     expect(screen.queryByTestId('first-phase-button')).not.toBeInTheDocument();
 
-    act(() => modalRef.current?.refreshFocusTrap?.());
-
     const closeButton = screen.getByTestId(`modal-x-button-${phaseModalId}`);
     closeButton.focus();
     fireEvent.keyDown(closeButton, { key: 'Tab' });
@@ -937,31 +950,23 @@ describe('Test Modal refreshFocusTrap and focusHeading (internal content changes
     expect(screen.getByTestId('second-phase-button')).toHaveFocus();
   });
 
-  test('without refreshFocusTrap, Tab from the close button still wraps to the stale first element', async () => {
+  test('automatically moves focus to the new heading when it changes while already open, announcing the phase change', async () => {
     const modalRef = React.createRef<ModalRefType>();
     render(<PhaseHarness modalRef={modalRef} />);
     act(() => modalRef.current?.show({}));
 
-    const staleFirstElement = screen.getByTestId('first-phase-button');
     fireEvent.click(screen.getByTestId(`button-${phaseModalId}-submit-button`));
-    expect(staleFirstElement).not.toBeInTheDocument();
 
-    const closeButton = screen.getByTestId(`modal-x-button-${phaseModalId}`);
-    closeButton.focus();
-    const focusSpy = vi.spyOn(staleFirstElement, 'focus');
-
-    fireEvent.keyDown(closeButton, { key: 'Tab' });
-
-    expect(focusSpy).toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Second Phase' })).toHaveFocus();
   });
 
-  test('focusHeading moves focus to the modal heading, announcing a phase change', async () => {
+  test('a genuine fresh open focuses the first element, not the heading, even though the heading never showed its earlier value while visible', async () => {
     const modalRef = React.createRef<ModalRefType>();
     render(<PhaseHarness modalRef={modalRef} />);
-    act(() => modalRef.current?.show({}));
 
-    act(() => modalRef.current?.focusHeading?.());
+    fireEvent.click(screen.getByTestId('open-second-phase-directly'));
 
-    expect(screen.getByRole('heading', { name: 'First Phase' })).toHaveFocus();
+    expect(screen.getByTestId('second-phase-button')).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'Second Phase' })).not.toHaveFocus();
   });
 });
