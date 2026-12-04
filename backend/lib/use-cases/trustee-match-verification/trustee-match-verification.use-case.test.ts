@@ -1717,6 +1717,26 @@ describe('TrusteeMatchVerificationUseCase', () => {
       expect(trusteeAEntries[0].origin).toBe('manual-search');
     });
 
+    test('reads the picked trustee without waiting for the verification read to resolve first', async () => {
+      let resolveFindById!: (value: TrusteeMatchVerification) => void;
+      mockFindById.mockReturnValue(
+        new Promise((resolve) => {
+          resolveFindById = resolve;
+        }),
+      );
+
+      const attempt = useCase.scoreManualCandidate(context, 'verification-1', 'trustee-manual');
+
+      // Lets any synchronously-queued microtasks (the two reads firing side by side under
+      // Promise.all) settle before asserting, without resolving findById's own promise yet.
+      await Promise.resolve();
+
+      expect(mockTrusteeRead).toHaveBeenCalledWith('trustee-manual');
+
+      resolveFindById(verificationWithRealSource);
+      await attempt;
+    });
+
     test('throws when the verification is not pending', async () => {
       mockFindById.mockResolvedValue({ ...verificationWithRealSource, status: 'approved' });
 
@@ -1724,7 +1744,11 @@ describe('TrusteeMatchVerificationUseCase', () => {
 
       await expect(attempt).rejects.toThrow(NotFoundError);
       await expect(attempt).rejects.toThrow('Pending verification verification-1 not found.');
-      expect(mockTrusteeRead).not.toHaveBeenCalled();
+      // The trustee read now runs concurrently with the verification read (see the Promise.all
+      // test above), so it still fires even though this verification turns out not to be
+      // pending - a harmless extra read traded for halving this endpoint's latency on the
+      // common (pending) path.
+      expect(mockTrusteeRead).toHaveBeenCalledWith('trustee-manual');
     });
 
     test('rethrows via getCamsError when the picked trustee cannot be read', async () => {
