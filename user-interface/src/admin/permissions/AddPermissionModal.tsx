@@ -29,7 +29,7 @@ export type AddPermissionModalRef = {
 export type AddPermissionModalProps = {
   modalId: string;
   offices: UstpOfficeDetails[];
-  onSuccess: () => void;
+  onSuccess: (userId: string) => void;
 };
 
 const SAVE_FAILED_MESSAGE = 'Unable to save permission. Please try again';
@@ -131,7 +131,7 @@ export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissio
         }
         const { permission, replaced } = response.data;
         globalAlert?.success(successMessage(grantee.name, permission, replaced, officeNames));
-        onSuccess();
+        onSuccess(grantee.id);
       } catch (error) {
         getAppInsights()?.appInsights?.trackException({ exception: error as Error });
         if (isSameOpening() && isOpenRef.current) {
