@@ -76,17 +76,15 @@ export function CamsUsers() {
   const [offset, setOffset] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  // The user whose Add Permission takes focus once the reload after a removal is on screen. A new
-  // object for each removal, so removing from the same user again still moves focus.
-  const [focusAfterRemoval, setFocusAfterRemoval] = useState<{ userId: string } | null>(null);
+  // The user whose Add Permission takes focus once the reload after a grant or removal is on screen.
+  // A new object for each change, so changing the same user again still moves focus.
+  const [focusAfterChange, setFocusAfterChange] = useState<{ userId: string } | null>(null);
   const [offices, setOffices] = useState<UstpOfficeDetails[]>([]);
   // Office names label each permission, so the table waits for them rather than flashing codes.
   const [officesLoaded, setOfficesLoaded] = useState(false);
   const [officesFailed, setOfficesFailed] = useState(false);
   const [nameText, setNameText] = useState('');
   const [emailText, setEmailText] = useState('');
-  // The latest filters applied; until a page loaded with them arrives, the old page's buttons are hidden.
-  const [appliedFilters, setAppliedFilters] = useState<Filters>(NO_FILTERS);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const modalRef = useRef<AddPermissionModalRef>(null);
   const removeModalRef = useRef<RemovePermissionModalRef>(null);
@@ -100,6 +98,9 @@ export function CamsUsers() {
   const loadPage = useCallback(async (pageOffset: number, focusHeading = false) => {
     const ticket = ++loadTicketRef.current;
     const filters = filtersRef.current;
+    // The table and its pagination unmount while a page loads, so a page change moves focus to the
+    // heading now rather than leaving it on a button that is going away.
+    if (focusHeading) headingRef.current?.focus();
     setIsLoading(true);
     setLoadFailed(false);
     try {
@@ -116,15 +117,11 @@ export function CamsUsers() {
         filters,
       });
       setOffset(pageOffset);
-      // A page change replaces the rows the user was on; start them at the top of the new page.
-      if (focusHeading) headingRef.current?.focus();
       return true;
     } catch {
       if (ticket === loadTicketRef.current) {
-        // The table, pagination and row buttons all unmount on failure (gated on !loadFailed
-        // below), so whatever had focus - the row's Add Permission button after a grant, or
-        // nothing in particular after a page change - is gone. The heading stays mounted either
-        // way, so it's always a safe place to land focus.
+        // The table, pagination and row buttons stay unmounted on failure, so nothing in them can
+        // hold focus. The heading stays mounted, so it's always a safe place to land focus.
         setLoadFailed(true);
         headingRef.current?.focus();
       }
@@ -143,7 +140,6 @@ export function CamsUsers() {
       const applied = filtersRef.current;
       if (applied.name === nameFilter && applied.email === emailFilter) return;
       filtersRef.current = { name: nameFilter, email: emailFilter };
-      setAppliedFilters(filtersRef.current);
       loadPage(0);
     }, FILTER_DEBOUNCE_MS);
   }, [nameFilter, emailFilter, debounce, loadPage]);
@@ -183,19 +179,19 @@ export function CamsUsers() {
     return user.id !== signedInUserId || permission.role !== CamsRole.SuperUser;
   }
 
-  async function afterRemoval(userId: string) {
+  async function afterChange(userId: string) {
     // Only when this reload's page is the one shown. If it failed, loadPage has already moved focus
     // to the heading; if a newer load replaced it, that load decides where focus goes.
-    if (await loadPage(offset)) setFocusAfterRemoval({ userId });
+    if (await loadPage(offset)) setFocusAfterChange({ userId });
   }
 
   useEffect(() => {
-    // Runs once the reloaded page is on screen. Looking any earlier finds the buttons of the page
-    // being replaced: removing a user's last row takes its stacked Add Permission away with it.
-    if (!focusAfterRemoval) return;
-    const { userId } = focusAfterRemoval;
-    // The Remove button that opened the modal is gone; focus the user's Add Permission shown in
-    // this layout, or the heading when adding is unavailable. The other layout's button is
+    // Runs once the reloaded page is on screen: the table unmounts while it loads, taking the
+    // button that opened the modal with it.
+    if (!focusAfterChange) return;
+    const { userId } = focusAfterChange;
+    // Focus the user's Add Permission shown in this layout, or the heading when adding is
+    // unavailable. The other layout's button is
     // `display: none`, so it has no boxes (getClientRects, unlike checkVisibility, works in every
     // supported browser).
     const add = [`add-permission-${userId}`, `add-permission-${userId}-last`]
@@ -203,7 +199,7 @@ export function CamsUsers() {
       .find((button) => !!button && button.getClientRects().length > 0);
     if (add && !add.disabled) add.focus();
     else headingRef.current?.focus();
-  }, [focusAfterRemoval]);
+  }, [focusAfterChange]);
 
   // Add Permission sits on a user's first row in columns (Figma) and after their last permission
   // in the stacked layout. A user with several rows gets one button for each layout; the stylesheet
@@ -232,6 +228,8 @@ export function CamsUsers() {
   const isReady = officesLoaded && page !== null;
   const heading = isReady ? countLabel(page.pagination.totalCount ?? 0) : 'CAMS Users';
   const isWorking = isLoading || !officesLoaded;
+  // Only the spinner while a page loads: the old rows would read as results for the new request.
+  const showResults = isReady && !isLoading && !loadFailed;
   let status = '';
   if (isWorking) status = 'Loading CAMS users...';
   else if (isReady && !loadFailed) status = heading;
@@ -286,15 +284,14 @@ export function CamsUsers() {
           inline={true}
         />
       )}
-      {isReady && !loadFailed && page.data.length === 0 && (
+      {showResults && page.data.length === 0 && (
         <p id="cams-users-empty">
           {page.filters.name || page.filters.email
             ? 'No CAMS users match your search criteria.'
             : 'No CAMS users found.'}
         </p>
       )}
-      {/* Kept mounted while a page reloads, so focus stays on the row the user was working in. */}
-      {isReady && !loadFailed && page.data.length > 0 && (
+      {showResults && page.data.length > 0 && (
         <>
           <CamsTable id="cams-users-table" className="cams-users-table" aria-label="CAMS Users">
             <CamsTableHeader>
@@ -388,7 +385,7 @@ export function CamsUsers() {
               })}
             </CamsTableBody>
           </CamsTable>
-          {(page.pagination.totalPages ?? 1) > 1 && page.filters === appliedFilters && (
+          {(page.pagination.totalPages ?? 1) > 1 && (
             <Pagination<PagePredicate>
               paginationValues={page.pagination}
               searchPredicate={{ limit: PERMISSIONS_PAGE_SIZE, offset }}
@@ -401,13 +398,13 @@ export function CamsUsers() {
         ref={removeModalRef}
         modalId="remove-permission-modal"
         offices={offices}
-        onSuccess={afterRemoval}
+        onSuccess={afterChange}
       />
       <AddPermissionModal
         ref={modalRef}
         modalId="add-permission-modal"
         offices={offices}
-        onSuccess={() => loadPage(offset)}
+        onSuccess={afterChange}
       />
     </div>
   );

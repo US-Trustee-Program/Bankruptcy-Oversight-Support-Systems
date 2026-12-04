@@ -52,7 +52,7 @@ const officeInput = () => document.querySelector(`#${OFFICE_ID}-combo-box-input`
 
 describe('AddPermissionModal', () => {
   let modalRef: React.RefObject<AddPermissionModalRef | null>;
-  let onSuccess: () => void;
+  let onSuccess: (userId: string) => void;
   let globalAlert: ReturnType<typeof TestingUtilities.spyOnGlobalAlert>;
 
   beforeEach(() => {
@@ -171,7 +171,7 @@ describe('AddPermissionModal', () => {
     expect(globalAlert.success).toHaveBeenCalledWith(
       'New permission successfully added to Sarah Williams.',
     );
-    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith(SARAH.id);
   });
 
   test('should show progress and disable Save while saving', async () => {

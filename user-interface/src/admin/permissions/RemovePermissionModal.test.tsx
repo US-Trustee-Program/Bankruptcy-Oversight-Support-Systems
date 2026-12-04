@@ -139,7 +139,7 @@ describe('RemovePermissionModal', () => {
     expect(onSuccess).not.toHaveBeenCalled();
   });
 
-  test('should disable Remove Permission while the removal is in progress, then enable it again', async () => {
+  test('should show progress and disable Remove Permission while removing, then enable it again', async () => {
     let finish: () => void = () => {};
     vi.spyOn(Api2, 'removePermission').mockReturnValue(
       new Promise<void>((resolve) => {
@@ -152,8 +152,14 @@ describe('RemovePermissionModal', () => {
 
     expect(screen.getByTestId(MODAL_WRAPPER)).toHaveClass('is-visible');
     expect(screen.getByTestId(SUBMIT_BTN)).toBeDisabled();
+    expect(document.querySelector(`#${MODAL_ID}-removing`)).toHaveTextContent(
+      'Removing permission...',
+    );
+    expect(screen.getByTestId(`${MODAL_ID}-status`)).toHaveTextContent('Removing permission...');
     await act(async () => finish());
     expect(screen.getByTestId(SUBMIT_BTN)).toBeEnabled();
+    expect(document.querySelector(`#${MODAL_ID}-removing`)).not.toBeInTheDocument();
+    expect(screen.getByTestId(`${MODAL_ID}-status`)).toHaveTextContent('');
   });
 
   test('should leave the modal open for another permission when an earlier removal finishes', async () => {
@@ -168,6 +174,7 @@ describe('RemovePermissionModal', () => {
     await userEvent.click(screen.getByTestId(CANCEL_BTN));
     const regionWide = permission({ id: 'permission-2', officeCode: null });
     await openFor(regionWide);
+    expect(document.querySelector(`#${MODAL_ID}-removing`)).not.toBeInTheDocument();
 
     await act(async () => finish());
 
