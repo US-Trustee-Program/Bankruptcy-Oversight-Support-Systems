@@ -132,6 +132,8 @@ describe('trustee-data-report dataflow with dbMock', () => {
           // The other mock rows of the 3 compared trustees have no serving state.
           todAppointmentsNotTranslated: 8,
           changedOrCreatedInCams: 1,
+          // The two CAMS-only trustees on the finalize page and three appointment rows on the page.
+          differedSinceLoad: 5,
         }),
       }),
     );

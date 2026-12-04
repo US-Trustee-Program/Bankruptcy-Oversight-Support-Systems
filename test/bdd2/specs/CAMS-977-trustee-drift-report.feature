@@ -178,6 +178,18 @@ Feature: Administrators can see where CAMS and TOD trustee data disagree
     When the trustee data report runs
     Then the appointment status difference says it was changed in CAMS, by whom, and when
 
+  Scenario: A first edit of a trustee's internal contact is a CAMS user's change
+    Given a trustee had no internal contact after the original load
+    And a CAMS user then entered an internal address that TOD does not have
+    When the trustee data report runs
+    Then the internal address difference says it was changed in CAMS, by whom, and when
+
+  Scenario: An appointment created in CAMS that differs from TOD
+    Given a CAMS user created an appointment after the original load
+    And TOD has an appointment with the same district, chapter and type but a different date
+    When the trustee data report runs
+    Then the date difference says it was created in CAMS, by whom, and when
+
   Scenario: A trustee created in CAMS
     Given a CAMS user created a trustee that is not linked to any TOD trustee ID
     When the trustee data report runs

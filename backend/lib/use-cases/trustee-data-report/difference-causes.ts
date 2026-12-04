@@ -12,13 +12,6 @@ import { fieldValue } from './compare-trustee-appointments';
 
 const SYSTEM_USER_IDS = [SYSTEM_USER_REFERENCE.id, ACMS_SYSTEM_USER_REFERENCE.id];
 
-/** Rows about something that exists only in TOD: nothing in CAMS to attribute them to. */
-const KINDS_WITHOUT_CAUSE: TrusteeDataDifference['kind'][] = [
-  'tod-only',
-  'appointment-tod-only',
-  'tod-appointment-not-translated',
-];
-
 const SINCE_LOAD: TrusteeDataCause = { type: 'since-load' };
 
 const isCamsUserChange = (entry: TrusteeHistory) => !SYSTEM_USER_IDS.includes(entry.updatedBy.id);
@@ -31,9 +24,17 @@ const profileFieldChanged = (
   normalizeForComparison(field, profileValue(before, field)) !==
   normalizeForComparison(field, profileValue(after, field));
 
+/**
+ * Whether the entry recorded the creation of the trustee. Creating a trustee writes only the name
+ * and public contact entries, so a first edit of anything else, which has no before, is an edit.
+ */
+const isTrusteeCreation = (entry: TrusteeHistory) =>
+  !entry.before &&
+  (entry.documentType === 'AUDIT_NAME' || entry.documentType === 'AUDIT_PUBLIC_CONTACT');
+
 /** Whether the entry edited this profile field: its value differs between before and after. */
 function editsProfileField(entry: TrusteeHistory, field: TrusteeProfileField): boolean {
-  if (!entry.before) return false;
+  if (isTrusteeCreation(entry)) return false;
   switch (entry.documentType) {
     case 'AUDIT_NAME':
       return profileFieldChanged({ name: entry.before }, { name: entry.after }, field);
@@ -95,7 +96,31 @@ function causeFrom(
   return change ? { type, ...change } : SINCE_LOAD;
 }
 
-function causeOf(row: TrusteeDataDifference, history: TrusteeHistory[]): TrusteeDataCause {
+const createsAppointment = (entry: TrusteeHistory, row: TrusteeDataDifference) =>
+  editsAppointment(entry, row) && !entry.before;
+
+/**
+ * The cause of a difference in an appointment that both systems have: a change to what differs,
+ * or else the creation of the appointment in CAMS, which came after the load.
+ */
+function appointmentDifferenceCause(
+  row: TrusteeDataDifference,
+  history: TrusteeHistory[],
+  isChange: (entry: TrusteeHistory) => boolean,
+): TrusteeDataCause {
+  const changed = causeFrom('changed-in-cams', history.filter(isChange));
+  if (changed.type !== 'since-load') return changed;
+  return causeFrom(
+    'created-in-cams',
+    history.filter((entry) => createsAppointment(entry, row)),
+  );
+}
+
+/** The cause of a row, or none for rows about something that exists only in TOD. */
+function causeOf(
+  row: TrusteeDataDifference,
+  history: TrusteeHistory[],
+): TrusteeDataCause | undefined {
   switch (row.kind) {
     case 'field':
       return causeFrom(
@@ -103,28 +128,32 @@ function causeOf(row: TrusteeDataDifference, history: TrusteeHistory[]): Trustee
         history.filter((entry) => editsProfileField(entry, row.field as TrusteeProfileField)),
       );
     case 'appointment-field':
-      return causeFrom(
-        'changed-in-cams',
-        history.filter((entry) =>
-          editsAppointmentField(entry, row, row.field as TrusteeAppointmentField),
-        ),
+      return appointmentDifferenceCause(row, history, (entry) =>
+        editsAppointmentField(entry, row, row.field as TrusteeAppointmentField),
       );
     case 'appointment-divisions-narrowed':
-      return causeFrom(
-        'changed-in-cams',
-        history.filter((entry) => narrowsDivisions(entry, row)),
-      );
+      return appointmentDifferenceCause(row, history, (entry) => narrowsDivisions(entry, row));
     case 'cams-only':
       return causeFrom(
         'created-in-cams',
         history.filter((entry) => entry.documentType === 'AUDIT_NAME' && !entry.before),
       );
-    default:
+    case 'appointment-cams-only':
       return causeFrom(
         'created-in-cams',
-        history.filter((entry) => editsAppointment(entry, row) && !entry.before),
+        history.filter((entry) => createsAppointment(entry, row)),
       );
+    case 'tod-only':
+    case 'appointment-tod-only':
+    case 'tod-appointment-not-translated':
+      return undefined;
+    default:
+      return assertNever(row.kind);
   }
+}
+
+function assertNever(kind: never): never {
+  throw new Error(`No cause rule for difference kind ${kind}`);
 }
 
 /**
@@ -139,8 +168,8 @@ export function assignCauses(
   history: TrusteeHistory[],
 ): TrusteeDataDifference[] {
   return differences.map((row) => {
-    if (KINDS_WITHOUT_CAUSE.includes(row.kind)) return row;
     const own = history.filter((entry) => entry.trusteeId === row.camsTrusteeId);
-    return { ...row, cause: causeOf(row, own) };
+    const cause = causeOf(row, own);
+    return cause ? { ...row, cause } : row;
   });
 }

@@ -105,25 +105,38 @@ async function recordPage(
     .replacePageResults(runId, pageKey, differences, summarize(differences, trusteesCompared));
 }
 
-/** The kinds of trustee history that can explain a difference. */
-const CAUSE_HISTORY_TYPES: TrusteeHistory['documentType'][] = [
+/** The kinds of trustee history that can explain a difference in a trustee both systems have. */
+const COMPARED_TRUSTEE_HISTORY_TYPES: TrusteeHistory['documentType'][] = [
   'AUDIT_NAME',
   'AUDIT_PUBLIC_CONTACT',
   'AUDIT_INTERNAL_CONTACT',
   'AUDIT_APPOINTMENT',
 ];
 
-/** Adds each difference's cause from one read of the history of the trustees they are about. */
+/** Only the entry that created a trustee can explain a trustee only CAMS has. */
+const CAMS_ONLY_HISTORY_TYPES: TrusteeHistory['documentType'][] = ['AUDIT_NAME'];
+
+/** The most trustees whose history one query asks for, to bound each query's cost. */
+const HISTORY_CHUNK_SIZE = 500;
+
+/**
+ * Adds each difference's cause from the history of the trustees they are about, read in queries of
+ * at most HISTORY_CHUNK_SIZE trustees each.
+ */
 async function withCauses(
   context: ApplicationContext,
   differences: TrusteeDataDifference[],
+  historyTypes: TrusteeHistory['documentType'][],
 ): Promise<TrusteeDataDifference[]> {
   const trusteeIds = [
     ...new Set(differences.flatMap(({ camsTrusteeId }) => (camsTrusteeId ? [camsTrusteeId] : []))),
   ];
-  const history = await factory
-    .getTrusteesRepository(context)
-    .listTrusteeHistoryForTrustees(trusteeIds, CAUSE_HISTORY_TYPES);
+  const repo = factory.getTrusteesRepository(context);
+  const history: TrusteeHistory[] = [];
+  for (let start = 0; start < trusteeIds.length; start += HISTORY_CHUNK_SIZE) {
+    const chunk = trusteeIds.slice(start, start + HISTORY_CHUNK_SIZE);
+    history.push(...(await repo.listTrusteeHistoryForTrustees(chunk, historyTypes)));
+  }
   return assignCauses(differences, history);
 }
 
@@ -324,7 +337,7 @@ async function processPage(
     context,
     runId,
     pageKeyFor(cursor),
-    await withCauses(context, differences),
+    await withCauses(context, differences, COMPARED_TRUSTEE_HISTORY_TYPES),
     trusteesCompared,
   );
   context.logger.info(
@@ -351,7 +364,13 @@ async function finalizeRun(context: ApplicationContext, runId: string): Promise<
     ),
   );
   const camsOnly = findCamsOnly(trustees, existingTodIds);
-  await recordPage(context, runId, FINALIZE_PAGE_KEY, await withCauses(context, camsOnly), 0);
+  await recordPage(
+    context,
+    runId,
+    FINALIZE_PAGE_KEY,
+    await withCauses(context, camsOnly, CAMS_ONLY_HISTORY_TYPES),
+    0,
+  );
 
   // A page recorded by an earlier release lacks the counts added since; it counts them as 0.
   const summary = (await reportRepo.readPageSummaries(runId))

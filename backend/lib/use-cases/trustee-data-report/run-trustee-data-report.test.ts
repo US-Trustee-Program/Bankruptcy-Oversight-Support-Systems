@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import MockData from '@common/cams/test-utilities/mock-data';
 import { Trustee, TrusteeHistory } from '@common/cams/trustees';
+import { SYSTEM_USER_REFERENCE } from '@common/cams/auditable';
 import {
   TrusteeDataDifference,
   TrusteeDataReportRun,
@@ -355,23 +356,59 @@ describe('RunTrusteeDataReport', () => {
       );
     });
 
-    test('should count rows by cause in the run summary', async () => {
-      const phoneEdit = edit(changedPhone.trusteeId, {
+    test('should count rows by cause across the pages and the finalize page', async () => {
+      // The system's phone edit leaves that difference since load, on a regular page; the creation of
+      // missingInTod is a CAMS user's, and noTruIds has none, both on the finalize page.
+      const systemPhoneEdit = edit(changedPhone.trusteeId, {
         documentType: 'AUDIT_PUBLIC_CONTACT',
+        updatedBy: SYSTEM_USER_REFERENCE,
         before: { ...changedPhone.public, phone: { number: '555-010-0002' } },
         after: changedPhone.public,
       });
-      vi.spyOn(trusteesRepo, 'listTrusteeHistoryForTrustees').mockResolvedValue([phoneEdit]);
+      const created = edit(missingInTod.trusteeId, {
+        documentType: 'AUDIT_NAME',
+        before: undefined,
+        after: missingInTod.name,
+      });
+      vi.spyOn(trusteesRepo, 'listTrusteeHistoryForTrustees').mockImplementation(async (ids) =>
+        [systemPhoneEdit, created].filter((entry) => ids.includes(entry.trusteeId)),
+      );
 
-      await runToCompletion(100);
+      await runToCompletion(1);
 
       const summary = (await reportRepo.readRun(RUN_ID))?.summary;
       expect(summary?.changedOrCreatedInCams).toBe(1);
-      // The other CAMS-only trustees have no creation entry, so they have differed since load.
-      expect(summary?.differedSinceLoad).toBe(
-        reportRepo.rowsFor(RUN_ID).filter((row) => row.cause?.type === 'since-load').length,
+      expect(summary?.differedSinceLoad).toBe(2);
+    });
+
+    test('should read the history of trustees only CAMS has for creation entries only', async () => {
+      const readHistory = vi
+        .spyOn(trusteesRepo, 'listTrusteeHistoryForTrustees')
+        .mockResolvedValue([]);
+
+      await runToCompletion(100);
+
+      const finalizeCall = readHistory.mock.calls.find(([ids]) =>
+        ids.includes(missingInTod.trusteeId),
       );
-      expect(summary?.differedSinceLoad).toBeGreaterThan(0);
+      expect(finalizeCall?.[1]).toEqual(['AUDIT_NAME']);
+    });
+
+    test('should read history in chunks of at most 500 trustees', async () => {
+      const many = Array.from({ length: 1001 }, (_, index) =>
+        MockData.getTrustee({ trusteeId: `only-cams-${index}`, legacy: { truIds: ['99'] } }),
+      );
+      camsTrustees = [unchanged, ...many];
+      const readHistory = vi
+        .spyOn(trusteesRepo, 'listTrusteeHistoryForTrustees')
+        .mockResolvedValue([]);
+
+      await runToCompletion(100);
+
+      const chunkSizes = readHistory.mock.calls
+        .filter(([, types]) => types.length === 1)
+        .map(([ids]) => ids.length);
+      expect(chunkSizes).toEqual([500, 500, 1]);
     });
   });
 

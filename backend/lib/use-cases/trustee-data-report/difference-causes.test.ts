@@ -167,6 +167,44 @@ describe('assignCauses', () => {
       expect(causeOf(fieldRow('phone'), [created])).toEqual({ type: 'since-load' });
     });
 
+    test('should blame a first internal contact edit, which has no before', () => {
+      const firstEdit = {
+        ...base(ALEX, '2026-06-01T10:00:00.000Z'),
+        documentType: 'AUDIT_INTERNAL_CONTACT',
+        before: undefined,
+        after: {
+          address: { address1: '9 Side St', city: 'Dayton', state: 'OH', zipCode: '45402' },
+        },
+      } as TrusteeHistory;
+      expect(causeOf(fieldRow('internalAddress'), [firstEdit])).toEqual({
+        type: 'changed-in-cams',
+        updatedBy: 'Alex Admin',
+        updatedOn: '2026-06-01T10:00:00.000Z',
+      });
+    });
+
+    test('should not let a later system edit hide an earlier user edit', () => {
+      const edits = [
+        publicContactEdit(
+          {},
+          { phone: { number: '555-999-0000' } },
+          ALEX,
+          '2026-06-01T10:00:00.000Z',
+        ),
+        publicContactEdit(
+          {},
+          { phone: { number: '555-888-0000' } },
+          SYSTEM_USER_REFERENCE,
+          '2026-09-01T10:00:00.000Z',
+        ),
+      ];
+      expect(causeOf(fieldRow('phone'), edits)).toEqual({
+        type: 'changed-in-cams',
+        updatedBy: 'Alex Admin',
+        updatedOn: '2026-06-01T10:00:00.000Z',
+      });
+    });
+
     test('should use only the history of the row’s own trustee', () => {
       const other = {
         ...publicContactEdit({}, { phone: { number: '555-999-0000' } }),
@@ -248,6 +286,60 @@ describe('assignCauses', () => {
       expect(causeOf(appointmentRow('appointment-divisions-narrowed'), [edit])).toEqual({
         type: 'since-load',
       });
+    });
+
+    test.each(['appointment-field', 'appointment-divisions-narrowed'] as const)(
+      'should say created in CAMS for a %s row when a user created the appointment',
+      (kind) => {
+        const created = appointmentEdit(undefined, {});
+        expect(causeOf(appointmentRow(kind, 'appointedDate'), [created])).toEqual({
+          type: 'created-in-cams',
+          updatedBy: 'Alex Admin',
+          updatedOn: '2026-06-01T10:00:00.000Z',
+        });
+      },
+    );
+
+    test.each(['appointment-field', 'appointment-divisions-narrowed'] as const)(
+      'should say since load for a %s row when the system created the appointment',
+      (kind) => {
+        const created = appointmentEdit(undefined, {}, SYSTEM_USER_REFERENCE);
+        expect(causeOf(appointmentRow(kind, 'appointedDate'), [created])).toEqual({
+          type: 'since-load',
+        });
+      },
+    );
+
+    test('should prefer a change to the field over the creation of the appointment', () => {
+      const history = [
+        appointmentEdit(undefined, {}, ALEX, '2026-05-01T10:00:00.000Z'),
+        appointmentEdit({}, { appointedDate: '2016-01-01' }, BLAKE, '2026-06-01T10:00:00.000Z'),
+      ];
+      expect(causeOf(appointmentRow('appointment-field', 'appointedDate'), history)).toEqual({
+        type: 'changed-in-cams',
+        updatedBy: 'Blake Boss',
+        updatedOn: '2026-06-01T10:00:00.000Z',
+      });
+    });
+
+    test('should say since load for an appointment only CAMS has when a user only edited it', () => {
+      const edit = appointmentEdit({}, { status: 'terminated' });
+      expect(causeOf(appointmentRow('appointment-cams-only'), [edit])).toEqual({
+        type: 'since-load',
+      });
+    });
+
+    test('should not use another appointment’s creation for an appointment only CAMS has', () => {
+      const other = appointmentEdit(undefined, {}, ALEX, '2026-06-01T10:00:00.000Z', 'other');
+      expect(causeOf(appointmentRow('appointment-cams-only'), [other])).toEqual({
+        type: 'since-load',
+      });
+    });
+
+    test('should not use the trustee’s own creation for an appointment only CAMS has', () => {
+      expect(
+        causeOf(appointmentRow('appointment-cams-only'), [nameEdit(undefined, 'Pat Example')]),
+      ).toEqual({ type: 'since-load' });
     });
 
     test('should say created in CAMS for an appointment only CAMS has when a user created it', () => {

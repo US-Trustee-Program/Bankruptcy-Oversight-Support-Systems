@@ -17,8 +17,16 @@ type CamsAppointment = {
   effectiveDate: string;
 };
 
+/** The rows of every operation on the table, as the scenario splits one table across operations. */
 function rowsOf(ops: SeedOperation[], table: string): Row[] {
-  return ops.find((op) => op.collectionOrTable === table)?.data ?? [];
+  return ops.filter((op) => op.collectionOrTable === table).flatMap((op) => op.data);
+}
+
+/** The trustee documents, without the history documents seeded into the same collection. */
+function trusteesOf(ops: SeedOperation[]): CamsTrustee[] {
+  return (rowsOf(ops, 'trustees') as (CamsTrustee & { documentType: string })[]).filter(
+    (doc) => doc.documentType === 'TRUSTEE',
+  );
 }
 
 describe('trustee-data-report scenario', () => {
@@ -58,7 +66,7 @@ describe('trustee-data-report scenario', () => {
     /** What the report finds for a seeded trustee, its linked TOD records read in the given order. */
     async function findings(slug: string, todOrder = (ids: string[]) => ids): Promise<string[]> {
       const ops = await generate();
-      const trustee = (rowsOf(ops, 'trustees') as CamsTrustee[]).find(
+      const trustee = trusteesOf(ops).find(
         (t) => t.trusteeId === `seed-trustee-data-report-${slug}`,
       )!;
       const todRows = todOrder(trustee.legacy.truIds).flatMap((id) =>
@@ -129,9 +137,7 @@ describe('trustee-data-report scenario', () => {
 
     test('should put CAMS appointments in Southern New York, on seeded trustees only', async () => {
       const ops = await generate();
-      const trusteeIds = new Set(
-        (rowsOf(ops, 'trustees') as CamsTrustee[]).map((t) => t.trusteeId),
-      );
+      const trusteeIds = new Set(trusteesOf(ops).map((t) => t.trusteeId));
       const appointments = rowsOf(ops, 'trustee-appointments') as CamsAppointment[];
 
       expect(appointments.length).toBeGreaterThan(0);
@@ -145,7 +151,7 @@ describe('trustee-data-report scenario', () => {
   test('should link 8 CAMS trustees to TOD, leave 3 TOD trustees unlinked, and add 1 CAMS-only trustee', async () => {
     const ops = await generate();
     const todIds = new Set(rowsOf(ops, 'TRUSTEES').map((row) => String(row.ID)));
-    const cams = rowsOf(ops, 'trustees') as CamsTrustee[];
+    const cams = trusteesOf(ops);
     const linked = cams.filter((trustee) => trustee.legacy.truIds.some((id) => todIds.has(id)));
     const camsOnly = cams.filter((trustee) => !linked.includes(trustee));
     const linkedTodIds = new Set(linked.flatMap((trustee) => trustee.legacy.truIds));
@@ -157,7 +163,7 @@ describe('trustee-data-report scenario', () => {
 
   test('should include unlinked TOD trustees that are active, active only on 12CBC, and with an empty status', async () => {
     const ops = await generate();
-    const cams = rowsOf(ops, 'trustees') as CamsTrustee[];
+    const cams = trusteesOf(ops);
     const linkedTodIds = new Set(cams.flatMap((trustee) => trustee.legacy.truIds));
     const unlinked = rowsOf(ops, 'CHAPTER_DETAILS').filter(
       (row) => !linkedTodIds.has(String(row.TRU_ID)),
@@ -219,9 +225,7 @@ describe('trustee-data-report scenario', () => {
 
     test('should seed history only for the five cause cases, all for seeded trustees', async () => {
       const ops = await generate();
-      const trusteeIds = new Set(
-        (rowsOf(ops, 'trustees') as CamsTrustee[]).map((t) => t.trusteeId),
-      );
+      const trusteeIds = new Set(trusteesOf(ops).map((t) => t.trusteeId));
       const history = await historyOf();
 
       expect(
