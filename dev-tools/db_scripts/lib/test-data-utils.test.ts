@@ -1155,16 +1155,25 @@ describe('validators', () => {
         ]);
       });
 
-      test.each(['id', 'userId', 'userName', 'role', 'assignedBy'])(
-        'catches a permission with no %s',
-        (field) => {
-          const ops = [permissionOp({ [field]: undefined })];
+      test('passes an inactive permission without checking its activeKey', () => {
+        const ops = [permissionOp({ active: false, regionId: null, officeCode: null })];
 
-          expect(validators.validateAllSeedOperations(ops)).toContain(
-            `UserRoleAssignment ${field === 'id' ? 'unknown' : 'seed-permission-1'}: missing ${field}`,
-          );
-        },
-      );
+        expect(validators.checkSeedOperations(ops)).toEqual({ errors: [], checkedCount: 1 });
+      });
+
+      test.each([
+        { field: 'id', label: 'unknown' },
+        { field: 'userId', label: 'seed-permission-1' },
+        { field: 'userName', label: 'seed-permission-1' },
+        { field: 'role', label: 'seed-permission-1' },
+        { field: 'assignedBy', label: 'seed-permission-1' },
+      ])('catches a permission with no $field, and reports only that', ({ field, label }) => {
+        const ops = [permissionOp({ [field]: undefined })];
+
+        expect(validators.validateAllSeedOperations(ops)).toEqual([
+          `UserRoleAssignment ${label}: missing ${field}`,
+        ]);
+      });
     });
   });
 
@@ -1196,6 +1205,7 @@ describe('validators', () => {
         { id: 's-1', documentType: 'BANKRUPTCY_SOFTWARE', contact: { emails: ['x'] } },
       ],
       ['notification-routing', { id: 'r-1', documentType: 'NOTIFICATION_ROUTING' }],
+      ['user-role-assignments', { id: 'p-1', documentType: 'USER_ROLE_ASSIGNMENT' }],
     ])('checks a malformed %s document', (collection, doc) => {
       const result = validators.checkSeedOperations([op(collection, doc)]);
 
@@ -1213,6 +1223,7 @@ describe('validators', () => {
       ['trustee-match-verification', 'SOMETHING_ELSE'],
       ['bankruptcy-software', 'SOMETHING_ELSE'],
       ['notification-routing', 'SOMETHING_ELSE'],
+      ['user-role-assignments', 'SOMETHING_ELSE'],
     ])('skips a %s document of type %s', (collection, documentType) => {
       expect(validators.checkSeedOperations([op(collection, { id: 'x', documentType })])).toEqual({
         errors: [],
@@ -1220,7 +1231,7 @@ describe('validators', () => {
       });
     });
 
-    test.each(['banks', 'consolidations', 'AO_CS', 'user-role-assignments'])(
+    test.each(['banks', 'consolidations', 'AO_CS'])(
       'skips documents in the unchecked collection %s',
       (collection) => {
         expect(

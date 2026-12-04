@@ -9,7 +9,8 @@ import { resolveOverlaps } from './session-access';
 /**
  * The users who hold `role` for `office`: for that office, its region, or every region. A permission
  * that a narrower one for the same user and role replaced does not count, as at sign-in. Each user
- * appears once, named as on their permission.
+ * appears once, named as on their permission. `permissions` may hold other roles; they are ignored,
+ * so a narrower permission for another role never hides this one.
  */
 export function holdersOfRole(
   role: CamsRoleType,

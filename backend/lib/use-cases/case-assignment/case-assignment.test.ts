@@ -19,7 +19,7 @@ import { MANHATTAN } from '@common/cams/test-utilities/courts.mock';
 import { OfficeUserRolesPredicate } from '@common/api/search';
 import { delay } from '@common/delay';
 import { OfficesRepository } from '../../use-cases/gateways.types';
-import { activeKeyFor, UserRoleAssignment } from '@common/cams/user-access';
+import { UserRoleAssignment } from '@common/cams/user-access';
 
 const randomId = () => {
   return '' + Math.random() * 99999999;
@@ -668,24 +668,24 @@ describe('Case assignment tests', () => {
         attorney: { id: string; name: string },
         regionId: string | null,
         officeCode: string | null,
-      ): UserRoleAssignment => ({
-        documentType: 'USER_ROLE_ASSIGNMENT',
-        id: `${attorney.id}-permission`,
-        userId: attorney.id,
-        userName: attorney.name,
-        role: CamsRole.TrialAttorney,
-        regionId,
-        officeCode,
-        assignedBy: 'super-1',
-        assignedByName: 'Super User',
-        assignedAt: '2026-12-04T00:00:00.000Z',
-        active: true,
-        activeKey: activeKeyFor(CamsRole.TrialAttorney, regionId, officeCode),
-      });
+      ): UserRoleAssignment =>
+        MockData.getUserRoleAssignment({
+          userId: attorney.id,
+          userName: attorney.name,
+          role: CamsRole.TrialAttorney,
+          regionId,
+          officeCode,
+        });
       const BUFFALO_OFFICE_CODE = 'USTP_CAMS_Region_2_Office_Buffalo';
 
       let createAssignment: Mock;
       let permissionsSpy: Mock;
+
+      /** Stubs the permission read: only a Trial Attorney query gets these permissions. */
+      const holdingTrialAttorney = (permissions: UserRoleAssignment[]) =>
+        permissionsSpy.mockImplementation((roles: CamsRoleType[]) =>
+          Promise.resolve(roles.includes(CamsRole.TrialAttorney) ? permissions : []),
+        );
 
       beforeEach(() => {
         applicationContext.featureFlags['cams-role-assignments'] = true;
@@ -702,12 +702,11 @@ describe('Case assignment tests', () => {
           .mockResolvedValue(randomId());
         vi.spyOn(MockMongoRepository.prototype, 'createCaseHistory').mockResolvedValue();
         vi.spyOn(MockMongoRepository.prototype, 'getConsolidation').mockResolvedValue([]);
-        permissionsSpy = vi
-          .spyOn(MockMongoRepository.prototype, 'findActiveByRoles')
-          .mockResolvedValue([
-            trialAttorneyPermission(attorneyJaneSmith, '2', null),
-            trialAttorneyPermission(attorneyJoeNobel, '2', BUFFALO_OFFICE_CODE),
-          ]);
+        permissionsSpy = vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles');
+        holdingTrialAttorney([
+          trialAttorneyPermission(attorneyJaneSmith, '2', null),
+          trialAttorneyPermission(attorneyJoeNobel, '2', BUFFALO_OFFICE_CODE),
+        ]);
       });
 
       const assign = (assignees: { id: string; name: string }[], assignRole: CamsRoleType = role) =>
@@ -731,6 +730,23 @@ describe('Case assignment tests', () => {
         );
       });
 
+      test('should assign several attorneys from one permission read, including one with an all-regions permission', async () => {
+        holdingTrialAttorney([
+          trialAttorneyPermission(attorneyJaneSmith, '2', null),
+          trialAttorneyPermission(attorneyJoeNobel, null, null),
+        ]);
+
+        await assign([attorneyJaneSmith, attorneyJoeNobel]);
+
+        expect(createAssignment).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: attorneyJaneSmith.id }),
+        );
+        expect(createAssignment).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: attorneyJoeNobel.id }),
+        );
+        expect(permissionsSpy).toHaveBeenCalledTimes(1);
+      });
+
       test("should reject the request when an assignee's Trial Attorney permission is for another office", async () => {
         await expect(assign([attorneyJaneSmith, attorneyJoeNobel])).rejects.toThrow(
           'Invalid assignments found.',
@@ -739,18 +755,21 @@ describe('Case assignment tests', () => {
         expect(createAssignment).not.toHaveBeenCalled();
       });
 
-      test("should reject the request when the assignee's name does not match their permission", async () => {
-        await expect(assign([{ ...attorneyJaneSmith, name: 'Someone Else' }])).rejects.toThrow(
-          'Invalid assignments found.',
-        );
+      test.each([
+        { field: 'name', assignee: { ...attorneyJaneSmith, name: 'Someone Else' } },
+        { field: 'id', assignee: { ...attorneyJaneSmith, id: 'userId-Other' } },
+      ])(
+        "should reject the request when the assignee's $field does not match the permission holder",
+        async ({ assignee }) => {
+          await expect(assign([assignee])).rejects.toThrow('Invalid assignments found.');
 
-        expect(createAssignment).not.toHaveBeenCalled();
-      });
+          expect(createAssignment).not.toHaveBeenCalled();
+        },
+      );
 
       test('should check a Lead Trial Attorney against Trial Attorney permissions', async () => {
         await assign([attorneyJaneSmith], CamsRole.LeadTrialAttorney);
 
-        expect(permissionsSpy).toHaveBeenCalledWith([CamsRole.TrialAttorney]);
         expect(createAssignment).toHaveBeenCalledWith(
           expect.objectContaining({
             userId: attorneyJaneSmith.id,
@@ -759,24 +778,12 @@ describe('Case assignment tests', () => {
         );
       });
 
-      test('should reject the request when the assignee id does not match the permission holder', async () => {
-        await expect(assign([{ ...attorneyJaneSmith, id: 'userId-Other' }])).rejects.toThrow(
-          'Invalid assignments found.',
-        );
+      test('should fail with the read error, not as invalid assignments, when permissions cannot be read', async () => {
+        permissionsSpy.mockRejectedValue(new Error('cosmos unavailable'));
+
+        await expect(assign([attorneyJaneSmith])).rejects.toThrow('cosmos unavailable');
 
         expect(createAssignment).not.toHaveBeenCalled();
-      });
-
-      test('should read permissions once per case, not once per assignee', async () => {
-        permissionsSpy.mockResolvedValue([
-          trialAttorneyPermission(attorneyJaneSmith, '2', null),
-          trialAttorneyPermission(attorneyJoeNobel, null, null),
-        ]);
-
-        await assign([attorneyJaneSmith, attorneyJoeNobel]);
-
-        expect(permissionsSpy).toHaveBeenCalledTimes(1);
-        expect(createAssignment).toHaveBeenCalledTimes(2);
       });
     });
   });

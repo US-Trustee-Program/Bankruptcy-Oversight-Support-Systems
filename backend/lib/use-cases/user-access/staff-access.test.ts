@@ -1,6 +1,7 @@
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
-import { activeKeyFor, UserRoleAssignment } from '@common/cams/user-access';
+import { UserRoleAssignment } from '@common/cams/user-access';
+import MockData from '@common/cams/test-utilities/mock-data';
 import { holdersOfRole, readHoldersOfRole } from './staff-access';
 import { ApplicationContext } from '../../adapters/types/basic';
 import { createMockApplicationContext } from '../../testing/testing-utilities';
@@ -32,21 +33,14 @@ function permission(
   regionId: string | null,
   officeCode: string | null,
 ): UserRoleAssignment {
-  return {
-    documentType: 'USER_ROLE_ASSIGNMENT',
-    id: `${holder.userId}-${role}-${regionId ?? 'all'}-${officeCode ?? 'all'}`,
+  return MockData.getUserRoleAssignment({
     userId: holder.userId,
     userName: holder.userName,
     email: holder.email,
     role,
     regionId,
     officeCode,
-    assignedBy: 'super-1',
-    assignedByName: 'Super User',
-    assignedAt: '2026-12-04T00:00:00.000Z',
-    active: true,
-    activeKey: activeKeyFor(role, regionId, officeCode),
-  };
+  });
 }
 
 const ids = (users: { id: string }[]) => users.map((u) => u.id);
