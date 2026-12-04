@@ -1,12 +1,14 @@
 /**
  * Pure normalization primitives for comparing a legacy-system (DXTR/ACMS) trustee identity field
- * against a CAMS trustee's own field - name, address, phone, email. Shared between the backend's
- * trustee-matching pipeline (which uses these as one input alongside its own fuzzy/phonetic
- * scoring) and the frontend (which uses them, display-only, to decide whether to show a "this
- * field differs" warning icon next to a manually searched-and-selected trustee - a pairing the
- * pipeline never scored, so no fuzzy-match verdict exists to reuse there). Normalizing here never
- * changes what is shown to a user - callers always display the original, unnormalized value
- * alongside this comparison's result.
+ * against a CAMS trustee's own field - name, address, phone, email. Moved here from backend/ so
+ * the frontend's TrusteeSearchModal could reuse it for its own, non-authoritative "does this look
+ * the same" display hint on a manually searched-and-selected trustee (a pairing the match pipeline
+ * never scored, so no fuzzy-match verdict existed to reuse there). That component is gone -
+ * replaced by TrusteeMatchModal, which gets its differs verdict from the backend's own scoring
+ * instead - so every current consumer is backend: the match pipeline itself (trustee-match.helpers
+ * re-exports these), and compare-trustee-profiles.ts's data-quality report (phone/email only).
+ * Normalizing here never changes what is shown to a user - callers always display the original,
+ * unnormalized value alongside this comparison's result.
  */
 
 /**

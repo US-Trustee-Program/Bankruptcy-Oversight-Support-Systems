@@ -28,10 +28,13 @@ const MODULE_NAME = 'TRUSTEE-MATCH';
 // Re-exported so this module's actual external consumers (trustees.mongo.repository.ts,
 // migrate-trustees.ts, sync-trustee-case-appointments.ts, import-zoom-csv.ts for normalizeName;
 // trustee-professional-ids.types.ts and trustee-match-pipeline-stages.ts for the other two) don't
-// need to change their import path - the normalization logic itself now lives in common/ so the
-// frontend can reuse it too (see TrusteeSearchModal.tsx), for its own, non-authoritative "does
-// this look the same" display hint. Only these 3 have callers outside this file; the rest of
-// trustee-identity-normalization's exports are used here only, via the direct import above.
+// need to change their import path - the normalization logic itself now lives in common/ instead
+// of here. It moved there to let the frontend's TrusteeSearchModal.tsx reuse it for a display-only
+// "does this look the same" hint; that component is gone (replaced by TrusteeMatchModal, which
+// gets its differs verdict from the backend's own scoring instead), so every current consumer -
+// including compare-trustee-profiles.ts's data-quality report, for phone/email only - is backend.
+// Only these 3 have callers outside this file; the rest of trustee-identity-normalization's
+// exports are used here only, via the direct import above.
 export {
   normalizeName,
   normalizeAddressLine,
