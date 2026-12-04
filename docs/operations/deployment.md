@@ -360,7 +360,10 @@ In this order:
    allows `main` only, then, with the same three variables exported, run
    `ops/scripts/utility/federated-credentials/setup-dora-metrics-read-federated-credential.sh`. It
    grants the history job's identity Storage Blob Data Reader on the container only, plus read
-   access to the same Key Vault secret, and sets `AZ_CLIENT_ID` in that environment.
+   access to the same Key Vault secret, and sets `AZ_CLIENT_ID` in that environment. Create the
+   environment first: the federated credential's subject doesn't include the branch, so the branch
+   policy is what stops other branches from reading the container. If a workflow run reaches the job
+   before the environment exists, GitHub creates it with no branch policy.
 
 ## CI/CD Pipeline Runtime Variables
 
