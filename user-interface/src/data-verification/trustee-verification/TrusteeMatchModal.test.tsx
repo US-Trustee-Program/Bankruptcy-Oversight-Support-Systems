@@ -159,6 +159,7 @@ describe('TrusteeMatchModal', () => {
           caseCount={3}
           onConfirm={onConfirm}
           onCancel={onCancel}
+          courts={COURT_DIVISIONS}
           {...extraProps}
         />
       </BrowserRouter>,
@@ -279,7 +280,6 @@ describe('TrusteeMatchModal', () => {
       cb(0);
       return 0;
     });
-    vi.spyOn(Api2, 'getCourts').mockResolvedValue({ data: COURT_DIVISIONS });
     vi.spyOn(UseDebounceModule, 'default').mockReturnValue(((cb: () => void) =>
       cb()) as unknown as ReturnType<typeof UseDebounceModule.default>);
     mockPreview();
@@ -504,8 +504,6 @@ describe('TrusteeMatchModal', () => {
           .mockResolvedValue({ data: sampleResults });
         renderWithProps(vi.fn(), vi.fn(), { courtId: '0208' });
         act(() => modalRef.current?.showSearch());
-        // Flush the getCourts promise so the district list is populated before typing.
-        await act(() => Promise.resolve());
 
         fireEvent.click(document.querySelector(`#${comboBoxId}-expand`)!);
         fireEvent.change(document.querySelector(`#${comboBoxId}-combo-box-input`)!, {
@@ -587,63 +585,104 @@ describe('TrusteeMatchModal', () => {
       });
     });
 
-    test('waits for the courts list before searching a query typed before it loads', async () => {
-      let resolveCourts: (value: { data: typeof COURT_DIVISIONS }) => void = () => {};
-      vi.spyOn(Api2, 'getCourts').mockReturnValue(
-        new Promise((resolve) => {
-          resolveCourts = resolve;
-        }),
-      );
+    test('reruns a query typed before the parent passes the courts list, once it arrives', async () => {
       const searchSpy = vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
 
-      renderWithProps(vi.fn(), vi.fn(), { courtId: '0208' });
+      const { rerender } = render(
+        <BrowserRouter>
+          <TrusteeMatchModal
+            ref={modalRef}
+            id={id}
+            rows={dxtrRows}
+            source={defaultSource}
+            candidates={[]}
+            caseCount={3}
+            onConfirm={vi.fn()}
+            onCancel={vi.fn()}
+            courtId="0208"
+            courts={[]}
+          />
+        </BrowserRouter>,
+      );
       act(() => modalRef.current?.showSearch());
       await expandComboBoxAndType('sm');
-      expect(searchSpy).not.toHaveBeenCalled();
+      await waitFor(() => expect(searchSpy).toHaveBeenCalledWith('sm', undefined));
 
-      await act(async () => {
-        resolveCourts({ data: COURT_DIVISIONS });
-      });
+      rerender(
+        <BrowserRouter>
+          <TrusteeMatchModal
+            ref={modalRef}
+            id={id}
+            rows={dxtrRows}
+            source={defaultSource}
+            candidates={[]}
+            caseCount={3}
+            onConfirm={vi.fn()}
+            onCancel={vi.fn()}
+            courtId="0208"
+            courts={COURT_DIVISIONS}
+          />
+        </BrowserRouter>,
+      );
 
       await waitFor(() => {
         expect(searchSpy).toHaveBeenCalledWith('sm', '0208');
       });
-      expect(searchSpy).toHaveBeenCalledTimes(1);
       expect(
         (document.querySelector(`#${districtComboBoxId}-combo-box-input`) as HTMLInputElement)
           .value,
       ).toBe('Southern District of New York');
     });
 
-    test('searches with the normalized courtId when a division code is typed before courts load', async () => {
-      let resolveCourts: (value: { data: typeof COURT_DIVISIONS }) => void = () => {};
-      vi.spyOn(Api2, 'getCourts').mockReturnValue(
-        new Promise((resolve) => {
-          resolveCourts = resolve;
-        }),
-      );
+    test('searches with the normalized courtId once a courtDivisionCode-matching courts list arrives', async () => {
       const searchSpy = vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
 
       // courtDivisionCode '061' (Albany) maps to courtId '0206'
-      renderWithProps(vi.fn(), vi.fn(), { courtId: '061' });
+      const { rerender } = render(
+        <BrowserRouter>
+          <TrusteeMatchModal
+            ref={modalRef}
+            id={id}
+            rows={dxtrRows}
+            source={defaultSource}
+            candidates={[]}
+            caseCount={3}
+            onConfirm={vi.fn()}
+            onCancel={vi.fn()}
+            courtId="061"
+            courts={[]}
+          />
+        </BrowserRouter>,
+      );
       act(() => modalRef.current?.showSearch());
       await expandComboBoxAndType('sm');
 
-      await act(async () => {
-        resolveCourts({ data: COURT_DIVISIONS });
-      });
+      rerender(
+        <BrowserRouter>
+          <TrusteeMatchModal
+            ref={modalRef}
+            id={id}
+            rows={dxtrRows}
+            source={defaultSource}
+            candidates={[]}
+            caseCount={3}
+            onConfirm={vi.fn()}
+            onCancel={vi.fn()}
+            courtId="061"
+            courts={COURT_DIVISIONS}
+          />
+        </BrowserRouter>,
+      );
 
       await waitFor(() => {
         expect(searchSpy).toHaveBeenCalledWith('sm', '0206');
       });
-      expect(searchSpy).toHaveBeenCalledTimes(1);
     });
 
-    test('searches without a court filter and still shows results when the courts list fails to load', async () => {
-      vi.spyOn(Api2, 'getCourts').mockRejectedValue(new Error('courts unavailable'));
+    test('searches without a court filter and still shows results when the parent has no courts list', async () => {
       const searchSpy = vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
 
-      renderWithProps(vi.fn(), vi.fn(), { courtId: '0208' });
+      renderWithProps(vi.fn(), vi.fn(), { courtId: '0208', courts: [] });
       act(() => modalRef.current?.showSearch());
       await expandComboBoxAndType('sm');
 
@@ -718,11 +757,10 @@ describe('TrusteeMatchModal', () => {
       });
     });
 
-    test('still renders and searches by name when Api2.getCourts fails to load', async () => {
-      vi.spyOn(Api2, 'getCourts').mockRejectedValue(new Error('Network error'));
+    test('still renders and searches by name when the parent has no courts list', async () => {
       const searchSpy = vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
 
-      renderWithProps();
+      renderWithProps(vi.fn(), vi.fn(), { courts: [] });
       act(() => modalRef.current?.showSearch());
 
       await waitFor(() => {
@@ -1871,7 +1909,7 @@ describe('TrusteeMatchModal', () => {
             status: 'active',
           }),
         ]);
-        renderConfirm();
+        renderConfirm({ courts: [] });
         showConfirm();
 
         await waitFor(() => {
@@ -1947,7 +1985,7 @@ describe('TrusteeMatchModal', () => {
         const appointments = mockAppointments([
           MockData.getTrusteeAppointment({ courtName: 'Eastern District of New York' }),
         ]);
-        renderConfirm();
+        renderConfirm({ courts: [] });
         showConfirm();
         await screen.findByText(/Eastern District of New York/);
         expect(appointments).toHaveBeenCalledTimes(1);
@@ -1965,7 +2003,7 @@ describe('TrusteeMatchModal', () => {
         mockAppointments([
           MockData.getTrusteeAppointment({ courtName: 'Eastern District of New York' }),
         ]);
-        renderConfirm();
+        renderConfirm({ courts: [] });
         showConfirm();
         await screen.findByText(/Eastern District of New York/);
 
@@ -1998,7 +2036,7 @@ describe('TrusteeMatchModal', () => {
                 resolveSecond = resolve;
               }) as never,
           );
-        renderConfirm();
+        renderConfirm({ courts: [] });
         showConfirm();
         showConfirm({ ...selected, trusteeId: 'trustee-2' });
 

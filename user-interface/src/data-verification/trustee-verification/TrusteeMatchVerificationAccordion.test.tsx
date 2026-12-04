@@ -1240,7 +1240,6 @@ describe('TrusteeMatchVerificationAccordion', () => {
         regionId: '',
         regionName: '',
       };
-      vi.spyOn(Api2, 'getCourts').mockResolvedValue({ data: [matchedCourt] } as never);
       renderWithProps({ courts: [matchedCourt] });
       await mockDetailAndExpand();
 
@@ -1255,12 +1254,12 @@ describe('TrusteeMatchVerificationAccordion', () => {
     });
 
     test('falls back to order.courtId when no court matches by division', async () => {
-      // No court in the accordion's own `courts` list matches sampleOrder.caseId's division
-      // ('081'), so courtDetails is undefined and the accordion must fall back to
-      // order.courtId ('0881'). The search modal does its own Api2.getCourts fetch to label
-      // whatever courtId it's handed, so that fetch is mocked here with an entry matching
-      // order.courtId - if the accordion wrongly passed undefined instead, this modal would
-      // find no match and show no selection at all.
+      // fallbackCourt's courtDivisionCode doesn't match sampleOrder.caseId's division ('081'), so
+      // courtDetails is undefined and the accordion must fall back to order.courtId ('0881') when
+      // passing courtId to the search modal - but its courtId does match order.courtId, so the
+      // modal (which now labels courts from this same shared `courts` prop, not its own fetch)
+      // can still find and show it. If the accordion wrongly passed undefined instead, the modal
+      // would find no match and show no selection at all.
       const fallbackCourt: CourtDivisionDetails = {
         courtId: sampleOrder.courtId!,
         courtName: 'Fallback District Court',
@@ -1272,8 +1271,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
         regionId: '',
         regionName: '',
       };
-      vi.spyOn(Api2, 'getCourts').mockResolvedValue({ data: [fallbackCourt] } as never);
-      renderWithProps({ courts: [] });
+      renderWithProps({ courts: [fallbackCourt] });
       await mockDetailAndExpand();
 
       await openSearchModal();
