@@ -66,6 +66,13 @@ function Modal_(props: ModalProps, ref: React.Ref<ModalRefType>) {
   const submitCancelButtonGroupRef = useRef<SubmitCancelButtonGroupRef>(null);
   const returnFocusRef = useRef<ReturnFocus | null>(null);
   const lastInteractiveElementsRef = useRef<NodeListOf<Element> | null>(null);
+  // Tracks the heading across renders so the effect below can tell a genuine text change (worth
+  // re-announcing) from a render that merely recomputed the same string. wasVisibleRef lets that
+  // same effect skip a fresh open (isVisible false -> true), where Modal's own open effect already
+  // focuses the first element and a heading change there reflects the dialog's initial content,
+  // not an in-place transition.
+  const previousHeadingRef = useRef<React.ReactNode>(props.heading);
+  const wasVisibleRef = useRef(false);
 
   if (props.forceAction) {
     data['data-force-action'] = true;
@@ -160,6 +167,24 @@ function Modal_(props: ModalProps, ref: React.Ref<ModalRefType>) {
   const closeRef = useRef(close);
   closeRef.current = close;
 
+  const INTERACTIVE_SELECTOR =
+    'button, [href], input, textarea, select, [tabindex]:not([tabindex="-1"])';
+
+  function queryInteractiveElements(): NodeListOf<Element> | null {
+    return modalShellRef.current?.querySelectorAll(INTERACTIVE_SELECTOR) ?? null;
+  }
+
+  // Compares by element identity (not just count), so a render that swaps one focusable element
+  // for another of the same tag/count (e.g. the same first-phase-shaped content remounted with
+  // new keys) is still detected as a change.
+  function sameElements(a: NodeListOf<Element> | null, b: NodeListOf<Element> | null): boolean {
+    if (!a || !b || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  }
+
   function clearFocusTrapHandlers() {
     const elements = lastInteractiveElementsRef.current;
     if (!elements) return;
@@ -170,20 +195,19 @@ function Modal_(props: ModalProps, ref: React.Ref<ModalRefType>) {
 
   /**
    * (Re)builds the focus trap from the modal's current contents: queries every focusable
-   * descendant, wires each one's Tab/Shift+Tab wrap-around, and records the first one. The
-   * effect below only runs this once per open (keyed on isVisible), so a modal whose content
-   * changes shape without closing - an internal phase switch, e.g. TrusteeMatchModal's search ->
-   * confirm - would otherwise keep trapping Tab against unmounted elements. Exposed via the ref
-   * as refreshFocusTrap for exactly that case. Never moves focus itself, so it can't fight with
-   * whatever explicit focus the caller's own transition makes.
+   * descendant, wires each one's Tab/Shift+Tab wrap-around, and records the first one. Called
+   * both by the open effect below and, on every render while open where the interactive-element
+   * set actually changed, by the continuous re-scan effect further down - so a modal whose
+   * content changes shape without closing (an internal phase switch, e.g. TrusteeMatchModal's
+   * search -> confirm) never keeps trapping Tab against unmounted elements. Never moves focus
+   * itself, so it can't fight with whatever explicit focus the caller's own transition makes.
    */
   function scanFocusTrap(): HTMLElement | null {
     if (!modalShellRef.current) return null;
     clearFocusTrapHandlers();
 
-    const interactiveElements = modalShellRef.current.querySelectorAll(
-      'button, [href], input, textarea, select, [tabindex]:not([tabindex="-1"])',
-    );
+    const interactiveElements = queryInteractiveElements();
+    if (!interactiveElements) return null;
     lastInteractiveElementsRef.current = interactiveElements;
 
     let firstEl: HTMLElement | null = null;
@@ -224,12 +248,6 @@ function Modal_(props: ModalProps, ref: React.Ref<ModalRefType>) {
     hide: closeModal,
     show: showModal,
     buttons: submitCancelButtonGroupRef,
-    refreshFocusTrap: () => {
-      scanFocusTrap();
-    },
-    focusHeading: () => {
-      headingRef.current?.focus();
-    },
   }));
 
   useEffect(() => {
@@ -259,6 +277,36 @@ function Modal_(props: ModalProps, ref: React.Ref<ModalRefType>) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps, @eslint-react/exhaustive-deps
   }, [isVisible]);
+
+  // Keeps the focus trap in sync with the modal's actual current content: checks after every
+  // render while open (not just the isVisible transition above) whether the interactive-element
+  // set actually changed, so a consumer whose content swaps shape in place - e.g.
+  // TrusteeMatchModal's search -> confirm transition, where isVisible never toggles - never
+  // traps Tab against elements that have since unmounted. Only rescans on a genuine change: the
+  // open effect above already scanned the initial content in this same commit, and scanning
+  // again unconditionally would re-clear (and so lose) handlers it just wired up. scanFocusTrap
+  // never moves focus itself, so a rescan here can't fight with a focus change the same render
+  // made.
+  useEffect(() => {
+    if (!isVisible) return;
+    if (!sameElements(lastInteractiveElementsRef.current, queryInteractiveElements())) {
+      scanFocusTrap();
+    }
+  });
+
+  // Re-announces the dialog to screen readers when its heading changes while it is already open
+  // (an in-place phase swap, like TrusteeMatchModal's search -> confirm transition), the way a
+  // fresh open already announces its own heading. wasVisibleRef excludes a genuine fresh open,
+  // where the heading above already focuses the first interactive element instead - a direct
+  // showConfirm (ranked candidate) must not steal that focus just because its heading differs
+  // from whatever this same instance last showed.
+  useEffect(() => {
+    if (isVisible && wasVisibleRef.current && previousHeadingRef.current !== props.heading) {
+      headingRef.current?.focus();
+    }
+    previousHeadingRef.current = props.heading;
+    wasVisibleRef.current = isVisible;
+  }, [isVisible, props.heading]);
 
   useEffect(() => {
     if (!isVisible) {
