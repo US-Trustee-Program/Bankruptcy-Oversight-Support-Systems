@@ -980,34 +980,50 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
   }
 
   /**
-   * Finds an active (unassignedOn not set) trustee-partition row for this case belonging to a
-   * DIFFERENT trustee than excludeTrusteeId — the mirror-direction divergence to
-   * existsInTrusteePartition's same-trustee check. On a reassignment (case ${caseId} moving from
-   * an old trustee to trusteeId), softCloseExistingAppointment writes casePartition then
-   * trusteePartition sequentially and non-transactionally for the OLD trustee's row. A transient
-   * failure on that trusteePartition write after casePartition already committed means a retry's
-   * getActiveByCaseId (casePartition-only) sees nothing active for this case at all — the whole
-   * reassignment-repair branch in applyResolvedTrustee is skipped, createNewAppointment runs
-   * directly for the new trustee, and the old trustee's trusteePartition row is left permanently
-   * active with no telemetry. Scoped by caseId (not trusteeId, this
-   * collection's shard key), so this fans out across trusteePartition's physical partitions —
-   * acceptable here since it only runs on the narrow reassignment path, not a hot path.
+   * Finds a trustee-partition row for this case, belonging to a DIFFERENT trustee than
+   * excludeTrusteeId, that is still active there although casePartition has it closed - the
+   * mirror-direction divergence to existsInTrusteePartition's same-trustee check. On a
+   * reassignment (case ${caseId} moving from an old trustee to excludeTrusteeId),
+   * updateCaseAppointment writes casePartition then trusteePartition sequentially and
+   * non-transactionally for the OLD trustee's row. A transient failure on that trusteePartition
+   * write after casePartition already committed means a retry's getActiveByCaseId
+   * (casePartition-only) sees nothing active for this case at all, so the reassignment-repair
+   * branch in applyResolvedTrustee is skipped and the old trustee's trusteePartition row would be
+   * left permanently active with no telemetry.
+   *
+   * Reads the case's rows from casePartition (sharded by caseId, so one physical partition) and
+   * checks each closed row of another trustee with a point lookup in trusteePartition that
+   * carries the shard key (trusteeId). The previous form queried trusteePartition by caseId
+   * alone, which fans out across every physical partition even with the caseId_1 index and
+   * timed out under RU pressure, sending reassignment events to the DLQ after retry exhaustion.
+   * A trusteePartition row with no casePartition counterpart at all is not detected here.
    */
   async findStrandedActiveInTrusteePartition(
     caseId: string,
     excludeTrusteeId: string,
   ): Promise<CaseAppointment | null> {
-    const doc = using<CaseAppointmentDocument>();
-    const query = and(
-      doc('documentType').equals('CASE_APPOINTMENT'),
-      doc('caseId').equals(caseId),
-      doc('trusteeId').notEqual(excludeTrusteeId),
-      doc('unassignedOn').notExists(),
+    const caseRows = await this.getByCaseId(caseId);
+    const closedRowsOfOtherTrustees = caseRows.filter(
+      (row) => row.trusteeId !== excludeTrusteeId && row.unassignedOn,
     );
-    const results = await this.trusteePartition
-      .adapter<CaseAppointmentDocument>()
-      .find(query, undefined, 1);
-    return results[0] ? stripMongoId(results[0]) : null;
+
+    const doc = using<CaseAppointmentDocument>();
+    for (const closedRow of closedRowsOfOtherTrustees) {
+      const query = and(
+        doc('documentType').equals('CASE_APPOINTMENT'),
+        doc('caseId').equals(caseId),
+        doc('trusteeId').equals(closedRow.trusteeId),
+        doc('assignedOn').equals(closedRow.assignedOn),
+        doc('unassignedOn').notExists(),
+      );
+      const results = await this.trusteePartition
+        .adapter<CaseAppointmentDocument>()
+        .find(query, undefined, 1);
+      if (results[0]) {
+        return stripMongoId(results[0]);
+      }
+    }
+    return null;
   }
 
   async replaceOneInTrusteePartition(
