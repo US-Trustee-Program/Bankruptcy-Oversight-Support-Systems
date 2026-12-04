@@ -51,7 +51,7 @@ export function sanitizeText(maybeDirty: string, configuration: Partial<Config> 
     const event: IEventTelemetry = {
       name: 'Malicious text entry found',
       properties: {
-        user: { id: LocalStorage.getSession()?.user.id ?? 'UNKNOWN' },
+        user: { id: LocalStorage.getSession()?.user?.id ?? 'UNKNOWN' },
       },
     };
     appInsights.trackEvent(event);

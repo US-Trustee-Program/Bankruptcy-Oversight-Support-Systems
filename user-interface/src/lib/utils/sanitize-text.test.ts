@@ -2,6 +2,8 @@ import { describe, expect, vi, beforeEach, type Mock } from 'vitest';
 import { sanitizeText } from './sanitize-text';
 import DOMPurify from 'dompurify';
 import type { RemovedElement } from 'dompurify';
+import LocalStorage from './local-storage';
+import { CamsSession } from '@common/cams/session';
 
 // Mock document.createElement
 const mockElement = {
@@ -60,9 +62,9 @@ vi.mock('../hooks/UseApplicationInsights', () => ({
 // Mock LocalStorage
 vi.mock('./local-storage', () => ({
   default: {
-    getSession: () => ({
+    getSession: vi.fn(() => ({
       user: { id: 'test-user-id', name: 'Test Person', email: 'test.person@example.gov' },
-    }),
+    })),
   },
 }));
 
@@ -101,6 +103,33 @@ describe('sanitizeText', () => {
     const properties = JSON.stringify(mockTrackEvent.mock.calls[0][0]);
     expect(properties).not.toContain('test.person@example.gov');
     expect(properties).not.toContain('Test Person');
+  });
+
+  test('should track event with an UNKNOWN user id when no session is stored', () => {
+    vi.mocked(LocalStorage.getSession).mockReturnValueOnce(null);
+    (DOMPurify.sanitize as Mock).mockReturnValue('');
+    DOMPurify.removed = [{ element: mockElement } as RemovedElement];
+
+    sanitizeText('<script>alert("malicious")</script>');
+
+    expect(mockTrackEvent).toHaveBeenCalledWith({
+      name: 'Malicious text entry found',
+      properties: { user: { id: 'UNKNOWN' } },
+    });
+  });
+
+  test('should track event with an UNKNOWN user id when the stored session has no user', () => {
+    vi.mocked(LocalStorage.getSession).mockReturnValueOnce({} as CamsSession);
+    (DOMPurify.sanitize as Mock).mockReturnValue('');
+    DOMPurify.removed = [{ element: mockElement } as RemovedElement];
+
+    const result = sanitizeText('<script>alert("malicious")</script>');
+
+    expect(result).toBe('');
+    expect(mockTrackEvent).toHaveBeenCalledWith({
+      name: 'Malicious text entry found',
+      properties: { user: { id: 'UNKNOWN' } },
+    });
   });
 
   test('should not track event when no malicious content is removed', () => {

@@ -55,7 +55,7 @@ function useStateAndActions() {
             error,
             note: `This error was caught while calling the me endpoint.`,
             localStorageSession: {
-              user: { id: localStorageSession?.user.id },
+              user: { id: localStorageSession?.user?.id },
               provider: localStorageSession?.provider,
               issuer: localStorageSession?.issuer,
             },
