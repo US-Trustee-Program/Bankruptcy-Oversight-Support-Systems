@@ -88,13 +88,15 @@ jobs:
       github-token: ${{ secrets.GITHUB_TOKEN }}
 
   # Downloads every stored run's four by-period CSVs for the docs page's long-term trend. Reads with
-  # the publish job's identity, so it shares that job's environment and federated credential. The
-  # environment allows main only, so off main the job is skipped and the page has no long-term trend.
+  # its own identity, which can read the container but not write to it, from the dora-metrics-read
+  # environment. That environment allows main only, so off main the job is skipped and the page has
+  # no long-term trend. The federated credential's subject names this workflow and environment;
+  # renaming either breaks Azure login until setup-dora-metrics-read-federated-credential.sh is re-run.
   history:
     name: Download stored runs
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: dora-metrics
+    environment: dora-metrics-read
     permissions:
       contents: read
       id-token: write
