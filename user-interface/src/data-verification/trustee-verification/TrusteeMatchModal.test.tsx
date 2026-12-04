@@ -1384,6 +1384,34 @@ describe('TrusteeMatchModal', () => {
 
       expect(document.getElementById(`${fullModalId}-wrapper`)).toHaveClass('is-hidden');
     });
+
+    test('clears the stale Checking Trustee... state after Cancel, so a fresh search is not stuck', async () => {
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+      const { promise, resolve } = deferredScoring();
+      renderWithProps();
+      act(() => modalRef.current?.showSearch());
+      await pickFirstResult('smith');
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      await userEvent.click(submitButton());
+      await waitFor(() => expect(submitButton()).toHaveTextContent('Checking Trustee...'));
+
+      await userEvent.click(cancelButton());
+      await waitFor(() => {
+        expect(document.getElementById(`${fullModalId}-wrapper`)).toHaveClass('is-hidden');
+      });
+
+      act(() => modalRef.current?.showSearch());
+
+      expect(submitButton()).toHaveTextContent('Match Trustee');
+      expect(screen.queryByText('Checking trustee...')).not.toBeInTheDocument();
+
+      // The abandoned request settling afterward must not reintroduce the stale state.
+      await act(async () => {
+        resolve(scoredResponse());
+        await promise;
+      });
+      expect(submitButton()).toHaveTextContent('Match Trustee');
+    });
   });
 
   describe('state reset across Cancel and a fresh showSearch/showConfirm', () => {
