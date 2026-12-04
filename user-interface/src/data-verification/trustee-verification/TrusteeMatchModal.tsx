@@ -315,6 +315,11 @@ function TrusteeMatchModal_(
     label: r.name,
   }));
 
+  // Computed once per render, not once per row: rows.map() below reads the same pickedResult on
+  // every iteration, so calling trusteeRowValues() inside that loop would redo its phone
+  // formatting and address-join work redundantly for every row.
+  const pickedResultRowValues = pickedResult ? trusteeRowValues(pickedResult) : null;
+
   const trusteeId = confirmedSelection?.trusteeId;
   const requestKey = trusteeId ? `${trusteeId}:${showCount}` : undefined;
 
@@ -546,7 +551,9 @@ function TrusteeMatchModal_(
                   <>
                     {rows.map(({ key, label }) => (
                       <AccessibleFieldValue key={key} label={label}>
-                        {trusteeRowValues(pickedResult)[key] ?? placeholderFor(key)}
+                        {/* pickedResultRowValues is computed from this same pickedResult just
+                            above, so it's never null in this branch. */}
+                        {pickedResultRowValues![key] ?? placeholderFor(key)}
                       </AccessibleFieldValue>
                     ))}
                     {pickedResult.appointments.map((appointment, i) => (
