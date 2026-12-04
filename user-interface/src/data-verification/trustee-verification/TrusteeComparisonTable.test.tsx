@@ -191,6 +191,43 @@ describe('TrusteeComparisonTable', () => {
     expect(row.queryByLabelText(/differs/)).not.toBeInTheDocument();
   });
 
+  // Not reachable today - every backend scorer only sets differs: true when both sides have a
+  // comparable value - but TrusteeMatchModal.tsx's own confirm-phase render of this same data
+  // guards against it (value !== undefined && differs), so this table does too, to keep the two
+  // from disagreeing if a future scorer change ever does mark an undefined value as differing.
+  test('does not mark a differing field with no value', () => {
+    const withDiffNoValue = {
+      ...comparison,
+      candidates: [candidate('t1', 'Jane Doe', { phone: { value: undefined, differs: true } })],
+    };
+    renderTable({ comparison: withDiffNoValue });
+
+    const row = within(candidateRow('Jane Doe'));
+    const phoneCell = row.getAllByRole('cell')[1];
+    expect(phoneCell).toHaveTextContent('Not provided');
+    expect(within(phoneCell).queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  test('does not mark the Address cell when every part differs but none has a value', () => {
+    const withDiffNoAddress = {
+      ...comparison,
+      candidates: [
+        candidate('t1', 'Jane Doe', {
+          street: { value: undefined, differs: true },
+          city: { value: undefined, differs: true },
+          state: { value: undefined, differs: true },
+          zip: { value: undefined, differs: true },
+        }),
+      ],
+    };
+    renderTable({ comparison: withDiffNoAddress });
+
+    const row = within(candidateRow('Jane Doe'));
+    const addressCell = row.getAllByRole('cell')[0];
+    expect(addressCell).toHaveTextContent('Not provided');
+    expect(within(addressCell).queryByRole('img')).not.toBeInTheDocument();
+  });
+
   test('marks a differing candidate name', () => {
     const withNameDiff = {
       ...comparison,

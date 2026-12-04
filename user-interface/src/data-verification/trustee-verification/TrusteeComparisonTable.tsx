@@ -38,7 +38,9 @@ function FieldCell({ cell, label }: { cell: ComparisonCell; label: string }) {
   return (
     <td data-label={label}>
       <span className="comparison-cell-value">
-        {cell.differs && <DifferenceIcon description={`${label} differs from the source record`} />}
+        {cell.value !== undefined && cell.differs && (
+          <DifferenceIcon description={`${label} differs from the source record`} />
+        )}
         {cell.value ?? NOT_PROVIDED}
       </span>
     </td>
@@ -50,7 +52,9 @@ function AddressCell({ candidate }: { candidate: ComparisonCandidate }) {
   return (
     <td data-label="Address">
       <span className="comparison-cell-value">
-        {differs && <DifferenceIcon description="Address differs from the source record" />}
+        {lines.length > 0 && differs && (
+          <DifferenceIcon description="Address differs from the source record" />
+        )}
         <span className="address-lines">
           {lines.length > 0
             ? lines.map((line) => (
