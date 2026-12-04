@@ -27,6 +27,14 @@ const makeCaseSyncEvent = (caseId: string): CaseSyncEvent =>
     caseId,
   }) as CaseSyncEvent;
 
+const dlqRecordsOf = (invocationContext: InvocationContext): unknown[] => {
+  const outputs = Array.from(
+    (invocationContext.extraOutputs as unknown as Map<{ queueName: string }, unknown>).entries(),
+  );
+  const dlqOutput = outputs.find(([key]) => key.queueName?.includes('dlq'));
+  return (dlqOutput?.[1] as unknown[]) ?? [];
+};
+
 describe('sync-cases handlePage', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -147,6 +155,56 @@ describe('sync-cases handlePage', () => {
       'handlePage',
       expect.anything(),
       expect.objectContaining({ success: false, error: 'rate-limit-retry-exhausted' }),
+    );
+  });
+
+  test('should write a DLQ record naming the case ID of an event that failed in exportAndLoad', async () => {
+    const { handlePage } = await import('./sync-cases');
+    const events = [makeCaseSyncEvent('001-25-00001'), makeCaseSyncEvent('001-25-00002')];
+    const invocationContext = makeInvocationContext();
+
+    vi.spyOn(ExportAndLoadCaseModule.default, 'exportAndLoad').mockResolvedValue([
+      { ...events[0] },
+      { ...events[1], error: new CamsError('SYNC-CASES', { message: 'Export failed' }) },
+    ] as Awaited<ReturnType<typeof ExportAndLoadCaseModule.default.exportAndLoad>>);
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
+      await createMockApplicationContext(),
+    );
+
+    await handlePage({ events }, invocationContext);
+
+    expect(dlqRecordsOf(invocationContext)).toEqual([
+      expect.objectContaining({ caseId: '001-25-00002' }),
+    ]);
+  });
+
+  test('should report documentsFailed for every case when retries are exhausted on a multi-case page', async () => {
+    const { handlePage } = await import('./sync-cases');
+    const events = [makeCaseSyncEvent('001-25-00001'), makeCaseSyncEvent('001-25-00002')];
+    const message = { events, retryCount: RATE_LIMIT_RETRY_LIMIT };
+    const invocationContext = makeInvocationContext();
+
+    vi.spyOn(ExportAndLoadCaseModule.default, 'exportAndLoad').mockRejectedValue(
+      new TooManyRequestsError('SYNC-CASES'),
+    );
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
+      await createMockApplicationContext(),
+    );
+    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+
+    await handlePage(message, invocationContext);
+
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'SYNC-CASES',
+      'handlePage',
+      expect.anything(),
+      expect.objectContaining({
+        success: false,
+        error: 'rate-limit-retry-exhausted',
+        documentsFailed: 2,
+      }),
     );
   });
 
@@ -414,6 +472,128 @@ describe('sync-cases handlePagePoison', () => {
     process.env.AzureWebJobsDataflowsStorage = 'DefaultEndpointsProtocol=https://test';
   });
 
+  test('should name every case ID on the poison page in the DLQ record', async () => {
+    const { handlePagePoison } = await import('./sync-cases');
+    const message = {
+      events: [
+        { type: 'CASE_CHANGED', caseId: '001-25-00001' },
+        { type: 'CASE_CHANGED', caseId: '001-25-00002' },
+      ],
+    };
+    const invocationContext = makeInvocationContext();
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
+      await createMockApplicationContext(),
+    );
+
+    await handlePagePoison(message, invocationContext);
+
+    expect(dlqRecordsOf(invocationContext)[0]).toHaveProperty('caseIds', [
+      '001-25-00001',
+      '001-25-00002',
+    ]);
+  });
+
+  test('should write only case IDs to the poison DLQ record, not the event payloads', async () => {
+    const { handlePagePoison } = await import('./sync-cases');
+    const message = {
+      events: [
+        {
+          type: 'CASE_CHANGED',
+          caseId: '001-25-00001',
+          bCase: { debtorName: 'PRIVATE DEBTOR' },
+        },
+      ],
+    };
+    const invocationContext = makeInvocationContext();
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
+      await createMockApplicationContext(),
+    );
+
+    await handlePagePoison(message, invocationContext);
+
+    expect(dlqRecordsOf(invocationContext)).toEqual([
+      {
+        type: 'QUEUE_ERROR',
+        module: 'SYNC-CASES',
+        activityName: 'handlePagePoison',
+        error: expect.any(CamsError),
+        caseIds: ['001-25-00001'],
+      },
+    ]);
+    expect(JSON.stringify(dlqRecordsOf(invocationContext))).not.toContain('PRIVATE DEBTOR');
+  });
+
+  test.each([
+    { description: 'message is null', message: null, expectedCaseIds: [] },
+    { description: 'events is missing', message: { unexpected: 'shape' }, expectedCaseIds: [] },
+    { description: 'events is null', message: { events: null }, expectedCaseIds: [] },
+    { description: 'events is not an array', message: { events: 'x' }, expectedCaseIds: [] },
+    {
+      description: 'an event is null (kept as an unidentified entry)',
+      message: { events: [null, { caseId: '081-24-12345' }] },
+      expectedCaseIds: [undefined, '081-24-12345'],
+    },
+  ])(
+    'should write a DLQ record with caseIds when the poison message is malformed: $description',
+    async ({ message, expectedCaseIds }) => {
+      const { handlePagePoison } = await import('./sync-cases');
+      const invocationContext = makeInvocationContext();
+      vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
+        await createMockApplicationContext(),
+      );
+
+      await handlePagePoison(message as unknown as Record<string, unknown>, invocationContext);
+
+      expect(dlqRecordsOf(invocationContext)[0]).toHaveProperty('caseIds', expectedCaseIds);
+    },
+  );
+
+  test('should report one documentsFailed per case on the poison page', async () => {
+    const { handlePagePoison } = await import('./sync-cases');
+    const message = {
+      events: [
+        { type: 'CASE_CHANGED', caseId: '001-25-00001' },
+        { type: 'CASE_CHANGED', caseId: '001-25-00002' },
+      ],
+    };
+    const invocationContext = makeInvocationContext();
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
+      await createMockApplicationContext(),
+    );
+    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+
+    await handlePagePoison(message, invocationContext);
+
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'SYNC-CASES',
+      'handlePagePoison',
+      expect.anything(),
+      expect.objectContaining({ documentsFailed: 2 }),
+    );
+  });
+
+  test('should report documentsFailed of 1 when the poison message has no events', async () => {
+    const { handlePagePoison } = await import('./sync-cases');
+    const invocationContext = makeInvocationContext();
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
+      await createMockApplicationContext(),
+    );
+    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+
+    await handlePagePoison({ unexpected: 'shape' }, invocationContext);
+
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'SYNC-CASES',
+      'handlePagePoison',
+      expect.anything(),
+      expect.objectContaining({ documentsFailed: 1 }),
+    );
+  });
+
   test('should log error, write to DLQ, and emit telemetry with success:false', async () => {
     const { handlePagePoison } = await import('./sync-cases');
     const message = { events: [{ type: 'CASE_CHANGED', caseId: '001-25-00001' }] };
@@ -429,13 +609,7 @@ describe('sync-cases handlePagePoison', () => {
 
     expect(logSpy).toHaveBeenCalledWith('SYNC-CASES', expect.stringContaining('Poison message'));
 
-    const outputs = Array.from(
-      (invocationContext.extraOutputs as unknown as Map<{ queueName: string }, unknown>).entries(),
-    );
-    const dlqOutput = outputs.find(([key]) => key.queueName?.includes('dlq'));
-    expect(dlqOutput).toBeDefined();
-    const dlqMessage = dlqOutput?.[1] as unknown[];
-    expect(dlqMessage?.[0]).toHaveProperty('type', 'QUEUE_ERROR');
+    expect(dlqRecordsOf(invocationContext)[0]).toHaveProperty('type', 'QUEUE_ERROR');
 
     expect(telemetrySpy).toHaveBeenCalledWith(
       expect.anything(),
