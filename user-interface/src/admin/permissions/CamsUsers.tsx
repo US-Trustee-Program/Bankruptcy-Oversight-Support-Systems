@@ -189,6 +189,9 @@ export function CamsUsers() {
     // Runs once the reloaded page is on screen: the table unmounts while it loads, taking the
     // button that opened the modal with it.
     if (!focusAfterChange) return;
+    // The modal that made the change was closed before it finished and another one opened; focus
+    // belongs to that modal (Modal checks the same way before returning focus).
+    if (document.querySelector('.usa-modal-wrapper.is-visible')) return;
     const { userId } = focusAfterChange;
     // Focus the user's Add Permission shown in this layout, or the heading when adding is
     // unavailable. The other layout's button is

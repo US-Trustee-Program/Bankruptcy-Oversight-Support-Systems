@@ -197,6 +197,29 @@ describe('RemovePermissionModal', () => {
     expect(screen.getByTestId(SUBMIT_BTN)).toBeEnabled();
   });
 
+  test('should report an earlier failed removal without closing or changing the modal opened since', async () => {
+    let fail: () => void = () => {};
+    vi.spyOn(Api2, 'removePermission').mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        fail = () => reject(new Error('500'));
+      }),
+    );
+    await openFor(permission());
+    await userEvent.click(screen.getByTestId(SUBMIT_BTN));
+    await userEvent.click(screen.getByTestId(CANCEL_BTN));
+    await openFor(permission({ id: 'permission-2', officeCode: null }));
+
+    await act(async () => fail());
+
+    expect(globalAlert.error).toHaveBeenCalledWith(
+      'Unable to remove permission from Sarah Williams.',
+    );
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(screen.getByTestId(MODAL_WRAPPER)).toHaveClass('is-visible');
+    expect(screen.getByTestId(MODAL_WRAPPER)).toHaveTextContent('Region 2 - All Offices');
+    expect(screen.getByTestId(SUBMIT_BTN)).toBeEnabled();
+  });
+
   test('should style Remove Permission as a destructive action', async () => {
     await openFor(permission());
 

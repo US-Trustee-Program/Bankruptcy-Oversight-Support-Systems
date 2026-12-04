@@ -573,12 +573,41 @@ describe('CamsUsers', () => {
       act(() => void reload());
 
       expect(spinner()).toBeInTheDocument();
+      // The status announces it; the spinner must not announce it again.
+      expect(spinner()).toHaveAttribute('aria-hidden', 'true');
       expect(status()).toHaveTextContent('Loading CAMS users...');
       expect(table()).not.toBeInTheDocument();
       await act(async () => reloaded.resolve(usersResponse([ALEX])));
       expect(spinner()).not.toBeInTheDocument();
       expect(status()).toHaveTextContent('1 CAMS User');
       expect(document.querySelector(`#add-permission-${ALEX.id}`)).toHaveFocus();
+    },
+  );
+
+  test.each([
+    { change: 'a grant', reload: () => modalProps!.onSuccess(ALEX.id) },
+    { change: 'a removal', reload: () => removeModalProps!.onSuccess(ALEX.id) },
+  ])(
+    'should leave focus in an open modal when the reload after $change finishes',
+    async ({ reload }) => {
+      const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX]));
+      render(<CamsUsers />);
+      await waitFor(() => expect(table()).toBeInTheDocument());
+      const reloaded = pending<ReturnType<typeof usersResponse>>();
+      spy.mockReturnValueOnce(reloaded.promise);
+      act(() => void reload());
+      // The user closed that modal before its change finished and opened another (as Modal renders it).
+      const openModal = document.createElement('div');
+      openModal.className = 'usa-modal-wrapper is-visible';
+      const field = document.createElement('input');
+      openModal.appendChild(field);
+      document.body.appendChild(openModal);
+      onTestFinished(() => openModal.remove());
+      field.focus();
+
+      await act(async () => reloaded.resolve(usersResponse([ALEX])));
+
+      expect(field).toHaveFocus();
     },
   );
 
@@ -593,6 +622,7 @@ describe('CamsUsers', () => {
     await userEvent.click(screen.getByTestId('pagination-button-next-results'));
 
     expect(spinner()).toBeInTheDocument();
+    expect(spinner()).toHaveAttribute('aria-hidden', 'true');
     expect(status()).toHaveTextContent('Loading CAMS users...');
     expect(table()).not.toBeInTheDocument();
     expect(heading()).toHaveFocus();
@@ -959,6 +989,8 @@ describe('CamsUsers', () => {
       await settle();
 
       expect(spinner()).toBeInTheDocument();
+      // The status announces it; the spinner must not announce it again.
+      expect(spinner()).toHaveAttribute('aria-hidden', 'true');
       expect(status()).toHaveTextContent('Loading CAMS users...');
       expect(table()).not.toBeInTheDocument();
       expect(pagination()).not.toBeInTheDocument();
