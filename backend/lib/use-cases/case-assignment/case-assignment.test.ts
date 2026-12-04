@@ -7,7 +7,7 @@ import {
   createMockApplicationContextSession,
 } from '../../testing/testing-utilities';
 import MockData from '@common/cams/test-utilities/mock-data';
-import { CamsRole } from '@common/cams/roles';
+import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import CaseManagement from '../cases/case-management';
 import { getCourtDivisionCodes } from '@common/cams/users';
 import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
@@ -19,6 +19,7 @@ import { MANHATTAN } from '@common/cams/test-utilities/courts.mock';
 import { OfficeUserRolesPredicate } from '@common/api/search';
 import { delay } from '@common/delay';
 import { OfficesRepository } from '../../use-cases/gateways.types';
+import { activeKeyFor, UserRoleAssignment } from '@common/cams/user-access';
 
 const randomId = () => {
   return '' + Math.random() * 99999999;
@@ -106,6 +107,7 @@ describe('Case assignment tests', () => {
         },
       });
       applicationContext.session = await createMockApplicationContextSession({ user });
+      applicationContext.featureFlags['cams-role-assignments'] = false;
       vi.spyOn(MockMongoRepository.prototype, 'getAssignmentsForCases').mockResolvedValue(
         new Map([[caseId, []]]),
       );
@@ -659,6 +661,123 @@ describe('Case assignment tests', () => {
       );
 
       expect(createAssignment).not.toHaveBeenCalled();
+    });
+
+    describe('when cams-role-assignments is on', () => {
+      const trialAttorneyPermission = (
+        attorney: { id: string; name: string },
+        regionId: string | null,
+        officeCode: string | null,
+      ): UserRoleAssignment => ({
+        documentType: 'USER_ROLE_ASSIGNMENT',
+        id: `${attorney.id}-permission`,
+        userId: attorney.id,
+        userName: attorney.name,
+        role: CamsRole.TrialAttorney,
+        regionId,
+        officeCode,
+        assignedBy: 'super-1',
+        assignedByName: 'Super User',
+        assignedAt: '2026-12-04T00:00:00.000Z',
+        active: true,
+        activeKey: activeKeyFor(CamsRole.TrialAttorney, regionId, officeCode),
+      });
+      const BUFFALO_OFFICE_CODE = 'USTP_CAMS_Region_2_Office_Buffalo';
+
+      let createAssignment: Mock;
+      let permissionsSpy: Mock;
+
+      beforeEach(() => {
+        applicationContext.featureFlags['cams-role-assignments'] = true;
+        vi.spyOn(CaseManagement.prototype, 'getCaseSummary').mockResolvedValue(
+          MockData.getCaseDetail({
+            override: { courtDivisionCode: getCourtDivisionCodes(user)[0] },
+          }),
+        );
+        vi.spyOn(factory, 'getOfficesRepository').mockImplementation(() => {
+          throw new Error('OFFICE_STAFF must not be read when cams-role-assignments is on');
+        });
+        createAssignment = vi
+          .spyOn(MockMongoRepository.prototype, 'create')
+          .mockResolvedValue(randomId());
+        vi.spyOn(MockMongoRepository.prototype, 'createCaseHistory').mockResolvedValue();
+        vi.spyOn(MockMongoRepository.prototype, 'getConsolidation').mockResolvedValue([]);
+        permissionsSpy = vi
+          .spyOn(MockMongoRepository.prototype, 'findActiveByRoles')
+          .mockResolvedValue([
+            trialAttorneyPermission(attorneyJaneSmith, '2', null),
+            trialAttorneyPermission(attorneyJoeNobel, '2', BUFFALO_OFFICE_CODE),
+          ]);
+      });
+
+      const assign = (assignees: { id: string; name: string }[], assignRole: CamsRoleType = role) =>
+        new CaseAssignmentUseCase(applicationContext).createTrialAttorneyAssignments(
+          applicationContext,
+          caseId,
+          assignees,
+          assignRole.toString(),
+        );
+
+      test("should assign an attorney who holds Trial Attorney for the case's region", async () => {
+        await assign([attorneyJaneSmith]);
+
+        expect(createAssignment).toHaveBeenCalledWith(
+          expect.objectContaining({
+            caseId,
+            userId: attorneyJaneSmith.id,
+            name: attorneyJaneSmith.name,
+            role,
+          }),
+        );
+      });
+
+      test("should reject the request when an assignee's Trial Attorney permission is for another office", async () => {
+        await expect(assign([attorneyJaneSmith, attorneyJoeNobel])).rejects.toThrow(
+          'Invalid assignments found.',
+        );
+
+        expect(createAssignment).not.toHaveBeenCalled();
+      });
+
+      test("should reject the request when the assignee's name does not match their permission", async () => {
+        await expect(assign([{ ...attorneyJaneSmith, name: 'Someone Else' }])).rejects.toThrow(
+          'Invalid assignments found.',
+        );
+
+        expect(createAssignment).not.toHaveBeenCalled();
+      });
+
+      test('should check a Lead Trial Attorney against Trial Attorney permissions', async () => {
+        await assign([attorneyJaneSmith], CamsRole.LeadTrialAttorney);
+
+        expect(permissionsSpy).toHaveBeenCalledWith([CamsRole.TrialAttorney]);
+        expect(createAssignment).toHaveBeenCalledWith(
+          expect.objectContaining({
+            userId: attorneyJaneSmith.id,
+            role: CamsRole.LeadTrialAttorney,
+          }),
+        );
+      });
+
+      test('should reject the request when the assignee id does not match the permission holder', async () => {
+        await expect(assign([{ ...attorneyJaneSmith, id: 'userId-Other' }])).rejects.toThrow(
+          'Invalid assignments found.',
+        );
+
+        expect(createAssignment).not.toHaveBeenCalled();
+      });
+
+      test('should read permissions once per case, not once per assignee', async () => {
+        permissionsSpy.mockResolvedValue([
+          trialAttorneyPermission(attorneyJaneSmith, '2', null),
+          trialAttorneyPermission(attorneyJoeNobel, null, null),
+        ]);
+
+        await assign([attorneyJaneSmith, attorneyJoeNobel]);
+
+        expect(permissionsSpy).toHaveBeenCalledTimes(1);
+        expect(createAssignment).toHaveBeenCalledTimes(2);
+      });
     });
   });
 });

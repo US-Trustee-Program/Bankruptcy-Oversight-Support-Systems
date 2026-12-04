@@ -159,6 +159,20 @@ export class UserRoleAssignmentMongoRepository
     }
   }
 
+  /** Reads across every user's partition. */
+  async findActiveByRoles(roles: CamsRoleType[]): Promise<UserRoleAssignment[]> {
+    const query = and(
+      doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
+      doc('active').equals(true),
+      doc('role').contains(roles),
+    );
+    try {
+      return await this.getAdapter<UserRoleAssignment>().find(query);
+    } catch (originalError) {
+      throw getCamsError(originalError, MODULE_NAME, 'Unable to retrieve role assignments.');
+    }
+  }
+
   async findActiveByUserIds(userIds: string[]): Promise<UserRoleAssignment[]> {
     if (userIds.length === 0) {
       return [];

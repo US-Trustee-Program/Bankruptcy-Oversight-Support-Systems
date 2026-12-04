@@ -102,6 +102,24 @@ appointments in TOD only, 2 in CAMS only, 3 appointment field differences, 1 div
 TOD appointment not translated. SDNY's divisions come from DXTR; if dev lists other than 081, 084
 and 087 for 0208, the seeded full-district appointments are also noted as narrowed.
 
+### Trial Attorney Permissions (CAMS-980)
+
+Seeded by `trial-attorney-permissions.ts` into CAMS (`user-role-assignments`). With
+`cams-role-assignments` on, the attorneys offered when assigning a case are the users holding Trial
+Attorney for the case's office, its region, or all regions. The users are fake (`seed-user-*`); case
+assignment does not look them up in Okta, so they can be assigned. Open the Assign Attorney modal on
+any Manhattan (division 081) case.
+
+| User                          | Permission                             | Offered for a Manhattan case |
+| ----------------------------- | -------------------------------------- | ---------------------------- |
+| **Seed Manhattan Attorney**   | Trial Attorney, Region 2 - Manhattan   | Yes                          |
+| **Seed Region 2 Attorney**    | Trial Attorney, Region 2 - All Offices | Yes (also for Buffalo)       |
+| **Seed All Regions Attorney** | Trial Attorney, All Regions            | Yes (every office)           |
+| **Seed Buffalo Attorney**     | Trial Attorney, Region 2 - Buffalo     | No                           |
+| **Seed Manhattan Paralegal**  | Paralegal, Region 2 - Manhattan        | No                           |
+
+Real users granted Trial Attorney on the Permissions screen are offered alongside these.
+
 ### Administrative Data
 
 | Scenario                  | Source Script                                    | What It Tests                                                                                                 |

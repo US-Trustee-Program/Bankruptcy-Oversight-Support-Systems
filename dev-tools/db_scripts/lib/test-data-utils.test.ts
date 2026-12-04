@@ -1112,6 +1112,60 @@ describe('validators', () => {
         'Case 081-26-12345: SYNCED_CASE has no debtor',
       ]);
     });
+
+    describe('USER_ROLE_ASSIGNMENT', () => {
+      const MANHATTAN_CODE = 'USTP_CAMS_Region_2_Office_Manhattan';
+
+      function permissionOp(override: Record<string, unknown> = {}) {
+        return {
+          db: 'cams',
+          collectionOrTable: 'user-role-assignments',
+          data: [
+            {
+              documentType: 'USER_ROLE_ASSIGNMENT',
+              id: 'seed-permission-1',
+              userId: 'seed-user-1',
+              userName: 'Seed Attorney',
+              role: 'TrialAttorney',
+              regionId: '2',
+              officeCode: MANHATTAN_CODE,
+              assignedBy: 'SYSTEM_SEED',
+              assignedByName: 'Test Data Seeder',
+              assignedAt: '2026-12-04T00:00:00.000Z',
+              active: true,
+              activeKey: `TrialAttorney|2|${MANHATTAN_CODE}`,
+              ...override,
+            },
+          ],
+        };
+      }
+
+      test('passes a permission whose activeKey matches its role and scope', () => {
+        expect(validators.checkSeedOperations([permissionOp()])).toEqual({
+          errors: [],
+          checkedCount: 1,
+        });
+      });
+
+      test('catches an active permission whose activeKey does not match its role and scope', () => {
+        const ops = [permissionOp({ regionId: null, officeCode: null })];
+
+        expect(validators.validateAllSeedOperations(ops)).toEqual([
+          `UserRoleAssignment seed-permission-1: activeKey "TrialAttorney|2|${MANHATTAN_CODE}" should be "TrialAttorney|*|*"`,
+        ]);
+      });
+
+      test.each(['id', 'userId', 'userName', 'role', 'assignedBy'])(
+        'catches a permission with no %s',
+        (field) => {
+          const ops = [permissionOp({ [field]: undefined })];
+
+          expect(validators.validateAllSeedOperations(ops)).toContain(
+            `UserRoleAssignment ${field === 'id' ? 'unknown' : 'seed-permission-1'}: missing ${field}`,
+          );
+        },
+      );
+    });
   });
 
   describe('checkSeedOperations', () => {

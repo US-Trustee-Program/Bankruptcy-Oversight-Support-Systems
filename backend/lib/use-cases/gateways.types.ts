@@ -1258,6 +1258,8 @@ export interface UserRoleAssignmentRepository extends Releasable {
   /** How many active assignments for the role exist across all users. */
   countActiveByRole(role: CamsRoleType): Promise<number>;
   findActiveByUserIds(userIds: string[]): Promise<UserRoleAssignment[]>;
+  /** Active assignments for any of the roles, across all users. */
+  findActiveByRoles(roles: CamsRoleType[]): Promise<UserRoleAssignment[]>;
   /**
    * Permissions by id, active or inactive. Each id comes with its userId, the collection's shard
    * key, so the read stays within those users' partitions. An empty input returns [] without
