@@ -196,9 +196,13 @@ function TrusteeMatchModal_(
 
   // Invalidates any manual-candidate scoring call still in flight (Cancel, Escape, and backdrop
   // click all close through Modal's onClose) so a late response can't reopen a dialog the
-  // verifier already dismissed - see handleMatch's ticket check below.
+  // verifier already dismissed - see handleMatch's ticket check below. Also clears isScoring,
+  // which handleMatch's own finally only clears once that same call settles: without this, a
+  // scoring call abandoned by closing would leave the next showSearch stuck on "Checking
+  // Trustee..." until the abandoned call happens to resolve on its own.
   function handleModalClose() {
     matchTicketRef.current += 1;
+    setIsScoring(false);
   }
 
   useImperativeHandle(ref, () => ({ showSearch, showConfirm, hide }));
