@@ -1,5 +1,12 @@
 import './TrusteeMatchModal.scss';
-import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import useDebounce from '@/lib/hooks/UseDebounce';
 import Modal, { ModalShowOptions } from '@/lib/components/uswds/modal/Modal';
 import { ModalRefType } from '@/lib/components/uswds/modal/modal-refs';
@@ -85,13 +92,27 @@ function appointmentTaskSentence(group: AppointmentTaskPreviewGroup): string {
   return `${cases} in ${court}, Chapter ${group.chapter} will become a Trustee Appointment task.`;
 }
 
+// Stable across renders so a caller that never passes `courts` doesn't retrigger the memo and
+// effect below with a fresh [] on every render.
+const EMPTY_COURTS: CourtDivisionDetails[] = [];
+
+/** One entry per courtId: the district dropdown picks a court, not a division. */
+function dedupeByCourtId(courts: CourtDivisionDetails[]): CourtDivisionDetails[] {
+  const seen = new Set<string>();
+  return courts.filter((c) => {
+    if (seen.has(c.courtId)) return false;
+    seen.add(c.courtId);
+    return true;
+  });
+}
+
 function TrusteeMatchModal_(
   props: TrusteeMatchModalProps,
   ref: React.Ref<TrusteeMatchModalImperative>,
 ) {
   const { id, rows, source, candidates, caseCount, courtId, onConfirm, onCancel, isProcessing } =
     props;
-  const courts = props.courts ?? [];
+  const courts = props.courts ?? EMPTY_COURTS;
   const modalRef = useRef<ModalRefType>(null);
   const trusteeNameComboBoxRef = useRef<ComboBoxRef>(null);
 
@@ -106,8 +127,9 @@ function TrusteeMatchModal_(
   // so a scoring call still in flight when the modal closes (or reopens for something else) can
   // tell its own response is stale and skip reopening the dialog via showConfirm.
   const matchTicketRef = useRef(0);
-  const [districtCourts, setDistrictCourts] = useState<CourtDivisionDetails[]>([]);
-  const [districtCourtsLoading, setDistrictCourtsLoading] = useState(true);
+  // courts is the parent's own already-fetched list (shared with the rest of the accordion), not
+  // this modal's own fetch - one GET /courts per page, not one per pending row.
+  const districtCourts = useMemo(() => dedupeByCourtId(courts), [courts]);
   const [selectedCourtId, setSelectedCourtId] = useState<string | undefined>(courtId);
   const lastQueryRef = useRef('');
   const searchTicketRef = useRef(0);
@@ -132,33 +154,15 @@ function TrusteeMatchModal_(
   // own effect already handles correctly on its genuine open.
   const focusAfterTransitionRef = useRef(false);
 
+  // A query typed before the parent's courts list arrived went out unfiltered (see
+  // handleFilterChange); rerun it once courts updates, so it ends up with the normalized
+  // courtId rather than staying stuck unfiltered for the rest of this showing.
   useEffect(() => {
-    Api2.getCourts()
-      .then((response) => {
-        const seen = new Set<string>();
-        const unique = response.data.filter((c) => {
-          if (seen.has(c.courtId)) return false;
-          seen.add(c.courtId);
-          return true;
-        });
-        setDistrictCourts(unique);
-      })
-      .catch(() => {
-        // courts list is optional; search still works without it
-      })
-      .finally(() => {
-        setDistrictCourtsLoading(false);
-      });
-  }, []);
-
-  // A query typed while courts were loading was held, not searched. Run it once the list settles,
-  // so it goes out with the normalized courtId. If courts failed to load, it runs unfiltered.
-  useEffect(() => {
-    if (!districtCourtsLoading && lastQueryRef.current) {
+    if (lastQueryRef.current) {
       searchTrustees(lastQueryRef.current, findCourt(selectedCourtId)?.courtId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [districtCourtsLoading]);
+  }, [courts]);
 
   function showSearch(options?: ModalShowOptions) {
     invalidateSearches();
@@ -247,8 +251,6 @@ function TrusteeMatchModal_(
 
   function handleFilterChange(value: string) {
     lastQueryRef.current = value;
-    // Held until the courts list settles; the effect above runs the query then.
-    if (districtCourtsLoading) return;
     searchTrustees(value, selectedCourtEntry?.courtId);
   }
 
