@@ -154,7 +154,7 @@ export default function CaseDetailHeader(props: Readonly<CaseDetailHeaderProps>)
     return () => {
       appEl?.removeEventListener('scroll', modifyHeader);
     };
-  }, [props.isLoading == false]);
+  }, [props.isLoading]);
 
   return (
     <>
