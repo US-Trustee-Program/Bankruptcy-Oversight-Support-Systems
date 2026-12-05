@@ -5,6 +5,9 @@ import { useRef } from 'react';
  * once React commits a re-render, so a second call that reaches the guard before that commit
  * (e.g. two clicks in the same tick) would still pass. A ref is mutated synchronously, so it
  * blocks re-entrancy immediately regardless of render timing.
+ *
+ * @returns `tryEnter`, which returns false and does nothing when already entered, otherwise
+ * marks entered and returns true; and `exit`, which marks exited.
  */
 function useReentrancyGuard() {
   const activeRef = useRef(false);

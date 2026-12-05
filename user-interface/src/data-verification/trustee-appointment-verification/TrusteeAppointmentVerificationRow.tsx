@@ -85,10 +85,8 @@ function ReasonStatement({ detail }: { detail: TrusteeAppointmentVerificationDet
   );
 }
 
-/**
- * A trustee appointment task in the Data Verification queue. Expanding it fetches the detail: why
- * it opened, which cases it affects, and the trustee's actual appointments.
- */
+// A trustee appointment task in the Data Verification queue. Expanding it fetches the detail: why
+// it opened, which cases it affects, and the trustee's actual appointments.
 export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerificationRowProps) {
   const {
     order,
@@ -115,11 +113,9 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
   const refreshAlertRef = useRef<AlertRefType>(null);
   const refreshStatusRef = useRef<HTMLDivElement>(null);
 
-  /**
-   * Refetches on every expand rather than caching the first load: another write (e.g. a case
-   * joining the task through openOrJoin) can change caseIds/reason after the first expand, and a
-   * verifier who hits a transient load failure can retry simply by collapsing and re-expanding.
-   */
+  // Refetches on every expand rather than caching the first load: another write (e.g. a case
+  // joining the task through openOrJoin) can change caseIds/reason after the first expand, and a
+  // verifier who hits a transient load failure can retry simply by collapsing and re-expanding.
   async function loadDetail() {
     const response = await Api2.getTrusteeAppointmentVerificationDetail(order.id, order.trusteeId);
     setDetail((response as ResponseBody<TrusteeAppointmentVerificationDetail>).data);
@@ -139,11 +135,9 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
     }
   }
 
-  /**
-   * "Refresh Trustee Appointments": the backend decides whether an active covering appointment now
-   * exists. Resolved goes up to the queue (row status + top alert); still uncovered or a failure
-   * stays here in the inline alert, and the task stays open.
-   */
+  // "Refresh Trustee Appointments": the backend decides whether an active covering appointment now
+  // exists. Resolved goes up to the queue (row status + top alert); still uncovered or a failure
+  // stays here in the inline alert, and the task stays open.
   async function refresh() {
     if (!refreshingGuard.tryEnter()) return;
     setIsRefreshing(true);
@@ -184,11 +178,9 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
     await reloadAppointments();
   }
 
-  /**
-   * Reloads the detail in place, without the loading spinner, so the alert stays visible. Runs
-   * after both a still-uncovered refresh and a resolved one, so a verified row shows the new
-   * covering appointment.
-   */
+  // Reloads the detail in place, without the loading spinner, so the alert stays visible. Runs
+  // after both a still-uncovered refresh and a resolved one, so a verified row shows the new
+  // covering appointment.
   async function reloadAppointments() {
     try {
       await loadDetail();

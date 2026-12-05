@@ -52,6 +52,12 @@ type FilterAndSortResult = {
  * Pure: applies the feature-flag exclusions, the taskDate sort, and the type/status hidden
  * computation that the screen owns, independent of fetching or rendering. Exported so this
  * logic can be unit-tested directly, without mocking any child component.
+ *
+ * @param orderList - The unfiltered, unsorted list of orders and tasks.
+ * @param featureFlags - The caller's current feature flags, applied as exclusions.
+ * @param typeFilter - Which item types are currently visible.
+ * @param statusFilter - Which order statuses are currently visible.
+ * @returns The sorted, filtered items to render, plus visible/pending counts.
  */
 export function filterAndSortOrders(
   orderList: DataVerificationItem[],

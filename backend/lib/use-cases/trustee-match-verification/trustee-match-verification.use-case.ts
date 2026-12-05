@@ -621,6 +621,11 @@ export class TrusteeMatchVerificationUseCase {
    * The enrichment getEnrichedVerification applies after its own read, split out so
    * scoreManualCandidate can enrich the verification it just wrote without a redundant
    * read-after-write (updateIfPending already hands back no document of its own to enrich from).
+   *
+   * @param context - The application context.
+   * @param verification - The verification to enrich; already read or written by the caller.
+   * @param trusteeId - The trustee to enrich around, when the caller already has one in hand.
+   * @returns The verification enriched with its resolved name, affected cases, and preview.
    */
   private async enrichVerification(
     context: ApplicationContext,
@@ -686,15 +691,11 @@ export class TrusteeMatchVerificationUseCase {
   }
 
   /**
-   * Scores a trustee a verifier picked by hand (TrusteeSearchModal), rather than one the async
-   * pipeline already ranked, using the same scorer the pipeline uses for a ranked candidate
-   * (scoreCandidate) - never a frontend-only approximation. Pure preview, never persisted: an
-   * earlier version of this method saved the scored pick into findings.candidates as soon as the
-   * verifier clicked "Match Trustee" in the search phase, before any confirmation - a write with
-   * no way to undo on Cancel and no updatedBy/updatedOn audit trail, and findings.candidates is
-   * documented as stored unchanged after creation (common/src/cams/trustee-match-verification.ts).
-   * Only approveVerification may change a verification's stored state, and only once the verifier
-   * actually confirms (CAMS-956 design-review fix, PR #3428 review).
+   * Scores a trustee a verifier picked by hand, rather than one the async pipeline already
+   * ranked, using the same scorer the pipeline uses for a ranked candidate (scoreCandidate) -
+   * never a frontend-only approximation. Pure preview, never persisted: Cancel couldn't undo a
+   * save, so only approveVerification may change a verification's stored state, and only once
+   * the verifier actually confirms.
    *
    * Skips shouldEvictFromDiscovery (the recall-time eviction addAndScoreCandidate applies to a
    * freshly-discovered candidate): the verifier's explicit choice is never silently dropped for
@@ -704,6 +705,11 @@ export class TrusteeMatchVerificationUseCase {
    * scoreCandidate's scorers cache derived values (parsed address, normalized name) on whatever
    * object they are given, and this preview is never written back, so cloning keeps that
    * computation from touching the stored document even transiently.
+   *
+   * @param context - The application context.
+   * @param id - The trustee match verification's id.
+   * @param trusteeId - The trustee the verifier picked by hand.
+   * @returns The verification's enriched findings, including the newly scored pick - unpersisted.
    */
   async scoreManualCandidate(
     context: ApplicationContext,

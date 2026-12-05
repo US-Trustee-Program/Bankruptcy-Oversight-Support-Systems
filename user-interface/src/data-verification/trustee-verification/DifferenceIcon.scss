@@ -1,9 +1,8 @@
 @use '@/styles/abstracts/colors';
 
 // The single "differs" marker (see DifferenceIcon.tsx). Unscoped on purpose: wherever
-// DifferenceIcon renders - TrusteeComparisonTable, TrusteeSearchModal,
-// TrusteeMatchConfirmationModal, AppointmentsTable - this stylesheet comes along with the import,
-// so the rule is defined exactly once.
+// DifferenceIcon renders - TrusteeComparisonTable, TrusteeMatchModal, AppointmentsTable - this
+// stylesheet comes along with the import, so the rule is defined exactly once.
 .difference-icon {
   display: inline-flex;
   align-items: center;
