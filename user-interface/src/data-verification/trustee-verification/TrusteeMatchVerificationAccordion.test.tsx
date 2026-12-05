@@ -1203,7 +1203,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       ).not.toBeInTheDocument();
     });
 
-    test('clicking search opens the TrusteeSearchModal', async () => {
+    test('clicking search opens the trustee match modal in its search phase', async () => {
       renderWithProps();
       await mockDetailAndExpand();
 

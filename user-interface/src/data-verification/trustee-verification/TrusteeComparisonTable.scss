@@ -1,7 +1,6 @@
-// The .difference-icon/.difference-icon-symbol rules moved to DifferenceIcon.scss, co-located
-// with the component now that it's its own file (see also AppointmentsTable,
-// TrusteeSearchModal, TrusteeMatchConfirmationModal, and TrusteeMatchVerificationAccordion's
-// legend sentence, which all rely on one of those files' import to bring this rule in).
+// .difference-icon/.difference-icon-symbol live in DifferenceIcon.scss, co-located with the
+// component. AppointmentsTable, TrusteeMatchModal, and TrusteeMatchVerificationAccordion's legend
+// sentence all rely on one of those files' import to bring this rule in.
 
 // vertical-align: middle centers the icon on the text's x-height, which still reads as slightly
 // low next to full-height words like "icon marks" - nudge it up to compensate. (Icons inside

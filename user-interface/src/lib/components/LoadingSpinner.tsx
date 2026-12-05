@@ -8,9 +8,7 @@ import type { JSX } from 'react';
  * already says "Loading..." or similar for the SAME fetch. This component should be the one
  * visible indicator per in-flight fetch - pair it with a caption instead of leaving a separate
  * text-only line next to it, and hide/unmount anything else that would say the same thing while
- * this is showing. Fixed as a one-off, independently, in three places before this comment existed
- * (CaseDetailHeader, TrusteeAppointmentVerificationRow, TrusteeMatchVerificationAccordion) - this
- * note exists so a fourth doesn't need its own investigation.
+ * this is showing.
  */
 export type LoadingSpinnerProps = JSX.IntrinsicElements['div'] & {
   id?: string;

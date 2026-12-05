@@ -237,7 +237,7 @@ component (see issues #10, #11, #12):
 - **`#d0d0d0`** (`$gray-selected-background`) - ComboBox selected item background
 - **`#e0e0e0`** (`$gray-border-light`) - RichTextEditor toolbar bottom border
 - **`#e9ecef`** (`$gray-hover-light`) - RichTextEditor toolbar background
-- **`#757575`** (`$gray-50`) - TrusteeSearchModal selection-label text
+- **`#757575`** (`$gray-50`) - TrusteeMatchModal selection-label text
 - **`#aaa`** (`$gray-input-border`) - ConsolidationOrderModal and AssignAttorneyModal list borders
 - **`#fefefe`** (`$gray-near-white`) - Case Detail Header sticky-header background
 - **`#dddddd`** (`$gray-shadow`) - Case Detail Header sticky-header box shadow
@@ -293,7 +293,7 @@ These come directly from USWDS:
 ### Implementation Notes
 
 - **Variable vs Hardcoded**: As of CAMS-839, RichTextEditor, ToggleButton, ComboBox,
-  TransferredCaseIcon, Header, Banner, PhoneEntryList, CaseDetailHeader, TrusteeSearchModal,
+  TransferredCaseIcon, Header, Banner, PhoneEntryList, CaseDetailHeader, TrusteeMatchModal,
   ConsolidationOrderModal, AssignAttorneyModal, and `_tables.scss` reference `_colors.scss`
   variables rather than hardcoding hex
 - **Gray Proliferation**: Resolved — a standardized gray scale now exists in `_colors.scss` and all
@@ -758,9 +758,14 @@ Applies to both USWDS `<table>` and `CamsTable`, except where noted.
 CamsTable uses two mixins from `_cams-table-mixins.scss` to handle responsive layout:
 
 - **`cams-table-stacked`**: Switches to vertical block layout on small screens
-  - Header row is `display: none`, which removes it from the accessibility tree (not visually hidden, which would leave it in the tree and cause screen readers to read all column headers up front, then pair each cell redundantly)
+  - Header row is `display: none`, which removes it from the accessibility tree (not visually
+    hidden, which would leave it in the tree and cause screen readers to read all column headers up
+    front, then pair each cell redundantly)
   - Each cell becomes full-width block
-  - Shows column labels as a real DOM element (`<span className="cams-table__cell-label">`) — not CSS generated content, which is not reliably exposed to screen readers (same principle applied to required-field indicators elsewhere in CAMS: use a visually-hidden span instead of CSS `::after` pseudo-content)
+  - Shows column labels as a real DOM element (`<span className="cams-table__cell-label">`) — not
+    CSS generated content, which is not reliably exposed to screen readers (same principle applied
+    to required-field indicators elsewhere in CAMS: use a visually-hidden span instead of CSS
+    `::after` pseudo-content)
   - Row borders come from USWDS defaults (`1px solid #1b1b1b`)
 
 - **`cams-table-flex-row`**: Enables horizontal flex-row column layout on larger screens

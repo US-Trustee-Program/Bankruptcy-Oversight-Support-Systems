@@ -5,6 +5,10 @@ import { RefObject, useEffect, useRef } from 'react';
  * that replaces a button while a request is in flight), then back to `restoreId` once it ends -
  * but only if focus is still somewhere inside `regionRef`. If the user moved focus elsewhere in
  * the meantime (e.g. to check on another row's progress), it's left where they put it.
+ *
+ * @param active - Whether the operation is currently in progress.
+ * @param regionRef - The region to focus while the operation is active.
+ * @param restoreId - The id of the element to restore focus to once the operation ends.
  */
 function useFocusDuringOperation(
   active: boolean,
