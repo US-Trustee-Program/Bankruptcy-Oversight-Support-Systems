@@ -55,29 +55,15 @@ interface TrusteeMatchModalProps {
 }
 
 export type TrusteeMatchModalImperative = {
-  /**
-   * Opens fresh, in the search phase - for "Search for a trustee".
-   *
-   * @param options - Modal-show options.
-   */
+  /** Opens fresh, in the search phase - for "Search for a trustee". */
   showSearch: (options?: ModalShowOptions) => void;
-  /**
-   * Opens directly in the confirm phase with an already-scored trustee - for approving a
-   * pipeline-ranked candidate, which never needs the manual-search scoring call below.
-   *
-   * @param selected - The already-scored trustee to show in the confirm phase.
-   * @param options - Modal-show options.
-   */
+  /** Opens directly in the confirm phase with an already-scored trustee - for approving a
+   * pipeline-ranked candidate, which never needs the manual-search scoring call below. */
   showConfirm: (selected: SelectedTrustee, options?: ModalShowOptions) => void;
   hide: () => void;
 };
 
-/**
- * Email gets its own, field-named placeholder; every other row falls back to the generic one.
- *
- * @param key - The comparison row's key.
- * @returns The placeholder text to show for an unprovided value in that row.
- */
+/** Email gets its own, field-named placeholder; every other row falls back to the generic one. */
 function placeholderFor(key: ComparisonRowKey): string {
   return key === 'email' ? 'Email not provided' : NOT_PROVIDED;
 }
@@ -110,12 +96,7 @@ function appointmentTaskSentence(group: AppointmentTaskPreviewGroup): string {
 // effect below with a fresh [] on every render.
 const EMPTY_COURTS: CourtDivisionDetails[] = [];
 
-/**
- * One entry per courtId: the district dropdown picks a court, not a division.
- *
- * @param courts - The court divisions list, possibly with multiple divisions per court.
- * @returns One court division per distinct courtId.
- */
+/** One entry per courtId: the district dropdown picks a court, not a division. */
 function dedupeByCourtId(courts: CourtDivisionDetails[]): CourtDivisionDetails[] {
   const seen = new Set<string>();
   return courts.filter((c) => {

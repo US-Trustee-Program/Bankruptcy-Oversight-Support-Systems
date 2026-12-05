@@ -621,11 +621,6 @@ export class TrusteeMatchVerificationUseCase {
    * The enrichment getEnrichedVerification applies after its own read, split out so
    * scoreManualCandidate can enrich the verification it just wrote without a redundant
    * read-after-write (updateIfPending already hands back no document of its own to enrich from).
-   *
-   * @param context - The application context.
-   * @param verification - The verification to enrich; already read or written by the caller.
-   * @param trusteeId - The trustee to enrich around, when the caller already has one in hand.
-   * @returns The verification enriched with its resolved name, affected cases, and preview.
    */
   private async enrichVerification(
     context: ApplicationContext,
@@ -705,11 +700,6 @@ export class TrusteeMatchVerificationUseCase {
    * scoreCandidate's scorers cache derived values (parsed address, normalized name) on whatever
    * object they are given, and this preview is never written back, so cloning keeps that
    * computation from touching the stored document even transiently.
-   *
-   * @param context - The application context.
-   * @param id - The trustee match verification's id.
-   * @param trusteeId - The trustee the verifier picked by hand.
-   * @returns The verification's enriched findings, including the newly scored pick - unpersisted.
    */
   async scoreManualCandidate(
     context: ApplicationContext,
