@@ -546,17 +546,11 @@ async function patchTrusteeVerificationOrderApproval(
   });
 }
 
-/**
- * Scores a trustee a verifier picked by hand (not one the pipeline already ranked) against the
+/** Scores a trustee a verifier picked by hand (not one the pipeline already ranked) against the
  * task's source record, using the real pipeline scorer - never a frontend approximation. A
  * preview only, never persisted - the response's candidate carries real cells so
  * selectedTrusteeFromSearch (trustee-comparison.ts) can show them immediately, without writing
- * anything to the verification's stored findings.
- *
- * @param id - The trustee match verification's id.
- * @param trusteeId - The trustee the verifier picked by hand.
- * @returns The enriched verification, with the newly scored pick included in its response.
- */
+ * anything to the verification's stored findings. */
 async function patchTrusteeMatchManualCandidate(id: string, trusteeId: string) {
   return api().patch<EnrichedTrusteeMatchVerification>(`/trustee-match-verification/${id}`, {
     action: 'score-manual-candidate',

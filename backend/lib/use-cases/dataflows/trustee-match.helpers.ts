@@ -130,9 +130,6 @@ export function parseCityStateZip(cityStateZipCountry?: string): {
  * same "no record when data unavailable" outcome the zip-comparison scorers already produce for a
  * genuinely absent zip). Only when NEITHER a zip token NOR a recognizable trailing state token
  * exists does this return null - the same "too weak to trust" bar parseCityStateZip enforces.
- *
- * @param cityStateZipCountry - The legacy cityStateZipCountry string to parse.
- * @returns The parsed city/state/zip, or null if neither a zip nor a recognizable state was found.
  */
 export function parseSourceCityStateZip(
   cityStateZipCountry?: string,

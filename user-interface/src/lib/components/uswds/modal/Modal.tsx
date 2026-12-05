@@ -201,8 +201,6 @@ function Modal_(props: ModalProps, ref: React.Ref<ModalRefType>) {
    * content changes shape without closing (an internal phase switch, e.g. TrusteeMatchModal's
    * search -> confirm) never keeps trapping Tab against unmounted elements. Never moves focus
    * itself, so it can't fight with whatever explicit focus the caller's own transition makes.
-   *
-   * @returns The first focusable descendant, or null if there is none.
    */
   function scanFocusTrap(): HTMLElement | null {
     if (!modalShellRef.current) return null;

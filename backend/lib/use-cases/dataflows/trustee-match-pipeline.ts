@@ -122,16 +122,10 @@ function createInitialState<TSource extends Partial<NormalizedTrustee>, TCandida
   };
 }
 
-/**
- * Builds a fresh, unscored candidate from a raw record - the same shape addCandidate produces,
+/** Builds a fresh, unscored candidate from a raw record - the same shape addCandidate produces,
  * but with no PipelineState pool to dedup against. For scoring one already-known candidate
  * standalone (e.g. a trustee a verifier picked by hand), not during recall/discovery, where a
- * candidate's identity and survival are tracked across the whole pool.
- *
- * @param camsRaw - The candidate's raw CAMS record.
- * @param origin - Where this candidate came from (e.g. 'manual-search').
- * @returns An unscored candidate, ready for scoreCandidate.
- */
+ * candidate's identity and survival are tracked across the whole pool. */
 export function createCandidate<TCandidate extends Partial<NormalizedTrustee>>(
   camsRaw: TCandidate,
   origin: string,
@@ -222,14 +216,9 @@ export async function runPipeline<TSource, TCandidate>(
   return state;
 }
 
-/**
- * Converts one PipelineCandidate to its JSON-safe SerializedCandidate - the memo Map becomes a
+/** Converts one PipelineCandidate to its JSON-safe SerializedCandidate - the memo Map becomes a
  * plain object. Standalone (not only via serializeState) for persisting a single on-demand
- * score, e.g. a manually-picked trustee never discovered through recall.
- *
- * @param candidate - The in-memory candidate to serialize.
- * @returns The JSON-safe serialized form.
- */
+ * score, e.g. a manually-picked trustee never discovered through recall. */
 export function serializeCandidate<TCandidate>(
   candidate: PipelineCandidate<TCandidate>,
 ): SerializedCandidate<TCandidate> {

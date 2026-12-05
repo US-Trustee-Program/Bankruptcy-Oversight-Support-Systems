@@ -3,16 +3,10 @@ import { CourtDivisionDetails } from '@common/cams/courts';
 import { formatChapterType } from '@common/cams/trustees';
 import { formatAppointmentStatus } from '@common/cams/trustee-appointments';
 
-/**
- * Prefers the courts list's own courtName (kept current) over the appointment record's own
+/** Prefers the courts list's own courtName (kept current) over the appointment record's own
  * courtName/courtId (a point-in-time snapshot that can go stale), falling back down the chain
  * when the courts list has no match. Example: "Eastern District of New York (Manhattan): Chap 7
- * - Active".
- *
- * @param appointment - The trustee's stored appointment record.
- * @param courts - The current court divisions list, preferred over the appointment's own snapshot.
- * @returns A single display line combining court, division, chapter, and status.
- */
+ * - Active". */
 export function formatAppointmentLine(
   appointment: TrusteeAppointment,
   courts: CourtDivisionDetails[],

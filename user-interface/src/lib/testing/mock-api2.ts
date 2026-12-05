@@ -2787,20 +2787,14 @@ async function patchTrusteeVerificationOrderApproval(
   return;
 }
 
-/**
- * Fakes a manual-search score: appends a plausible, all-exact-match candidate for the picked
+/** Fakes a manual-search score: appends a plausible, all-exact-match candidate for the picked
  * trustee onto the stored detail's findings, same shape the real endpoint returns. Good enough
  * for local fake-API use - not used by any automated test, which mocks Api2 directly instead.
  * A picked trustee came from searchTrustees (trusteeSearchResults), whose ids are never real
  * trustees - the generic getTrustee()/get() mock ignores the id in its path and always returns
  * the same hardcoded trustee, so a search-result id is read straight from trusteeSearchResults
  * instead, splitting its one name string the same way DXTR/ACMS cityStateZipCountry-style data
- * would need to be split in the real projection.
- *
- * @param id - The trustee match verification's id.
- * @param trusteeId - The trustee the verifier picked by hand.
- * @returns The enriched verification, with the newly scored pick included in its response.
- */
+ * would need to be split in the real projection. */
 async function patchTrusteeMatchManualCandidate(
   id: string,
   trusteeId: string,

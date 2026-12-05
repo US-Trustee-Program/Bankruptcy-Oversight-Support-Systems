@@ -10,9 +10,6 @@
 /**
  * Normalizes a name by trimming whitespace and collapsing multiple spaces.
  * This is the canonical normalization function for trustee name matching.
- *
- * @param name - The raw name to normalize.
- * @returns The trimmed, whitespace-collapsed name.
  */
 export function normalizeName(name: string): string {
   return name.trim().replace(/\s+/g, ' ');
@@ -22,9 +19,6 @@ export function normalizeName(name: string): string {
  * Removes any parenthetical annotation from a name, wherever it appears - court-office codes
  * ("(SV)", "(ND)"), role markers ("(TR)", "(MON)"), or a mid-name nickname ("(Bill)").
  * Example: "John J. (Johnny) Doe Jr." -> "John J. Doe Jr."
- *
- * @param name - The name to strip.
- * @returns The name with every parenthetical annotation removed.
  */
 export function stripParentheticalAnnotations(name: string): string {
   return name
@@ -39,9 +33,6 @@ export function stripParentheticalAnnotations(name: string): string {
  * Deliberately does NOT strip a bare trailing " tr"/"Tr" - indistinguishable from a real name
  * ending in a token that looks like "Tr", and over-strips in practice ("John Doe Tr" -> "John
  * Doe"). A name relying on that convention falls through to human verification instead.
- *
- * @param name - The name to strip.
- * @returns The name with a trailing trustee-role marker removed, if present.
  */
 export function stripTrusteeRoleSuffix(name: string): string {
   return name
@@ -53,9 +44,6 @@ export function stripTrusteeRoleSuffix(name: string): string {
 /**
  * Removes a trailing chapter/subchapter annotation, e.g. " - Ch 11 SubV" or " -SBRA V".
  * Example: "John P. Doe -SBRA V" -> "John P. Doe".
- *
- * @param name - The name to strip.
- * @returns The name with a trailing chapter/subchapter annotation removed, if present.
  */
 export function stripChapterAnnotation(name: string): string {
   return name
@@ -69,9 +57,6 @@ export function stripChapterAnnotation(name: string): string {
  * Removes trailing source-system artifacts: a "_\d+" suffix (e.g. "_13") or a bare trailing
  * apostrophe left behind by an upstream export (e.g. "Soule'").
  * Example: "John M. Doe_13" -> "John M. Doe".
- *
- * @param name - The name to strip.
- * @returns The name with trailing source-system artifacts removed, if present.
  */
 export function stripSourceSystemArtifacts(name: string): string {
   return name
@@ -86,9 +71,6 @@ export function stripSourceSystemArtifacts(name: string): string {
  * Example: "John Doe Jr." and "John Doe, Jr." both normalize to "John Doe Jr".
  * Does NOT bridge a suffix present on only one side (e.g. "John Doe" vs "John Doe, Jr.") - that
  * gap is a genuine content difference, not a formatting one.
- *
- * @param name - The name to normalize.
- * @returns The name with its generational suffix normalized, if present.
  */
 export function normalizeGenerationalSuffix(name: string): string {
   return name.trim().replace(/,?\s+(Jr|Sr|II|III|IV)\.?$/i, ' $1');
@@ -99,9 +81,6 @@ export function normalizeGenerationalSuffix(name: string): string {
  * periods and hyphens to spaces (so "M.A." and "M. A." converge, and "Jean-Pierre" splits into
  * separate words), and collapses whitespace.
  * Example: "John D ODoe" and "John D. O'Doe" both normalize to "john d odoe".
- *
- * @param name - The name to normalize.
- * @returns The lowercased, punctuation-stripped name.
  */
 export function stripNamePunctuation(name: string): string {
   return name.toLowerCase().replaceAll("'", '').replace(/[.-]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -112,9 +91,6 @@ export function stripNamePunctuation(name: string): string {
  * CAMS trustee's own stored name. Order matters - outermost/most specific annotations are
  * stripped first, generic punctuation last. Distinct from normalizeName, which is used unchanged
  * for query construction and write paths.
- *
- * @param name - The name to normalize for matching.
- * @returns The fully normalized name, ready for equality comparison.
  */
 export function normalizeNameForMatching(name: string): string {
   return stripNamePunctuation(
@@ -170,9 +146,6 @@ const UNIT_DESIGNATOR_WORDS = new Set(['suite', 'apartment', 'floor', 'unit', 'r
  * Example: "123 Main St., Suite #4" -> "123 main street suite 4".
  * Example: "123 Main St. #4" -> "123 main street suite 4".
  * Example: "P.O. Box 51067" -> "po box 51067" (same as "PO Box 51067").
- *
- * @param line - The address line to normalize; undefined/blank returns ''.
- * @returns The normalized address line.
  */
 export function normalizeAddressLine(line?: string): string {
   if (!line) return '';
@@ -209,13 +182,10 @@ export function normalizeAddressLine(line?: string): string {
 
 /**
  * Strips everything but digits and takes the last 10 - tolerates an inconsistently present
- * leading country-code digit (e.g. a leading "1"). Also reused by compare-trustee-profiles.ts's
- * normalizeForComparison for the trustee data-quality report's own phone-field comparison, so the
- * two never diverge on what counts as "the same phone number".
- *
- * @param phone - The phone string to normalize.
- * @returns The last 10 digits, or '' when fewer than 10 digits remain (too short/garbled to
- * usefully compare).
+ * leading country-code digit (e.g. a leading "1"). Returns '' when fewer than 10 digits remain,
+ * since a number that short is garbled/incomplete, not usefully comparable. Also reused by
+ * compare-trustee-profiles.ts's normalizeForComparison for the trustee data-quality report's own
+ * phone-field comparison, so the two never diverge on what counts as "the same phone number".
  */
 export function normalizePhoneDigits(phone?: string): string {
   const digits = (phone ?? '').replace(/\D/g, '');
@@ -223,10 +193,8 @@ export function normalizePhoneDigits(phone?: string): string {
 }
 
 /**
- * Trims and lowercases for case/whitespace-insensitive comparison.
- *
- * @param email - The email to normalize.
- * @returns The trimmed, lowercased email, or '' for a blank/whitespace-only or missing value.
+ * Trims and lowercases for case/whitespace-insensitive comparison. Returns '' for a blank/
+ * whitespace-only or missing value.
  */
 export function normalizeEmail(email?: string): string {
   return (email ?? '').trim().toLowerCase();
