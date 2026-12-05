@@ -125,7 +125,7 @@ test.describe('Trustee Identity Verification', () => {
 
     await content.getByTestId('approve-candidate-seed-trustee-match-multi-b').click();
 
-    const modal = page.getByTestId(`modal-content-trustee-confirmation-modal-${AMBIGUOUS_TASK_ID}`);
+    const modal = page.getByTestId(`modal-content-trustee-match-modal-${AMBIGUOUS_TASK_ID}`);
     await expect(modal).toBeVisible(timeoutOption);
     await expect(modal.getByRole('heading', { name: 'Confirm Trustee Match' })).toBeVisible();
     await expect(modal).toContainText('Is this the same trustee as the information sent to CAMS?');
@@ -146,7 +146,7 @@ test.describe('Trustee Identity Verification', () => {
     await expect(modal).toContainText('1 case will be assigned to Tyler Multimatch.');
 
     // Approval is not submitted here: see the CAMS-956 deferred specs in the Slice 4 prompts.
-    await page.locator(`#trustee-confirmation-modal-${AMBIGUOUS_TASK_ID}-cancel-button`).click();
+    await page.locator(`#trustee-match-modal-${AMBIGUOUS_TASK_ID}-cancel-button`).click();
     await expect(modal).toBeHidden(timeoutOption);
   });
 
@@ -214,14 +214,14 @@ test.describe('Trustee Identity Verification', () => {
 
     await content.getByTestId('approve-candidate-seed-trustee-match-caseless-b').click();
 
-    const modal = page.getByTestId(`modal-content-trustee-confirmation-modal-${CASELESS_TASK_ID}`);
+    const modal = page.getByTestId(`modal-content-trustee-match-modal-${CASELESS_TASK_ID}`);
     await expect(modal).toBeVisible(timeoutOption);
     await expect(modal).toContainText(
       'No cases are affected yet. Future cases sent with this information will be matched to Carter Caselessmatch automatically.',
     );
 
     // Approval is not submitted here: see the CAMS-956 deferred specs in the Slice 4 prompts.
-    await page.locator(`#trustee-confirmation-modal-${CASELESS_TASK_ID}-cancel-button`).click();
+    await page.locator(`#trustee-match-modal-${CASELESS_TASK_ID}-cancel-button`).click();
     await expect(modal).toBeHidden(timeoutOption);
   });
 
@@ -241,7 +241,7 @@ test.describe('Trustee Identity Verification', () => {
         `${taskId} is already approved; reseed the e2e database`,
       ).toBeVisible(timeoutOption);
       await content.getByTestId(`approve-candidate-${trusteeId}`).click();
-      const modal = page.getByTestId(`modal-content-trustee-confirmation-modal-${taskId}`);
+      const modal = page.getByTestId(`modal-content-trustee-match-modal-${taskId}`);
       await expect(modal).toBeVisible(timeoutOption);
       return {
         modal,
@@ -252,7 +252,7 @@ test.describe('Trustee Identity Verification', () => {
               response.request().method() === 'PATCH',
             timeoutOption,
           );
-          await page.locator(`#trustee-confirmation-modal-${taskId}-submit-button`).click();
+          await page.locator(`#trustee-match-modal-${taskId}-submit-button`).click();
           // status() rather than ok() so a failure shows the actual code.
           expect((await approval).status()).toBeLessThan(300);
         },
