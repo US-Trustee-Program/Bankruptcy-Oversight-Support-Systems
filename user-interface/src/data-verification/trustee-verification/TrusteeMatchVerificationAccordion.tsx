@@ -1,6 +1,8 @@
 import './TrusteeMatchVerificationAccordion.scss';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Accordion } from '@/lib/components/uswds/Accordion';
+import useReentrancyGuard from '@/lib/hooks/UseReentrancyGuard';
+import useFocusAfterOwnAction from '@/lib/hooks/UseFocusAfterOwnAction';
 import { NewTabLink } from '@/lib/components/cams/NewTabLink/NewTabLink';
 import Icon from '@/lib/components/uswds/Icon';
 import {
@@ -12,20 +14,16 @@ import { formatDate } from '@/lib/utils/datetime';
 import { AlertDetails, UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import { getCaseNumber, getCaseIdParts } from '@common/cams/cases';
 import Api2 from '@/lib/models/api2';
-import TrusteeMatchConfirmationModal, {
-  TrusteeMatchConfirmationModalImperative,
-} from './TrusteeMatchConfirmationModal';
-import TrusteeSearchModal, { TrusteeSearchModalImperative } from './TrusteeSearchModal';
+import TrusteeMatchModal, { TrusteeMatchModalImperative } from './TrusteeMatchModal';
 import { ModalShowOptions } from '@/lib/components/uswds/modal/Modal';
 import TrusteeComparisonTable from './TrusteeComparisonTable';
 import TrusteeInformationReceivedTable from './TrusteeInformationReceivedTable';
 import {
   buildTrusteeComparison,
   SelectedTrustee,
-  selectedTrusteeFromSearch,
+  sourceTrusteeComparison,
 } from './trustee-comparison';
 import { buildTrusteeExplanation } from './trustee-explanation';
-import { TrusteeSearchResult } from '@common/cams/trustee-search';
 import { ResponseBody } from '@common/api/response';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 
@@ -86,16 +84,12 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   const [detail, setDetail] = useState<EnrichedTrusteeMatchVerification | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [detailLoadError, setDetailLoadError] = useState(false);
-  const confirmationModalRef = useRef<TrusteeMatchConfirmationModalImperative>(null);
-  const searchModalRef = useRef<TrusteeSearchModalImperative>(null);
+  const matchModalRef = useRef<TrusteeMatchModalImperative>(null);
   // The Search for a trustee button. Named explicitly as the return target of both the search
   // modal and any preview opened from its results, so focus comes back here on Cancel.
   const searchButtonRef = useRef<HTMLButtonElement>(null);
-  // isProcessing (state) drives the disabled/spinner UI but only takes effect once React commits
-  // a re-render - it can't stop a second invocation that reaches a handler before that commit
-  // (e.g. a rapid repeat event, or two calls in the same tick). This ref is mutated synchronously
-  // so it blocks re-entrancy immediately, regardless of render timing.
-  const isSubmittingRef = useRef(false);
+  const submittingGuard = useReentrancyGuard();
+  const loadingDetailGuard = useReentrancyGuard();
   // Approving swaps the pending view for the resolved one, unmounting the button that opened the
   // modal, so focus is moved to the resolved statement instead of falling to <body>. Set only by
   // an approval made here, so a task that loads already approved never takes focus.
@@ -107,13 +101,24 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     () => (detail ? buildTrusteeComparison(detail.findings, detail.source) : null),
     [detail],
   );
+  // The resolved view's own "Original Trustee Information Received" table: built straight from
+  // the list response's sourceTrustee, same as affectedCaseIds/resolvedTrusteeName above, so a
+  // resolved task never needs the detail fetch just to show what was originally received.
+  const resolvedSourceComparison = useMemo(
+    () => ({
+      ...sourceTrusteeComparison(order.sourceTrustee, order.source),
+      candidates: [],
+    }),
+    [order.sourceTrustee, order.source],
+  );
   const explanation = useMemo(
     () => (detail ? buildTrusteeExplanation(detail.findings) : null),
     [detail],
   );
 
   async function fetchDetail() {
-    if (detail || detailLoadError || isLoadingDetail) return;
+    if (detail || detailLoadError) return;
+    if (!loadingDetailGuard.tryEnter()) return;
     setIsLoadingDetail(true);
     try {
       const response = await Api2.getTrusteeMatchVerificationDetail(order.id);
@@ -121,6 +126,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     } catch {
       setDetailLoadError(true);
     } finally {
+      loadingDetailGuard.exit();
       setIsLoadingDetail(false);
     }
   }
@@ -140,20 +146,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   const isResolved = order.status === 'approved';
   const canApprove = order.status === 'pending';
 
-  useEffect(() => {
-    if (isResolved && justApprovedRef.current) {
-      justApprovedRef.current = false;
-      resolvedStatementRef.current?.focus();
-    }
-  }, [isResolved]);
-
-  const { legacy } = order.sourceTrustee;
-  const addressLines = [
-    legacy?.address1,
-    legacy?.address2,
-    legacy?.address3,
-    legacy?.cityStateZipCountry,
-  ].filter(Boolean) as string[];
+  useFocusAfterOwnAction(isResolved, justApprovedRef, resolvedStatementRef);
 
   async function approveTrustee({
     trusteeId,
@@ -162,14 +155,14 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     trusteeId: string;
     trusteeName: string;
   }) {
-    await Api2.patchTrusteeVerificationOrderApproval(order.id, trusteeId, trusteeName);
+    await Api2.patchTrusteeVerificationOrderApproval(order.id, trusteeId);
     justApprovedRef.current = true;
     const approvalMessage =
       affectedCaseCount === 0
-        ? `Trustee ${trusteeName} appointed. No cases affected.`
+        ? `Trustee ${trusteeName} matched. No cases affected.`
         : affectedCaseCount > 1
-          ? `Trustee ${trusteeName} appointed to ${affectedCaseCount} cases.`
-          : `Trustee ${trusteeName} appointed to case ${getCaseNumber(affectedCaseIds[0])}.`;
+          ? `Trustee ${trusteeName} matched to ${affectedCaseCount} cases.`
+          : `Trustee ${trusteeName} matched to case ${getCaseNumber(affectedCaseIds[0])}.`;
     onOrderUpdate(
       {
         message: approvalMessage,
@@ -186,8 +179,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
   }
 
   async function handleApprove(selected: SelectedTrustee) {
-    if (isSubmittingRef.current) return;
-    isSubmittingRef.current = true;
+    if (!submittingGuard.tryEnter()) return;
     setIsProcessing(true);
     try {
       await approveTrustee({ trusteeId: selected.trusteeId, trusteeName: selected.trusteeName });
@@ -201,28 +193,18 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
         order,
       );
     } finally {
-      confirmationModalRef.current?.hide();
+      matchModalRef.current?.hide();
       setIsProcessing(false);
-      isSubmittingRef.current = false;
+      submittingGuard.exit();
     }
   }
 
   function openConfirmation(selected: SelectedTrustee, options?: ModalShowOptions) {
-    confirmationModalRef.current?.show(selected, options);
+    matchModalRef.current?.showConfirm(selected, options);
   }
 
   function openSearch() {
-    searchModalRef.current?.show({ openModalButtonRef: searchButtonRef });
-  }
-
-  function handleSearchSelection(result: TrusteeSearchResult) {
-    searchModalRef.current?.hide();
-    // The Search for a trustee button (the only way to reach this handler) only renders once
-    // comparison is truthy (see renderDetailSection's `if (!comparison) return null`), and
-    // comparison never reverts to null afterward.
-    openConfirmation(selectedTrusteeFromSearch(result, comparison!.candidates), {
-      openModalButtonRef: searchButtonRef,
-    });
+    matchModalRef.current?.showSearch({ openModalButtonRef: searchButtonRef });
   }
 
   function getResolvedTrusteeDisplayName(): string {
@@ -274,18 +256,24 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
 
   function renderDetailSection() {
     if (isLoadingDetail) {
-      return <LoadingSpinner caption="Loading candidate details..." />;
+      return (
+        <LoadingSpinner
+          id={`candidate-detail-progress-${order.id}`}
+          caption="Loading task details..."
+        />
+      );
     }
     if (detailLoadError) {
       return (
         <p className="text-error" role="alert">
-          Failed to load candidate details. Please try again later.
+          Unable to load task details. Please try again.
         </p>
       );
     }
     if (!comparison) return null;
 
     const hasCandidates = comparison.candidates.length > 0;
+    const isSingleCandidate = comparison.candidates.length === 1;
     return (
       <div className="trustee-match-candidate-section" data-testid="candidate-info">
         <h3 id={`information-received-heading-${order.id}`}>Trustee Information Received</h3>
@@ -296,7 +284,9 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
         />
         {hasCandidates && (
           <>
-            <h3 id={`potential-matches-heading-${order.id}`}>Potential Matches</h3>
+            <h3 id={`potential-matches-heading-${order.id}`}>
+              {isSingleCandidate ? 'CAMS Strongest Match' : 'Potential Matches'}
+            </h3>
             <p className="other-matches-subtext">
               A{' '}
               <Icon
@@ -307,10 +297,9 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
               />{' '}
               icon marks information that differs from what was sent.
             </p>
-            <p className="match-count">
-              {comparison.candidates.length}{' '}
-              {comparison.candidates.length === 1 ? 'match' : 'matches'}
-            </p>
+            {!isSingleCandidate && (
+              <p className="match-count">{comparison.candidates.length} matches</p>
+            )}
             <TrusteeComparisonTable
               comparison={comparison}
               onApprove={canApprove ? openConfirmation : undefined}
@@ -391,37 +380,47 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
           data-testid={`accordion-content-${order.id}`}
         >
           {isResolved ? (
-            affectedCaseCount === 0 ? (
-              <p
-                className="resolved-statement"
-                data-testid="resolved-statement"
-                ref={resolvedStatementRef}
-                tabIndex={-1}
+            <>
+              {affectedCaseCount === 0 ? (
+                <p
+                  className="resolved-statement"
+                  data-testid="resolved-statement"
+                  ref={resolvedStatementRef}
+                  tabIndex={-1}
+                >
+                  Trustee {getResolvedTrusteeDisplayName()} was matched. No cases affected.
+                </p>
+              ) : (
+                <p
+                  className="resolved-statement"
+                  data-testid="resolved-statement"
+                  ref={resolvedStatementRef}
+                  tabIndex={-1}
+                >
+                  <span>
+                    Trustee {getResolvedTrusteeDisplayName()} was matched to{' '}
+                    {affectedCaseCount > 1 ? '' : 'case: '}
+                  </span>
+                  {caseLink}
+                </p>
+              )}
+              <div
+                className="trustee-match-candidate-section"
+                data-testid="original-candidate-info"
               >
-                Trustee {getResolvedTrusteeDisplayName()} was approved. No cases affected.
-              </p>
-            ) : (
-              <p
-                className="resolved-statement"
-                data-testid="resolved-statement"
-                ref={resolvedStatementRef}
-                tabIndex={-1}
-              >
-                <span>
-                  Trustee {getResolvedTrusteeDisplayName()} was appointed to{' '}
-                  {affectedCaseCount > 1 ? '' : 'case: '}
-                </span>
-                {caseLink}
-              </p>
-            )
+                <h3 id={`original-information-received-heading-${order.id}`}>
+                  Original Trustee Information Received
+                </h3>
+                <TrusteeInformationReceivedTable
+                  comparison={resolvedSourceComparison}
+                  labelledBy={`original-information-received-heading-${order.id}`}
+                />
+              </div>
+            </>
           ) : (
             <>
-              {explanation || detailLoadError ? (
-                !order.caseId ? (
-                  <p className="problem-statement" data-testid="problem-statement">
-                    {explanation ? `${explanation.sentence} ` : ''}No cases yet.
-                  </p>
-                ) : affectedCaseCount === 0 ? (
+              {isLoadingDetail ? null : explanation || detailLoadError ? (
+                !order.caseId || affectedCaseCount === 0 ? (
                   <p className="problem-statement" data-testid="problem-statement">
                     {explanation ? `${explanation.sentence} ` : ''}No cases affected yet.
                   </p>
@@ -445,26 +444,19 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
         </section>
       </Accordion>
       {comparison && (
-        <TrusteeMatchConfirmationModal
-          ref={confirmationModalRef}
+        <TrusteeMatchModal
+          ref={matchModalRef}
           id={order.id}
           rows={comparison.rows}
           source={comparison.source}
+          candidates={comparison.candidates}
           caseCount={affectedCaseCount}
+          courtId={courtDetails?.courtId ?? order.courtId}
+          courts={courts}
           onConfirm={handleApprove}
           isProcessing={isProcessing}
         />
       )}
-      <TrusteeSearchModal
-        ref={searchModalRef}
-        id={order.id}
-        sourceTrusteeName={order.sourceTrustee.fullName}
-        sourceTrusteeAddressLines={addressLines}
-        sourceTrusteePhone={legacy?.phone}
-        sourceTrusteeEmail={legacy?.email}
-        courtId={courtDetails?.courtId ?? order.courtId}
-        onConfirm={handleSearchSelection}
-      />
     </>
   );
 }

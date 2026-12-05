@@ -872,3 +872,101 @@ describe('Test Modal focus return and forceAction changes while open', () => {
     expect(focusSpy).not.toHaveBeenCalled();
   });
 });
+
+describe('Test Modal automatically rescans its focus trap and re-announces the heading when content changes while open', () => {
+  const phaseModalId = 'phase-modal';
+
+  /**
+   * A modal whose content (and heading) swap shape without closing - the pattern
+   * TrusteeMatchModal's search -> confirm transition uses (isVisible never toggles, so Modal's
+   * own [isVisible]-keyed effect never re-runs on its own). `openSecondPhaseDirectly` instead
+   * mirrors a direct showConfirm (ranked candidate): the heading/content are already "second"
+   * the instant the modal first becomes visible, never having shown "first" while open.
+   */
+  function PhaseHarness({ modalRef }: { modalRef: React.RefObject<ModalRefType | null> }) {
+    const [phase, setPhase] = React.useState<'first' | 'second'>('first');
+
+    return (
+      <>
+        <button
+          type="button"
+          data-testid="open-second-phase-directly"
+          onClick={() => {
+            setPhase('second');
+            modalRef.current?.show({});
+          }}
+        >
+          Open Second Phase Directly
+        </button>
+        <Modal
+          modalId={phaseModalId}
+          ref={modalRef}
+          heading={phase === 'first' ? 'First Phase' : 'Second Phase'}
+          content={
+            phase === 'first' ? (
+              // Keyed distinctly so React actually unmounts this button on the phase switch
+              // below, rather than reusing the same DOM node (same type, same position) -
+              // matching how the real search/confirm phases (structurally different trees)
+              // genuinely unmount.
+              <button key="first" type="button" data-testid="first-phase-button">
+                First phase button
+              </button>
+            ) : (
+              <button key="second" type="button" data-testid="second-phase-button">
+                Second phase button
+              </button>
+            )
+          }
+          actionButtonGroup={{
+            modalId: phaseModalId,
+            modalRef,
+            submitButton: {
+              label: 'Advance',
+              closeOnClick: false,
+              onClick: () => setPhase('second'),
+            },
+            cancelButton: { label: 'Cancel' },
+          }}
+        />
+      </>
+    );
+  }
+
+  test('automatically rebuilds the trap around new content: Tab from the close button reaches the new first element, not the unmounted old one', async () => {
+    const modalRef = React.createRef<ModalRefType>();
+    render(<PhaseHarness modalRef={modalRef} />);
+    act(() => modalRef.current?.show({}));
+
+    expect(screen.getByTestId('first-phase-button')).toHaveFocus();
+
+    fireEvent.click(screen.getByTestId(`button-${phaseModalId}-submit-button`));
+    expect(screen.getByTestId('second-phase-button')).toBeInTheDocument();
+    expect(screen.queryByTestId('first-phase-button')).not.toBeInTheDocument();
+
+    const closeButton = screen.getByTestId(`modal-x-button-${phaseModalId}`);
+    closeButton.focus();
+    fireEvent.keyDown(closeButton, { key: 'Tab' });
+
+    expect(screen.getByTestId('second-phase-button')).toHaveFocus();
+  });
+
+  test('automatically moves focus to the new heading when it changes while already open, announcing the phase change', async () => {
+    const modalRef = React.createRef<ModalRefType>();
+    render(<PhaseHarness modalRef={modalRef} />);
+    act(() => modalRef.current?.show({}));
+
+    fireEvent.click(screen.getByTestId(`button-${phaseModalId}-submit-button`));
+
+    expect(screen.getByRole('heading', { name: 'Second Phase' })).toHaveFocus();
+  });
+
+  test('a genuine fresh open focuses the first element, not the heading, even though the heading never showed its earlier value while visible', async () => {
+    const modalRef = React.createRef<ModalRefType>();
+    render(<PhaseHarness modalRef={modalRef} />);
+
+    fireEvent.click(screen.getByTestId('open-second-phase-directly'));
+
+    expect(screen.getByTestId('second-phase-button')).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'Second Phase' })).not.toHaveFocus();
+  });
+});

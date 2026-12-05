@@ -914,6 +914,32 @@ const trusteeMatchVerificationManyCandidatesDetail: EnrichedTrusteeMatchVerifica
   affectedCaseIds: ['091-99-21596'],
 };
 
+// One approved DXTR identity task: a resolved-view fixture (status: approved,
+// resolvedTrusteeId/resolvedTrusteeName set), exercising the "Original Trustee Information
+// Received" table the accordion renders straight from the list response. Never added to
+// trusteeMatchVerificationDetailsById - the resolved view never fetches detail (see
+// TrusteeMatchVerificationAccordion's own "does not fetch detail when manually expanded" test).
+const trusteeMatchVerificationApprovedDetail: EnrichedTrusteeMatchVerification = {
+  id: 'e8c1f0a2-identity-task-approved',
+  documentType: 'TRUSTEE_MATCH_VERIFICATION',
+  taskType: 'trustee-match',
+  caseId: '081-22-44444',
+  courtId: '0881',
+  status: 'approved',
+  mismatchReason: 'ambiguous',
+  source: 'DXTR',
+  sourceTrustee: trusteeMatchFindings.sourceRaw,
+  resolvedTrusteeId: 'trustee-1',
+  resolvedTrusteeName: 'Pat Approved',
+  findings: trusteeMatchFindings,
+  fingerprint: 'mock-fingerprint-approved',
+  variant: 'a approvedmatch',
+  taskDate: '2026-01-18T10:00:00.000Z',
+  updatedOn: '2026-01-18T10:00:00.000Z',
+  updatedBy: { id: 'SYSTEM', name: 'SYSTEM' },
+  affectedCaseIds: ['081-22-44444'],
+};
+
 function toListItem(detail: EnrichedTrusteeMatchVerification): TrusteeMatchVerificationListItem {
   return {
     id: detail.id,
@@ -941,6 +967,7 @@ const trusteeMatchVerificationOrders: TrusteeMatchVerificationListItem[] = [
   toListItem(trusteeMatchVerificationDetail),
   toListItem(trusteeMatchVerificationCaselessDetail),
   toListItem(trusteeMatchVerificationManyCandidatesDetail),
+  toListItem(trusteeMatchVerificationApprovedDetail),
 ];
 
 const trusteeAppointmentVerifications: TrusteeAppointmentVerificationListItem[] = [
@@ -2760,6 +2787,73 @@ async function patchTrusteeVerificationOrderApproval(
   return;
 }
 
+/** Fakes a manual-search score: appends a plausible, all-exact-match candidate for the picked
+ * trustee onto the stored detail's findings, same shape the real endpoint returns. Good enough
+ * for local fake-API use - not used by any automated test, which mocks Api2 directly instead.
+ * A picked trustee came from searchTrustees (trusteeSearchResults), whose ids are never real
+ * trustees - the generic getTrustee()/get() mock ignores the id in its path and always returns
+ * the same hardcoded trustee, so a search-result id is read straight from trusteeSearchResults
+ * instead, splitting its one name string the same way DXTR/ACMS cityStateZipCountry-style data
+ * would need to be split in the real projection. */
+async function patchTrusteeMatchManualCandidate(
+  id: string,
+  trusteeId: string,
+): Promise<ResponseBody<EnrichedTrusteeMatchVerification>> {
+  const detail = trusteeMatchVerificationDetailsById[id] ?? trusteeMatchVerificationDetail;
+  const searched = trusteeSearchResults.find((t) => t.trusteeId === trusteeId);
+  let camsRaw: EnrichedTrusteeMatchVerification['findings']['candidates'][number]['camsRaw'];
+  if (searched) {
+    const [firstName, ...rest] = searched.name.split(' ');
+    camsRaw = {
+      trusteeId,
+      firstName,
+      lastName: rest.join(' '),
+      name: searched.name,
+      address: searched.address,
+      phone: searched.phone,
+      email: searched.email,
+    };
+  } else {
+    const trustee = (await getTrustee(trusteeId)).data;
+    camsRaw = {
+      trusteeId,
+      firstName: trustee.firstName,
+      middleName: trustee.middleName,
+      lastName: trustee.lastName,
+      name: trustee.name,
+      address: trustee.public?.address,
+      phone: trustee.public?.phone,
+      email: trustee.public?.email,
+    };
+  }
+  const candidate = {
+    camsRaw,
+    camsNormalized: {},
+    memo: {},
+    scores: {
+      doesNameMatch: { pass: true, quality: 'exact' as const },
+      doesPhoneMatch: { pass: true, quality: 'exact' as const },
+      doesAddressMatch: { pass: true, quality: 'exact' as const, points: 6, streetCloseness: 1 },
+      doesCityMatch: { pass: true },
+      doesStateMatch: { pass: true },
+      doesZipCodeMatch: { pass: true },
+      doesEmailMatch: { pass: true },
+    },
+    origin: 'manual-search',
+  };
+  const data: EnrichedTrusteeMatchVerification = {
+    ...detail,
+    findings: {
+      ...detail.findings,
+      candidates: [
+        ...detail.findings.candidates.filter((c) => c.camsRaw.trusteeId !== trusteeId),
+        candidate,
+      ],
+    },
+  };
+  return { meta: { self: `/trustee-match-verification/${id}` }, data };
+}
+
 async function getOrderSuggestions(caseId: string): Promise<ResponseBody<CaseSummary[]>> {
   return get<CaseSummary[]>(`/orders-suggestions/${caseId}/`);
 }
@@ -3960,6 +4054,7 @@ const MockApi2 = {
   getTrusteeAppointmentVerificationDetail,
   refreshTrusteeAppointmentVerification,
   patchTrusteeVerificationOrderApproval,
+  patchTrusteeMatchManualCandidate,
   getOrderSuggestions,
   getPrivilegedIdentityUsers,
   getPrivilegedIdentityUser,

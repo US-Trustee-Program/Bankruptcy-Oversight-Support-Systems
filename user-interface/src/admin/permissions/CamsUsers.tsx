@@ -27,7 +27,7 @@ import { AddPermissionModal, AddPermissionModalRef } from './AddPermissionModal'
 
 const PAGE_SIZE = 20;
 const ALL = 'All';
-// Same as the data-verification searches (TrusteeSearchModal, TrusteesList).
+// Same as the data-verification searches (TrusteeMatchModal, TrusteesList).
 const MIN_FILTER_LENGTH = 2;
 const FILTER_DEBOUNCE_MS = 300;
 
