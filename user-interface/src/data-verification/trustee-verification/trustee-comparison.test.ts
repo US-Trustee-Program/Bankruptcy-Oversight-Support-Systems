@@ -340,6 +340,26 @@ describe('sourceTrusteeComparison', () => {
     });
   });
 
+  test('treats a parsed empty city/zip as not provided rather than an empty string', () => {
+    // parseSourceCityStateZip legitimately returns '' for city (no city tokens before the state,
+    // e.g. "TX 79417-0000") and for zipCode (the zipless-fallback path) - both are valid-but-empty
+    // strings that must become undefined here, same as the null-state case above, so the UI's
+    // ?? placeholder pattern shows "Not provided" instead of rendering a blank cell.
+    const { source } = sourceTrusteeComparison(
+      {
+        fullName: 'Jane Q. Doe',
+        legacy: {
+          cityStateZipCountry: 'TX 79417-0000',
+          parsedCityStateZip: { city: '', state: 'TX', zipCode: '' },
+        },
+      },
+      'DXTR',
+    );
+
+    expect(source.city).toBe(undefined);
+    expect(source.zip).toBe(undefined);
+  });
+
   test('reads the source column when the record has no legacy data at all', () => {
     // Exactly the accordion's resolved-view fixture (a bare { fullName }, no legacy block) - the
     // no-candidates "Original Trustee Information Received" path this function was fixed for.

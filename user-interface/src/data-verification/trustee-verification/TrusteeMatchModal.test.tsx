@@ -1423,6 +1423,31 @@ describe('TrusteeMatchModal', () => {
       expect(document.getElementById(`${fullModalId}-wrapper`)).toHaveClass('is-hidden');
     });
 
+    test('does not reopen the modal with a failure warning if it was closed (Cancel) before a rejected manual score settles', async () => {
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { promise, reject } = deferredScoring();
+      renderWithProps();
+      act(() => modalRef.current?.showSearch());
+      await pickFirstResult('smith');
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      await userEvent.click(submitButton());
+      await waitFor(() => expect(submitButton()).toHaveTextContent('Checking Trustee...'));
+
+      await userEvent.click(cancelButton());
+      await waitFor(() => {
+        expect(document.getElementById(`${fullModalId}-wrapper`)).toHaveClass('is-hidden');
+      });
+
+      await act(async () => {
+        reject(new Error('down'));
+        await promise.catch(() => {});
+      });
+
+      expect(document.getElementById(`${fullModalId}-wrapper`)).toHaveClass('is-hidden');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
     test('clears the stale Checking Trustee... state after Cancel, so a fresh search is not stuck', async () => {
       vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
       const { promise, resolve } = deferredScoring();
@@ -1449,6 +1474,107 @@ describe('TrusteeMatchModal', () => {
         await promise;
       });
       expect(submitButton()).toHaveTextContent('Match Trustee');
+    });
+
+    test('does not clear Checking Trustee... for a newer scoring call when an older, abandoned one resolves', async () => {
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+      let resolveA: (value: { data: EnrichedTrusteeMatchVerification }) => void = () => {};
+      let resolveB: (value: { data: EnrichedTrusteeMatchVerification }) => void = () => {};
+      const promiseA = new Promise<{ data: EnrichedTrusteeMatchVerification }>((r) => {
+        resolveA = r;
+      });
+      const promiseB = new Promise<{ data: EnrichedTrusteeMatchVerification }>((r) => {
+        resolveB = r;
+      });
+      vi.spyOn(Api2, 'patchTrusteeMatchManualCandidate')
+        .mockReturnValueOnce(promiseA as never)
+        .mockReturnValueOnce(promiseB as never);
+
+      renderWithProps();
+      act(() => modalRef.current?.showSearch());
+      await pickFirstResult('smith');
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      await userEvent.click(submitButton());
+      await waitFor(() => expect(submitButton()).toHaveTextContent('Checking Trustee...'));
+
+      // Abandon that call by closing, then reopen and start a second one.
+      fireEvent.keyDown(document, { key: 'Escape' });
+      await waitFor(() => {
+        expect(document.getElementById(`${fullModalId}-wrapper`)).toHaveClass('is-hidden');
+      });
+      act(() => modalRef.current?.showSearch());
+      await pickFirstResult('smith');
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      await userEvent.click(submitButton());
+      await waitFor(() => expect(submitButton()).toHaveTextContent('Checking Trustee...'));
+
+      // The first (abandoned) call's response arrives now - it must not clear isScoring while
+      // the second call is still in flight.
+      await act(async () => {
+        resolveA(scoredResponse());
+        await promiseA;
+      });
+      expect(submitButton()).toHaveTextContent('Checking Trustee...');
+
+      await act(async () => {
+        resolveB(scoredResponse());
+        await promiseB;
+      });
+    });
+
+    test('abandons an in-flight scoring call when a different trustee is picked before it resolves', async () => {
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+      const { promise, resolve } = deferredScoring();
+      renderWithProps();
+      act(() => modalRef.current?.showSearch());
+      await pickFirstResult('smith');
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      await userEvent.click(submitButton());
+      await waitFor(() => expect(submitButton()).toHaveTextContent('Checking Trustee...'));
+
+      // Pick a different trustee while the first pick's score is still in flight.
+      await expandComboBoxAndType('smith');
+      await waitFor(() => {
+        expect(screen.getByTestId(`${comboBoxId}-option-item-1`)).toBeVisible();
+      });
+      await userEvent.click(screen.getByTestId(`${comboBoxId}-option-item-1`));
+
+      expect(submitButton()).toHaveTextContent('Match Trustee');
+      expect(submitButton()).toBeEnabled();
+
+      // The abandoned call's response must not reopen the dialog on the old pick.
+      await act(async () => {
+        resolve(scoredResponse());
+        await promise;
+      });
+      expect(document.querySelector('.usa-modal__heading')).not.toHaveTextContent(
+        'Confirm Trustee Match',
+      );
+    });
+
+    test('abandons an in-flight scoring call when the district is changed before it resolves', async () => {
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+      const { promise, resolve } = deferredScoring();
+      renderWithProps();
+      act(() => modalRef.current?.showSearch());
+      await pickFirstResult('smith');
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      await userEvent.click(submitButton());
+      await waitFor(() => expect(submitButton()).toHaveTextContent('Checking Trustee...'));
+
+      await switchDistrict(COURT_DIVISIONS[1].courtName);
+
+      expect(submitButton()).toBeDisabled();
+      expect(submitButton()).toHaveTextContent('Match Trustee');
+
+      // The abandoned call's response must not reopen the dialog on the old pick/district.
+      await act(async () => {
+        resolve(scoredResponse());
+        await promise;
+      });
+      expect(document.querySelector('.usa-modal__heading')).not.toHaveTextContent(
+        'Confirm Trustee Match',
+      );
     });
   });
 

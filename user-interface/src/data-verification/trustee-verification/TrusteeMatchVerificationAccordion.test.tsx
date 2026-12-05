@@ -908,7 +908,6 @@ describe('TrusteeMatchVerificationAccordion', () => {
         expect(Api2.patchTrusteeVerificationOrderApproval).toHaveBeenCalledWith(
           sampleOrder.id,
           'trustee-2',
-          'Janet Smith',
         );
       });
     });
@@ -931,7 +930,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
       await waitFor(() => {
         expect(approvalSpy).toHaveBeenCalledTimes(1);
-        expect(approvalSpy).toHaveBeenCalledWith(sampleOrder.id, 'trustee-2', 'Janet Smith');
+        expect(approvalSpy).toHaveBeenCalledWith(sampleOrder.id, 'trustee-2');
       });
     });
 
@@ -1353,7 +1352,6 @@ describe('TrusteeMatchVerificationAccordion', () => {
         expect(Api2.patchTrusteeVerificationOrderApproval).toHaveBeenCalledWith(
           sampleOrder.id,
           'manual-trustee-1',
-          'Manual Match',
         );
         expect(onOrderUpdate).toHaveBeenCalledWith(
           expect.objectContaining({ type: UswdsAlertStyle.Success }),
