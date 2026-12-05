@@ -132,16 +132,16 @@ test.describe('Trustee Identity Verification', () => {
     await expect(modal.getByRole('heading', { name: 'Information Sent to CAMS' })).toBeVisible();
 
     // The same stored differences the table marks for this candidate: name, phone and street.
-    const selected = modal.getByTestId('confirm-match-selected');
+    const selected = modal.getByTestId('trustee-match-selected');
     await expect(selected.getByRole('heading', { name: 'Selected CAMS Trustee' })).toBeVisible();
     await expect(selected.getByRole('link', { name: /Tyler Multimatch/ })).toBeVisible();
     await expect(selected.getByLabel('Name differs from the source record')).toBeVisible();
     await expect(selected.getByLabel('Phone differs from the source record')).toBeVisible();
     await expect(selected.getByLabel('Street differs from the source record')).toBeVisible();
     await expect(selected.getByLabel(/differs from the source record/)).toHaveCount(3);
-    await expect(modal.getByTestId('confirm-match-source').getByRole('img')).toHaveCount(0);
+    await expect(modal.getByTestId('trustee-match-source').getByRole('img')).toHaveCount(0);
     // DXTR records carry email, so a DXTR task compares it (ACMS tasks leave the row out).
-    await expect(modal.getByTestId('confirm-match-source')).toContainText('Email:');
+    await expect(modal.getByTestId('trustee-match-source')).toContainText('Email:');
 
     await expect(modal).toContainText('1 case will be assigned to Tyler Multimatch.');
 
@@ -304,8 +304,8 @@ test.describe('Trustee Identity Verification', () => {
         'seed-trustee-match-nocases-b',
       );
       // ACMS records carry no email, so the comparison leaves the Email row out for ACMS tasks.
-      await expect(modal.getByTestId('confirm-match-source')).not.toContainText('Email:');
-      await expect(modal.getByTestId('confirm-match-selected')).not.toContainText('Email:');
+      await expect(modal.getByTestId('trustee-match-source')).not.toContainText('Email:');
+      await expect(modal.getByTestId('trustee-match-selected')).not.toContainText('Email:');
       await expect(modal).toContainText(
         'No cases are affected yet. Future cases sent with this information will be matched to Jesse Nocasematch automatically.',
       );
