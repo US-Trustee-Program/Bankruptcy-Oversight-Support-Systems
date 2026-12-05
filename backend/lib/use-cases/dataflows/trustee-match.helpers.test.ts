@@ -11,6 +11,7 @@ import {
   calculateEmailScore,
   tokenizeNameForIntersection,
   parseCityStateZip,
+  parseSourceCityStateZip,
   jaccardSimilarity,
   scoreFirstNamePart,
   scoreMiddleNamePart,
@@ -630,6 +631,52 @@ describe('parseCityStateZip', () => {
     });
   });
 });
+
+describe('parseSourceCityStateZip', () => {
+  test('delegates to parseCityStateZip when a zip is present', () => {
+    expect(parseSourceCityStateZip('Corinth, MS 38834')).toEqual({
+      city: 'Corinth',
+      state: 'MS',
+      zipCode: '38834',
+    });
+  });
+
+  test('recovers a zipless "CITY ST" address with an empty zipCode', () => {
+    expect(parseSourceCityStateZip('San Diego CA')).toEqual({
+      city: 'San Diego',
+      state: 'CA',
+      zipCode: '',
+    });
+  });
+
+  test('unifies a comma separator in the zipless fallback the same way the shared parser does', () => {
+    // Without replaceAll(',', ' ') here, splitting "San Diego, CA" on whitespace alone would
+    // leave the trailing comma stuck to "Diego," - the trailing token's own match (CA) would
+    // still pass, but the recovered city would wrongly be "San Diego," too.
+    expect(parseSourceCityStateZip('San Diego, CA')).toEqual({
+      city: 'San Diego',
+      state: 'CA',
+      zipCode: '',
+    });
+  });
+
+  test('returns null in the zipless fallback when the trailing token is not a real USPS state code', () => {
+    expect(parseSourceCityStateZip('San Diego XX')).toBeNull();
+  });
+
+  test('returns null when there is no zip and only a bare state code, with no city to recover', () => {
+    expect(parseSourceCityStateZip('CA')).toBeNull();
+  });
+
+  test('returns null when the input is undefined', () => {
+    expect(parseSourceCityStateZip(undefined)).toBeNull();
+  });
+
+  test('returns null for an empty string', () => {
+    expect(parseSourceCityStateZip('')).toBeNull();
+  });
+});
+
 describe('calculateAddressScore', () => {
   test.each([
     ['address lines, city, state, and zip all match exactly', '123 Main St', '123 Main St', 100],

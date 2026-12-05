@@ -278,7 +278,6 @@ describe('TrusteeMatchVerificationController', () => {
         context,
         'verification-1',
         'trustee-001',
-        undefined,
       );
       expect(response.statusCode).toBe(204);
     });
@@ -324,6 +323,16 @@ describe('TrusteeMatchVerificationController', () => {
       await expect(controller.handleRequest(context)).rejects.toThrow('Missing trusteeId.');
     });
 
+    test('should throw BadRequestError when trusteeId is an empty string for score-manual-candidate', async () => {
+      // A `typeof` check alone passes an empty string through - it is a string, just not one
+      // that identifies any trustee - so the empty-falsy check must also run.
+      context.request.body = { action: 'score-manual-candidate', trusteeId: '' };
+
+      const controller = new TrusteeMatchVerificationController();
+
+      await expect(controller.handleRequest(context)).rejects.toThrow('Missing trusteeId.');
+    });
+
     test('should throw BadRequestError for reject action since rejection is no longer supported', async () => {
       context.request.body = { action: 'reject', reason: 'Not the right trustee' };
 
@@ -353,6 +362,14 @@ describe('TrusteeMatchVerificationController', () => {
         action: 'approve',
         resolvedTrusteeId: { $ne: null },
       };
+
+      const controller = new TrusteeMatchVerificationController();
+
+      await expect(controller.handleRequest(context)).rejects.toThrow('Missing resolvedTrusteeId.');
+    });
+
+    test('should throw BadRequestError when resolvedTrusteeId is an empty string for approve', async () => {
+      context.request.body = { action: 'approve', resolvedTrusteeId: '' };
 
       const controller = new TrusteeMatchVerificationController();
 

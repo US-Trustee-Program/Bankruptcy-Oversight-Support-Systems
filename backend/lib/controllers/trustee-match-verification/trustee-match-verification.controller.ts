@@ -94,7 +94,6 @@ export class TrusteeMatchVerificationController {
     const body = context.request.body as {
       action?: string;
       resolvedTrusteeId?: string;
-      resolvedTrusteeName?: string;
       trusteeId?: string;
     };
     const useCase = new TrusteeMatchVerificationUseCase();
@@ -103,12 +102,9 @@ export class TrusteeMatchVerificationController {
       if (typeof body.resolvedTrusteeId !== 'string' || !body.resolvedTrusteeId) {
         throw new BadRequestError(MODULE_NAME, { message: 'Missing resolvedTrusteeId.' });
       }
-      await useCase.approveVerification(
-        context,
-        id,
-        body.resolvedTrusteeId,
-        body.resolvedTrusteeName,
-      );
+      // The name is never taken from the client: approveVerification reads it from the trustee
+      // record itself, which also rejects an unknown resolvedTrusteeId.
+      await useCase.approveVerification(context, id, body.resolvedTrusteeId);
       return httpSuccess({ statusCode: HttpStatusCodes.NO_CONTENT });
     }
 

@@ -427,10 +427,24 @@ describe('TrusteeMatchVerificationUseCase', () => {
   });
 
   describe('approveVerification', () => {
+    let mockTrusteeRead: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      mockTrusteeRead = vi
+        .fn()
+        .mockImplementation((trusteeId: string) =>
+          Promise.resolve(MockData.getTrustee({ trusteeId, name: 'New Trustee' })),
+        );
+      vi.spyOn(factory, 'getTrusteesRepository').mockReturnValue(
+        mockRepo({ read: mockTrusteeRead }),
+      );
+    });
+
     test('happy path: writes TRUSTEE_VARIATION, marks approved, enqueues remap message', async () => {
-      await useCase.approveVerification(context, 'verification-1', 'trustee-new', 'New Trustee');
+      await useCase.approveVerification(context, 'verification-1', 'trustee-new');
 
       expect(mockFindById).toHaveBeenCalledWith('verification-1');
+      expect(mockTrusteeRead).toHaveBeenCalledWith('trustee-new');
       expect(mockFindVariationByFingerprint).toHaveBeenCalledWith('fp-abc123');
       expect(mockCreateVariation).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -457,6 +471,30 @@ describe('TrusteeMatchVerificationUseCase', () => {
         resolvedTrusteeName: 'New Trustee',
         verificationId: 'verification-1',
       });
+    });
+
+    test('rejects approval when resolvedTrusteeId does not exist, before any write', async () => {
+      mockTrusteeRead.mockRejectedValue(new Error('Trustee with ID trustee-new not found.'));
+
+      await expect(
+        useCase.approveVerification(context, 'verification-1', 'trustee-new'),
+      ).rejects.toThrow();
+
+      expect(mockUpdateIfPending).not.toHaveBeenCalled();
+      expect(mockQueueTrusteeVerificationRemap).not.toHaveBeenCalled();
+    });
+
+    test("stores the trustee record's own name, not a client-supplied one", async () => {
+      mockTrusteeRead.mockResolvedValue(
+        MockData.getTrustee({ trusteeId: 'trustee-new', name: 'Authoritative Name' }),
+      );
+
+      await useCase.approveVerification(context, 'verification-1', 'trustee-new');
+
+      expect(mockUpdateIfPending).toHaveBeenCalledWith(
+        'verification-1',
+        expect.objectContaining({ resolvedTrusteeName: 'Authoritative Name' }),
+      );
     });
 
     test('does not create a TRUSTEE_VARIATION when the bucket already has this exact variant', async () => {
@@ -687,7 +725,7 @@ describe('TrusteeMatchVerificationUseCase', () => {
         { status: 'active', courtId: '081', chapter: '7', divisionCodes: ['081'] },
       ]);
 
-      await useCase.approveVerification(context, 'verification-1', 'trustee-new', 'New Trustee');
+      await useCase.approveVerification(context, 'verification-1', 'trustee-new');
 
       expect(mockGetSurrogatesByFingerprints).toHaveBeenCalledWith(['fp-abc123']);
       expect(mockUpdateIfPending).toHaveBeenCalledWith(
@@ -1609,11 +1647,11 @@ describe('TrusteeMatchVerificationUseCase', () => {
     // populated the way a real stored task's are - scoring directly against the test's own
     // hand-built {} sourceNormalized would make every scorer return a tautological "nothing to
     // compare" result.
-    const scenarioFindings = MockData.getTrusteeMatchScenarioFindings('oneCandidateExactName');
-    const verificationWithRealSource: TrusteeMatchVerification = {
-      ...sampleVerification,
-      findings: { ...scenarioFindings, candidates: [alice, bob] },
-    };
+    // Built fresh in beforeEach, not once at describe-scope: scoreManualCandidate's own test
+    // below asserts this object is never mutated, and a shared instance would let an earlier
+    // test's mutation (if the implementation regressed) go unnoticed by that test's own
+    // before/after snapshot while still failing when run in isolation.
+    let verificationWithRealSource: TrusteeMatchVerification;
 
     const makeManualTrustee = (trusteeId: string, overrides: Partial<Trustee['public']> = {}) =>
       MockData.getTrustee({
@@ -1636,6 +1674,11 @@ describe('TrusteeMatchVerificationUseCase', () => {
       });
 
     beforeEach(() => {
+      const scenarioFindings = MockData.getTrusteeMatchScenarioFindings('oneCandidateExactName');
+      verificationWithRealSource = {
+        ...sampleVerification,
+        findings: { ...scenarioFindings, candidates: [alice, bob] },
+      };
       mockFindById.mockResolvedValue(verificationWithRealSource);
       mockTrusteeRead = vi
         .fn()

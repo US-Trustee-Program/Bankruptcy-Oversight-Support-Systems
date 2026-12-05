@@ -538,15 +538,10 @@ async function getTrusteeMatchVerificationDetail(id: string, trusteeId?: string)
   );
 }
 
-async function patchTrusteeVerificationOrderApproval(
-  id: string,
-  resolvedTrusteeId: string,
-  resolvedTrusteeName?: string,
-) {
+async function patchTrusteeVerificationOrderApproval(id: string, resolvedTrusteeId: string) {
   return api().patch(`/trustee-match-verification/${id}`, {
     action: 'approve',
     resolvedTrusteeId,
-    resolvedTrusteeName,
   });
 }
 

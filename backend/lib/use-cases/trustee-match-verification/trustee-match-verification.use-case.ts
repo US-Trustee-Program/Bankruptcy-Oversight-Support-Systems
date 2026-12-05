@@ -394,7 +394,6 @@ export class TrusteeMatchVerificationUseCase {
     context: ApplicationContext,
     id: string,
     resolvedTrusteeId: string,
-    resolvedTrusteeName?: string,
   ): Promise<void> {
     const trace = context.observability.startTrace(context.invocationId);
     try {
@@ -422,11 +421,17 @@ export class TrusteeMatchVerificationUseCase {
       const now = new Date().toISOString();
       const userRef = getCamsUserReference(context.session.user);
 
-      // 2. Snapshot affected case IDs while surrogates are still live — the remap job
-      // enqueued later deletes them, and this is the only remaining chance to read them.
-      const surrogates = await factory
-        .getTrusteeCaseAppointmentsRepository(context)
-        .getSurrogatesByFingerprints([verification.fingerprint]);
+      // 2. Reads a real trustee by resolvedTrusteeId - rejects an unknown id instead of
+      // persisting an approval against one - and snapshots affected case IDs while surrogates
+      // are still live (the remap job enqueued later deletes them, and this is the only
+      // remaining chance to read them). The two reads are independent.
+      const [trustee, surrogates] = await Promise.all([
+        factory.getTrusteesRepository(context).read(resolvedTrusteeId),
+        factory
+          .getTrusteeCaseAppointmentsRepository(context)
+          .getSurrogatesByFingerprints([verification.fingerprint]),
+      ]);
+      const resolvedTrusteeName = trustee.name;
       const affectedCaseIds =
         this.groupAffectedCaseIdsByFingerprint(context, surrogates).get(verification.fingerprint) ??
         [];

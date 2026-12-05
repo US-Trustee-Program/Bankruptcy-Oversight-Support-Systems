@@ -155,7 +155,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     trusteeId: string;
     trusteeName: string;
   }) {
-    await Api2.patchTrusteeVerificationOrderApproval(order.id, trusteeId, trusteeName);
+    await Api2.patchTrusteeVerificationOrderApproval(order.id, trusteeId);
     justApprovedRef.current = true;
     const approvalMessage =
       affectedCaseCount === 0

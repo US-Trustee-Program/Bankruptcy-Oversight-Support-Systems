@@ -210,10 +210,13 @@ export function sourceTrusteeComparison(
       street: joinStreet([legacy?.address1, legacy?.address2, legacy?.address3]),
       // When nothing parsed the address (parse failed, or no parse was ever attempted), the raw
       // string still goes in City rather than leaving City/State/Zip all blank with the evidence
-      // gone entirely - State/Zip have no raw equivalent to fall back to.
-      city: resolvedParsed ? resolvedParsed.city : legacy?.cityStateZipCountry,
-      state: resolvedParsed?.state ?? undefined,
-      zip: resolvedParsed?.zipCode,
+      // gone entirely - State/Zip have no raw equivalent to fall back to. `|| undefined`, not `??`,
+      // because parseSourceCityStateZip can legitimately return '' for city (no city tokens before
+      // the state) or zip (the zipless-fallback path), and that empty string must become undefined
+      // here too.
+      city: (resolvedParsed ? resolvedParsed.city : legacy?.cityStateZipCountry) || undefined,
+      state: resolvedParsed?.state || undefined,
+      zip: resolvedParsed?.zipCode || undefined,
       email: legacy?.email,
     },
   };

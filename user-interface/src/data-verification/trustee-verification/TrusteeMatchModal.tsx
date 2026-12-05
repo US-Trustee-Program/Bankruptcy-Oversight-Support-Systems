@@ -160,6 +160,7 @@ function TrusteeMatchModal_(
   function showSearch(options?: ModalShowOptions) {
     invalidateSearches();
     matchTicketRef.current += 1;
+    setIsScoring(false);
     lastQueryRef.current = '';
     setSearchResults([]);
     setPickedResult(null);
@@ -248,6 +249,10 @@ function TrusteeMatchModal_(
   }
 
   function handleCourtSelection(options: ComboOption[]) {
+    // Supersedes any scoring call in flight for a pick made under the previous district - see
+    // handleMatch's ticket check.
+    matchTicketRef.current += 1;
+    setIsScoring(false);
     const nextCourtId = options.length > 0 ? options[0].value : undefined;
     setSelectedCourtId(nextCourtId);
     setSearchResults([]);
@@ -260,6 +265,10 @@ function TrusteeMatchModal_(
   }
 
   function handleSelection(options: ComboOption[]) {
+    // Supersedes any scoring call in flight for the previous pick - see handleMatch's ticket
+    // check.
+    matchTicketRef.current += 1;
+    setIsScoring(false);
     // The ComboBox clears its filter text on selection and on clear-all without notifying
     // onUpdateFilter, so the remembered query no longer matches what the input shows.
     lastQueryRef.current = '';
@@ -297,7 +306,7 @@ function TrusteeMatchModal_(
       if (ticket !== matchTicketRef.current) return;
       showConfirm(selectedTrusteeFromSearch(pickedResult, candidates), undefined, true);
     } finally {
-      setIsScoring(false);
+      if (ticket === matchTicketRef.current) setIsScoring(false);
     }
   }
 
