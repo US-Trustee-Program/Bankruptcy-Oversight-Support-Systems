@@ -351,6 +351,8 @@ describe('summarize', () => {
       appointmentFieldDifferencesByField: { status: 0, appointedDate: 0, effectiveDate: 0 },
       appointmentsDivisionsNarrowed: 0,
       todAppointmentsNotTranslated: 0,
+      changedOrCreatedInCams: 0,
+      differedSinceLoad: 0,
     });
   });
 
@@ -395,6 +397,28 @@ describe('summarize', () => {
         appointmentsDivisionsNarrowed: 1,
         todAppointmentsNotTranslated: 4,
       }),
+    );
+  });
+  test('should count rows with a cause, and none of the rows without one', () => {
+    const row = (override: Partial<TrusteeDataDifference>): TrusteeDataDifference => ({
+      kind: 'field',
+      field: 'phone',
+      todIds: ['1'],
+      trusteeName: 'Pat',
+      ...override,
+    });
+    const differences = [
+      row({ cause: { type: 'changed-in-cams', updatedBy: 'Alex', updatedOn: '2026-06-01' } }),
+      row({
+        kind: 'cams-only',
+        cause: { type: 'created-in-cams', updatedBy: 'Alex', updatedOn: '2026-06-01' },
+      }),
+      row({ cause: { type: 'since-load' } }),
+      row({ kind: 'tod-only' }),
+    ];
+
+    expect(summarize(differences, 1)).toEqual(
+      expect.objectContaining({ changedOrCreatedInCams: 2, differedSinceLoad: 1 }),
     );
   });
 });

@@ -34,7 +34,7 @@ the runbooks expect, and lists grants that should be revoked or must be kept.
 | `reusable-endpoint-test.yml`                                | `endpoint-test-main`, `endpoint-test-branch`                 |
 | `sub-security-scan.yml`, `deploy-security-scan-storage.yml` | `security-scan`                                              |
 | `azure-remove-branch.yml`                                   | `remove-branch`                                              |
-| `dora-metrics.yml`                                          | `dora-metrics`                                               |
+| `dora-metrics.yml`                                          | `dora-metrics`, `dora-metrics-read`                          |
 | `deploy-dora-metrics-storage.yml`                           | `infrastructure-deploy-main`                                 |
 
 Reusable workflows pick `*-main` when called for `Main-Gov` (the production GitHub environment) and
@@ -47,7 +47,8 @@ Those credentials are created by hand, not by a runbook; see
 [DORA Metrics Storage](../../../../docs/operations/deployment.md#dora-metrics-storage).
 
 `dora-metrics.yml`'s report jobs need no Azure access. The `dora-metrics` environment is for its
-publish job, which uploads the reports to the DORA metrics storage account.
+publish job, which uploads the reports to the DORA metrics storage account. The `dora-metrics-read`
+environment is for its history job, which only downloads stored reports.
 
 Each runbook stores the identity's client ID as the `AZ_CLIENT_ID` secret in its GitHub environment,
 except `security-scan`: its runbook sets the repository secret `AZ_SECURITY_SCAN_CLIENT_ID`, which
@@ -70,9 +71,11 @@ secrets `AZ_SECURITY_SCAN_RG` and `AZ_SECURITY_SCAN_STORAGE_NAME`.
 | `remove-branch`           | `cams-remove-branch-oidc`                       | `setup-remove-branch-federated-credential.sh`         | Contributor                                 | Subscription                                                                                                     |
 | `security-scan`           | `cams-security-scan-oidc`                       | `setup-security-scan-federated-credential.sh`         | Storage Blob Data Contributor               | Security-scan storage account                                                                                    |
 | `dora-metrics`            | `cams-dora-metrics-oidc`                        | `setup-dora-metrics-federated-credential.sh`          | Storage Blob Data Contributor               | `dora-metrics` container in the DORA metrics storage account                                                     |
+| `dora-metrics-read`       | `cams-dora-metrics-read-oidc`                   | `setup-dora-metrics-read-federated-credential.sh`     | Storage Blob Data Reader                    | `dora-metrics` container in the DORA metrics storage account                                                     |
 
-`security-scan`, `dora-metrics` and `deploy-branch` are bounded by scope as well as by role. Every
-other identity's primary role is assigned at subscription scope, so its bound is the role.
+`security-scan`, `dora-metrics`, `dora-metrics-read` and `deploy-branch` are bounded by scope as
+well as by role. Every other identity's primary role is assigned at subscription scope, so its bound
+is the role.
 
 `remove-branch` still holds Contributor at subscription scope. Its runbook's reason, finding and
 deleting per-commit branch resource groups by tag, no longer applies: `azure-remove-branch.yml` now
@@ -83,9 +86,9 @@ shared, fixed-name branch resource groups and keeps the groups. Narrowing it is 
 ### Key Vault access
 
 Each identity holds Key Vault Secrets User on each secret listed in its runbook's `KV_SECRETS`
-array, never on a whole vault. `*-main` identities, `security-scan` and `dora-metrics` read
-`kv-ustp-cams`; `*-branch` identities and `remove-branch` read `kv-ustp-cams-dev`. Many secrets
-(`AZ-APP-RG`, `SLOT-NAME`) are granted to several identities.
+array, never on a whole vault. `*-main` identities, `security-scan`, `dora-metrics` and
+`dora-metrics-read` read `kv-ustp-cams`; `*-branch` identities and `remove-branch` read
+`kv-ustp-cams-dev`. Many secrets (`AZ-APP-RG`, `SLOT-NAME`) are granted to several identities.
 
 ### Additional custom roles
 
@@ -159,10 +162,6 @@ these grants from `deploy-branch` and was validated by a full branch deploy (`ca
   groups that branch cleanup touches, following the same grant, revoke, verify procedure as the
   `deploy-branch` cutover. Its runbook comment still gives the old per-commit reason. Tracked in
   `cams-q0dq4`.
-- The `dora-metrics` identity, its GitHub environment, and the `deploy-dora-metrics-storage.yml`
-  credential had not been provisioned as of 2026-10-29, and `dora-metrics.yml` has no publish job
-  yet. Setup steps are in
-  [DORA Metrics Storage](../../../../docs/operations/deployment.md#dora-metrics-storage).
 - The `deploy-branch-narrow-test` GitHub environment and the `cams-deploy-branch-narrow-test-oidc`
   app registration, left from testing the cutover, still existed on 2026-11-02. The environment has
   no deployment branch policy, and the app registration still holds Contributor on four resource

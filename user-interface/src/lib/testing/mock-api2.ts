@@ -85,6 +85,7 @@ import {
 } from '@common/cams/user-access';
 import {
   TRUSTEE_PROFILE_FIELDS,
+  TrusteeDataCause,
   TrusteeDataDifference,
   TrusteeDataDifferenceCategory,
   TrusteeDataReportRows,
@@ -3704,6 +3705,8 @@ const MOCK_TRUSTEE_DATA_REPORT_SUMMARY: TrusteeDataReportSummary = {
   appointmentFieldDifferencesByField: { status: 7, appointedDate: 2, effectiveDate: 3 },
   appointmentsDivisionsNarrowed: 9,
   todAppointmentsNotTranslated: 4,
+  changedOrCreatedInCams: 13,
+  differedSinceLoad: 47,
 };
 
 let mockTrusteeDataReport: TrusteeDataReportStatus = {
@@ -3768,6 +3771,16 @@ function mockDifferencesCount(
   }
 }
 
+/** A made-up cause: every third row was changed in CAMS, every fifth of those created. */
+function mockCause(n: number): TrusteeDataCause {
+  if (n % 3 !== 0) return { type: 'since-load' };
+  return {
+    type: n % 5 === 0 ? 'created-in-cams' : 'changed-in-cams',
+    updatedBy: 'Mock Admin',
+    updatedOn: '2026-10-14T15:00:00.000Z',
+  };
+}
+
 /** A made-up row of the category; index n gives each row its own trustee. */
 function mockDifferenceRow(
   { kind, field, statusMissing }: TrusteeDataDifferenceCategory,
@@ -3791,7 +3804,7 @@ function mockDifferenceRow(
         ...(statusMissing ? { todStatusMissing: true } : {}),
       };
     case 'cams-only':
-      return { kind, ...inCams, todIds: [] };
+      return { kind, ...inCams, todIds: [], cause: mockCause(n) };
     case 'field':
       return {
         kind,
@@ -3800,6 +3813,7 @@ function mockDifferenceRow(
         field: field ?? TRUSTEE_PROFILE_FIELDS[n % TRUSTEE_PROFILE_FIELDS.length],
         camsValue: `CAMS value ${number}`,
         todValue: `TOD value ${number}`,
+        cause: mockCause(n),
       };
     case 'appointment-field':
       return {
@@ -3810,6 +3824,7 @@ function mockDifferenceRow(
         field: field ?? 'status',
         camsValue: 'active',
         todValue: 'resigned',
+        cause: mockCause(n),
       };
     case 'appointment-divisions-narrowed':
       return {
@@ -3819,6 +3834,7 @@ function mockDifferenceRow(
         appointment,
         camsValue: '081',
         todValue: '081, 084, 087',
+        cause: mockCause(n),
       };
     case 'tod-appointment-not-translated':
       return {
@@ -3828,6 +3844,8 @@ function mockDifferenceRow(
         todAppointment: { district: 'Nowhere', state: 'Atlantis', chapter: '13', status: 'S' },
         reason: 'Unmapped district: Nowhere, Atlantis',
       };
+    case 'appointment-cams-only':
+      return { kind, ...inCams, todIds: [todId], appointment, cause: mockCause(n) };
     default:
       return { kind, ...inCams, todIds: [todId], appointment };
   }

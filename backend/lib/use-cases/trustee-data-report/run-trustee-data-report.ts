@@ -21,7 +21,8 @@ import {
 import TrusteeDataReportLock from './trustee-data-report-lock';
 import { compareTrusteeAppointments } from './compare-trustee-appointments';
 import { buildDistrictToDivisionsMap } from '../dataflows/trustee-load-rules';
-import { Trustee } from '@common/cams/trustees';
+import { Trustee, TrusteeHistory } from '@common/cams/trustees';
+import { assignCauses } from './difference-causes';
 
 export const RUN_TRUSTEE_DATA_REPORT_MODULE_NAME = 'RUN-TRUSTEE-DATA-REPORT';
 const MODULE_NAME = RUN_TRUSTEE_DATA_REPORT_MODULE_NAME;
@@ -61,6 +62,8 @@ function addSummaries(
     appointmentsDivisionsNarrowed:
       a.appointmentsDivisionsNarrowed + b.appointmentsDivisionsNarrowed,
     todAppointmentsNotTranslated: a.todAppointmentsNotTranslated + b.todAppointmentsNotTranslated,
+    changedOrCreatedInCams: a.changedOrCreatedInCams + b.changedOrCreatedInCams,
+    differedSinceLoad: a.differedSinceLoad + b.differedSinceLoad,
   };
 }
 
@@ -100,6 +103,41 @@ async function recordPage(
   await factory
     .getTrusteeDataReportRepository(context)
     .replacePageResults(runId, pageKey, differences, summarize(differences, trusteesCompared));
+}
+
+/** The kinds of trustee history that can explain a difference in a trustee both systems have. */
+const COMPARED_TRUSTEE_HISTORY_TYPES: TrusteeHistory['documentType'][] = [
+  'AUDIT_NAME',
+  'AUDIT_PUBLIC_CONTACT',
+  'AUDIT_INTERNAL_CONTACT',
+  'AUDIT_APPOINTMENT',
+];
+
+/** Only the entry that created a trustee can explain a trustee only CAMS has. */
+const CAMS_ONLY_HISTORY_TYPES: TrusteeHistory['documentType'][] = ['AUDIT_NAME'];
+
+/** The most trustees whose history one query asks for, to bound each query's cost. */
+const HISTORY_CHUNK_SIZE = 500;
+
+/**
+ * Adds each difference's cause from the history of the trustees they are about, read in queries of
+ * at most HISTORY_CHUNK_SIZE trustees each.
+ */
+async function withCauses(
+  context: ApplicationContext,
+  differences: TrusteeDataDifference[],
+  historyTypes: TrusteeHistory['documentType'][],
+): Promise<TrusteeDataDifference[]> {
+  const trusteeIds = [
+    ...new Set(differences.flatMap(({ camsTrusteeId }) => (camsTrusteeId ? [camsTrusteeId] : []))),
+  ];
+  const repo = factory.getTrusteesRepository(context);
+  const history: TrusteeHistory[] = [];
+  for (let start = 0; start < trusteeIds.length; start += HISTORY_CHUNK_SIZE) {
+    const chunk = trusteeIds.slice(start, start + HISTORY_CHUNK_SIZE);
+    history.push(...(await repo.listTrusteeHistoryForTrustees(chunk, historyTypes)));
+  }
+  return assignCauses(differences, history);
 }
 
 const FINALIZE_PAGE_KEY = 'finalize';
@@ -295,7 +333,13 @@ async function processPage(
     );
   }
 
-  await recordPage(context, runId, pageKeyFor(cursor), differences, trusteesCompared);
+  await recordPage(
+    context,
+    runId,
+    pageKeyFor(cursor),
+    await withCauses(context, differences, COMPARED_TRUSTEE_HISTORY_TYPES),
+    trusteesCompared,
+  );
   context.logger.info(
     MODULE_NAME,
     `Run ${runId}: page after ${cursor ?? 'start'} read ${page.length} TOD trustees, compared ${trusteesCompared}, found ${differences.length} differences.`,
@@ -320,7 +364,13 @@ async function finalizeRun(context: ApplicationContext, runId: string): Promise<
     ),
   );
   const camsOnly = findCamsOnly(trustees, existingTodIds);
-  await recordPage(context, runId, FINALIZE_PAGE_KEY, camsOnly, 0);
+  await recordPage(
+    context,
+    runId,
+    FINALIZE_PAGE_KEY,
+    await withCauses(context, camsOnly, CAMS_ONLY_HISTORY_TYPES),
+    0,
+  );
 
   // A page recorded by an earlier release lacks the counts added since; it counts them as 0.
   const summary = (await reportRepo.readPageSummaries(runId))

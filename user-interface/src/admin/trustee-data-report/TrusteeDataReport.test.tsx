@@ -32,6 +32,8 @@ const SUMMARY: TrusteeDataReportSummary = {
   appointmentFieldDifferencesByField: { status: 14, appointedDate: 16, effectiveDate: 17 },
   appointmentsDivisionsNarrowed: 13,
   todAppointmentsNotTranslated: 10,
+  changedOrCreatedInCams: 18,
+  differedSinceLoad: 19,
 };
 
 function run(override: Partial<TrusteeDataReportRun>): TrusteeDataReportRun {
@@ -118,6 +120,8 @@ describe('TrusteeDataReport', () => {
       'appointment-field-effectiveDate': '17',
       'appointments-divisions-narrowed': '13',
       'tod-appointments-not-translated': '10',
+      'changed-or-created-in-cams': '18',
+      'differed-since-load': '19',
     };
     Object.entries(counts).forEach(([key, value]) =>
       expect(screen.getByTestId(`trustee-data-report-count-${key}`).textContent).toBe(value),
@@ -239,6 +243,32 @@ describe('TrusteeDataReport', () => {
       ),
     );
     expect(screen.getByTestId('trustee-data-report-count-field-phone').textContent).toBe('6');
+    expectStartBlocked(false);
+  });
+
+  test('should show the cause totals as plain numbers, not links', async () => {
+    mockGet({ latestCompletedRun: COMPLETED });
+
+    await renderLoaded();
+
+    ['changed-or-created-in-cams', 'differed-since-load'].forEach((key, i) => {
+      const cell = screen.getByTestId(`trustee-data-report-count-${key}`);
+      expect(cell.textContent).toBe(['18', '19'][i]);
+      expect(within(cell).queryByRole('link')).toBeNull();
+    });
+  });
+
+  test('should show "Not recorded" for the cause totals of a run from before causes were recorded', async () => {
+    const { changedOrCreatedInCams: _a, differedSinceLoad: _b, ...olderSummary } = SUMMARY;
+    mockGet({ latestCompletedRun: { ...COMPLETED, summary: olderSummary } });
+
+    await renderLoaded();
+
+    ['changed-or-created-in-cams', 'differed-since-load'].forEach((key) =>
+      expect(screen.getByTestId(`trustee-data-report-count-${key}`).textContent).toBe(
+        'Not recorded',
+      ),
+    );
     expectStartBlocked(false);
   });
 

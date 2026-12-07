@@ -171,4 +171,49 @@ describe('Session', () => {
     });
     expect(setTelemetryUser).not.toHaveBeenCalled();
   });
+
+  test('should report only the stored user id when getMe fails', async () => {
+    const trackEvent = vi.spyOn(applicationInsights.getAppInsights().appInsights, 'trackEvent');
+    vi.spyOn(Api2, 'getMe').mockRejectedValue(new Error('user does not exist'));
+
+    renderWithProps({
+      user: { id: 'stored-id', name: 'Stored Person', email: 'stored.person@example.gov' },
+    });
+
+    await waitFor(() => {
+      expect(trackEvent).toHaveBeenCalledWith(
+        { name: 'Api2.getMe() error' },
+        expect.objectContaining({
+          localStorageSession: {
+            user: { id: 'stored-id' },
+            provider: testSession.provider,
+            issuer: testSession.issuer,
+          },
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(trackEvent).toHaveBeenCalledWith({ name: 'Session state error' }, expect.anything());
+    });
+    const allTelemetry = JSON.stringify(trackEvent.mock.calls);
+    expect(allTelemetry).not.toContain('stored.person@example.gov');
+    expect(allTelemetry).not.toContain('Stored Person');
+  });
+
+  test('should report the getMe error without a user id when the stored session has no user', async () => {
+    const trackEvent = vi.spyOn(applicationInsights.getAppInsights().appInsights, 'trackEvent');
+    vi.spyOn(LocalStorage, 'getSession').mockReturnValue({} as CamsSession);
+    vi.spyOn(Api2, 'getMe').mockRejectedValue(new Error('user does not exist'));
+
+    renderWithProps();
+
+    await waitFor(() => {
+      expect(trackEvent).toHaveBeenCalledWith(
+        { name: 'Api2.getMe() error' },
+        expect.objectContaining({
+          localStorageSession: { user: { id: undefined }, provider: undefined, issuer: undefined },
+        }),
+      );
+    });
+  });
 });
