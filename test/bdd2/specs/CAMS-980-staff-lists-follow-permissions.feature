@@ -1,9 +1,7 @@
 # Ticket: CAMS-980 (GitHub #3402)
 # Beads epic: cams-4qr7q
 # Total Slices: 4
-# Depends on: CAMS-940 (#3110), merged to main; CAMS-941 (#3111, PR #3386) for permission removal.
-#   Branch CAMS-980-staff-lists-follow-permissions is based on CAMS-941-full-feature (PR #3386), so
-#   removal is available. Retarget this work to main once PR #3386 merges.
+# Depends on: CAMS-940 (#3110) and CAMS-941 (#3111, PR #3386, permission removal), both merged to main.
 # Needed by: #3114 (migrate AD-group access to CAMS permissions and turn on the switch).
 #
 # Feature flag: every scenario runs with `cams-role-assignments` ON unless it says OFF. With it OFF,

@@ -115,7 +115,8 @@ export class CaseAssignmentUseCase {
 
   /**
    * Each assignee holds the role for the case's office (or its region, or all regions) as a CAMS
-   * permission, under the same name the list offered. Returns the holders that match.
+   * permission. Matched by id; the name saved is the one on the permission, so a stored name from
+   * the old staff sync (e.g. on a consolidation's lead case) does not fail the check.
    */
   private async validateAssigneesFromPermissions(
     context: ApplicationContext,
@@ -128,7 +129,7 @@ export class CaseAssignmentUseCase {
       .findActiveByRoles([assignableRole]);
     const holders = holdersOfRole(assignableRole, office, permissions);
     return newAssignees
-      .map((assignee) => holders.find((h) => h.id === assignee.id && h.name === assignee.name))
+      .map((assignee) => holders.find((h) => h.id === assignee.id))
       .filter((holder) => holder !== undefined)
       .map((holder) => ({ id: holder.id, name: holder.name }));
   }

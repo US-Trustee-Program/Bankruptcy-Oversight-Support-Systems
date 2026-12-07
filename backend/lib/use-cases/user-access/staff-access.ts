@@ -1,7 +1,7 @@
 import { CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { CamsUserReference } from '@common/cams/users';
-import { scopeContains, UserRoleAssignment } from '@common/cams/user-access';
+import { PermissionHolding, scopeContains } from '@common/cams/user-access';
 import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import { resolveOverlaps } from './session-access';
@@ -15,9 +15,9 @@ import { resolveOverlaps } from './session-access';
 export function holdersOfRole(
   role: CamsRoleType,
   office: UstpOfficeDetails,
-  permissions: UserRoleAssignment[],
+  permissions: PermissionHolding[],
 ): CamsUserReference[] {
-  const byUser = new Map<string, UserRoleAssignment[]>();
+  const byUser = new Map<string, PermissionHolding[]>();
   for (const permission of permissions) {
     if (permission.role !== role) continue;
     byUser.set(permission.userId, [...(byUser.get(permission.userId) ?? []), permission]);
