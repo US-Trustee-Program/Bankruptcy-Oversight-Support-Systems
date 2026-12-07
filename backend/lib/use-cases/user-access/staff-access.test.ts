@@ -164,9 +164,24 @@ describe('holdersByRole', () => {
     });
   });
 
+  test('should list two different users who share a name and role separately', () => {
+    const johnOne = { userId: 'user-john-1', userName: 'John Smith' };
+    const johnTwo = { userId: 'user-john-2', userName: 'John Smith' };
+    const permissions = [
+      permission(johnOne, CamsRole.OversightAuditor, '2', null),
+      permission(johnTwo, CamsRole.OversightAuditor, null, null),
+    ];
+
+    expect(ids(holdersByRole(ROLES, permissions)[CamsRole.OversightAuditor]).sort()).toEqual([
+      johnOne.userId,
+      johnTwo.userId,
+    ]);
+  });
+
   test("should sort each role's holders by name", () => {
-    const zed = { userId: 'user-zed', userName: 'Zed Young' };
-    const amy = { userId: 'user-amy', userName: 'Amy Adams' };
+    // Ids in the opposite order to names, so sorting by id would fail.
+    const zed = { userId: 'user-a', userName: 'Zed Young' };
+    const amy = { userId: 'user-z', userName: 'Amy Adams' };
     const permissions = [
       permission(zed, CamsRole.OversightAttorney, null, null),
       permission(amy, CamsRole.OversightAttorney, null, null),
