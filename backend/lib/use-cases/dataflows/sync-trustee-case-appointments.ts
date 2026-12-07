@@ -554,39 +554,40 @@ export async function applyResolvedTrustee(
   }
 
   // Mirror-direction check to the same-trustee branch's existsInTrusteePartition repair above.
-  // A prior reassignment attempt for this case may have soft-closed the OLD trustee's
-  // casePartition row (so getActiveByCaseId above now sees nothing active, existingAppointment is
-  // null) but then failed transiently on that same old trustee's trusteePartition write — leaving
-  // a stranded active trusteePartition row behind. Checked unconditionally here (not just inside
-  // the reassignment branch above) since that is exactly the retry state this repairs: this
-  // event's own reassignment attempt already ran once and casePartition no longer shows it.
-  const strandedRow = await appointmentsRepo.findStrandedActiveInTrusteePartition(
-    event.caseId,
-    trusteeId,
-  );
-  if (strandedRow) {
-    context.logger.error(
-      MODULE_NAME,
-      `TRUSTEE PARTITION DIVERGENCE: case ${event.caseId}, old trustee ${strandedRow.trusteeId} ` +
-        `is stranded active in trusteePartition after being reassigned to ${trusteeId} — a prior ` +
-        `dual-write must have failed partway through soft-closing the old trustee's row. ` +
-        `Repairing trusteePartition now.`,
-    );
-    // casePartition already has this row's authoritative unassignedOn from the original
-    // (partially-failed) soft-close attempt — copy it as-is, the same convention the
-    // same-trustee branch above uses, rather than fabricating a new close timestamp here.
+  // A prior attempt for this case may have soft-closed a row in casePartition (so
+  // getActiveByCaseId above now sees nothing active, existingAppointment is null) but then failed
+  // transiently on that same row's trusteePartition write — leaving a stranded active
+  // trusteePartition row behind. The row can belong to the old trustee of a reassignment or to
+  // the incoming trustee (a same-trustee event on a different assignedOn, or A→B→A). Checked
+  // unconditionally here (not just inside the reassignment branch above) since that is exactly
+  // the retry state this repairs: this event's own attempt already ran once and casePartition no
+  // longer shows it. Every stranded row is repaired, since a later retry would not rescan.
+  const strandedRows = await appointmentsRepo.findStrandedActiveInTrusteePartition(event.caseId);
+  if (strandedRows.length > 0) {
     const caseHistory = await appointmentsRepo.getByCaseId(event.caseId);
-    const closedCaseRow = caseHistory.find(
-      (a) => a.trusteeId === strandedRow.trusteeId && a.assignedOn === strandedRow.assignedOn,
-    );
-    await appointmentsRepo.replaceOneInTrusteePartition(
-      {
-        caseId: event.caseId,
-        trusteeId: strandedRow.trusteeId,
-        assignedOn: strandedRow.assignedOn,
-      },
-      { ...(closedCaseRow ?? strandedRow), documentType: 'CASE_APPOINTMENT' },
-    );
+    for (const strandedRow of strandedRows) {
+      context.logger.error(
+        MODULE_NAME,
+        `TRUSTEE PARTITION DIVERGENCE: case ${event.caseId}, trustee ${strandedRow.trusteeId} ` +
+          `is stranded active in trusteePartition after being closed in casePartition while ` +
+          `resolving trustee ${trusteeId} — a prior dual-write must have failed partway through ` +
+          `soft-closing the row. Repairing trusteePartition now.`,
+      );
+      // casePartition already has this row's authoritative unassignedOn from the original
+      // (partially-failed) soft-close attempt — copy it as-is, the same convention the
+      // same-trustee branch above uses, rather than fabricating a new close timestamp here.
+      const closedCaseRow = caseHistory.find(
+        (a) => a.trusteeId === strandedRow.trusteeId && a.assignedOn === strandedRow.assignedOn,
+      );
+      await appointmentsRepo.replaceOneInTrusteePartition(
+        {
+          caseId: event.caseId,
+          trusteeId: strandedRow.trusteeId,
+          assignedOn: strandedRow.assignedOn,
+        },
+        { ...(closedCaseRow ?? strandedRow), documentType: 'CASE_APPOINTMENT' },
+      );
+    }
   }
 
   // An ACMS row carrying DISP_DATE is already disposed on arrival, so the new

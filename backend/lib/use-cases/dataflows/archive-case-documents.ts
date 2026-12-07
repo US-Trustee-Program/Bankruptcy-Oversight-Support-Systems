@@ -2,6 +2,7 @@ import { ApplicationContext } from '../../adapters/types/basic';
 import { ArchivedCasesRepository } from '../gateways.types';
 import { isTransientInfraError } from '../../common-errors/transient-infra-error';
 import factory from '../../factory';
+import { CaseAppointment } from '@common/cams/trustee-appointments';
 
 const MODULE_NAME = 'ARCHIVE-CASE-DOCUMENTS';
 
@@ -11,7 +12,7 @@ async function archiveDocuments(
   collection: string,
   caseId: string,
   archivedRepo: ArchivedCasesRepository,
-  deleteAsync: (id: string) => Promise<void>,
+  deleteAsync: (doc: { id: string }) => Promise<void>,
   summary: {
     caseId: string;
     archivedCount: number;
@@ -23,7 +24,7 @@ async function archiveDocuments(
     const docWithId = doc as { id?: string };
     await archivedRepo.archiveDocument(doc, collection, caseId);
     if (docWithId.id) {
-      await deleteAsync(docWithId.id);
+      await deleteAsync(doc as { id: string });
     }
     summary.archivedCount++;
   }
@@ -89,11 +90,13 @@ export async function archiveCaseAndRelatedDocuments(
         const docs = await step.execute();
 
         const deleteFunc = {
-          cases: (id: string) => casesRepo.delete(id),
-          assignments: (id: string) => assignmentsRepo.delete(id),
-          orders: (id: string) => ordersRepo.delete(id),
-          consolidations: (id: string) => consolidationsRepo.delete(id),
-          'trustee-appointments': (id: string) => appointmentsRepo.delete(id),
+          cases: ({ id }: { id: string }) => casesRepo.delete(id),
+          assignments: ({ id }: { id: string }) => assignmentsRepo.delete(id),
+          orders: ({ id }: { id: string }) => ordersRepo.delete(id),
+          consolidations: ({ id }: { id: string }) => consolidationsRepo.delete(id),
+          // The appointment's own caseId/trusteeId shard keys scope the delete in each partition.
+          'trustee-appointments': (doc: { id: string }) =>
+            appointmentsRepo.delete(doc as CaseAppointment),
         }[step.collection];
 
         await archiveDocuments(

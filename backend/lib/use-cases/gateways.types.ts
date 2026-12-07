@@ -780,7 +780,7 @@ export interface TrusteeCaseAppointmentsRepository extends Releasable {
     appointment: { trusteeId: string; courtId: string; courtDivisionCode: string; chapter: string },
     user: CamsUserReference,
   ): Promise<boolean>;
-  delete(id: string): Promise<void>;
+  delete(appointment: Pick<CaseAppointment, 'id' | 'caseId' | 'trusteeId'>): Promise<void>;
   /**
    * Deletes appointment rows (placed and parked) in both partitions; returns the case-partition
    * count. Each filter field narrows the delete; an empty filter deletes every row.
@@ -816,10 +816,7 @@ export interface TrusteeCaseAppointmentsRepository extends Releasable {
   /** Count of parked rows with dateFiled equal to the given date (trustee partition). */
   countParkedFiledOn(dateFiled: string): Promise<number>;
   existsInTrusteePartition(caseId: string, trusteeId: string, assignedOn: string): Promise<boolean>;
-  findStrandedActiveInTrusteePartition(
-    caseId: string,
-    excludeTrusteeId: string,
-  ): Promise<CaseAppointment | null>;
+  findStrandedActiveInTrusteePartition(caseId: string): Promise<CaseAppointment[]>;
   replaceOneInTrusteePartition(
     query: { caseId: string; trusteeId: string; assignedOn: string },
     document: CaseAppointment & { documentType: 'CASE_APPOINTMENT' },
