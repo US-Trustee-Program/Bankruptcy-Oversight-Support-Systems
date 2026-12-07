@@ -124,9 +124,8 @@ export function differingRows(scores: ScoreByScorer): Record<ComparisonRowKey, b
 type TrusteeContact = Pick<ProjectedTrustee, 'name' | 'address' | 'phone' | 'email'>;
 
 /** A trustee's contact fields, keyed the same way comparison rows are, with no differs flag -
- * shared by toCells (which adds differs for a scored candidate) and by a plain, unscored preview
- * of a trustee nothing has compared yet (e.g. the search modal's live combobox-selection preview,
- * before the verifier has committed to it and triggered real scoring). */
+ * shared by toCells (which adds differs for a scored trustee) and by the search modal's plain
+ * values, shown while a picked trustee is still being scored. */
 export function trusteeRowValues(
   trustee: TrusteeContact,
 ): Record<ComparisonRowKey, string | undefined> {

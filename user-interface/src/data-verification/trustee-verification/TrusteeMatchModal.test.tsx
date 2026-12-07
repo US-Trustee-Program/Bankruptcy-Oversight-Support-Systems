@@ -870,7 +870,55 @@ describe('TrusteeMatchModal', () => {
   });
 
   describe('picking a result (search-phase preview, before scoring)', () => {
-    test("shows the picked result's raw values, with no difference icons, since nothing is scored yet", async () => {
+    test('shows difference icons in the search step once the picked trustee is scored', async () => {
+      mockScoring(
+        scoredResponse({
+          findings: {
+            sourceRaw: { fullName: 'DOE, JOHN' },
+            sourceNormalized: {},
+            memo: {},
+            match: null,
+            skip: false,
+            error: null,
+            candidates: [
+              {
+                camsRaw: {
+                  trusteeId: 'trustee-001',
+                  firstName: 'John',
+                  lastName: 'Smith',
+                  name: 'John Smith',
+                  address: sampleResults[0].address,
+                  phone: sampleResults[0].phone,
+                  email: sampleResults[0].email,
+                },
+                camsNormalized: {},
+                memo: {},
+                scores: { doesNameMatch: { pass: false } },
+                origin: 'manual-search',
+              },
+            ],
+          },
+        }),
+      );
+      vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
+      renderWithProps(vi.fn(), vi.fn(), {
+        source: { ...defaultSource, name: 'Someone Else Entirely' },
+      });
+      act(() => modalRef.current?.showSearch());
+
+      await pickFirstResult('smith');
+
+      await waitFor(() => {
+        expect(
+          within(selectedColumn()).getAllByRole('img', { name: /differs/ }).length,
+        ).toBeGreaterThan(0);
+      });
+      expect(selectedColumn().textContent).toContain('123 Main St');
+      expect(selectedColumn().textContent).toContain('(212) 555-0100');
+    });
+
+    test('shows the picked values without icons while scoring is still pending', async () => {
+      deferredScoring();
       vi.spyOn(Api2, 'searchTrustees').mockResolvedValue({ data: sampleResults });
       renderWithProps(vi.fn(), vi.fn(), {
         source: { ...defaultSource, name: 'Someone Else Entirely' },
@@ -881,8 +929,6 @@ describe('TrusteeMatchModal', () => {
 
       await waitFor(() => {
         expect(selectedColumn().textContent).toContain('123 Main St');
-        expect(selectedColumn().textContent).toContain('(212) 555-0100');
-        expect(selectedColumn().textContent).toContain('john.smith@example.com');
       });
       expect(
         within(selectedColumn()).queryByRole('img', { name: /differs/ }),
@@ -975,6 +1021,7 @@ describe('TrusteeMatchModal', () => {
       await waitFor(() => {
         expect(selectedColumn().textContent).toContain('Chap 7');
         expect(selectedColumn().textContent).toContain('Chap 13');
+        expect(selectedColumn().textContent).not.toContain('(Manhattan)');
       });
     });
 
@@ -1486,8 +1533,12 @@ describe('TrusteeMatchModal', () => {
       const promiseB = new Promise<{ data: EnrichedTrusteeMatchVerification }>((r) => {
         resolveB = r;
       });
+      // Each pick scores the trustee on selection, then Match Trustee scores it again; the pick
+      // calls resolve at once so only the Match calls are held open.
       vi.spyOn(Api2, 'patchTrusteeMatchManualCandidate')
+        .mockResolvedValueOnce(scoredResponse() as never)
         .mockReturnValueOnce(promiseA as never)
+        .mockResolvedValueOnce(scoredResponse() as never)
         .mockReturnValueOnce(promiseB as never);
 
       renderWithProps();

@@ -119,6 +119,10 @@ function TrusteeMatchModal_(
   // Search phase
   const [searchResults, setSearchResults] = useState<TrusteeSearchResult[]>([]);
   const [pickedResult, setPickedResult] = useState<TrusteeSearchResult | null>(null);
+  const [scoredPick, setScoredPick] = useState<{
+    trusteeId: string;
+    selection: SelectedTrustee;
+  } | null>(null);
   const [isScoring, setIsScoring] = useState(false);
   // Set when a manual pick's scoring call fails, so the confirm phase can warn that differences
   // may be unmarked - without it, a failed score looked identical to a genuine clean match.
@@ -329,6 +333,31 @@ function TrusteeMatchModal_(
   // formatting and address-join work redundantly for every row.
   const pickedResultRowValues = pickedResult ? trusteeRowValues(pickedResult) : null;
 
+  // Scores a picked trustee as soon as it is chosen, so the search step can mark differing fields
+  // the same way the confirm step does. Non-blocking: if scoring fails, the picked values show
+  // without markers.
+  useEffect(() => {
+    if (!pickedResult) return;
+    let isCurrent = true;
+    Api2.patchTrusteeMatchManualCandidate(id, pickedResult.trusteeId)
+      .then((response) => {
+        if (!isCurrent) return;
+        const { data } = response as ResponseBody<EnrichedTrusteeMatchVerification>;
+        const scoredCandidates = data.findings.candidates.map(toCandidate);
+        setScoredPick({
+          trusteeId: pickedResult.trusteeId,
+          selection: selectedTrusteeFromSearch(pickedResult, scoredCandidates),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      isCurrent = false;
+    };
+  }, [pickedResult, id]);
+
+  const scoredSearchSelection =
+    pickedResult && scoredPick?.trusteeId === pickedResult.trusteeId ? scoredPick.selection : null;
+
   const trusteeId = confirmedSelection?.trusteeId;
   const requestKey = trusteeId ? `${trusteeId}:${showCount}` : undefined;
 
@@ -487,9 +516,11 @@ function TrusteeMatchModal_(
                   const { value, differs } = confirmedSelection.cells[key];
                   return (
                     <AccessibleFieldValue key={key} label={label} className="confirm-match-field">
-                      {value !== undefined && differs && (
-                        <DifferenceIcon description={`${label} differs from the source record`} />
-                      )}
+                      <span className="difference-slot">
+                        {value !== undefined && differs && (
+                          <DifferenceIcon description={`${label} differs from the source record`} />
+                        )}
+                      </span>
                       {key === 'name' ? (
                         <NewTabLink
                           to={`/trustees/${confirmedSelection.trusteeId}`}
@@ -507,6 +538,7 @@ function TrusteeMatchModal_(
                     label="Appointment"
                     className="confirm-match-field"
                   >
+                    <span className="difference-slot" />
                     {formatAppointmentLine(appointment, courts)}
                   </AccessibleFieldValue>
                 ))}
@@ -558,16 +590,39 @@ function TrusteeMatchModal_(
                 <h3>Selected CAMS Trustee</h3>
                 {pickedResult ? (
                   <>
-                    {rows.map(({ key, label }) => (
-                      <AccessibleFieldValue key={key} label={label}>
-                        {/* pickedResultRowValues is computed from this same pickedResult just
-                            above, so it's never null in this branch. */}
-                        {pickedResultRowValues![key] ?? placeholderFor(key)}
-                      </AccessibleFieldValue>
-                    ))}
+                    {rows.map(({ key, label }) => {
+                      const cell = scoredSearchSelection?.cells[key];
+                      return (
+                        <AccessibleFieldValue
+                          key={key}
+                          label={label}
+                          className="confirm-match-field"
+                        >
+                          <span className="difference-slot">
+                            {cell?.value !== undefined && cell.differs && (
+                              <DifferenceIcon
+                                description={`${label} differs from the source record`}
+                              />
+                            )}
+                          </span>
+                          {/* pickedResultRowValues is computed from this same pickedResult just
+                              above, so it's never null in this branch. */}
+                          {pickedResultRowValues![key] ?? placeholderFor(key)}
+                        </AccessibleFieldValue>
+                      );
+                    })}
                     {pickedResult.appointments.map((appointment, i) => (
-                      <AccessibleFieldValue key={i} label="Appointment">
-                        {formatAppointmentLine(appointment, districtCourts)}
+                      <AccessibleFieldValue
+                        key={i}
+                        label="Appointment"
+                        className="confirm-match-field"
+                      >
+                        <span className="difference-slot" />
+                        {/* Divisions are not shown here, per product decision. */}
+                        {formatAppointmentLine(
+                          { ...appointment, courtDivisionName: undefined },
+                          districtCourts,
+                        )}
                       </AccessibleFieldValue>
                     ))}
                   </>

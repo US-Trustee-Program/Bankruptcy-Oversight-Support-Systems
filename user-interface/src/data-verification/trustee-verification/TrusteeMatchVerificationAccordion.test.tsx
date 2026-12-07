@@ -528,9 +528,10 @@ describe('TrusteeMatchVerificationAccordion', () => {
 
       await expandAccordion(sampleOrder.id);
 
-      expect(
-        screen.getByText('Unable to load task details. Please try again.'),
-      ).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveClass('usa-alert');
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Unable to load task details. Please try again.',
+      );
       expect(screen.queryByTestId('affected-cases-loading')).not.toBeInTheDocument();
       expect(screen.getByRole('link', { name: /22-11111/, hidden: true })).toHaveAttribute(
         'href',

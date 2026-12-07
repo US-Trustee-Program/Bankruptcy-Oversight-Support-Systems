@@ -11,7 +11,7 @@ import {
 } from '@common/cams/trustee-match-verification';
 import { CourtDivisionDetails } from '@common/cams/courts';
 import { formatDate } from '@/lib/utils/datetime';
-import { AlertDetails, UswdsAlertStyle } from '@/lib/components/uswds/Alert';
+import Alert, { AlertDetails, UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import { getCaseNumber, getCaseIdParts } from '@common/cams/cases';
 import Api2 from '@/lib/models/api2';
 import TrusteeMatchModal, { TrusteeMatchModalImperative } from './TrusteeMatchModal';
@@ -265,9 +265,13 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
     }
     if (detailLoadError) {
       return (
-        <p className="text-error" role="alert">
-          Unable to load task details. Please try again.
-        </p>
+        <Alert
+          type={UswdsAlertStyle.Error}
+          message="Unable to load task details. Please try again."
+          className="detail-load-alert"
+          show
+          inline
+        />
       );
     }
     if (!comparison) return null;
