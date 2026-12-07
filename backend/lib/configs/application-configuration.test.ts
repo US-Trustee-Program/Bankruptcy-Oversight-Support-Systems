@@ -46,6 +46,23 @@ describe('Testing that database configuration is loaded correctly based on envir
     expect(appConfig.dxtrDbConfig.authentication.type).not.toBeNull();
   });
 
+  test.each([
+    { value: '6', expected: 6 },
+    { value: undefined, expected: 24 },
+    { value: 'abc', expected: 24 },
+    { value: '-1', expected: 24 },
+    { value: '0', expected: 0 },
+    { value: 'Infinity', expected: 24 },
+  ])(
+    'should set casesSyncRereadHours to $expected when CASES_SYNC_REREAD_HOURS is $value',
+    ({ value, expected }) => {
+      process.env.CASES_SYNC_REREAD_HOURS = value;
+
+      const appConfig = new ApplicationConfiguration();
+      expect(appConfig.casesSyncRereadHours).toEqual(expected);
+    },
+  );
+
   test('Should use sql auth', async () => {
     process.env.MSSQL_USER = 'tester';
     process.env.MSSQL_PASS = generateTestCredential();

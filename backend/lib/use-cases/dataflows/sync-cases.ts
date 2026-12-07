@@ -2,7 +2,6 @@ import { ApplicationContext } from '../../adapters/types/basic';
 import { CaseSyncEvent } from '@common/cams/dataflow-events';
 import factory from '../../factory';
 import { CasesSyncState, LegacyCasesSyncState } from '../gateways.types';
-import { randomUUID } from 'node:crypto';
 
 function isLegacySyncState(
   state: CasesSyncState | LegacyCasesSyncState,
@@ -10,48 +9,70 @@ function isLegacySyncState(
   return 'lastSyncDate' in state && !('lastCasesSyncDate' in state);
 }
 
-async function getCaseIds(context: ApplicationContext, lastSyncDate?: string) {
-  let syncState: CasesSyncState;
-  if (lastSyncDate) {
-    syncState = {
-      id: randomUUID(),
-      documentType: 'CASES_SYNC_STATE',
-      lastCasesSyncDate: lastSyncDate,
-      lastTransactionsSyncDate: lastSyncDate,
-    };
-  } else {
-    const runtimeStateRepo = factory.getCasesSyncStateRepo(context);
-    const rawState = await runtimeStateRepo.read('CASES_SYNC_STATE');
+const MS_PER_HOUR = 60 * 60 * 1000;
 
-    if (isLegacySyncState(rawState)) {
-      syncState = {
-        id: rawState.id,
-        documentType: rawState.documentType,
-        lastCasesSyncDate: rawState.lastSyncDate,
-        lastTransactionsSyncDate: rawState.lastSyncDate,
-      };
-    } else {
-      syncState = rawState;
-    }
+/**
+ * Moves an ISO date back by the given milliseconds. Both the stored watermarks and the
+ * gateway's dates are parsed as UTC; a string without a zone designator would be read in the
+ * host's time zone and shift the window by the host's offset.
+ */
+function shiftBack(isoDate: string, marginMs: number): string {
+  return new Date(Date.parse(isoDate) - marginMs).toISOString();
+}
+
+/**
+ * The gateway echoes its start date when no rows match, so its date can sit before the stored
+ * watermark. The watermark must never move backward.
+ */
+function laterOf(storedDate: string, gatewayDate: string): string {
+  return Date.parse(gatewayDate) > Date.parse(storedDate) ? gatewayDate : storedDate;
+}
+
+async function getCaseIds(context: ApplicationContext, lastSyncDate?: string) {
+  const casesGateway = factory.getCasesGateway(context);
+
+  if (lastSyncDate) {
+    const { caseIds, latestCasesSyncDate, latestTransactionsSyncDate } =
+      await casesGateway.getUpdatedCaseIds(context, lastSyncDate, lastSyncDate);
+    return {
+      events: toCaseChangedEvents(caseIds),
+      lastCasesSyncDate: latestCasesSyncDate,
+      lastTransactionsSyncDate: latestTransactionsSyncDate,
+    };
   }
 
-  const casesGateway = factory.getCasesGateway(context);
+  const runtimeStateRepo = factory.getCasesSyncStateRepo(context);
+  const rawState = await runtimeStateRepo.read('CASES_SYNC_STATE');
+
+  const storedState = isLegacySyncState(rawState)
+    ? {
+        lastCasesSyncDate: rawState.lastSyncDate,
+        lastTransactionsSyncDate: rawState.lastSyncDate,
+      }
+    : rawState;
+
+  const marginMs = context.config.casesSyncRereadHours * MS_PER_HOUR;
   const { caseIds, latestCasesSyncDate, latestTransactionsSyncDate } =
     await casesGateway.getUpdatedCaseIds(
       context,
-      syncState.lastCasesSyncDate,
-      syncState.lastTransactionsSyncDate,
+      shiftBack(storedState.lastCasesSyncDate, marginMs),
+      shiftBack(storedState.lastTransactionsSyncDate, marginMs),
     );
 
-  const events: CaseSyncEvent[] = caseIds.map((caseId) => {
+  return {
+    events: toCaseChangedEvents(caseIds),
+    lastCasesSyncDate: laterOf(storedState.lastCasesSyncDate, latestCasesSyncDate),
+    lastTransactionsSyncDate: laterOf(
+      storedState.lastTransactionsSyncDate,
+      latestTransactionsSyncDate,
+    ),
+  };
+}
+
+function toCaseChangedEvents(caseIds: string[]): CaseSyncEvent[] {
+  return caseIds.map((caseId) => {
     return { type: 'CASE_CHANGED', caseId };
   });
-
-  return {
-    events,
-    lastCasesSyncDate: latestCasesSyncDate,
-    lastTransactionsSyncDate: latestTransactionsSyncDate,
-  };
 }
 
 async function getCaseIdsInWindow(

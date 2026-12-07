@@ -18,6 +18,7 @@ export class ApplicationConfiguration {
   public readonly authConfig: AuthorizationConfig;
   public readonly userGroupGatewayConfig: UserGroupGatewayConfig;
   public readonly phoneticSimilarityThreshold: number;
+  public readonly casesSyncRereadHours: number;
 
   constructor() {
     this.dbMock = process.env.DATABASE_MOCK?.toLowerCase() === 'true';
@@ -32,6 +33,11 @@ export class ApplicationConfiguration {
     this.phoneticSimilarityThreshold = parseFloat(
       process.env.PHONETIC_SIMILARITY_THRESHOLD ?? '0.83',
     );
+    const casesSyncRereadHours = parseFloat(process.env.CASES_SYNC_REREAD_HOURS ?? '24');
+    this.casesSyncRereadHours =
+      Number.isFinite(casesSyncRereadHours) && casesSyncRereadHours >= 0
+        ? casesSyncRereadHours
+        : 24;
   }
 
   private getAppServerConfig(): ServerType {
