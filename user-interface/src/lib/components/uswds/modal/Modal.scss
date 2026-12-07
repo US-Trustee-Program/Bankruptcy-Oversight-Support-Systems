@@ -10,3 +10,22 @@ body.modal-open {
 .usa-modal-overlay {
   overscroll-behavior: contain;
 }
+
+// A progress spinner placed after the footer buttons (e.g. "Adding permission..."): the button
+// group and the modal's bottom padding already space it, so the spinner's own padding, and its
+// icon's, only add a gap. The icon keeps even padding (none) so it still spins about its center.
+.usa-modal__footer > .loading-spinner {
+  padding-block: 0;
+  margin-top: 0.5rem;
+  gap: 0.5rem;
+
+  .animate-spin {
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+  }
+
+  .loading-spinner-caption {
+    line-height: 1.5rem;
+  }
+}

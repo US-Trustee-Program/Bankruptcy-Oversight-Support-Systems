@@ -2452,12 +2452,14 @@ describe('ComboBox', () => {
   });
 
   describe('Accessibility', () => {
-    it('should hide internal label from screen readers when hideInternalLabel is true', () => {
+    it('should hide internal label from view and from screen readers when hideInternalLabel is true', () => {
       renderWithProps({ hideInternalLabel: true });
 
       const label = document.querySelector(`#${comboboxId}-label`);
       expect(label).toBeInTheDocument();
       expect(label).toHaveAttribute('aria-hidden', 'true');
+      // The screen shows its own label, so this one is hidden from view as well.
+      expect(label).toHaveClass('combo-box-hidden-label');
     });
 
     it('should not hide internal label when hideInternalLabel is false', () => {
@@ -2466,6 +2468,7 @@ describe('ComboBox', () => {
       const label = document.querySelector(`#${comboboxId}-label`);
       expect(label).toBeInTheDocument();
       expect(label).not.toHaveAttribute('aria-hidden');
+      expect(label).not.toHaveClass('combo-box-hidden-label');
     });
 
     it('should not hide internal label when hideInternalLabel is not provided', () => {
@@ -2474,6 +2477,7 @@ describe('ComboBox', () => {
       const label = document.querySelector(`#${comboboxId}-label`);
       expect(label).toBeInTheDocument();
       expect(label).not.toHaveAttribute('aria-hidden');
+      expect(label).not.toHaveClass('combo-box-hidden-label');
     });
   });
 });

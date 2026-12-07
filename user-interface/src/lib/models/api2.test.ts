@@ -763,6 +763,52 @@ describe('_Api2 functions', async () => {
     });
   });
 
+  test('should call api.get with the paging predicate when calling getPermissionChanges', () => {
+    const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: [] });
+    api2.default.getPermissionChanges({ limit: 20, offset: 40 });
+    // Strict: an unset name must be left out, not sent as name=undefined.
+    expect(getSpy.mock.calls[0]).toStrictEqual([
+      '/user-access/changes',
+      { limit: '20', offset: '40' },
+    ]);
+  });
+
+  test('should send the name filter when calling getPermissionChanges with one', () => {
+    const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: [] });
+    api2.default.getPermissionChanges({ limit: 20, offset: 0, name: 'sarah' });
+    expect(getSpy).toHaveBeenCalledWith('/user-access/changes', {
+      limit: '20',
+      offset: '0',
+      name: 'sarah',
+    });
+  });
+
+  test('should send the Region and Offices filter as regionId:officeCode pairs', () => {
+    const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: [] });
+    api2.default.getPermissionChanges({
+      limit: 20,
+      offset: 0,
+      scopes: [
+        { regionId: '2', officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' },
+        { regionId: '18', officeCode: 'USTP_CAMS_Region_18_Office_Seattle' },
+      ],
+    });
+    expect(getSpy).toHaveBeenCalledWith('/user-access/changes', {
+      limit: '20',
+      offset: '0',
+      scopes: '2:USTP_CAMS_Region_2_Office_Manhattan,18:USTP_CAMS_Region_18_Office_Seattle',
+    });
+  });
+
+  test('should leave out the Region and Offices filter when nothing is selected', () => {
+    const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: [] });
+    api2.default.getPermissionChanges({ limit: 20, offset: 0, scopes: [] });
+    expect(getSpy.mock.calls[0]).toStrictEqual([
+      '/user-access/changes',
+      { limit: '20', offset: '0' },
+    ]);
+  });
+
   test('should PUT the grant to the encoded permission path when calling grantPermission', () => {
     const putSpy = vi.spyOn(api.default, 'put').mockResolvedValue({ data: {} });
     api2.default.grantPermission({
@@ -774,6 +820,18 @@ describe('_Api2 functions', async () => {
     expect(putSpy).toHaveBeenCalledWith(
       '/user-access/users/%3D%3DMOCKUSER%3Duser%40fake.com%3D%3D/permissions/TrialAttorney/2/USTP_CAMS_Region_2_Office_Manhattan',
       {},
+      {},
+    );
+  });
+
+  test('should DELETE the encoded permission id path when calling removePermission', async () => {
+    const deleteSpy = vi.spyOn(api.default, 'delete').mockResolvedValue(undefined);
+    await api2.default.removePermission({
+      userId: '==MOCKUSER=user@fake.com==',
+      permissionId: 'permission/1',
+    });
+    expect(deleteSpy).toHaveBeenCalledWith(
+      '/user-access/users/%3D%3DMOCKUSER%3Duser%40fake.com%3D%3D/permissions/permission%2F1',
       {},
     );
   });
