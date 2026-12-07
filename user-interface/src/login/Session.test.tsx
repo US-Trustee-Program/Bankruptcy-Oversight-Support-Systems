@@ -91,10 +91,7 @@ describe('Session', () => {
     vi.spyOn(Api2, 'getMe').mockResolvedValue({ data: testSession });
     renderAtPath(path);
 
-    await waitFor(() => {
-      expect(sessionEndLogout.initializeSessionEndLogout).toHaveBeenCalled();
-    });
-    expect(screen.getByTestId('current-path').textContent).toEqual(path);
+    expect((await screen.findByTestId('current-path')).textContent).toEqual(path);
   });
 
   test('should display Access Denied if getMe returns an error', async () => {

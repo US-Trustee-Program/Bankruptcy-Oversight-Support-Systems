@@ -331,7 +331,8 @@ describe('Specific tests for the API model', () => {
         appInsights: mockAppInsights,
         reactPlugin: mockReactPlugin,
       });
-      const strippedText = '<script>alert("xss")</script>';
+      // No characters that JSON.stringify escapes, so the raw-text check below can fail.
+      const strippedText = '<script>alert(1)</script>';
       const payload = { name: 'John', script: strippedText };
       const mockHttpPost = vi.fn().mockResolvedValue({
         text: () => Promise.resolve(JSON.stringify({ success: true })),
