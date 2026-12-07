@@ -50,6 +50,10 @@ import MockApi2 from '../testing/mock-api2';
 import {
   CamsUsersPredicate,
   CamsUserWithPermissions,
+  formatScopeFilters,
+  PermissionChange,
+  PermissionChangesPredicate,
+  PermissionRemovalRequest,
   RoleAssignmentGrantRequest,
   RoleAssignmentGrantResult,
 } from '@common/cams/user-access';
@@ -664,8 +668,22 @@ async function getCamsUsers(predicate: CamsUsersPredicate) {
   return api().get<CamsUserWithPermissions[]>('/user-access/users', params);
 }
 
-/** Grants a permission. Granting one the user already holds changes nothing. */
-async function grantPermission(request: RoleAssignmentGrantRequest) {
+/**
+ * Change History, newest first; a name keeps only the changes to users whose name matches, and
+ * scopes only the changes in any selected region or office (sent as regionId:officeCode pairs).
+ */
+async function getPermissionChanges(predicate: PermissionChangesPredicate) {
+  const params: Record<string, string> = {
+    limit: String(predicate.limit),
+    offset: String(predicate.offset),
+  };
+  if (predicate.name) params.name = predicate.name;
+  if (predicate.scopes?.length) params.scopes = formatScopeFilters(predicate.scopes);
+  return api().get<PermissionChange[]>('/user-access/changes', params);
+}
+
+/** users/:userId/permissions/:role/:regionId/:officeCode, each segment encoded. */
+function permissionPath(request: RoleAssignmentGrantRequest) {
   const path = [
     'users',
     request.userId,
@@ -676,7 +694,20 @@ async function grantPermission(request: RoleAssignmentGrantRequest) {
   ]
     .map(encodeURIComponent)
     .join('/');
-  return api().put<RoleAssignmentGrantResult>(`/user-access/${path}`, {});
+  return `/user-access/${path}`;
+}
+
+/** Grants a permission. Granting one the user already holds changes nothing. */
+async function grantPermission(request: RoleAssignmentGrantRequest) {
+  return api().put<RoleAssignmentGrantResult>(permissionPath(request), {});
+}
+
+/** Removes a permission by its id. Removing one that is no longer active changes nothing. */
+async function removePermission(request: PermissionRemovalRequest) {
+  const path = ['users', request.userId, 'permissions', request.permissionId]
+    .map(encodeURIComponent)
+    .join('/');
+  await api().delete(`/user-access/${path}`);
 }
 
 async function getSoftwareBankTrustees(
@@ -819,7 +850,9 @@ async function updateNotificationRouting(routingId: string, data: NotificationRo
 
 export const _Api2 = {
   getCamsUsers,
+  getPermissionChanges,
   grantPermission,
+  removePermission,
   getTrustees,
   getTrustee,
   getTrusteeHistory,
