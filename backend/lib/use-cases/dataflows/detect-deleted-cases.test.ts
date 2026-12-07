@@ -62,7 +62,7 @@ describe('getDeletedCaseEvents tests', () => {
       vi.spyOn(MockMongoRepository.prototype, 'read').mockRejectedValue(error);
       const getDeletedCaseIdsSpy = givenAcmsFindsDeletedCases(['001-25-00001'], '2025-02-11');
 
-      await expect(DetectDeletedCases.getDeletedCaseEvents(context)).rejects.toThrow(error.message);
+      await expect(DetectDeletedCases.getDeletedCaseEvents(context)).rejects.toBe(error);
 
       expect(getDeletedCaseIdsSpy).not.toHaveBeenCalled();
     },

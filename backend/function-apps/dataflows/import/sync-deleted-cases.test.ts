@@ -181,6 +181,14 @@ describe('sync-deleted-cases detectDeletedCasesTimer', () => {
       expect.anything(),
       expect.objectContaining({ success: false, error: 'Cosmos request timed out' }),
     );
+    expect(telemetrySpy).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ success: true }),
+    );
   });
 
   test('should reject, report a failed trace and leave the date unstored when the storage variable is unset', async () => {
