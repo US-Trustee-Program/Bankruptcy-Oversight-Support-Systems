@@ -11,6 +11,7 @@ import { ApplicationContext } from '../../adapters/types/basic';
 import { CamsError } from '../../common-errors/cams-error';
 import { getCamsError, getCamsErrorWithStack } from '../../common-errors/error-utilities';
 import { isNotFoundError } from '../../common-errors/not-found-error';
+import { UnknownError } from '../../common-errors/unknown-error';
 import { isTransientInfraError } from '../../common-errors/transient-infra-error';
 import { BadRequestError } from '../../common-errors/bad-request';
 import factory from '../../factory';
@@ -187,11 +188,12 @@ async function exportAndLoad(
           if (isTransientInfraError(apptError)) {
             throw apptError;
           }
-          context.logger.warn(
-            MODULE_NAME,
-            `Appointment field patch failed for ${event.caseId}; continuing with case sync.`,
-            { error: apptError },
-          );
+          // The case is still synced; the failed patch is reported on event.error. This is not
+          // built with getCamsError, which returns a CamsError input (such as NotFoundError)
+          // unchanged and would drop this message.
+          const message = `Case ${event.caseId} was synced, but its appointment case fields were not updated.`;
+          context.logger.error(MODULE_NAME, message, { error: apptError });
+          event.error = new UnknownError(MODULE_NAME, { message, originalError: apptError });
         }
       }
 
