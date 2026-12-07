@@ -129,6 +129,26 @@ describe('Test button component', () => {
     expect(button).not.toBeDisabled();
   });
 
+  test('Should keep a disableButton call when a re-render leaves the disabled prop unchanged', () => {
+    const buttonRef = React.createRef<ButtonRef>();
+    const { rerender } = render(
+      <Button id="test" ref={buttonRef} disabled={false}>
+        Button text
+      </Button>,
+    );
+    const button = screen.getByTestId('button-test');
+
+    act(() => buttonRef.current?.disableButton(true));
+    rerender(
+      <Button id="test" ref={buttonRef} disabled={false}>
+        New text
+      </Button>,
+    );
+
+    expect(button).toHaveTextContent('New text');
+    expect(button).toBeDisabled();
+  });
+
   test('Should default to type="button" when no type prop is provided', () => {
     render(
       <React.StrictMode>

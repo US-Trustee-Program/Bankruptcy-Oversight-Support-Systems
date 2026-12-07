@@ -488,19 +488,8 @@ function ComboBox_(props: ComboBoxProps, ref: React.Ref<ComboBoxRef>) {
       return;
     }
 
-    const inputContainer = inputContainerRef.current;
-    if (!inputContainer) {
-      console.warn(`Input container not found for combobox: ${comboBoxId}`);
-      setDropdownLocation(null);
-      if (!expanded) {
-        openDropdown();
-        focusInput();
-      } else {
-        closeDropdown();
-      }
-      return;
-    }
-
+    // The container always renders, and this only runs from event handlers after mount.
+    const inputContainer = inputContainerRef.current!;
     const topYPos = inputContainer.getBoundingClientRect().top;
     const bottomYPos = inputContainer.getBoundingClientRect().bottom;
     const windowMiddle = window.innerHeight * DROPDOWN_POSITION_THRESHOLD_RATIO;
