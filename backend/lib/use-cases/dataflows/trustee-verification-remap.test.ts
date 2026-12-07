@@ -138,8 +138,12 @@ describe('TrusteeVerificationRemapUseCase', () => {
         },
         'CASE_APPOINTMENT_UNATTACHED',
       );
-      expect(mockDelete).toHaveBeenCalledWith('placed-placeholder');
-      expect(mockDelete).toHaveBeenCalledWith('parked-placeholder');
+      expect(mockDelete).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'placed-placeholder' }),
+      );
+      expect(mockDelete).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'parked-placeholder' }),
+      );
     });
 
     test('an open parked placeholder stays open and never closes the case active appointment', async () => {
@@ -171,7 +175,7 @@ describe('TrusteeVerificationRemapUseCase', () => {
       expect(mockUpsert).toHaveBeenCalledTimes(1);
       expect(mockUpsert.mock.calls[0][0]).not.toHaveProperty('unassignedOn');
       expect(mockUpsert.mock.calls[0][1]).toBe('CASE_APPOINTMENT_UNATTACHED');
-      expect(mockDelete).toHaveBeenCalledWith('parked-open');
+      expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'parked-open' }));
     });
 
     test.each([
@@ -206,7 +210,9 @@ describe('TrusteeVerificationRemapUseCase', () => {
         'CASE_APPOINTMENT_UNATTACHED',
       );
       expect(mockOpenOrJoin).not.toHaveBeenCalled();
-      expect(mockDelete).toHaveBeenCalledWith('parked-placeholder');
+      expect(mockDelete).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'parked-placeholder' }),
+      );
     });
   });
 
@@ -219,7 +225,7 @@ describe('TrusteeVerificationRemapUseCase', () => {
     expect(mockUpsert).toHaveBeenCalledWith(
       expect.objectContaining({ trusteeId: 'trustee-new', unassignedOn: '2025-03-01' }),
     );
-    expect(mockDelete).toHaveBeenCalledWith(surrogate.id);
+    expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: surrogate.id }));
   });
 
   test('a disposed surrogate is written closed and leaves a superseding active appointment untouched', async () => {
@@ -315,7 +321,7 @@ describe('TrusteeVerificationRemapUseCase', () => {
     );
     expect(mockUpsert.mock.calls[0][0]).not.toHaveProperty('isSurrogate');
     expect(mockOpenOrJoin).not.toHaveBeenCalled();
-    expect(mockDelete).toHaveBeenCalledWith(surrogate.id);
+    expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: surrogate.id }));
     const upsertOrder = mockUpsert.mock.invocationCallOrder[0];
     const deleteOrder = mockDelete.mock.invocationCallOrder[0];
     expect(upsertOrder).toBeLessThan(deleteOrder);
@@ -369,7 +375,7 @@ describe('TrusteeVerificationRemapUseCase', () => {
         assignedOn: surrogate.assignedOn,
       }),
     );
-    expect(mockDelete).toHaveBeenCalledWith(surrogate.id);
+    expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: surrogate.id }));
   });
 
   test('two court appointments for one fingerprint are both recorded for the resolved trustee, the older closed by latest-wins', async () => {
@@ -416,8 +422,8 @@ describe('TrusteeVerificationRemapUseCase', () => {
 
     const result = await useCase.remapPage(makeMessage(), 25);
 
-    expect(mockDelete).not.toHaveBeenCalledWith('surrogate-a');
-    expect(mockDelete).toHaveBeenCalledWith('surrogate-b');
+    expect(mockDelete).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'surrogate-a' }));
+    expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'surrogate-b' }));
     expect(result.documentsWritten).toBe(1);
     expect(result.documentsFailed).toBe(1);
   });
@@ -575,7 +581,7 @@ describe('TrusteeVerificationRemapUseCase', () => {
         );
         expect(mockUpsert.mock.calls[0][0]).not.toHaveProperty(missingField);
         expect(mockOpenOrJoin).not.toHaveBeenCalled();
-        expect(mockDelete).toHaveBeenCalledWith(surrogate.id);
+        expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: surrogate.id }));
         expect(result.documentsWritten).toBe(1);
       },
     );
@@ -660,8 +666,10 @@ describe('TrusteeVerificationRemapUseCase', () => {
       'no-appointment',
       expect.anything(),
     );
-    expect(mockDelete).toHaveBeenCalledWith(covered.id);
-    expect(mockDelete).toHaveBeenCalledWith(uncovered.id);
-    expect(mockDelete).not.toHaveBeenCalledWith(ordinaryFailure.id);
+    expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: covered.id }));
+    expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: uncovered.id }));
+    expect(mockDelete).not.toHaveBeenCalledWith(
+      expect.objectContaining({ id: ordinaryFailure.id }),
+    );
   });
 });

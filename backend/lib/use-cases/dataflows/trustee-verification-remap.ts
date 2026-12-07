@@ -135,7 +135,7 @@ class TrusteeVerificationRemapUseCase {
 
     await openOrJoinAppointmentTask(this.context, { ...copy, documentType }, trusteeAppointments);
 
-    await this.appointmentsRepo.delete(surrogate.id);
+    await this.appointmentsRepo.delete(surrogate);
   }
 
   /**
