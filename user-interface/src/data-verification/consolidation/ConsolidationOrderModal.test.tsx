@@ -41,6 +41,14 @@ describe('ConsolidationOrderModalComponent', () => {
     vitest.resetAllMocks();
   });
 
+  test('should render when the id is not a valid CSS identifier', () => {
+    const id = 'order-001:john doe';
+
+    renderModalWithProps({ id });
+
+    expect(screen.getByTestId(`modal-content-${id}`)).toBeInTheDocument();
+  });
+
   test('should allow user to reject a consolidation', async () => {
     const id = 'test';
     const cases = MockData.buildArray(MockData.getCaseSummary, 2);

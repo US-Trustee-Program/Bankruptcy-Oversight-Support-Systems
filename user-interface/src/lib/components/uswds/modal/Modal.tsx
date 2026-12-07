@@ -95,10 +95,7 @@ function Modal_(props: ModalProps, ref: React.Ref<ModalRefType>) {
       (ev.target as Element) === firstEl
     ) {
       ev.preventDefault();
-      const button = document.querySelector(`#${props.modalId} .usa-button.usa-modal__close`);
-      if (button) {
-        (button as HTMLElement).focus();
-      }
+      modalShellRef.current?.querySelector<HTMLElement>('.usa-button.usa-modal__close')?.focus();
     }
   };
 

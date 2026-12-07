@@ -6,7 +6,7 @@ import { GlobalAlertRef } from '../components/cams/GlobalAlert/GlobalAlert';
 import * as globalAlertHook from '@/lib/hooks/UseGlobalAlert';
 import { CamsUser } from '@common/cams/users';
 import * as UseStateModule from '@/lib/hooks/UseState';
-import { waitFor, fireEvent, screen } from '@testing-library/react';
+import { act, waitFor, fireEvent, screen } from '@testing-library/react';
 import userEvent, { UserEvent } from '@testing-library/user-event';
 import { delay } from '@common/delay';
 
@@ -170,6 +170,9 @@ async function toggleComboBoxItemSelection(id: string, itemIndex: number = 0, se
 
     expect(singleSelectDone || multiSelectDone).toBe(true);
   });
+  // A single-select pick refocuses the ComboBox input in a requestAnimationFrame. Let that
+  // frame run before returning, or it can steal focus from whatever the caller types next.
+  await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 }
 
 async function waitForDocumentBody() {
