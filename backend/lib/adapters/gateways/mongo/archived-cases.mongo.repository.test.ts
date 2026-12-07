@@ -1,10 +1,17 @@
 import { vi } from 'vitest';
-import MockData from '@common/cams/test-utilities/mock-data';
+import { SYSTEM_USER_REFERENCE } from '@common/cams/auditable';
 import { closeDeferred } from '../../../deferrable/defer-close';
-import { createMockApplicationContext } from '../../../testing/testing-utilities';
+import {
+  createMockApplicationContext,
+  getTheThrownError,
+} from '../../../testing/testing-utilities';
 import { ApplicationContext } from '../../types/basic';
+import QueryBuilder, { using } from '../../../query/query-builder';
 import { ArchivedCasesMongoRepository } from './archived-cases.mongo.repository';
 import { MongoCollectionAdapter } from './utils/mongo-adapter';
+
+const { and } = QueryBuilder;
+const doc = using<{ caseId: string; originalCollection: string; id: string }>();
 
 describe('archived cases repo tests', () => {
   let context: ApplicationContext;
@@ -13,6 +20,7 @@ describe('archived cases repo tests', () => {
   beforeEach(async () => {
     context = await createMockApplicationContext();
     repo = ArchivedCasesMongoRepository.getInstance(context);
+    vi.spyOn(MongoCollectionAdapter.prototype, 'insertOne').mockResolvedValue('archive-id');
   });
 
   afterEach(async () => {
@@ -22,73 +30,88 @@ describe('archived cases repo tests', () => {
   });
 
   describe('archive document', () => {
-    test('should archive a document with metadata', async () => {
-      const originalDoc = MockData.getSyncedCase();
-      const caseId = originalDoc.caseId;
-      const collection = 'cases';
-      const archiveId = 'archive-doc-123';
+    const replaceResult = { id: 'archive-doc-123', modifiedCount: 0, upsertedCount: 1 };
 
-      vi.spyOn(MongoCollectionAdapter.prototype, 'insertOne').mockResolvedValue(archiveId);
-
-      await repo.archiveDocument(originalDoc, collection, caseId);
-
-      expect(MongoCollectionAdapter.prototype.insertOne).toHaveBeenCalled();
-    });
-
-    test('should handle archiving documents from different collections', async () => {
-      const doc = MockData.getSyncedCase();
-      const caseId = doc.caseId;
-      const collections = ['cases', 'orders', 'notes'];
-
-      const insertSpy = vi
-        .spyOn(MongoCollectionAdapter.prototype, 'insertOne')
-        .mockResolvedValue('archive-id');
-
-      for (const collection of collections) {
-        await repo.archiveDocument(doc, collection, caseId);
-      }
-
-      expect(insertSpy).toHaveBeenCalledTimes(3);
-    });
-
-    test('should preserve original document structure when archiving', async () => {
+    test('should archive a document with an id by upserting on caseId, originalCollection and id', async () => {
       const originalDoc = {
-        id: 'case123',
+        _id: 'mongo-internal-id',
+        id: 'case-doc-1',
+        caseId: '12-12345',
         title: 'Test Case',
-        status: 'active',
       };
-      const caseId = '12-12345';
-      const collection = 'cases';
+      const replaceSpy = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'replaceOne')
+        .mockResolvedValue(replaceResult);
 
-      const insertSpy = vi
-        .spyOn(MongoCollectionAdapter.prototype, 'insertOne')
-        .mockResolvedValue('archive-id');
+      await repo.archiveDocument(originalDoc, 'cases', '12-12345');
 
-      await repo.archiveDocument(originalDoc, collection, caseId);
+      const expectedQuery = and(
+        doc('caseId').equals('12-12345'),
+        doc('originalCollection').equals('cases'),
+        doc('id').equals('case-doc-1'),
+      );
+      expect(replaceSpy).toHaveBeenCalledWith(
+        expectedQuery,
+        expect.objectContaining({
+          id: 'case-doc-1',
+          title: 'Test Case',
+          caseId: '12-12345',
+          originalCollection: 'cases',
+          archivedReason: 'DELETED_IN_ACMS',
+          archivedBy: SYSTEM_USER_REFERENCE,
+          archivedOn: expect.any(String),
+        }),
+        true,
+      );
+      const archivedItem = replaceSpy.mock.calls[0][1];
+      expect(archivedItem).not.toHaveProperty('_id');
+      expect(MongoCollectionAdapter.prototype.insertOne).not.toHaveBeenCalled();
+    });
 
-      const callArgs = insertSpy.mock.calls[0][0];
-      expect(callArgs).toHaveProperty('id', 'case123');
-      expect(callArgs).toHaveProperty('title', 'Test Case');
-      expect(callArgs).toHaveProperty('status', 'active');
-      expect(callArgs).toHaveProperty('archivedOn');
-      expect(callArgs).toHaveProperty('archivedBy');
-      expect(callArgs).toHaveProperty('archivedReason', 'DELETED_IN_ACMS');
-      expect(callArgs).toHaveProperty('originalCollection', 'cases');
-      expect(callArgs).toHaveProperty('caseId', '12-12345');
+    test('should archive a document without an id by inserting it', async () => {
+      const originalDoc = { caseId: '12-12345', documentType: 'SYNCED_CASE' };
+      const replaceSpy = vi.spyOn(MongoCollectionAdapter.prototype, 'replaceOne');
+
+      await repo.archiveDocument(originalDoc, 'cases', '12-12345');
+
+      expect(MongoCollectionAdapter.prototype.insertOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          documentType: 'SYNCED_CASE',
+          caseId: '12-12345',
+          originalCollection: 'cases',
+          archivedReason: 'DELETED_IN_ACMS',
+        }),
+      );
+      expect(replaceSpy).not.toHaveBeenCalled();
     });
   });
 
   describe('error handling', () => {
     const error = new Error('some error');
 
-    test('should handle error on archiveDocument', async () => {
-      const doc = MockData.getSyncedCase();
+    test('should wrap an insertOne failure as a CamsError', async () => {
+      const originalDoc = { caseId: '12-12345', documentType: 'SYNCED_CASE' };
       vi.spyOn(MongoCollectionAdapter.prototype, 'insertOne').mockRejectedValue(error);
 
-      await expect(() => repo.archiveDocument(doc, 'cases', doc.caseId)).rejects.toThrow(
-        expect.objectContaining({
-          module: 'ARCHIVED-CASES-MONGO-REPOSITORY',
-        }),
+      const thrown = await getTheThrownError(() =>
+        repo.archiveDocument(originalDoc, 'cases', '12-12345'),
+      );
+
+      expect(thrown).toEqual(
+        expect.objectContaining({ module: 'ARCHIVED-CASES-MONGO-REPOSITORY' }),
+      );
+    });
+
+    test('should wrap a replaceOne failure as a CamsError', async () => {
+      const originalDoc = { id: 'case-doc-1', caseId: '12-12345' };
+      vi.spyOn(MongoCollectionAdapter.prototype, 'replaceOne').mockRejectedValue(error);
+
+      const thrown = await getTheThrownError(() =>
+        repo.archiveDocument(originalDoc, 'cases', '12-12345'),
+      );
+
+      expect(thrown).toEqual(
+        expect.objectContaining({ module: 'ARCHIVED-CASES-MONGO-REPOSITORY' }),
       );
     });
   });

@@ -206,4 +206,27 @@ describe('ArchiveCaseDocuments use case', () => {
     expect(result.errors).toHaveLength(0);
     expect(repos.casesRepo.delete).not.toHaveBeenCalled();
   });
+
+  test('should rethrow a transient delete error and archive the same document with the same identity on retry', async () => {
+    const syncedCase = { id: 'case-doc-1', caseId, documentType: 'SYNCED_CASE' };
+    repos.casesRepo.findByCaseId.mockResolvedValue([syncedCase]);
+    repos.casesRepo.delete.mockRejectedValueOnce(new TooManyRequestsError('TEST'));
+
+    await expect(archiveCaseAndRelatedDocuments(context, caseId)).rejects.toThrow(
+      TooManyRequestsError,
+    );
+    await archiveCaseAndRelatedDocuments(context, caseId);
+
+    const identities = repos.archivedCasesRepo.archiveDocument.mock.calls.map(
+      ([archived, originalCollection, archivedCaseId]) => ({
+        originalCollection,
+        id: (archived as { id: string }).id,
+        caseId: archivedCaseId,
+      }),
+    );
+    expect(identities).toEqual([
+      { originalCollection: 'cases', id: 'case-doc-1', caseId },
+      { originalCollection: 'cases', id: 'case-doc-1', caseId },
+    ]);
+  });
 });
