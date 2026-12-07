@@ -34,6 +34,20 @@ describe('test ConsolidationCasesTable component', () => {
     );
   }
 
+  test('should select all cases when the id is not a valid CSS identifier', () => {
+    const tableRef = React.createRef<OrderTableImperative>();
+    const props = {
+      id: 'order-001:john doe',
+      cases: MockData.buildArray(() => MockData.getConsolidatedOrderCase(), 3),
+      updateAllSelections: vi.fn(),
+    };
+
+    renderWithProps(props, tableRef);
+    act(() => tableRef.current?.selectAllCheckboxes());
+
+    expect(props.updateAllSelections).toHaveBeenCalledWith(props.cases);
+  });
+
   test('should select all checkboxes when ref.selectAllCheckboxes() is called and clear them when ref.clearAllCheckboxes() is called', async () => {
     const tableRef = React.createRef<OrderTableImperative>();
     let checkboxes: NodeListOf<HTMLInputElement>;

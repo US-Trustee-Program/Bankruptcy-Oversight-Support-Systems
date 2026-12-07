@@ -253,6 +253,30 @@ describe('DropdownMenu component tests', () => {
     expect(document.activeElement).toBe(menu);
   });
 
+  test('should move focus through the menu when the id is not a valid CSS identifier', async () => {
+    const id = 'user-menu:john doe';
+    render(
+      <BrowserRouter>
+        <DropdownMenu id={id} menuItems={menuItems} ariaLabel="Invalid Id Menu">
+          Test Menu
+        </DropdownMenu>
+      </BrowserRouter>,
+    );
+    const firstItem = document.getElementById(`menu-link-${id}-0`);
+    const lastItem = document.getElementById(`menu-link-${id}-${menuItems.length - 1}`);
+
+    await userEvent.click(document.getElementById(id)!);
+    expect(firstItem).toHaveFocus();
+
+    await userEvent.keyboard('{End}');
+    expect(lastItem).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(firstItem).toHaveFocus();
+
+    await userEvent.keyboard('b');
+    expect(document.getElementById(`menu-link-${id}-1`)).toHaveFocus();
+  });
+
   test('Should call click function onClick', async () => {
     renderMenu();
     await userEvent.click(menu);
