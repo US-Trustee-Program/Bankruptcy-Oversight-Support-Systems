@@ -4,6 +4,7 @@ import { CamsError } from '../../common-errors/cams-error';
 import { getCamsError } from '../../common-errors/error-utilities';
 import {
   TrusteeDataDifference,
+  TrusteeDataEmailRecords,
   TrusteeDataReportRun,
   TrusteeDataReportSummary,
 } from '@common/cams/trustee-data-report';
@@ -23,6 +24,12 @@ import { compareTrusteeAppointments } from './compare-trustee-appointments';
 import { buildDistrictToDivisionsMap } from '../dataflows/trustee-load-rules';
 import { Trustee, TrusteeHistory } from '@common/cams/trustees';
 import { assignCauses } from './difference-causes';
+import {
+  assignEmailOutcomes,
+  emailRecordLookups,
+  emailRecordsFrom,
+  PER_TRUSTEE_LOGGING_BEGAN,
+} from './email-outcomes';
 
 export const RUN_TRUSTEE_DATA_REPORT_MODULE_NAME = 'RUN-TRUSTEE-DATA-REPORT';
 const MODULE_NAME = RUN_TRUSTEE_DATA_REPORT_MODULE_NAME;
@@ -64,6 +71,7 @@ function addSummaries(
     todAppointmentsNotTranslated: a.todAppointmentsNotTranslated + b.todAppointmentsNotTranslated,
     changedOrCreatedInCams: a.changedOrCreatedInCams + b.changedOrCreatedInCams,
     differedSinceLoad: a.differedSinceLoad + b.differedSinceLoad,
+    emailOutcomes: addCounts(a.emailOutcomes, b.emailOutcomes),
   };
 }
 
@@ -140,6 +148,67 @@ async function withCauses(
   return assignCauses(differences, history);
 }
 
+/** The Log Analytics workspace the dataflows app logs to, shared with the bounce poll. */
+const emailRecordsWorkspace = () => process.env.ANALYTICS_WORKSPACE_CUSTOMER_ID;
+
+/**
+ * How far back notification email records go. Never throws: a run without email records still
+ * reports its differences and causes, so a missing setting or failed query only logs a warning.
+ */
+async function measureEmailRecords(
+  context: ApplicationContext,
+  runId: string,
+): Promise<TrusteeDataEmailRecords> {
+  const notAvailable = (reason: string): TrusteeDataEmailRecords => {
+    context.logger.warn(MODULE_NAME, `Run ${runId}: email records not available: ${reason}`);
+    return { available: false };
+  };
+  const workspaceId = emailRecordsWorkspace();
+  if (!workspaceId) return notAvailable('ANALYTICS_WORKSPACE_CUSTOMER_ID is not configured.');
+  try {
+    const emailRecords = emailRecordsFrom(
+      await factory
+        .getTrusteeNotificationLogGateway(context)
+        .findEarliestRecordTime(workspaceId, PER_TRUSTEE_LOGGING_BEGAN),
+    );
+    return emailRecords.available
+      ? emailRecords
+      : notAvailable('the workspace holds no app log records.');
+  } catch (error) {
+    return notAvailable(getCamsError(error, MODULE_NAME).message);
+  }
+}
+
+/**
+ * Adds each CAMS-caused row's notification email outcome, with one log query for the trustees
+ * whose outcome depends on the records, and none when no row does. A failed query fails the page,
+ * so it is retried.
+ */
+async function withEmailOutcomes(
+  context: ApplicationContext,
+  emailRecords: TrusteeDataEmailRecords | undefined,
+  differences: TrusteeDataDifference[],
+): Promise<TrusteeDataDifference[]> {
+  const lookups = emailRecords?.available ? emailRecordLookups(differences, emailRecords) : [];
+  if (lookups.length === 0) return assignEmailOutcomes(differences, [], emailRecords);
+
+  const workspaceId = emailRecordsWorkspace();
+  if (!workspaceId) {
+    throw new CamsError(MODULE_NAME, {
+      message: 'ANALYTICS_WORKSPACE_CUSTOMER_ID is no longer configured.',
+    });
+  }
+  const since = lookups.map(({ changedOn }) => changedOn).sort()[0];
+  const records = await factory
+    .getTrusteeNotificationLogGateway(context)
+    .findNotificationRecords(
+      workspaceId,
+      [...new Set(lookups.map(({ trusteeId }) => trusteeId))],
+      since,
+    );
+  return assignEmailOutcomes(differences, records, emailRecords);
+}
+
 const FINALIZE_PAGE_KEY = 'finalize';
 const pageKeyFor = (cursor: number | null) => `page-${cursor ?? 'start'}`;
 
@@ -164,7 +233,13 @@ async function startRun(
     await failRun(context, runId, 'The run did not hold the run lock when it started.');
     return 'skipped';
   }
-  await reportRepo.upsertRun({ ...run, status: 'running', startedAt: new Date().toISOString() });
+  const emailRecords = await measureEmailRecords(context, runId);
+  await reportRepo.upsertRun({
+    ...run,
+    status: 'running',
+    startedAt: new Date().toISOString(),
+    emailRecords,
+  });
   return 'started';
 }
 
@@ -270,6 +345,7 @@ async function processPage(
   pageSize: number = PAGE_SIZE,
 ): Promise<{ nextCursor: number | null }> {
   await requireLock(context, runId);
+  const { emailRecords } = await requireRun(context, runId);
   const ats = factory.getAtsGateway(context);
   const page = await ats.getTrusteesPage(context, cursor, pageSize, true);
   if (page.length === 0) {
@@ -337,7 +413,11 @@ async function processPage(
     context,
     runId,
     pageKeyFor(cursor),
-    await withCauses(context, differences, COMPARED_TRUSTEE_HISTORY_TYPES),
+    await withEmailOutcomes(
+      context,
+      emailRecords,
+      await withCauses(context, differences, COMPARED_TRUSTEE_HISTORY_TYPES),
+    ),
     trusteesCompared,
   );
   context.logger.info(
@@ -368,7 +448,11 @@ async function finalizeRun(context: ApplicationContext, runId: string): Promise<
     context,
     runId,
     FINALIZE_PAGE_KEY,
-    await withCauses(context, camsOnly, CAMS_ONLY_HISTORY_TYPES),
+    await withEmailOutcomes(
+      context,
+      (await requireRun(context, runId)).emailRecords,
+      await withCauses(context, camsOnly, CAMS_ONLY_HISTORY_TYPES),
+    ),
     0,
   );
 

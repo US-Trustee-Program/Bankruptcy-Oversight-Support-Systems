@@ -223,10 +223,53 @@ Feature: Administrators can see where CAMS and TOD trustee data disagree
       | the change was made before CAMS sent trustee change notification emails  | before emails existed    |
       | the change is older than the earliest available records                  | older than records       |
 
+  Scenario Outline: An email counts as sent only when every recipient was sent it
+    Given a difference caused by a CAMS user's change
+    And records show the notification for that change <result>
+    When the trustee data report runs
+    Then the difference shows the notification email as "<outcome>"
+
+    Examples:
+      | result                                        | outcome |
+      | was sent to every recipient                   | sent    |
+      | failed for one of several recipients          | failed  |
+      | had no recipients to send to                  | failed  |
+
+  Scenario: Records that cannot name the trustee are treated as not available
+    Given a difference caused by a CAMS user's change
+    And the change was made after CAMS began sending notification emails
+    But before the records began naming the trustee each email was about
+    When the trustee data report runs
+    Then the difference shows the notification email as "older than records"
+
+  Scenario: A trustee created in CAMS shows that no email is sent for new trustees
+    Given a trustee a CAMS user created that has no TOD record
+    When the trustee data report runs
+    Then the trustee shows "no email is sent for new trustees"
+
+  Scenario: An internal contact change shows that no email is sent for internal contact changes
+    Given a difference in a trustee's internal address caused by a CAMS user's change
+    When the trustee data report runs
+    Then the difference shows "no email is sent for internal contact changes"
+
+  Scenario: Differences not caused by a CAMS change show no email outcome
+    Given a difference that has differed since the original load
+    When the trustee data report runs
+    Then the difference shows no notification email outcome
+
   Scenario: Summary counts by email outcome
     When the trustee data report finishes
     Then the summary shows counts of CAMS-caused differences by notification email outcome
+    And the summary counts trustees created in CAMS and internal contact changes, for which no email is sent, separately
     And the summary says how far back the email records go
+    And the summary says that email records can be incomplete
+
+  Scenario: The report still finishes when email records cannot be read
+    Given the email records cannot be read
+    When the trustee data report runs
+    Then the report finishes with its differences and causes
+    And the summary says the email records were not available
+    And differences whose outcome depends on those records show no notification email outcome
 
   # SLICE 5a: See the rows behind each count
   # Dependencies: Slice 1 (benefits from Slices 2-4)

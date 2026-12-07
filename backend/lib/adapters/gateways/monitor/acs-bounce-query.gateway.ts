@@ -35,11 +35,11 @@ export interface QueryLogger {
  * one user-assigned identity, and Azure's managed-identity endpoint requires an explicit
  * client id in that case.
  */
-function defaultClientFactory(): LogsQueryClient {
+export function createGovLogsQueryClient(): LogsQueryClient {
   const clientId = process.env.ANALYTICS_IDENTITY_CLIENT_ID;
   if (!clientId) {
     throw new ServerConfigError(MODULE_NAME, {
-      message: 'ANALYTICS_IDENTITY_CLIENT_ID must be configured to query for ACS bounces.',
+      message: 'ANALYTICS_IDENTITY_CLIENT_ID must be configured to query Log Analytics.',
     });
   }
   const credential = new DefaultAzureCredential({ managedIdentityClientId: clientId });
@@ -54,7 +54,10 @@ export class AcsBounceQueryGateway implements EmailBounceQueryGateway {
   private readonly clientFactory: LogsQueryClientFactory;
   private readonly logger?: QueryLogger;
 
-  constructor(clientFactory: LogsQueryClientFactory = defaultClientFactory, logger?: QueryLogger) {
+  constructor(
+    clientFactory: LogsQueryClientFactory = createGovLogsQueryClient,
+    logger?: QueryLogger,
+  ) {
     this.clientFactory = clientFactory;
     this.logger = logger;
   }

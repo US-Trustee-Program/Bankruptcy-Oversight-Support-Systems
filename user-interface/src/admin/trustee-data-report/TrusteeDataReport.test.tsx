@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import Api2 from '@/lib/models/api2';
 import { CamsHttpError } from '@/lib/models/api';
-import { formatDateTime } from '@/lib/utils/datetime';
+import { formatDate, formatDateTime } from '@/lib/utils/datetime';
 import {
   TrusteeDataReportRun,
   TrusteeDataReportStatus,
@@ -34,6 +34,15 @@ const SUMMARY: TrusteeDataReportSummary = {
   todAppointmentsNotTranslated: 10,
   changedOrCreatedInCams: 18,
   differedSinceLoad: 19,
+  emailOutcomes: {
+    sent: 7,
+    failed: 2,
+    'no-record': 3,
+    'before-emails': 1,
+    'older-than-records': 2,
+    'no-email-for-new-trustees': 2,
+    'no-email-for-internal-contact-changes': 1,
+  },
 };
 
 function run(override: Partial<TrusteeDataReportRun>): TrusteeDataReportRun {
@@ -50,6 +59,7 @@ const COMPLETED = run({
   runId: 'run-done',
   finishedAt: '2026-11-17T10:05:00.000Z',
   summary: SUMMARY,
+  emailRecords: { available: true, from: '2026-10-01T04:00:00.000Z' },
 });
 const RUNNING = run({ runId: 'run-active', status: 'running' });
 
@@ -128,7 +138,7 @@ describe('TrusteeDataReport', () => {
     );
     // In table order: a breakdown row sits right under the count it breaks down.
     expect(
-      screen
+      within(screen.getByRole('table', { name: 'Trustee data report counts' }))
         .getAllByTestId(/^trustee-data-report-count-/)
         .map((cell) => cell.dataset.testid?.replace('trustee-data-report-count-', '')),
     ).toEqual(Object.keys(counts));
@@ -270,6 +280,74 @@ describe('TrusteeDataReport', () => {
       ),
     );
     expectStartBlocked(false);
+  });
+
+  describe('notification email', () => {
+    test('should count differences by email outcome, with new trustees apart, as plain numbers', async () => {
+      mockGet({ latestCompletedRun: COMPLETED });
+
+      await renderLoaded();
+
+      const email = screen.getByTestId('trustee-data-report-email');
+      [
+        ['sent', 'Sent', '7'],
+        ['failed', 'Failed', '2'],
+        ['no-record', 'No record', '3'],
+        ['before-emails', 'Before emails existed', '1'],
+        ['older-than-records', 'Older than records', '2'],
+        ['no-email-for-new-trustees', 'No email is sent for new trustees', '2'],
+        [
+          'no-email-for-internal-contact-changes',
+          'No email is sent for internal contact changes',
+          '1',
+        ],
+      ].forEach(([outcome, label, value]) => {
+        const cell = within(email).getByTestId(`trustee-data-report-count-email-${outcome}`);
+        expect(cell.textContent).toBe(value);
+        expect(within(cell).queryByRole('link')).toBeNull();
+        expect(within(email).getByRole('rowheader', { name: label })).toBeInTheDocument();
+      });
+    });
+
+    test('should say how far back email records go and that they can be incomplete', async () => {
+      mockGet({ latestCompletedRun: COMPLETED });
+
+      await renderLoaded();
+
+      expect(screen.getByTestId('trustee-data-report-email-records')).toHaveTextContent(
+        `Email records go back to ${formatDate('2026-10-01T04:00:00.000Z')}.`,
+      );
+      expect(screen.getByTestId('trustee-data-report-email-incomplete')).toHaveTextContent(
+        'does not prove that no email was sent',
+      );
+    });
+
+    test('should say when email records were not available for the run', async () => {
+      mockGet({ latestCompletedRun: { ...COMPLETED, emailRecords: { available: false } } });
+
+      await renderLoaded();
+
+      expect(screen.getByTestId('trustee-data-report-email-records')).toHaveTextContent(
+        'Email records were not available for this report.',
+      );
+    });
+
+    test('should show "Not recorded" for a run from before email outcomes were recorded', async () => {
+      const { emailOutcomes: _omitted, ...olderSummary } = SUMMARY;
+      mockGet({
+        latestCompletedRun: { ...COMPLETED, summary: olderSummary, emailRecords: undefined },
+      });
+
+      await renderLoaded();
+
+      expect(screen.getByTestId('trustee-data-report-email-records')).toHaveTextContent(
+        'not recorded for this report',
+      );
+      expect(screen.getByTestId('trustee-data-report-count-email-sent').textContent).toBe(
+        'Not recorded',
+      );
+      expectStartBlocked(false);
+    });
   });
 
   test('should show "Not recorded" for a count the latest run lacks, and still allow a start', async () => {

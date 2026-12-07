@@ -930,6 +930,8 @@ export const hasCause = (kind: ExpectedDifference['kind']) => KINDS_WITH_CAUSE.i
 export const HARNESS_EDITOR = { id: 'harness-editor', name: 'Casey Clerk' };
 const SYSTEM_USER = { id: 'SYSTEM', name: 'SYSTEM' };
 export const EDITED_ON = '2026-11-25T15:30:00.000Z';
+/** Before CAMS sent trustee change notification emails (2026-07-08). */
+const EDITED_BEFORE_EMAILS_ON = '2026-05-15T15:30:00.000Z';
 
 /** A trustee history document for a scenario's CAMS trustee; the harness adds its trusteeId. */
 export type HistoryFixture = {
@@ -939,6 +941,8 @@ export type HistoryFixture = {
   before?: unknown;
   after?: unknown;
   updatedBy: { id: string; name: string };
+  /** When the edit was made. Defaults to EDITED_ON. */
+  updatedOn?: string;
 };
 
 /**
@@ -956,10 +960,10 @@ export type CauseScenario = {
 };
 
 const scenarioCams = (id: string) => SCENARIOS.find((scenario) => scenario.id === id)!.cams!;
-const changedByEditor = (): ExpectedCause => ({
+const changedByEditor = (updatedOn = EDITED_ON): ExpectedCause => ({
   type: 'changed-in-cams',
   updatedBy: HARNESS_EDITOR.name,
-  updatedOn: EDITED_ON,
+  updatedOn,
 });
 
 export const CAUSE_SCENARIOS: CauseScenario[] = [
@@ -1033,7 +1037,90 @@ export const CAUSE_SCENARIOS: CauseScenario[] = [
       },
     ],
   },
+  {
+    id: 'S68',
+    title:
+      'A user changed the company name that differs in May 2026: changed in CAMS, naming the user and date',
+    scenarioId: 'S13',
+    history: [
+      {
+        documentType: 'AUDIT_PUBLIC_CONTACT',
+        before: { ...scenarioCams('S13').public, companyName: 'Old Firm LLP' },
+        after: scenarioCams('S13').public,
+        updatedBy: HARNESS_EDITOR,
+        updatedOn: EDITED_BEFORE_EMAILS_ON,
+      },
+    ],
+    causes: [
+      { kind: 'field', field: 'companyName', cause: changedByEditor(EDITED_BEFORE_EMAILS_ON) },
+    ],
+  },
 ];
+
+export type EmailOutcome =
+  | 'sent'
+  | 'failed'
+  | 'no-record'
+  | 'before-emails'
+  | 'older-than-records'
+  | 'no-email-for-new-trustees'
+  | 'no-email-for-internal-contact-changes';
+
+/**
+ * The notification email outcome of the rows a cause scenario names. The harness has no Log
+ * Analytics workspace, so the run cannot read email records: only the outcomes that need none
+ * are given, and rows whose outcome needs the records carry none. Every row not named here,
+ * including every since-load row, carries none.
+ */
+export type EmailOutcomeScenario = {
+  id: string;
+  title: string;
+  /** The cause scenarios whose named rows this checks. */
+  causeScenarioIds: string[];
+  /** The outcome each of those rows carries; absent for none. */
+  emailOutcome?: EmailOutcome;
+};
+
+export const EMAIL_OUTCOME_SCENARIOS: EmailOutcomeScenario[] = [
+  {
+    id: 'S69',
+    title: 'The May 2026 change (S68) came before CAMS sent notification emails: before emails',
+    causeScenarioIds: ['S68'],
+    emailOutcome: 'before-emails',
+  },
+  {
+    id: 'S70',
+    title: 'The trustee a user created in CAMS (S65): no email is sent for new trustees',
+    causeScenarioIds: ['S65'],
+    emailOutcome: 'no-email-for-new-trustees',
+  },
+  {
+    id: 'S71',
+    title:
+      'With no log workspace the run records that email records were not available, and the November 2026 changes (S61, S64) have no outcome',
+    causeScenarioIds: ['S61', 'S64'],
+  },
+];
+
+/** Rows by email outcome, as the run summary counts them; rows without one are not counted. */
+function emailOutcomeCounts(): Record<EmailOutcome, number> {
+  const counts: Record<EmailOutcome, number> = {
+    sent: 0,
+    failed: 0,
+    'no-record': 0,
+    'before-emails': 0,
+    'older-than-records': 0,
+    'no-email-for-new-trustees': 0,
+    'no-email-for-internal-contact-changes': 0,
+  };
+  for (const { causeScenarioIds, emailOutcome } of EMAIL_OUTCOME_SCENARIOS) {
+    if (!emailOutcome) continue;
+    counts[emailOutcome] += CAUSE_SCENARIOS.filter(({ id }) =>
+      causeScenarioIds.includes(id),
+    ).flatMap(({ causes }) => causes).length;
+  }
+  return counts;
+}
 
 /** The rows whose cause is changed or created in CAMS, from the cause scenarios. */
 const changedOrCreatedCount = () =>
@@ -1097,6 +1184,7 @@ export function expectedSummary(rowsWithoutDistrict: number, knownGaps = false) 
     todAppointmentsNotTranslated: rowsWithoutDistrict + count('tod-appointment-not-translated'),
     changedOrCreatedInCams: changedOrCreatedCount(),
     differedSinceLoad: all.filter(({ kind }) => hasCause(kind)).length - changedOrCreatedCount(),
+    emailOutcomes: emailOutcomeCounts(),
   };
 }
 

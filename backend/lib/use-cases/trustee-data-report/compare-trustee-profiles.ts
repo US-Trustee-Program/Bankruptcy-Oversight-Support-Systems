@@ -2,9 +2,11 @@ import { Address } from '@common/cams/contact';
 import { Trustee, TrusteeInput } from '@common/cams/trustees';
 import {
   TRUSTEE_APPOINTMENT_FIELDS,
+  TRUSTEE_DATA_EMAIL_OUTCOME_VALUES,
   TRUSTEE_PROFILE_FIELDS,
   TrusteeAppointmentField,
   TrusteeDataDifference,
+  TrusteeDataEmailOutcome,
   TrusteeDataReportSummary,
   TrusteeProfileField,
 } from '@common/cams/trustee-data-report';
@@ -140,9 +142,13 @@ export function summarize(
     todAppointmentsNotTranslated: 0,
     changedOrCreatedInCams: 0,
     differedSinceLoad: 0,
+    emailOutcomes: Object.fromEntries(
+      TRUSTEE_DATA_EMAIL_OUTCOME_VALUES.map((outcome) => [outcome, 0]),
+    ) as Record<TrusteeDataEmailOutcome, number>,
   };
 
   for (const difference of differences) {
+    if (difference.emailOutcome) summary.emailOutcomes[difference.emailOutcome]++;
     if (difference.cause?.type === 'since-load') summary.differedSinceLoad++;
     else if (difference.cause) summary.changedOrCreatedInCams++;
     if (difference.kind === 'tod-only') {

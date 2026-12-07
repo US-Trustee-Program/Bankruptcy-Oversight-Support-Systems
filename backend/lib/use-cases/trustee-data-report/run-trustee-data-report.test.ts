@@ -27,6 +27,7 @@ import {
   RuntimeStateRepository,
   TrusteeDataReportRepository,
   TrusteeDataReportRunState,
+  TrusteeNotificationLogGateway,
 } from '../gateways.types';
 import RunTrusteeDataReport from './run-trustee-data-report';
 
@@ -409,6 +410,166 @@ describe('RunTrusteeDataReport', () => {
         .filter(([, types]) => types.length === 1)
         .map(([ids]) => ids.length);
       expect(chunkSizes).toEqual([500, 500, 1]);
+    });
+  });
+
+  describe('email outcomes', () => {
+    const WORKSPACE = 'workspace-guid';
+    const CHANGED_ON = '2026-11-25T15:00:00.000Z';
+    let logGateway: TrusteeNotificationLogGateway;
+
+    const phoneEdit = (updatedOn: string) =>
+      ({
+        id: 'history-phone',
+        trusteeId: changedPhone.trusteeId,
+        documentType: 'AUDIT_PUBLIC_CONTACT',
+        updatedBy: { id: 'alex', name: 'Alex Admin' },
+        updatedOn,
+        before: { ...changedPhone.public, phone: { number: '555-010-0002' } },
+        after: changedPhone.public,
+      }) as TrusteeHistory;
+    const created = {
+      id: 'history-created',
+      trusteeId: missingInTod.trusteeId,
+      documentType: 'AUDIT_NAME',
+      updatedBy: { id: 'alex', name: 'Alex Admin' },
+      updatedOn: CHANGED_ON,
+      before: undefined,
+      after: missingInTod.name,
+    } as TrusteeHistory;
+
+    function withHistory(...entries: TrusteeHistory[]) {
+      vi.spyOn(trusteesRepo, 'listTrusteeHistoryForTrustees').mockImplementation(async (ids) =>
+        entries.filter((entry) => ids.includes(entry.trusteeId)),
+      );
+    }
+
+    const rowFor = (kind: TrusteeDataDifference['kind'], trusteeId: string) =>
+      reportRepo
+        .rowsFor(RUN_ID)
+        .find((row) => row.kind === kind && row.camsTrusteeId === trusteeId);
+
+    beforeEach(() => {
+      process.env.ANALYTICS_WORKSPACE_CUSTOMER_ID = WORKSPACE;
+      logGateway = {
+        findEarliestRecordTime: async () => '2026-10-01T00:00:00.000Z',
+        findNotificationRecords: async () => [
+          {
+            trusteeId: changedPhone.trusteeId,
+            loggedAt: '2026-11-25T15:02:00.000Z',
+            attempted: 2,
+            failed: 0,
+          },
+        ],
+      };
+      vi.spyOn(factory, 'getTrusteeNotificationLogGateway').mockImplementation(() => logGateway);
+    });
+
+    afterEach(() => {
+      delete process.env.ANALYTICS_WORKSPACE_CUSTOMER_ID;
+    });
+
+    test('should store how far back email records go and the outcome of each CAMS-caused row', async () => {
+      withHistory(phoneEdit(CHANGED_ON), created);
+      const earliest = vi.spyOn(logGateway, 'findEarliestRecordTime');
+
+      await runToCompletion(100);
+
+      const run = await reportRepo.readRun(RUN_ID);
+      expect(run?.emailRecords).toEqual({ available: true, from: '2026-10-01T00:00:00.000Z' });
+      expect(earliest).toHaveBeenCalledWith(WORKSPACE, '2026-09-07T00:00:00.000Z');
+      expect(rowFor('field', changedPhone.trusteeId)?.emailOutcome).toEqual('sent');
+      expect(rowFor('cams-only', missingInTod.trusteeId)?.emailOutcome).toEqual(
+        'no-email-for-new-trustees',
+      );
+      expect(rowFor('cams-only', noTruIds.trusteeId)?.emailOutcome).toBeUndefined();
+      expect(run?.summary?.emailOutcomes).toEqual(
+        expect.objectContaining({ sent: 1, 'no-email-for-new-trustees': 1, 'no-record': 0 }),
+      );
+    });
+
+    test('should query records once for a page, for only the trustees whose outcome needs them', async () => {
+      withHistory(phoneEdit(CHANGED_ON), created);
+      const query = vi.spyOn(logGateway, 'findNotificationRecords');
+
+      await runToCompletion(100);
+
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(query).toHaveBeenCalledWith(WORKSPACE, [changedPhone.trusteeId], CHANGED_ON);
+    });
+
+    test('should not query records for a change before emails existed', async () => {
+      withHistory(phoneEdit('2026-06-01T10:00:00.000Z'));
+      const query = vi.spyOn(logGateway, 'findNotificationRecords');
+
+      await runToCompletion(100);
+
+      expect(query).not.toHaveBeenCalled();
+      expect(rowFor('field', changedPhone.trusteeId)?.emailOutcome).toEqual('before-emails');
+    });
+
+    test.each([
+      ['the workspace is not configured', () => delete process.env.ANALYTICS_WORKSPACE_CUSTOMER_ID],
+      [
+        'the query fails',
+        () =>
+          vi.spyOn(logGateway, 'findEarliestRecordTime').mockRejectedValue(new Error('Forbidden')),
+      ],
+      [
+        'the workspace holds no records',
+        () => vi.spyOn(logGateway, 'findEarliestRecordTime').mockResolvedValue(undefined),
+      ],
+    ])('should complete without email records when %s', async (_label, setUp) => {
+      setUp();
+      withHistory(phoneEdit(CHANGED_ON), created);
+      const warn = vi.spyOn(context.logger, 'warn');
+      const query = vi.spyOn(logGateway, 'findNotificationRecords');
+
+      await runToCompletion(100);
+
+      const run = await reportRepo.readRun(RUN_ID);
+      expect(run?.status).toEqual('completed');
+      expect(run?.emailRecords).toEqual({ available: false });
+      expect(warn).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining('email records not available'),
+      );
+      expect(query).not.toHaveBeenCalled();
+      expect(rowFor('field', changedPhone.trusteeId)?.cause?.type).toEqual('changed-in-cams');
+      expect(rowFor('field', changedPhone.trusteeId)?.emailOutcome).toBeUndefined();
+      expect(rowFor('cams-only', missingInTod.trusteeId)?.emailOutcome).toEqual(
+        'no-email-for-new-trustees',
+      );
+    });
+
+    test('should fail the page, so it is retried, when the records query fails', async () => {
+      withHistory(phoneEdit(CHANGED_ON));
+      vi.spyOn(logGateway, 'findNotificationRecords').mockRejectedValue(new Error('Throttled'));
+      await RunTrusteeDataReport.startRun(context, RUN_ID);
+
+      await expect(RunTrusteeDataReport.processPage(context, RUN_ID, null, 100)).rejects.toThrow(
+        'Throttled',
+      );
+      expect(reportRepo.rowsFor(RUN_ID)).toEqual([]);
+    });
+
+    test('should fail the page when the workspace setting is removed after the run started', async () => {
+      withHistory(phoneEdit(CHANGED_ON));
+      await RunTrusteeDataReport.startRun(context, RUN_ID);
+      delete process.env.ANALYTICS_WORKSPACE_CUSTOMER_ID;
+
+      await expect(RunTrusteeDataReport.processPage(context, RUN_ID, null, 100)).rejects.toThrow(
+        'ANALYTICS_WORKSPACE_CUSTOMER_ID',
+      );
+    });
+
+    test('should give no record-dependent outcome on a run started before email outcomes existed', async () => {
+      withHistory(phoneEdit(CHANGED_ON));
+      await reportRepo.upsertRun({ ...queuedRun(), status: 'running' });
+
+      await RunTrusteeDataReport.processPage(context, RUN_ID, null, 100);
+
+      expect(rowFor('field', changedPhone.trusteeId)?.emailOutcome).toBeUndefined();
     });
   });
 
