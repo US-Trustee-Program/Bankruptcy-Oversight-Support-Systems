@@ -23,7 +23,6 @@ async function getCaseIds(context: ApplicationContext, lastSyncDate?: string) {
     const runtimeStateRepo = factory.getCasesSyncStateRepo(context);
     const rawState = await runtimeStateRepo.read('CASES_SYNC_STATE');
 
-    // Self-healing: Handle legacy single-date documents
     if (isLegacySyncState(rawState)) {
       syncState = {
         id: rawState.id,
@@ -55,13 +54,6 @@ async function getCaseIds(context: ApplicationContext, lastSyncDate?: string) {
   };
 }
 
-/**
- * Reads the cases changed after fromDate, up to and including endDate.
- *
- * Every failure propagates. A caller that walks a range of windows has to stop on an error; an
- * empty result would be taken for a window with no changes and that window's cases would never
- * be synced.
- */
 async function getCaseIdsInWindow(
   context: ApplicationContext,
   fromDate: string,
