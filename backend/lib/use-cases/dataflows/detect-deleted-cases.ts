@@ -10,7 +10,9 @@ export type CaseDeletedEvent = {
   deletedDate: string;
 };
 
-async function getDeletedCaseEvents(context: ApplicationContext): Promise<CaseDeletedEvent[]> {
+async function getDeletedCaseEvents(
+  context: ApplicationContext,
+): Promise<{ events: CaseDeletedEvent[]; latestDeletedCaseDate: string }> {
   const runtimeStateRepo = factory.getRuntimeStateRepository<DeletedCasesSyncState>(context);
   let syncState: DeletedCasesSyncState | null = null;
 
@@ -44,23 +46,29 @@ async function getDeletedCaseEvents(context: ApplicationContext): Promise<CaseDe
     deletedDate: latestDeletedCaseDate,
   }));
 
-  const updatedSyncState: DeletedCasesSyncState = {
-    id: syncState?.id ?? 'DELETED_CASES_SYNC_STATE',
+  return { events, latestDeletedCaseDate };
+}
+
+/** Call only after every event from getDeletedCaseEvents is delivered, because this date is the ACMS cursor. */
+async function storeDeletedCasesSyncState(
+  context: ApplicationContext,
+  latestDeletedCaseDate: string,
+): Promise<void> {
+  const runtimeStateRepo = factory.getRuntimeStateRepository<DeletedCasesSyncState>(context);
+  await runtimeStateRepo.upsert({
     documentType: 'DELETED_CASES_SYNC_STATE',
     lastChangeDate: latestDeletedCaseDate,
-  };
-  await runtimeStateRepo.upsert(updatedSyncState);
+  });
 
   context.logger.debug(
     MODULE_NAME,
     `Updated sync state with latest change date: ${latestDeletedCaseDate}`,
   );
-
-  return events;
 }
 
 const DetectDeletedCases = {
   getDeletedCaseEvents,
+  storeDeletedCasesSyncState,
 };
 
 export default DetectDeletedCases;

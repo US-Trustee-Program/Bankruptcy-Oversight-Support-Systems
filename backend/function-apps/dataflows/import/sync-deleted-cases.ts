@@ -9,6 +9,7 @@ import { toAzureError } from '../../azure/functions';
 import { CaseDeletedEvent } from '../../../lib/use-cases/dataflows/detect-deleted-cases';
 import { archiveCaseAndRelatedDocuments } from '../../../lib/use-cases/dataflows/archive-case-documents';
 import { handleRateLimitRetry } from '../dataflows-rate-limit';
+import { StorageQueueHumbleObject } from '../../../lib/humble-objects/storage-queue-humble';
 
 const MODULE_NAME = ModuleNames.SYNC_DELETED_CASES;
 const DETECT_HANDLER = buildFunctionName(MODULE_NAME, 'detect-handler');
@@ -21,9 +22,25 @@ async function detectDeletedCasesTimer(_ignore: Timer, invocationContext: Invoca
   const trace = context.observability.startTrace(invocationContext.invocationId);
 
   try {
-    const events = await DetectDeletedCases.getDeletedCaseEvents(context);
+    const connectionString = process.env.AzureWebJobsDataflowsStorage ?? '';
+    if (!connectionString) {
+      throw new Error('Missing required environment variable: AzureWebJobsDataflowsStorage');
+    }
 
-    invocationContext.extraOutputs.set(CASE_DELETED_EVENT_QUEUE, events);
+    const detection = await DetectDeletedCases.getDeletedCaseEvents(context);
+
+    // Send each event directly rather than through the CASE_DELETED_EVENT_QUEUE output binding,
+    // which Azure Functions delivers only after this function returns. The sync date is stored
+    // after these sends, so a failed send leaves it unmoved and the next run detects the same cases.
+    const queueClient = StorageQueueHumbleObject.fromConnectionString(
+      connectionString,
+      CASE_DELETED_EVENT_QUEUE.queueName,
+    );
+    for (const event of detection.events) {
+      await queueClient.sendMessage(JSON.stringify(event));
+    }
+
+    await DetectDeletedCases.storeDeletedCasesSyncState(context, detection.latestDeletedCaseDate);
 
     completeDataflowTrace(
       context.observability,
@@ -32,10 +49,10 @@ async function detectDeletedCasesTimer(_ignore: Timer, invocationContext: Invoca
       'detectDeletedCasesTimer',
       context.logger,
       {
-        documentsWritten: events.length,
+        documentsWritten: detection.events.length,
         documentsFailed: 0,
         success: true,
-        details: { eventCount: String(events.length) },
+        details: { eventCount: String(detection.events.length) },
       },
     );
   } catch (error) {
@@ -173,7 +190,6 @@ function setup() {
   app.timer(DETECT_HANDLER, {
     schedule: '0 0 10 * * *',
     handler: detectDeletedCasesTimer,
-    extraOutputs: [CASE_DELETED_EVENT_QUEUE],
   });
 
   app.storageQueue(ARCHIVE_HANDLER, {
@@ -189,5 +205,5 @@ const SyncDeletedCases = {
   setup,
 };
 
-export { archiveDeletedCaseQueue };
+export { archiveDeletedCaseQueue, detectDeletedCasesTimer };
 export default SyncDeletedCases;
