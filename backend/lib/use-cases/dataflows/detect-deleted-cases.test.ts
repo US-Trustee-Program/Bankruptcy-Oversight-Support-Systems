@@ -5,6 +5,8 @@ import { createMockApplicationContext } from '../../testing/testing-utilities';
 import { DeletedCasesSyncState } from '../gateways.types';
 import { AcmsGatewayImpl } from '../../adapters/gateways/acms/acms.gateway';
 import { ApplicationContext } from '../../adapters/types/basic';
+import { NotFoundError } from '../../common-errors/not-found-error';
+import { TooManyRequestsError } from '../../common-errors/too-many-requests-error';
 
 const DEFAULT_START_DATE = '2018-01-01';
 
@@ -14,7 +16,7 @@ function givenPriorSyncState(syncState: DeletedCasesSyncState) {
 
 function givenNoPriorSyncState() {
   vi.spyOn(MockMongoRepository.prototype, 'read').mockRejectedValue(
-    new Error('No matching item found.'),
+    new NotFoundError('DETECT-DELETED-CASES', { message: 'No matching item found.' }),
   );
 }
 
@@ -50,6 +52,21 @@ describe('getDeletedCaseEvents tests', () => {
 
     expect(getDeletedCaseIdsSpy).toHaveBeenCalledWith(expect.anything(), DEFAULT_START_DATE);
   });
+
+  test.each([
+    { description: 'a plain error', error: new Error('Connection reset') },
+    { description: 'a rate-limit error', error: new TooManyRequestsError('DETECT-DELETED-CASES') },
+  ])(
+    'should reject and not query ACMS when the sync state read fails with $description',
+    async ({ error }) => {
+      vi.spyOn(MockMongoRepository.prototype, 'read').mockRejectedValue(error);
+      const getDeletedCaseIdsSpy = givenAcmsFindsDeletedCases(['001-25-00001'], '2025-02-11');
+
+      await expect(DetectDeletedCases.getDeletedCaseEvents(context)).rejects.toThrow(error.message);
+
+      expect(getDeletedCaseIdsSpy).not.toHaveBeenCalled();
+    },
+  );
 
   test('should create CaseDeletedEvent for each deleted case', async () => {
     const latestDeletedCaseDate = '2025-02-11';

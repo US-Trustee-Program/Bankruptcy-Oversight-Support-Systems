@@ -163,6 +163,26 @@ describe('sync-deleted-cases detectDeletedCasesTimer', () => {
     );
   });
 
+  test('should report a failed trace, send nothing and leave the date unstored when detection fails', async () => {
+    const { sendMessage, upsertSpy, telemetrySpy } = await arrangeTimer();
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockRejectedValue(
+      new Error('Cosmos request timed out'),
+    );
+
+    await expect(runTimer()).rejects.toThrow('Cosmos request timed out');
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(upsertSpy).not.toHaveBeenCalled();
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.stringContaining('SYNC-DELETED-CASES'),
+      'detectDeletedCasesTimer',
+      expect.anything(),
+      expect.objectContaining({ success: false, error: 'Cosmos request timed out' }),
+    );
+  });
+
   test('should reject, report a failed trace and leave the date unstored when the storage variable is unset', async () => {
     const { sendMessage, upsertSpy, telemetrySpy } = await arrangeTimer();
     const previousConnectionString = process.env.AzureWebJobsDataflowsStorage;

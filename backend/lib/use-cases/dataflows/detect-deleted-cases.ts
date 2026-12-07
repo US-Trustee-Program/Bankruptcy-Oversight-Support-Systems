@@ -1,6 +1,7 @@
 import { ApplicationContext } from '../../adapters/types/basic';
 import { DeletedCasesSyncState } from '../gateways.types';
 import factory from '../../factory';
+import { isNotFoundError } from '../../common-errors/not-found-error';
 
 const MODULE_NAME = 'DETECT-DELETED-CASES';
 
@@ -18,8 +19,12 @@ async function getDeletedCaseEvents(
 
   try {
     syncState = await runtimeStateRepo.read('DELETED_CASES_SYNC_STATE');
-  } catch (_error) {
-    syncState = null;
+  } catch (originalError) {
+    // Only a missing document means a first run. Any other read failure must propagate, or a
+    // transient error would restart the ACMS cursor from the 2018 default.
+    if (!isNotFoundError(originalError)) {
+      throw originalError;
+    }
   }
 
   const lastChangeDate = syncState?.lastChangeDate ?? '2018-01-01';
