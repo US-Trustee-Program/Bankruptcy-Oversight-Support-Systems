@@ -73,7 +73,7 @@ export default class Api {
         severityLevel: SeverityLevel.Warning,
         properties: {
           endpoint: path,
-          strippedContent: invalidString,
+          strippedLength: invalidString.length,
           timestamp: new Date().toISOString(),
         },
       });
