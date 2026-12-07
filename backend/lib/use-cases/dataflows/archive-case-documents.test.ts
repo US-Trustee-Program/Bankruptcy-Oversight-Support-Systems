@@ -156,7 +156,7 @@ describe('ArchiveCaseDocuments use case', () => {
 
     expect(result.archivedCount).toBe(1);
     expect(result.errors).toHaveLength(0);
-    expect(repos.appointmentsRepo.delete).toHaveBeenCalledWith('apt1');
+    expect(repos.appointmentsRepo.delete).toHaveBeenCalledWith(appointment);
     expect(repos.casesRepo.delete).not.toHaveBeenCalled();
   });
 

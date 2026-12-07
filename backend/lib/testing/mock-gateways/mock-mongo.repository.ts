@@ -1103,9 +1103,9 @@ export class MockMongoRepository
 
   // Mock implementation for findStrandedActiveInTrusteePartition
   async findStrandedActiveInTrusteePartition(
-    ..._args: [caseId: string, excludeTrusteeId: string]
-  ): Promise<CaseAppointment | null> {
-    return null; // Mock defaults to "nothing stranded" — test spies will override
+    ..._args: [caseId: string]
+  ): Promise<CaseAppointment[]> {
+    return []; // Mock defaults to "nothing stranded" — test spies will override
   }
 
   // ── EmailNotificationArchiveRepository ────────────────────────────────────
