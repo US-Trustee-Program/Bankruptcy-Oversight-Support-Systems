@@ -189,14 +189,13 @@ async function exportAndLoad(
           if (isTransientInfraError(apptError)) {
             throw apptError;
           }
-          // syncDxtrCase still runs below; the failed patch is reported on event.error. This is not
-          // built with getCamsError, which returns a CamsError input (such as NotFoundError)
-          // unchanged and would drop this message.
           context.logger.error(
             MODULE_NAME,
             `Failed to update appointment case fields for case ${event.caseId}.`,
             { error: apptError },
           );
+          // Not getCamsError: it returns a CamsError input (such as NotFoundError) unchanged, which
+          // would drop this message.
           event.error = new UnknownError(MODULE_NAME, {
             message: `Case ${event.caseId} was synced, but its appointment case fields were not updated.`,
             originalError: apptError,
