@@ -23,6 +23,12 @@ $add-slot-wrapped: $remove-slot-wrapped + $divider-space-wrapped + 0.0625rem;
     font-size: 1rem;
     font-weight: 700;
     line-height: 1.59;
+
+    // Focus moves here on a page change, as the table unmounts while the page loads. Outline it
+    // only for keyboard users (:focus-visible); after a mouse click it reads as a stray highlight.
+    &:focus:not(:focus-visible) {
+      outline: none;
+    }
   }
 
   // A wrapper, not the cell: CamsTable's column layout sets the cells' display. Stacked layout:

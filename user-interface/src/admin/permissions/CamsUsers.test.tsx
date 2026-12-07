@@ -124,6 +124,8 @@ const lines = (user: CamsUserWithPermissions, column: 'Role' | 'Region' | 'Offic
 const table = () => document.querySelector('#cams-users-table');
 const heading = () => document.querySelector('#cams-users-count');
 const spinner = () => screen.queryByTestId('cams-users-loading');
+// The spinner is hidden from screen readers; this status is what they hear.
+const status = () => screen.getByTestId('cams-users-status');
 
 // jsdom applies no stylesheet and lays nothing out, so getClientRects is always empty. Stand in for
 // a layout that renders every element except those with the hidden class (as `display: none` does).
@@ -527,7 +529,7 @@ describe('CamsUsers', () => {
     expect(heading()).toHaveFocus();
   });
 
-  test('should page 20 at a time, focus the heading, and reload the current page after a grant', async () => {
+  test('should page 20 at a time and reload the current page after a grant', async () => {
     const pageOne = Array.from({ length: 20 }, (_, i) => ({
       ...ALEX,
       id: `p1-${i}`,
@@ -546,62 +548,106 @@ describe('CamsUsers', () => {
 
     await waitFor(() => expect(row(pageTwo)).toBeInTheDocument());
     expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 });
-    expect(heading()).toHaveFocus();
 
     spy.mockResolvedValueOnce(
       usersResponse([{ ...pageTwo, permissions: [permission(MANHATTAN)] }], 21, 20),
     );
-    await act(async () => modalProps!.onSuccess());
+    await act(async () => modalProps!.onSuccess(pageTwo.id));
 
     expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 });
     expect(lines(pageTwo, 'Office')).toEqual(['Manhattan']);
   });
 
-  test('should keep the rows in place while the page reloads', async () => {
-    const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX]));
+  test.each([
+    { change: 'a grant', reload: () => modalProps!.onSuccess(ALEX.id) },
+    { change: 'a removal', reload: () => removeModalProps!.onSuccess(ALEX.id) },
+  ])(
+    "should show only the spinner while reloading after $change, then focus the user's Add Permission",
+    async ({ reload }) => {
+      const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX]));
+      render(<CamsUsers />);
+      await waitFor(() => expect(table()).toBeInTheDocument());
+      const reloaded = pending<ReturnType<typeof usersResponse>>();
+      spy.mockReturnValueOnce(reloaded.promise);
+
+      act(() => void reload());
+
+      expect(spinner()).toBeInTheDocument();
+      // The status announces it; the spinner must not announce it again.
+      expect(spinner()).toHaveAttribute('aria-hidden', 'true');
+      expect(status()).toHaveTextContent('Loading CAMS users...');
+      expect(table()).not.toBeInTheDocument();
+      await act(async () => reloaded.resolve(usersResponse([ALEX])));
+      expect(spinner()).not.toBeInTheDocument();
+      expect(status()).toHaveTextContent('1 CAMS User');
+      expect(document.querySelector(`#add-permission-${ALEX.id}`)).toHaveFocus();
+    },
+  );
+
+  test.each([
+    { change: 'a grant', reload: () => modalProps!.onSuccess(ALEX.id) },
+    { change: 'a removal', reload: () => removeModalProps!.onSuccess(ALEX.id) },
+  ])(
+    'should leave focus in an open modal when the reload after $change finishes',
+    async ({ reload }) => {
+      const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX]));
+      render(<CamsUsers />);
+      await waitFor(() => expect(table()).toBeInTheDocument());
+      const reloaded = pending<ReturnType<typeof usersResponse>>();
+      spy.mockReturnValueOnce(reloaded.promise);
+      act(() => void reload());
+      // The user closed that modal before its change finished and opened another (as Modal renders it).
+      const openModal = document.createElement('div');
+      openModal.className = 'usa-modal-wrapper is-visible';
+      const field = document.createElement('input');
+      openModal.appendChild(field);
+      document.body.appendChild(openModal);
+      onTestFinished(() => openModal.remove());
+      field.focus();
+
+      await act(async () => reloaded.resolve(usersResponse([ALEX])));
+
+      expect(field).toHaveFocus();
+    },
+  );
+
+  test('should show only the spinner while another page loads, with focus on the heading', async () => {
+    const pageOne = Array.from({ length: 20 }, (_, i) => ({ ...ALEX, id: `p1-${i}` }));
+    const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse(pageOne, 21));
     render(<CamsUsers />);
     await waitFor(() => expect(table()).toBeInTheDocument());
-    const reload = pending<ReturnType<typeof usersResponse>>();
-    spy.mockReturnValueOnce(reload.promise);
-    const button = document.querySelector<HTMLElement>(`#add-permission-${ALEX.id}`)!;
-    button.focus();
+    const nextPage = pending<ReturnType<typeof usersResponse>>();
+    spy.mockReturnValueOnce(nextPage.promise);
 
-    act(() => {
-      modalProps!.onSuccess();
-    });
+    await userEvent.click(screen.getByTestId('pagination-button-next-results'));
 
     expect(spinner()).toBeInTheDocument();
-    expect(button).toBeInTheDocument();
-    expect(button).toHaveFocus();
-    await act(async () => reload.resolve(usersResponse([ALEX])));
-  });
-
-  test('should move focus to the heading when the reload after a grant fails', async () => {
-    const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX]));
-    render(<CamsUsers />);
-    await waitFor(() => expect(table()).toBeInTheDocument());
-    spy.mockRejectedValueOnce(new Error('500'));
-    const button = document.querySelector<HTMLElement>(`#add-permission-${ALEX.id}`)!;
-    button.focus();
-
-    await act(async () => modalProps!.onSuccess());
-
-    expect(document.querySelector('#cams-users-load-error')).toBeInTheDocument();
+    expect(spinner()).toHaveAttribute('aria-hidden', 'true');
+    expect(status()).toHaveTextContent('Loading CAMS users...');
     expect(table()).not.toBeInTheDocument();
-    expect(button).not.toBeInTheDocument();
     expect(heading()).toHaveFocus();
+    await act(async () => nextPage.resolve(usersResponse([ALEX], 21, 20)));
+    expect(table()).toBeInTheDocument();
+    expect(status()).toHaveTextContent('21 CAMS Users');
   });
 
-  test('should move focus to the heading when the reload after a removal fails', async () => {
+  test.each([
+    { change: 'a grant', reload: () => modalProps!.onSuccess(SARAH.id) },
+    { change: 'a removal', reload: () => removeModalProps!.onSuccess(SARAH.id) },
+  ])('should move focus to the heading when the reload after $change fails', async ({ reload }) => {
     const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([SARAH]));
     render(<CamsUsers />);
     await waitFor(() => expect(table()).toBeInTheDocument());
     spy.mockRejectedValueOnce(new Error('500'));
+    // Focus starts on a row button, which goes away with the table.
+    const button = document.querySelector<HTMLElement>(`#add-permission-${SARAH.id}`)!;
+    button.focus();
 
-    await act(async () => removeModalProps!.onSuccess(SARAH.id));
+    await act(async () => reload());
 
     expect(document.querySelector('#cams-users-load-error')).toBeInTheDocument();
     expect(table()).not.toBeInTheDocument();
+    expect(button).not.toBeInTheDocument();
     expect(heading()).toHaveFocus();
   });
 
@@ -892,6 +938,25 @@ describe('CamsUsers', () => {
       expect(table()).not.toBeInTheDocument();
     });
 
+    test('should hide an earlier "no match" message while the next filter loads', async () => {
+      const spy = await showUsers();
+      spy.mockResolvedValueOnce(usersResponse([]));
+      typeInto(nameFilter(), 'zz');
+      await settle();
+      expect(emptyState()).toBeInTheDocument();
+      const next = pending<ReturnType<typeof usersResponse>>();
+      spy.mockReturnValueOnce(next.promise);
+
+      fireEvent.change(nameFilter(), { target: { value: 'sarah' } });
+      await settle();
+
+      expect(spinner()).toBeInTheDocument();
+      expect(emptyState()).not.toBeInTheDocument();
+      await act(async () => next.resolve(usersResponse([SARAH])));
+      expect(emptyState()).not.toBeInTheDocument();
+      expect(table()).toBeInTheDocument();
+    });
+
     // PermissionsTextFilter.test.tsx covers Clear itself (visibility, name, focus); here, only
     // that each filter reaches the API and that clearing it reloads everyone.
     test.each([
@@ -912,20 +977,29 @@ describe('CamsUsers', () => {
       },
     );
 
-    // The pages shown belong to the old results; a click there would page the new results.
-    test('should hide the pagination from a filter change until its results arrive', async () => {
+    test('should show only the spinner from a filter change until its results arrive', async () => {
       const spy = await showUsers(usersResponse([ALEX, SARAH, MIA], 41));
       const filtered = pending<ReturnType<typeof usersResponse>>();
       spy.mockReturnValueOnce(filtered.promise);
-      const pagination = () => screen.queryByRole('navigation', { name: 'Pagination' });
+      const pagination = () => screen.queryByTestId('pagination-button-next-results');
       expect(pagination()).toBeInTheDocument();
+      emailFilter().focus();
 
       typeInto(emailFilter(), 'example');
       await settle();
 
+      expect(spinner()).toBeInTheDocument();
+      // The status announces it; the spinner must not announce it again.
+      expect(spinner()).toHaveAttribute('aria-hidden', 'true');
+      expect(status()).toHaveTextContent('Loading CAMS users...');
+      expect(table()).not.toBeInTheDocument();
       expect(pagination()).not.toBeInTheDocument();
+      expect(emailFilter()).toHaveFocus();
       await act(async () => filtered.resolve(usersResponse([ALEX, SARAH, MIA], 41)));
+      expect(table()).toBeInTheDocument();
+      expect(status()).toHaveTextContent('41 CAMS Users');
       expect(pagination()).toBeInTheDocument();
+      expect(emailFilter()).toHaveFocus();
     });
 
     test('should return to page 1 on a filter change and keep the filters while paging and after a grant', async () => {
@@ -948,7 +1022,7 @@ describe('CamsUsers', () => {
       await settle(0);
       expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20, name: 'al' });
 
-      await act(async () => modalProps!.onSuccess());
+      await act(async () => modalProps!.onSuccess('u-0'));
       expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20, name: 'al' });
     });
 

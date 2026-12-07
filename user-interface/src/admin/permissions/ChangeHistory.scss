@@ -24,6 +24,12 @@ $change-history-columns-min-width: 2 * $col-name-floor + 2 * $col-permission-flo
     font-size: 1.375rem;
     font-weight: 700;
     line-height: 1;
+
+    // Focus moves here on a page change, as the table unmounts while the page loads. Outline it
+    // only for keyboard users (:focus-visible); after a mouse click it reads as a stray highlight.
+    &:focus:not(:focus-visible) {
+      outline: none;
+    }
   }
 
   .change-history__part {

@@ -1,6 +1,7 @@
 import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import Modal from '@/lib/components/uswds/modal/Modal';
 import { UswdsButtonStyle } from '@/lib/components/uswds/Button';
+import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import { ModalRefType } from '@/lib/components/uswds/modal/modal-refs';
 import { useGlobalAlert } from '@/lib/hooks/UseGlobalAlert';
 import Api2 from '@/lib/models/api2';
@@ -81,6 +82,7 @@ export const RemovePermissionModal = forwardRef<
   }
 
   const message = user && permission ? removalMessage(user, permission, officeNames) : '';
+  const isRemoving = !!permission && removingId === permission.id;
 
   return (
     <Modal
@@ -88,6 +90,21 @@ export const RemovePermissionModal = forwardRef<
       modalId={modalId}
       heading={`Remove Permission for ${user?.name ?? ''}`}
       content={<p>{message}</p>}
+      footerContent={
+        <>
+          {isRemoving && (
+            <LoadingSpinner
+              id={`${modalId}-removing`}
+              caption="Removing permission..."
+              aria-hidden="true"
+            />
+          )}
+          {/* Present before removing starts, so screen readers announce the change. */}
+          <div className="usa-sr-only" role="status" data-testid={`${modalId}-status`}>
+            {isRemoving ? 'Removing permission...' : ''}
+          </div>
+        </>
+      }
       actionButtonGroup={{
         modalId,
         modalRef,
@@ -96,7 +113,7 @@ export const RemovePermissionModal = forwardRef<
           uswdsStyle: UswdsButtonStyle.Secondary,
           onClick: user && permission ? () => handleRemove(user, permission) : undefined,
           closeOnClick: false,
-          disabled: removingId === permission?.id,
+          disabled: isRemoving,
         },
         cancelButton: { label: 'Cancel' },
       }}
