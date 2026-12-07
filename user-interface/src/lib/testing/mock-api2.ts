@@ -75,7 +75,11 @@ import {
   CamsUsersPredicate,
   PermissionScope,
   scopesOverlap,
+  matchesScopeFilter,
   CamsUserWithPermissions,
+  PermissionChange,
+  PermissionChangesPredicate,
+  PermissionRemovalRequest,
   RoleAssignmentGrantRequest,
   UserRoleAssignment,
 } from '@common/cams/user-access';
@@ -3433,6 +3437,145 @@ async function getCamsUsers(predicate: CamsUsersPredicate) {
   };
 }
 
+// Change History rows for the fake API, newest first: one of each kind the table shows (granted,
+// replaced, removed, Super User). Static: grants and removals made through the fake API are not
+// added.
+function mockChange(
+  userId: string,
+  performedAt: string,
+  kind: PermissionChange['kind'],
+  previous: PermissionChange['previous'],
+  next: PermissionChange['next'],
+): PermissionChange {
+  const user = MOCK_CAMS_USERS.find((u) => u.id === userId);
+  // The permission the row is about: the granted one, or the one replaced or removed.
+  const permission = (kind === 'granted' ? next : previous)!;
+  const assignmentId = `mock-permission-${userId}-${permission.role}-${permission.regionId ?? 'all'}-${permission.officeCode ?? 'all'}`;
+  return {
+    auditId: `mock-audit-${assignmentId}-${kind}-${performedAt}`,
+    assignmentId,
+    userId,
+    userName: user?.name ?? '',
+    performedBy: 'mock-super-user',
+    performedByName: 'Mock Super User',
+    performedAt,
+    kind,
+    previous,
+    next,
+  };
+}
+
+const MANHATTAN_ATTORNEY = {
+  role: CamsRole.TrialAttorney,
+  regionId: '2',
+  officeCode: MANHATTAN_CODE,
+};
+const REGION_2_ATTORNEY = { role: CamsRole.TrialAttorney, regionId: '2', officeCode: null };
+const BUFFALO_AUDITOR = { role: CamsRole.Auditor, regionId: '2', officeCode: BUFFALO_CODE };
+const WILMINGTON_PARALEGAL = {
+  role: CamsRole.Paralegal,
+  regionId: '3',
+  officeCode: 'USTP_CAMS_Region_3_Office_Wilmington',
+};
+const NATIONAL_PARALEGAL = { role: CamsRole.Paralegal, regionId: null, officeCode: null };
+const MOCK_PERMISSION_CHANGES: PermissionChange[] = [
+  mockChange(
+    'mock-cams-user-finley-adams',
+    '2026-11-25T15:00:00.000Z',
+    'removed',
+    BUFFALO_AUDITOR,
+    null,
+  ),
+  mockChange(
+    'mock-cams-user-casey-adams',
+    '2026-11-20T15:00:00.000Z',
+    'replaced',
+    MANHATTAN_ATTORNEY,
+    REGION_2_ATTORNEY,
+  ),
+  mockChange(
+    'mock-cams-user-casey-adams',
+    '2026-11-20T15:00:00.000Z',
+    'granted',
+    null,
+    REGION_2_ATTORNEY,
+  ),
+  // A replacement whose Previous and New are in different scopes: Region 3 and every region.
+  mockChange(
+    'mock-cams-user-devon-adams',
+    '2026-11-15T15:00:00.000Z',
+    'replaced',
+    WILMINGTON_PARALEGAL,
+    NATIONAL_PARALEGAL,
+  ),
+  mockChange(
+    'mock-cams-user-devon-adams',
+    '2026-11-15T15:00:00.000Z',
+    'granted',
+    null,
+    NATIONAL_PARALEGAL,
+  ),
+  mockChange(
+    'mock-cams-user-devon-adams',
+    '2026-11-10T15:00:00.000Z',
+    'granted',
+    null,
+    WILMINGTON_PARALEGAL,
+  ),
+  mockChange(
+    'mock-cams-user-gray-adams',
+    '2026-11-04T15:00:00.000Z',
+    'granted',
+    null,
+    MANHATTAN_ATTORNEY,
+  ),
+  mockChange(
+    'mock-cams-user-finley-adams',
+    '2026-11-03T15:00:00.000Z',
+    'granted',
+    null,
+    BUFFALO_AUDITOR,
+  ),
+  mockChange(
+    'mock-cams-user-casey-adams',
+    '2026-11-02T15:00:00.000Z',
+    'granted',
+    null,
+    MANHATTAN_ATTORNEY,
+  ),
+  // Casey Adams's Region 2 and Devon Adams's national permissions come from the replacements above,
+  // not seeded grants.
+  ...SEEDED_PERMISSIONS.filter(
+    ([userId]) => !['mock-cams-user-casey-adams', 'mock-cams-user-devon-adams'].includes(userId),
+  ).map(([userId, role, regionId, officeCode]) =>
+    mockChange(userId, SEEDED_PERMISSION_DATE, 'granted', null, { role, regionId, officeCode }),
+  ),
+];
+
+// The server matches the affected user's current name; the fake API's names never change, so the
+// name saved on each row stands in for it. Scopes use the server's rule on either side of a change.
+async function getPermissionChanges(predicate: PermissionChangesPredicate) {
+  const inScopes = (change: PermissionChange) =>
+    !predicate.scopes?.length ||
+    [change.previous, change.next].some(
+      (side) => side !== null && predicate.scopes!.some((scope) => matchesScopeFilter(side, scope)),
+    );
+  const matching = MOCK_PERMISSION_CHANGES.filter(
+    (change) => includesIgnoringCase(change.userName, predicate.name) && inScopes(change),
+  );
+  const data = matching.slice(predicate.offset, predicate.offset + predicate.limit);
+  return {
+    data,
+    pagination: {
+      count: data.length,
+      totalCount: matching.length,
+      currentPage: Math.floor(predicate.offset / predicate.limit) + 1,
+      totalPages: Math.ceil(matching.length / predicate.limit),
+      limit: predicate.limit,
+    },
+  };
+}
+
 // A simplified copy of the server rules (scope checks, idempotent repeats, the overlap rule) for the
 // fake API only. The server, UserAccessUseCase.grantPermission, is the source of truth.
 async function grantPermission(request: RoleAssignmentGrantRequest) {
@@ -3471,6 +3614,14 @@ async function grantPermission(request: RoleAssignmentGrantRequest) {
     permission,
   ];
   return { data: { permission, replaced } };
+}
+
+// Like the server's UserAccessUseCase.removePermission: a permission the user doesn't hold is a
+// no-op. The fake API drops it from the list; the server keeps it, inactive.
+async function removePermission(request: PermissionRemovalRequest) {
+  const user = MOCK_CAMS_USERS.find((u) => u.id === request.userId);
+  if (!user) return;
+  user.permissions = user.permissions.filter((p) => p.id !== request.permissionId);
 }
 
 function mockScope(request: RoleAssignmentGrantRequest): PermissionScope {
@@ -3998,7 +4149,9 @@ const MockApi2 = {
   getBankHistory,
   getBankTrustees,
   getCamsUsers,
+  getPermissionChanges,
   grantPermission,
+  removePermission,
   getSoftwareList,
   createSoftware,
   getSoftware,
