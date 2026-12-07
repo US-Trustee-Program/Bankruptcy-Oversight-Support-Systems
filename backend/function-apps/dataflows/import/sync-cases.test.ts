@@ -10,7 +10,7 @@ import { StorageQueueHumbleObject } from '../../../lib/humble-objects/storage-qu
 import ApplicationContextCreator from '../../azure/application-context-creator';
 import { createMockApplicationContext } from '../../../lib/testing/testing-utilities';
 import { CaseSyncEvent } from '@common/cams/dataflow-events';
-import { buildQueueName } from '../dataflows-common';
+import { buildFunctionName, buildQueueName } from '../dataflows-common';
 import { RATE_LIMIT_RETRY_LIMIT } from '../dataflows-rate-limit';
 
 const makeInvocationContext = (): InvocationContext =>
@@ -409,7 +409,13 @@ describe('sync-cases handleStart', () => {
     expect(sentBodies(pageSend)).toEqual([]);
     expect(sentBodies(startSend)).toEqual([]);
     expect(storeRuntimeStateSpy).not.toHaveBeenCalled();
-    expect(getDlqOutput(invocationContext)?.[1]).toHaveProperty('type', 'QUEUE_ERROR');
+    expect(getDlqOutput(invocationContext)?.[1]).toEqual(
+      expect.objectContaining({
+        type: 'QUEUE_ERROR',
+        module: 'SYNC-CASES',
+        activityName: buildFunctionName('SYNC-CASES', 'handleStart'),
+      }),
+    );
     expect(telemetrySpy).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.anything(),
