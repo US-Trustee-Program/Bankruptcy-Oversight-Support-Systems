@@ -2,12 +2,15 @@ import { forwardRef, useImperativeHandle } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import Api2 from '@/lib/models/api2';
+import LocalStorage from '@/lib/utils/local-storage';
+import MockData from '@common/cams/test-utilities/mock-data';
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { CamsUserWithPermissions, UserRoleAssignment } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
-import { CamsUsers, permissionSentence } from './CamsUsers';
+import { CamsUsers } from './CamsUsers';
 import type { AddPermissionModalProps } from './AddPermissionModal';
+import type { RemovePermissionModalProps } from './RemovePermissionModal';
 
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
 const BUFFALO = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Buffalo')!;
@@ -19,6 +22,20 @@ vi.mock('./AddPermissionModal', () => ({
     modalProps = props;
     useImperativeHandle(ref, () => ({ show: modalShow }));
     return <div data-testid="mocked-add-permission-modal" />;
+  }),
+}));
+
+const removeModalShow = vi.fn();
+let removeModalProps: RemovePermissionModalProps | undefined;
+
+vi.mock('./RemovePermissionModal', () => ({
+  RemovePermissionModal: forwardRef(function MockRemoveModal(
+    props: RemovePermissionModalProps,
+    ref,
+  ) {
+    removeModalProps = props;
+    useImperativeHandle(ref, () => ({ show: removeModalShow }));
+    return <div data-testid="mocked-remove-permission-modal" />;
   }),
 }));
 
@@ -84,25 +101,49 @@ const nameFilter = () => document.querySelector<HTMLInputElement>('#cams-users-n
 const emailFilter = () => document.querySelector<HTMLInputElement>('#cams-users-email-filter')!;
 const emptyState = () => document.querySelector('#cams-users-empty');
 
+// A user's first row holds their name, email and Add Permission; each further permission has its own
+// row (the Trustees list pattern).
 const row = (user: CamsUserWithPermissions) => screen.getByTestId(`cams-user-row-${user.id}`);
-const visibleLines = (user: CamsUserWithPermissions, column: string) =>
-  row(user).querySelector(`[data-cell="${column}"] .cams-users__permission-lines`);
-const lines = (user: CamsUserWithPermissions, column: string) =>
-  Array.from(visibleLines(user, column)?.querySelectorAll('li') ?? [], (li) => li.textContent);
-const sentences = (user: CamsUserWithPermissions) =>
+const userRows = (user: CamsUserWithPermissions) =>
   Array.from(
-    row(user).querySelectorAll('[data-cell="Role"] .usa-sr-only li'),
-    (li) => li.textContent,
+    document.querySelectorAll<HTMLElement>(
+      `[data-testid="cams-user-row-${user.id}"], [data-testid^="cams-user-row-${user.id}-"]`,
+    ),
   );
+// A cell's value, without the label CamsTable shows in the stacked layout.
+const cellValue = (cell: Element | null) => {
+  const copy = cell?.cloneNode(true) as Element | undefined;
+  copy?.querySelector('.cams-table__cell-label')?.remove();
+  return copy?.textContent ?? '';
+};
+// One value per permission row, in row order.
+const lines = (user: CamsUserWithPermissions, column: 'Role' | 'Region' | 'Office') =>
+  userRows(user)
+    .map((r) => cellValue(r.querySelector(`.col-${column.toLowerCase()}`)))
+    .filter((value) => value !== '');
 const table = () => document.querySelector('#cams-users-table');
 const heading = () => document.querySelector('#cams-users-count');
 const spinner = () => screen.queryByTestId('cams-users-loading');
+// The spinner is hidden from screen readers; this status is what they hear.
+const status = () => screen.getByTestId('cams-users-status');
+
+// jsdom applies no stylesheet and lays nothing out, so getClientRects is always empty. Stand in for
+// a layout that renders every element except those with the hidden class (as `display: none` does).
+function layOut(hiddenClass?: string) {
+  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+    const rendered = !hiddenClass || !this.classList.contains(hiddenClass);
+    return (rendered ? [new DOMRect(0, 0, 1, 1)] : []) as unknown as DOMRectList;
+  });
+}
 
 describe('CamsUsers', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    layOut();
     modalShow.mockReset();
     modalProps = undefined;
+    removeModalShow.mockReset();
+    removeModalProps = undefined;
     vi.spyOn(Api2, 'getOffices').mockResolvedValue({ data: [MANHATTAN, BUFFALO] });
   });
 
@@ -160,7 +201,7 @@ describe('CamsUsers', () => {
     expect(screen.getByTestId('cams-users-status')).toHaveTextContent(label);
   });
 
-  test('should show each user with their permissions stacked by role, region and office', async () => {
+  test('should show one row per permission, with the name and email on the first row only', async () => {
     vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX, SARAH]));
 
     render(<CamsUsers />);
@@ -174,10 +215,29 @@ describe('CamsUsers', () => {
       'Office',
       'Actions',
     ]);
-    expect(row(SARAH).querySelector('[data-cell="Email"]')).toHaveTextContent(SARAH.email!);
+    const rows = userRows(SARAH);
+    expect(rows).toHaveLength(3);
+    expect(cellValue(rows[0].querySelector('.col-name'))).toEqual(SARAH.name);
+    expect(cellValue(rows[0].querySelector('.col-email'))).toEqual(SARAH.email);
     expect(lines(SARAH, 'Role')).toEqual(['Auditor', 'Trial Attorney', 'Super User']);
     expect(lines(SARAH, 'Region')).toEqual(['2', '2', 'All']);
     expect(lines(SARAH, 'Office')).toEqual(['Buffalo', 'Manhattan', 'All']);
+  });
+
+  test("should show a user's name and email on their first row only, naming them on later rows for screen readers alone", async () => {
+    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([SARAH]));
+
+    render(<CamsUsers />);
+
+    await waitFor(() => expect(table()).toBeInTheDocument());
+    for (const later of userRows(SARAH).slice(1)) {
+      const nameCell = later.querySelector('.col-name')!;
+      expect(nameCell.querySelector('.usa-sr-only')).toHaveTextContent(SARAH.name);
+      expect(nameCell.textContent).toEqual(SARAH.name);
+      const emailCell = later.querySelector('.col-email')!;
+      expect(emailCell.textContent).toEqual('');
+      expect(emailCell.querySelector('[aria-hidden="true"]')).toBeInTheDocument();
+    }
   });
 
   const emailText = (user: CamsUserWithPermissions) =>
@@ -235,51 +295,21 @@ describe('CamsUsers', () => {
     expect(emailText(user).textContent).toBe(email ?? '');
   });
 
-  test('should read each permission to screen readers as one sentence, in the Role cell', async () => {
-    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX, SARAH]));
-
-    render(<CamsUsers />);
-
-    await waitFor(() => expect(table()).toBeInTheDocument());
-    expect(sentences(SARAH)).toEqual([
-      'Auditor, Region 2, Buffalo',
-      'Trial Attorney, Region 2, Manhattan',
-      'Super User, all regions',
-    ]);
-    for (const column of ['Role', 'Region', 'Office']) {
-      expect(visibleLines(SARAH, column)).toHaveAttribute('aria-hidden', 'true');
-    }
-  });
-
-  test('should give screen readers text after the Region and Office labels', async () => {
-    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX, SARAH]));
-
-    render(<CamsUsers />);
-
-    await waitFor(() => expect(table()).toBeInTheDocument());
-    for (const column of ['Region', 'Office']) {
-      const srText = (user: CamsUserWithPermissions) =>
-        row(user).querySelector(`[data-cell="${column}"] .usa-sr-only`);
-      expect(srText(SARAH)).toHaveTextContent('See Role');
-      expect(srText(ALEX)).toHaveTextContent('None');
-    }
-  });
-
-  test('should show a user with no permissions as having none', async () => {
+  test('should show a user with no permissions as one row with empty Role, Region and Office', async () => {
     vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX]));
 
     render(<CamsUsers />);
 
     await waitFor(() => expect(table()).toBeInTheDocument());
-    expect(lines(ALEX, 'Role')).toEqual([]);
-    expect(lines(ALEX, 'Region')).toEqual([]);
-    expect(lines(ALEX, 'Office')).toEqual([]);
-    expect(row(ALEX).querySelector('[data-cell="Role"] .usa-sr-only')).toHaveTextContent(
-      'No permissions',
-    );
+    expect(userRows(ALEX)).toHaveLength(1);
+    for (const column of ['.col-role', '.col-region', '.col-office']) {
+      const cell = row(ALEX).querySelector(column);
+      expect(cell).toBeInTheDocument();
+      expect(cellValue(cell)).toEqual('');
+    }
   });
 
-  test('should give every row an Add Permission action that opens the modal for that user', async () => {
+  test('should give every user an Add Permission action that opens the modal for that user', async () => {
     vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX, SARAH]));
 
     render(<CamsUsers />);
@@ -294,7 +324,212 @@ describe('CamsUsers', () => {
     expect(modalProps!.offices).toEqual([MANHATTAN, BUFFALO]);
   });
 
-  test('should page 20 at a time, focus the heading, and reload the current page after a grant', async () => {
+  test("should place Add Permission on a user's first row for columns and after their last permission for the stacked layout", async () => {
+    const ONE: CamsUserWithPermissions = {
+      ...ALEX,
+      id: 'okta-one',
+      permissions: [permission(MANHATTAN)],
+    };
+    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX, ONE, SARAH]));
+
+    render(<CamsUsers />);
+    await waitFor(() => expect(table()).toBeInTheDocument());
+
+    // First row for columns, none in between, last row for the stacked layout.
+    const sarahRows = userRows(SARAH);
+    expect(sarahRows.map((r) => r.querySelectorAll('.cams-users__add-permission').length)).toEqual([
+      1, 0, 1,
+    ]);
+    const firstRowAdd = sarahRows[0].querySelector(`#add-permission-${SARAH.id}`)!;
+    const lastRowAdd = sarahRows[2].querySelector(`#add-permission-${SARAH.id}-last`)!;
+    expect(firstRowAdd).toHaveClass('cams-users__add-permission--first-row');
+    expect(lastRowAdd).toHaveClass('cams-users__add-permission--last-row');
+    expect(lastRowAdd).toHaveAccessibleName('Add Permission to Sarah Williams');
+    // In the last row it comes after that row's Remove Permission.
+    const lastRowButtons = Array.from(sarahRows[2].querySelectorAll('button'));
+    expect(lastRowButtons.map((button) => button.className)).toEqual([
+      expect.stringContaining('cams-users__remove-permission'),
+      expect.stringContaining('cams-users__add-permission--last-row'),
+    ]);
+    await userEvent.click(lastRowAdd);
+    expect(modalShow).toHaveBeenCalledWith({ id: SARAH.id, name: SARAH.name });
+
+    // A user with one row has a single Add Permission, shown in both layouts.
+    for (const user of [ALEX, ONE]) {
+      const adds = userRows(user).flatMap((r) =>
+        Array.from(r.querySelectorAll('.cams-users__add-permission')),
+      );
+      expect(adds).toHaveLength(1);
+      expect(adds[0].className).not.toMatch(/--(first|last)-row/);
+    }
+  });
+
+  test('should give each permission a Remove Permission action that opens the remove modal for it', async () => {
+    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX, SARAH]));
+
+    render(<CamsUsers />);
+    await waitFor(() => expect(table()).toBeInTheDocument());
+
+    const removeButtons = userRows(SARAH).map((permissionRow) =>
+      permissionRow.querySelector('.cams-users__remove-permission')!,
+    );
+    expect(removeButtons.map((button) => button.getAttribute('aria-label'))).toEqual([
+      // Starts with the visible text, as Add Permission's does (WCAG 2.5.3 Label in Name), and names
+      // the permission, so a list of a user's buttons tells them apart.
+      'Remove Permission from Sarah Williams: Auditor, Region 2 - Buffalo',
+      'Remove Permission from Sarah Williams: Trial Attorney, Region 2 - Manhattan',
+      'Remove Permission from Sarah Williams: Super User',
+    ]);
+    removeButtons.forEach((button) => expect(button).toHaveTextContent('Remove Permission'));
+    expect(row(ALEX).querySelectorAll('.cams-users__remove-permission')).toHaveLength(0);
+
+    await userEvent.click(document.querySelector(`#remove-permission-${SARAH.permissions[1].id}`)!);
+    expect(removeModalShow).toHaveBeenCalledWith(
+      { id: SARAH.id, name: SARAH.name },
+      SARAH.permissions[1],
+    );
+    expect(removeModalProps!.offices).toEqual([MANHATTAN, BUFFALO]);
+  });
+
+  test("should not offer removal of the signed-in Super User's own Super User permission, but offer their others", async () => {
+    vi.spyOn(LocalStorage, 'getSession').mockReturnValue(
+      MockData.getCamsSession({
+        user: { id: SARAH.id, name: SARAH.name, roles: [CamsRole.SuperUser] },
+      }),
+    );
+    // Another Super User's Super User permission stays removable: only your own is protected.
+    const MARIA: CamsUserWithPermissions = {
+      id: 'okta-maria',
+      name: 'Maria Garcia',
+      email: 'maria@example.com',
+      permissions: [permission(MANHATTAN), permission(null, CamsRole.SuperUser)],
+    };
+    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([MARIA, SARAH]));
+
+    render(<CamsUsers />);
+    await waitFor(() => expect(table()).toBeInTheDocument());
+
+    expect(lines(SARAH, 'Role')).toEqual(['Auditor', 'Trial Attorney', 'Super User']);
+    expect(
+      userRows(SARAH).map((r) => r.querySelectorAll('.cams-users__remove-permission').length),
+    ).toEqual([1, 1, 0]);
+    // Gherkin: her row still has an Add Permission action.
+    expect(document.querySelector(`#add-permission-${SARAH.id}`)).toBeEnabled();
+    expect(lines(MARIA, 'Role')).toEqual(['Trial Attorney', 'Super User']);
+    expect(
+      userRows(MARIA).map((r) => r.querySelectorAll('.cams-users__remove-permission').length),
+    ).toEqual([1, 1]);
+  });
+
+  test("should reload the current page and move focus to the user's Add Permission after a removal", async () => {
+    const pageOne = Array.from({ length: 20 }, (_, i) => ({
+      ...ALEX,
+      id: `p1-${i}`,
+      name: `A ${i}`,
+    }));
+    // Another user comes first on page two, so focusing the page's first Add Permission would fail.
+    const pageTwoAlex = { ...ALEX, id: 'p2-alex' };
+    const pageTwoSarah = { ...SARAH, id: 'p2-sarah' };
+    const spy = vi
+      .spyOn(Api2, 'getCamsUsers')
+      .mockImplementation(async ({ offset }) =>
+        offset === 0
+          ? usersResponse(pageOne, 22)
+          : usersResponse([pageTwoAlex, pageTwoSarah], 22, 20),
+      );
+    render(<CamsUsers />);
+    await waitFor(() => expect(table()).toBeInTheDocument());
+    await userEvent.click(screen.getByTestId('pagination-button-next-results'));
+    await waitFor(() => expect(row(pageTwoSarah)).toBeInTheDocument());
+
+    const withoutManhattan = {
+      ...pageTwoSarah,
+      permissions: [SARAH.permissions[0], SARAH.permissions[2]],
+    };
+    spy.mockResolvedValueOnce(usersResponse([pageTwoAlex, withoutManhattan], 22, 20));
+    await act(async () => removeModalProps!.onSuccess(pageTwoSarah.id));
+
+    expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 });
+    expect(lines(pageTwoSarah, 'Office')).toEqual(['Buffalo', 'All']);
+    expect(document.querySelector(`#add-permission-${pageTwoSarah.id}`)).toHaveFocus();
+  });
+
+  test.each([
+    {
+      case: 'the first of their permissions',
+      remaining: [SARAH.permissions[1], SARAH.permissions[2]],
+    },
+    { case: 'their only permission', remaining: [] },
+  ])(
+    "should move focus to the user's Add Permission after removing $case",
+    async ({ remaining }) => {
+      const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX, SARAH]));
+      render(<CamsUsers />);
+      await waitFor(() => expect(table()).toBeInTheDocument());
+
+      spy.mockResolvedValueOnce(usersResponse([ALEX, { ...SARAH, permissions: remaining }]));
+      await act(async () => removeModalProps!.onSuccess(SARAH.id));
+
+      expect(document.querySelector(`#add-permission-${SARAH.id}`)).toHaveFocus();
+    },
+  );
+
+  test("should move focus to the user's Add Permission again after a second removal from them", async () => {
+    const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX, SARAH]));
+    render(<CamsUsers />);
+    await waitFor(() => expect(table()).toBeInTheDocument());
+    spy.mockResolvedValueOnce(
+      usersResponse([ALEX, { ...SARAH, permissions: SARAH.permissions.slice(1) }]),
+    );
+    await act(async () => removeModalProps!.onSuccess(SARAH.id));
+    (heading() as HTMLElement).focus();
+
+    spy.mockResolvedValueOnce(
+      usersResponse([ALEX, { ...SARAH, permissions: SARAH.permissions.slice(2) }]),
+    );
+    await act(async () => removeModalProps!.onSuccess(SARAH.id));
+
+    expect(document.querySelector(`#add-permission-${SARAH.id}`)).toHaveFocus();
+  });
+
+  test.each([
+    // The last row survives, so its button does too.
+    { case: 'the first', remaining: SARAH.permissions.slice(1) },
+    // The regression: the last row goes away, so its button does too; focus must land on the one
+    // the reloaded page shows on the new last row, not the one about to be removed.
+    { case: 'the last', remaining: SARAH.permissions.slice(0, -1) },
+  ])(
+    "should move focus to the stacked layout's Add Permission after removing $case of a user's permissions",
+    async ({ remaining }) => {
+      // The stacked layout hides the first-row button (CamsUsers.scss, the container query below
+      // $cams-users-columns-min-width).
+      layOut('cams-users__add-permission--first-row');
+      const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX, SARAH]));
+      render(<CamsUsers />);
+      await waitFor(() => expect(table()).toBeInTheDocument());
+
+      spy.mockResolvedValueOnce(usersResponse([ALEX, { ...SARAH, permissions: remaining }]));
+      await act(async () => removeModalProps!.onSuccess(SARAH.id));
+
+      expect(userRows(SARAH)).toHaveLength(remaining.length);
+      expect(document.querySelector(`#add-permission-${SARAH.id}-last`)).toHaveFocus();
+    },
+  );
+
+  test('should move focus to the heading after a removal when adding permissions is unavailable', async () => {
+    vi.spyOn(Api2, 'getOffices').mockRejectedValue(new Error('500'));
+    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([SARAH]));
+    render(<CamsUsers />);
+    await waitFor(() =>
+      expect(document.querySelector(`#add-permission-${SARAH.id}`)).toBeDisabled(),
+    );
+
+    await act(async () => removeModalProps!.onSuccess(SARAH.id));
+
+    expect(heading()).toHaveFocus();
+  });
+
+  test('should page 20 at a time and reload the current page after a grant', async () => {
     const pageOne = Array.from({ length: 20 }, (_, i) => ({
       ...ALEX,
       id: `p1-${i}`,
@@ -313,45 +548,102 @@ describe('CamsUsers', () => {
 
     await waitFor(() => expect(row(pageTwo)).toBeInTheDocument());
     expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 });
-    expect(heading()).toHaveFocus();
 
     spy.mockResolvedValueOnce(
       usersResponse([{ ...pageTwo, permissions: [permission(MANHATTAN)] }], 21, 20),
     );
-    await act(async () => modalProps!.onSuccess());
+    await act(async () => modalProps!.onSuccess(pageTwo.id));
 
     expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 });
     expect(lines(pageTwo, 'Office')).toEqual(['Manhattan']);
   });
 
-  test('should keep the rows in place while the page reloads', async () => {
-    const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX]));
+  test.each([
+    { change: 'a grant', reload: () => modalProps!.onSuccess(ALEX.id) },
+    { change: 'a removal', reload: () => removeModalProps!.onSuccess(ALEX.id) },
+  ])(
+    "should show only the spinner while reloading after $change, then focus the user's Add Permission",
+    async ({ reload }) => {
+      const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX]));
+      render(<CamsUsers />);
+      await waitFor(() => expect(table()).toBeInTheDocument());
+      const reloaded = pending<ReturnType<typeof usersResponse>>();
+      spy.mockReturnValueOnce(reloaded.promise);
+
+      act(() => void reload());
+
+      expect(spinner()).toBeInTheDocument();
+      // The status announces it; the spinner must not announce it again.
+      expect(spinner()).toHaveAttribute('aria-hidden', 'true');
+      expect(status()).toHaveTextContent('Loading CAMS users...');
+      expect(table()).not.toBeInTheDocument();
+      await act(async () => reloaded.resolve(usersResponse([ALEX])));
+      expect(spinner()).not.toBeInTheDocument();
+      expect(status()).toHaveTextContent('1 CAMS User');
+      expect(document.querySelector(`#add-permission-${ALEX.id}`)).toHaveFocus();
+    },
+  );
+
+  test.each([
+    { change: 'a grant', reload: () => modalProps!.onSuccess(ALEX.id) },
+    { change: 'a removal', reload: () => removeModalProps!.onSuccess(ALEX.id) },
+  ])(
+    'should leave focus in an open modal when the reload after $change finishes',
+    async ({ reload }) => {
+      const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX]));
+      render(<CamsUsers />);
+      await waitFor(() => expect(table()).toBeInTheDocument());
+      const reloaded = pending<ReturnType<typeof usersResponse>>();
+      spy.mockReturnValueOnce(reloaded.promise);
+      act(() => void reload());
+      // The user closed that modal before its change finished and opened another (as Modal renders it).
+      const openModal = document.createElement('div');
+      openModal.className = 'usa-modal-wrapper is-visible';
+      const field = document.createElement('input');
+      openModal.appendChild(field);
+      document.body.appendChild(openModal);
+      onTestFinished(() => openModal.remove());
+      field.focus();
+
+      await act(async () => reloaded.resolve(usersResponse([ALEX])));
+
+      expect(field).toHaveFocus();
+    },
+  );
+
+  test('should show only the spinner while another page loads, with focus on the heading', async () => {
+    const pageOne = Array.from({ length: 20 }, (_, i) => ({ ...ALEX, id: `p1-${i}` }));
+    const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse(pageOne, 21));
     render(<CamsUsers />);
     await waitFor(() => expect(table()).toBeInTheDocument());
-    const reload = pending<ReturnType<typeof usersResponse>>();
-    spy.mockReturnValueOnce(reload.promise);
-    const button = document.querySelector<HTMLElement>(`#add-permission-${ALEX.id}`)!;
-    button.focus();
+    const nextPage = pending<ReturnType<typeof usersResponse>>();
+    spy.mockReturnValueOnce(nextPage.promise);
 
-    act(() => {
-      modalProps!.onSuccess();
-    });
+    await userEvent.click(screen.getByTestId('pagination-button-next-results'));
 
     expect(spinner()).toBeInTheDocument();
-    expect(button).toBeInTheDocument();
-    expect(button).toHaveFocus();
-    await act(async () => reload.resolve(usersResponse([ALEX])));
+    expect(spinner()).toHaveAttribute('aria-hidden', 'true');
+    expect(status()).toHaveTextContent('Loading CAMS users...');
+    expect(table()).not.toBeInTheDocument();
+    expect(heading()).toHaveFocus();
+    await act(async () => nextPage.resolve(usersResponse([ALEX], 21, 20)));
+    expect(table()).toBeInTheDocument();
+    expect(status()).toHaveTextContent('21 CAMS Users');
   });
 
-  test('should move focus to the heading when the reload after a grant fails', async () => {
-    const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX]));
+  test.each([
+    { change: 'a grant', reload: () => modalProps!.onSuccess(SARAH.id) },
+    { change: 'a removal', reload: () => removeModalProps!.onSuccess(SARAH.id) },
+  ])('should move focus to the heading when the reload after $change fails', async ({ reload }) => {
+    const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([SARAH]));
     render(<CamsUsers />);
     await waitFor(() => expect(table()).toBeInTheDocument());
     spy.mockRejectedValueOnce(new Error('500'));
-    const button = document.querySelector<HTMLElement>(`#add-permission-${ALEX.id}`)!;
+    // Focus starts on a row button, which goes away with the table.
+    const button = document.querySelector<HTMLElement>(`#add-permission-${SARAH.id}`)!;
     button.focus();
 
-    await act(async () => modalProps!.onSuccess());
+    await act(async () => reload());
 
     expect(document.querySelector('#cams-users-load-error')).toBeInTheDocument();
     expect(table()).not.toBeInTheDocument();
@@ -421,6 +713,7 @@ describe('CamsUsers', () => {
     await waitFor(() =>
       expect(document.querySelector(`#add-permission-${SARAH.id}`)).toBeDisabled(),
     );
+    expect(document.querySelector(`#add-permission-${SARAH.id}-last`)).toBeDisabled();
   });
 
   describe('filters', () => {
@@ -459,6 +752,58 @@ describe('CamsUsers', () => {
       expect(table()).toBeInTheDocument();
       return spy;
     }
+
+    test('should leave focus in the filter when it loads after a removal reload failed', async () => {
+      const spy = await showUsers();
+      spy.mockRejectedValueOnce(new Error('500'));
+      await act(async () => removeModalProps!.onSuccess(SARAH.id));
+      expect(heading()).toHaveFocus();
+      spy.mockResolvedValue(usersResponse([SARAH]));
+      nameFilter().focus();
+
+      typeInto(nameFilter(), 'sarah');
+      await settle();
+
+      expect(table()).toBeInTheDocument();
+      expect(nameFilter()).toHaveFocus();
+    });
+
+    /** Holds the next getCamsUsers call open until the returned function resolves it. */
+    function holdNextLoad(spy: Awaited<ReturnType<typeof showUsers>>) {
+      let resolve!: (response: ReturnType<typeof usersResponse>) => void;
+      spy.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+      return resolve;
+    }
+
+    test('should leave focus in the filter when it loads before a pending removal reload', async () => {
+      const spy = await showUsers();
+      const finishRemovalReload = holdNextLoad(spy);
+      act(() => void removeModalProps!.onSuccess(SARAH.id));
+      spy.mockResolvedValue(usersResponse([SARAH]));
+      nameFilter().focus();
+
+      typeInto(nameFilter(), 'sarah');
+      await settle();
+
+      expect(userRows(SARAH)).toHaveLength(SARAH.permissions.length);
+      expect(nameFilter()).toHaveFocus();
+      await act(async () => finishRemovalReload(usersResponse([ALEX, SARAH, MIA])));
+      expect(nameFilter()).toHaveFocus();
+    });
+
+    test('should focus the Add Permission of the latest removal when an earlier reload is overtaken', async () => {
+      const spy = await showUsers();
+      const finishFirstReload = holdNextLoad(spy);
+      act(() => void removeModalProps!.onSuccess(SARAH.id));
+      const finishSecondReload = holdNextLoad(spy);
+      act(() => void removeModalProps!.onSuccess(ALEX.id));
+
+      await act(async () => finishFirstReload(usersResponse([ALEX, SARAH, MIA])));
+      await act(async () => finishSecondReload(usersResponse([ALEX, SARAH, MIA])));
+      await settle(0);
+
+      expect(document.querySelector(`#add-permission-${ALEX.id}`)).toHaveFocus();
+    });
 
     test('should label the CAMS User Name and Email filters', async () => {
       await showUsers();
@@ -593,40 +938,69 @@ describe('CamsUsers', () => {
       expect(table()).not.toBeInTheDocument();
     });
 
+    test('should hide an earlier "no match" message while the next filter loads', async () => {
+      const spy = await showUsers();
+      spy.mockResolvedValueOnce(usersResponse([]));
+      typeInto(nameFilter(), 'zz');
+      await settle();
+      expect(emptyState()).toBeInTheDocument();
+      const next = pending<ReturnType<typeof usersResponse>>();
+      spy.mockReturnValueOnce(next.promise);
+
+      fireEvent.change(nameFilter(), { target: { value: 'sarah' } });
+      await settle();
+
+      expect(spinner()).toBeInTheDocument();
+      expect(emptyState()).not.toBeInTheDocument();
+      await act(async () => next.resolve(usersResponse([SARAH])));
+      expect(emptyState()).not.toBeInTheDocument();
+      expect(table()).toBeInTheDocument();
+    });
+
+    // PermissionsTextFilter.test.tsx covers Clear itself (visibility, name, focus); here, only
+    // that each filter reaches the API and that clearing it reloads everyone.
     test.each([
-      {
-        filter: 'CAMS User Name',
-        input: nameFilter,
-        clearId: '#cams-users-name-filter-clear',
-        key: 'name',
-      },
-      {
-        filter: 'Email',
-        input: emailFilter,
-        clearId: '#cams-users-email-filter-clear',
-        key: 'email',
-      },
+      { filter: 'CAMS User Name', input: nameFilter, field: 'name' },
+      { filter: 'Email', input: emailFilter, field: 'email' },
     ])(
-      'should clear the $filter filter and reload everyone, showing Clear only while it has a value',
-      async ({ filter, input, clearId, key }) => {
-        const clear = () => document.querySelector<HTMLButtonElement>(clearId);
+      'should filter by $filter and reload everyone when it is cleared',
+      async ({ input, field }) => {
         const spy = await showUsers();
-        expect(clear()).not.toBeInTheDocument();
         typeInto(input(), 'sarah');
         await settle();
-        expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, [key]: 'sarah' });
-        expect(clear()).toBeVisible();
-        expect(clear()).toHaveAccessibleName(`Clear ${filter} filter`);
+        expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, [field]: 'sarah' });
 
-        fireEvent.click(clear()!);
+        fireEvent.click(document.querySelector(`#cams-users-${field}-filter-clear`)!);
         await settle();
 
-        expect(input()).toHaveValue('');
-        expect(input()).toHaveFocus();
         expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0 });
-        expect(clear()).not.toBeInTheDocument();
       },
     );
+
+    test('should show only the spinner from a filter change until its results arrive', async () => {
+      const spy = await showUsers(usersResponse([ALEX, SARAH, MIA], 41));
+      const filtered = pending<ReturnType<typeof usersResponse>>();
+      spy.mockReturnValueOnce(filtered.promise);
+      const pagination = () => screen.queryByTestId('pagination-button-next-results');
+      expect(pagination()).toBeInTheDocument();
+      emailFilter().focus();
+
+      typeInto(emailFilter(), 'example');
+      await settle();
+
+      expect(spinner()).toBeInTheDocument();
+      // The status announces it; the spinner must not announce it again.
+      expect(spinner()).toHaveAttribute('aria-hidden', 'true');
+      expect(status()).toHaveTextContent('Loading CAMS users...');
+      expect(table()).not.toBeInTheDocument();
+      expect(pagination()).not.toBeInTheDocument();
+      expect(emailFilter()).toHaveFocus();
+      await act(async () => filtered.resolve(usersResponse([ALEX, SARAH, MIA], 41)));
+      expect(table()).toBeInTheDocument();
+      expect(status()).toHaveTextContent('41 CAMS Users');
+      expect(pagination()).toBeInTheDocument();
+      expect(emailFilter()).toHaveFocus();
+    });
 
     test('should return to page 1 on a filter change and keep the filters while paging and after a grant', async () => {
       const many = Array.from({ length: 20 }, (_, i) => ({
@@ -648,7 +1022,7 @@ describe('CamsUsers', () => {
       await settle(0);
       expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20, name: 'al' });
 
-      await act(async () => modalProps!.onSuccess());
+      await act(async () => modalProps!.onSuccess('u-0'));
       expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20, name: 'al' });
     });
 
@@ -662,33 +1036,5 @@ describe('CamsUsers', () => {
       expect(document.querySelector('#cams-users-load-error')).toBeInTheDocument();
       expect(nameFilter()).toHaveValue('sarah');
     });
-  });
-});
-
-describe('permissionSentence', () => {
-  const officeName = () => 'Manhattan';
-
-  test('should name the role, region and office for an office permission', () => {
-    expect(permissionSentence(permission(MANHATTAN), officeName)).toEqual(
-      'Trial Attorney, Region 2, Manhattan',
-    );
-  });
-
-  test('should say all offices for a region-wide permission', () => {
-    const regionWide = { ...permission(MANHATTAN), officeCode: null };
-    expect(permissionSentence(regionWide, officeName)).toEqual(
-      'Trial Attorney, Region 2, all offices',
-    );
-  });
-
-  test('should say all regions for a national permission', () => {
-    expect(permissionSentence(permission(null), officeName)).toEqual('Trial Attorney, all regions');
-  });
-
-  // The table shows Super User's Region and Office as All, so the sentence says the same.
-  test('should say all regions for Super User, as the table shows', () => {
-    expect(permissionSentence(permission(null, CamsRole.SuperUser), officeName)).toEqual(
-      'Super User, all regions',
-    );
   });
 });

@@ -96,7 +96,7 @@
     "protobufjs": "7.6.5",
     "immutable": "5.1.9",
     "mongoose": {
-      ".": "9.11.4",
+      ".": "9.12.3",
       "mongodb": "7.9.1"
     },
     "@grpc/grpc-js": "1.14.5",

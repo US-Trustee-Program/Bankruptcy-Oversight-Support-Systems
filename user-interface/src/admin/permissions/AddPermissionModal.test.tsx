@@ -7,6 +7,7 @@ import { CamsRole } from '@common/cams/roles';
 import { RoleAssignmentGrantResult, UserRoleAssignment } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
 import { AddPermissionModal, AddPermissionModalRef } from './AddPermissionModal';
+import { toScopeOptions } from './scope-options';
 
 const MODAL_ID = 'add-permission-modal';
 const MODAL_WRAPPER = `modal-${MODAL_ID}`;
@@ -18,18 +19,12 @@ const OFFICE_ID = `${MODAL_ID}-office`;
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
 const BUFFALO = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Buffalo')!;
 const SEATTLE = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_18_Office_Seattle')!;
+const OFFICES = [SEATTLE, MANHATTAN, BUFFALO];
 
 const SARAH = { id: 'okta-sarah', name: 'Sarah Williams' };
 
-// Scopes in the order the modal should list them: every region, then each region in number order
-// with "All offices" (only when it has more than one office) before its offices by name.
-const SCOPE_LABELS_IN_ORDER = [
-  'All Regions',
-  'Region 2 - All Offices',
-  'Region 2 - Buffalo',
-  'Region 2 - Manhattan',
-  'Region 18 - Seattle',
-];
+// scope-options.test.ts pins the order; the modal offers whatever toScopeOptions builds.
+const SCOPE_LABELS_IN_ORDER = toScopeOptions(OFFICES).map((option) => option.label);
 const MANHATTAN_INDEX = SCOPE_LABELS_IN_ORDER.indexOf('Region 2 - Manhattan');
 const REGION_2_INDEX = SCOPE_LABELS_IN_ORDER.indexOf('Region 2 - All Offices');
 const NATIONAL_INDEX = SCOPE_LABELS_IN_ORDER.indexOf('All Regions');
@@ -57,7 +52,7 @@ const officeInput = () => document.querySelector(`#${OFFICE_ID}-combo-box-input`
 
 describe('AddPermissionModal', () => {
   let modalRef: React.RefObject<AddPermissionModalRef | null>;
-  let onSuccess: () => void;
+  let onSuccess: (userId: string) => void;
   let globalAlert: ReturnType<typeof TestingUtilities.spyOnGlobalAlert>;
 
   beforeEach(() => {
@@ -69,7 +64,7 @@ describe('AddPermissionModal', () => {
       <AddPermissionModal
         ref={modalRef}
         modalId={MODAL_ID}
-        offices={[SEATTLE, MANHATTAN, BUFFALO]}
+        offices={OFFICES}
         onSuccess={onSuccess}
       />,
     );
@@ -113,7 +108,7 @@ describe('AddPermissionModal', () => {
     expect(optionLabels(ROLE_ID)).toEqual(ROLE_LABELS_IN_ORDER);
   });
 
-  test('should offer every region, each region with more than one office, and each office', async () => {
+  test('should offer the scope options for the given offices', async () => {
     await openFor();
 
     expect(optionLabels(OFFICE_ID)).toEqual(SCOPE_LABELS_IN_ORDER);
@@ -176,7 +171,7 @@ describe('AddPermissionModal', () => {
     expect(globalAlert.success).toHaveBeenCalledWith(
       'New permission successfully added to Sarah Williams.',
     );
-    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith(SARAH.id);
   });
 
   test('should show progress and disable Save while saving', async () => {
@@ -191,14 +186,15 @@ describe('AddPermissionModal', () => {
 
     await userEvent.click(submitButton());
 
-    expect(document.querySelector(`#${MODAL_ID}-saving`)).toHaveTextContent('Adding permission...');
+    const savingSpinner = () => screen.queryByTestId(`${MODAL_ID}-saving`);
+    expect(savingSpinner()).toHaveTextContent('Adding permission...');
+    // The status announces it; the spinner, a live region of its own, must not announce it again.
+    expect(savingSpinner()).toHaveAttribute('aria-hidden', 'true');
     expect(screen.getByTestId(`${MODAL_ID}-status`)).toHaveTextContent('Adding permission...');
     expect(submitButton()).toBeDisabled();
     await act(async () => finish());
-    await waitFor(() =>
-      expect(document.querySelector(`#${MODAL_ID}-saving`)).not.toBeInTheDocument(),
-    );
-    expect(screen.getByTestId(`${MODAL_ID}-status`)).toHaveTextContent('');
+    await waitFor(() => expect(savingSpinner()).not.toBeInTheDocument());
+    expect(screen.getByTestId(`${MODAL_ID}-status`)).toBeEmptyDOMElement();
   });
 
   test('should keep the modal open with the entries and explain a failed save', async () => {
@@ -261,7 +257,7 @@ describe('AddPermissionModal', () => {
     await act(async () => finishRetry());
     await waitFor(() => expect(screen.getByTestId(MODAL_WRAPPER)).toHaveClass('is-hidden'));
     expect(globalAlert.success).toHaveBeenCalledTimes(1);
-    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith(SARAH.id);
   });
 
   test('should start empty each time it is opened', async () => {
@@ -335,7 +331,8 @@ describe('AddPermissionModal', () => {
       expect(globalAlert.success).toHaveBeenCalledWith(
         'New permission successfully added to Sarah Williams.',
       );
-      expect(onSuccess).toHaveBeenCalledTimes(1);
+      // Sarah's, not Alex's: the caller refreshes the user the permission was added to.
+      expect(onSuccess).toHaveBeenCalledExactlyOnceWith(SARAH.id);
       expect(screen.getByTestId(MODAL_WRAPPER)).toHaveClass('is-visible');
       expect(screen.getByRole('heading', { name: 'Add Permission to Alex Brown' })).toBeVisible();
       expect(submitButton()).toBeEnabled();

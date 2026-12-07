@@ -44,6 +44,17 @@ describe('Specific tests for the API model', () => {
     expect(result).toEqual('/foo/bar?first_name=John&last_name=Smith');
   });
 
+  // A filter's text can hold characters a query string reserves: & and # would cut the value
+  // short, and + would arrive as a space.
+  test('createPath should encode query parameter values and keys', () => {
+    const result = Api.createPath('/foo', { name: 'Smith & Jones #2', 'e mail': 'pat+cams@x.gov' });
+
+    expect(result).toEqual('/foo?name=Smith%20%26%20Jones%20%232&e%20mail=pat%2Bcams%40x.gov');
+    const query = new URLSearchParams(result.split('?')[1]);
+    expect(query.get('name')).toEqual('Smith & Jones #2');
+    expect(query.get('e mail')).toEqual('pat+cams@x.gov');
+  });
+
   // GET
 
   test('should return 500 error message when GET response is 500', async () => {
