@@ -713,10 +713,8 @@ export class TrusteeMatchVerificationUseCase {
   ): Promise<EnrichedTrusteeMatchVerification> {
     try {
       const repo = factory.getTrusteeMatchVerificationRepository(context);
-      // The trustee read depends only on `trusteeId`, not on the verification - run both reads
-      // concurrently rather than gating the (independent) trustee read behind the verification's
-      // own read and status check, at the cost of a harmless extra trustee read on the rare path
-      // where the verification turns out not to be pending.
+      // The trustee read depends only on `trusteeId`, so it runs concurrently with the
+      // verification read rather than after the status check.
       const [verification, trustee] = await Promise.all([
         repo.findById(id),
         factory.getTrusteesRepository(context).read(trusteeId),

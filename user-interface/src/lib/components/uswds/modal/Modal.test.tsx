@@ -969,4 +969,37 @@ describe('Test Modal automatically rescans its focus trap and re-announces the h
     expect(screen.getByTestId('second-phase-button')).toHaveFocus();
     expect(screen.getByRole('heading', { name: 'Second Phase' })).not.toHaveFocus();
   });
+
+  test('keeps focus on the control the user changed when a JSX heading re-renders with the same text', async () => {
+    const modalRef = React.createRef<ModalRefType>();
+    function SameTextHeadingHarness() {
+      const [count, setCount] = React.useState(0);
+      return (
+        <Modal
+          modalId="same-text-modal"
+          ref={modalRef}
+          heading={<span>Assign attorney</span>}
+          content={
+            <button type="button" data-testid="toggle-button" onClick={() => setCount(count + 1)}>
+              Toggled {count} times
+            </button>
+          }
+          actionButtonGroup={{
+            modalId: 'same-text-modal',
+            modalRef,
+            cancelButton: { label: 'Cancel' },
+          }}
+        />
+      );
+    }
+    render(<SameTextHeadingHarness />);
+    act(() => modalRef.current?.show({}));
+
+    const toggle = screen.getByTestId('toggle-button');
+    toggle.focus();
+    fireEvent.click(toggle);
+
+    expect(screen.getByTestId('toggle-button')).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'Assign attorney' })).not.toHaveFocus();
+  });
 });

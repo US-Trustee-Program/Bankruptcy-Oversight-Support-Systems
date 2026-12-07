@@ -63,7 +63,9 @@ export function normalizeForComparison(
   // module's identity-matching normalizers (which strip semantic content like trustee-role
   // suffixes and annotations): this report's purpose is to surface real content differences
   // between CAMS and the legacy TOD record, which those heavier normalizers would mask.
-  if (field === 'phone') return normalizePhoneDigits(value);
+  // normalizePhoneDigits drops numbers shorter than 10 digits; keep their digits so two different
+  // short numbers still compare as different.
+  if (field === 'phone') return normalizePhoneDigits(value) || value.replace(/\D/g, '');
   return value.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 

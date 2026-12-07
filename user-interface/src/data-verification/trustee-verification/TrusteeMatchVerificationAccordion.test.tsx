@@ -1193,6 +1193,20 @@ describe('TrusteeMatchVerificationAccordion', () => {
       });
     }
 
+    test('returns focus to Search for a trustee when the search-selected match is cancelled', async () => {
+      setupSearchMocks();
+      renderWithProps();
+      await mockDetailAndExpand();
+
+      searchButton().focus();
+      await selectTrusteeFromSearch();
+      fireEvent.click(
+        screen.getByTestId(`button-trustee-match-modal-${sampleOrder.id}-cancel-button`),
+      );
+
+      await waitFor(() => expect(searchButton()).toHaveFocus());
+    });
+
     test('offers search as a button, not a link', async () => {
       renderWithProps();
       await mockDetailAndExpand();

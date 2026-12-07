@@ -416,13 +416,21 @@ describe('TrusteeMatchVerificationUseCase', () => {
     test('rethrows via getCamsError when the repository search fails', async () => {
       mockSearch.mockRejectedValue(new Error('db unavailable'));
 
-      await expect(useCase.getVerifications(context, {})).rejects.toThrow();
+      await expect(useCase.getVerifications(context, {})).rejects.toMatchObject({
+        isCamsError: true,
+        module: 'TRUSTEE-MATCH-VERIFICATION-USE-CASE',
+        originalError: expect.stringContaining('db unavailable'),
+      });
     });
 
     test('rethrows via getCamsError when resolving courts fails', async () => {
       vi.spyOn(CourtsUseCase.prototype, 'getCourts').mockRejectedValue(new Error('courts down'));
 
-      await expect(useCase.getVerifications(context, {})).rejects.toThrow();
+      await expect(useCase.getVerifications(context, {})).rejects.toMatchObject({
+        isCamsError: true,
+        module: 'TRUSTEE-MATCH-VERIFICATION-USE-CASE',
+        originalError: expect.stringContaining('courts down'),
+      });
     });
   });
 
@@ -481,6 +489,7 @@ describe('TrusteeMatchVerificationUseCase', () => {
       ).rejects.toThrow();
 
       expect(mockUpdateIfPending).not.toHaveBeenCalled();
+      expect(mockCreateVariation).not.toHaveBeenCalled();
       expect(mockQueueTrusteeVerificationRemap).not.toHaveBeenCalled();
     });
 
@@ -1433,7 +1442,13 @@ describe('TrusteeMatchVerificationUseCase', () => {
     test('rethrows via getCamsError when findById fails', async () => {
       mockFindById.mockRejectedValue(new Error('db unavailable'));
 
-      await expect(useCase.getEnrichedVerification(context, 'verification-1')).rejects.toThrow();
+      await expect(
+        useCase.getEnrichedVerification(context, 'verification-1'),
+      ).rejects.toMatchObject({
+        isCamsError: true,
+        module: 'TRUSTEE-MATCH-VERIFICATION-USE-CASE',
+        originalError: expect.stringContaining('db unavailable'),
+      });
     });
 
     describe('appointmentTaskPreview', () => {
@@ -1787,11 +1802,6 @@ describe('TrusteeMatchVerificationUseCase', () => {
 
       await expect(attempt).rejects.toThrow(NotFoundError);
       await expect(attempt).rejects.toThrow('Pending verification verification-1 not found.');
-      // The trustee read now runs concurrently with the verification read (see the Promise.all
-      // test above), so it still fires even though this verification turns out not to be
-      // pending - a harmless extra read traded for halving this endpoint's latency on the
-      // common (pending) path.
-      expect(mockTrusteeRead).toHaveBeenCalledWith('trustee-manual');
     });
 
     test('rethrows via getCamsError when the picked trustee cannot be read', async () => {
@@ -1799,7 +1809,11 @@ describe('TrusteeMatchVerificationUseCase', () => {
 
       await expect(
         useCase.scoreManualCandidate(context, 'verification-1', 'trustee-missing'),
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({
+        isCamsError: true,
+        module: 'TRUSTEE-MATCH-VERIFICATION-USE-CASE',
+        originalError: expect.stringContaining('trustee not found'),
+      });
     });
   });
 });

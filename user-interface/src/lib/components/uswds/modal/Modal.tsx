@@ -71,7 +71,7 @@ function Modal_(props: ModalProps, ref: React.Ref<ModalRefType>) {
   // same effect skip a fresh open (isVisible false -> true), where Modal's own open effect already
   // focuses the first element and a heading change there reflects the dialog's initial content,
   // not an in-place transition.
-  const previousHeadingRef = useRef<React.ReactNode>(props.heading);
+  const previousHeadingTextRef = useRef<string | null>(null);
   const wasVisibleRef = useRef(false);
 
   if (props.forceAction) {
@@ -301,10 +301,11 @@ function Modal_(props: ModalProps, ref: React.Ref<ModalRefType>) {
   // showConfirm (ranked candidate) must not steal that focus just because its heading differs
   // from whatever this same instance last showed.
   useEffect(() => {
-    if (isVisible && wasVisibleRef.current && previousHeadingRef.current !== props.heading) {
+    const headingText = headingRef.current?.textContent ?? null;
+    if (isVisible && wasVisibleRef.current && previousHeadingTextRef.current !== headingText) {
       headingRef.current?.focus();
     }
-    previousHeadingRef.current = props.heading;
+    previousHeadingTextRef.current = headingText;
     wasVisibleRef.current = isVisible;
   }, [isVisible, props.heading]);
 

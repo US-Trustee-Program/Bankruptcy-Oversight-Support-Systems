@@ -161,10 +161,15 @@ function TrusteeMatchModal_(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [courts]);
 
-  function showSearch(options?: ModalShowOptions) {
-    invalidateSearches();
+  // Supersedes any scoring call in flight: its response is dropped by handleMatch's ticket check.
+  function cancelScoring() {
     matchTicketRef.current += 1;
     setIsScoring(false);
+  }
+
+  function showSearch(options?: ModalShowOptions) {
+    invalidateSearches();
+    cancelScoring();
     lastQueryRef.current = '';
     setSearchResults([]);
     setPickedResult(null);
@@ -203,8 +208,7 @@ function TrusteeMatchModal_(
   // scoring call abandoned by closing would leave the next showSearch stuck on "Checking
   // Trustee..." until the abandoned call happens to resolve on its own.
   function handleModalClose() {
-    matchTicketRef.current += 1;
-    setIsScoring(false);
+    cancelScoring();
   }
 
   useImperativeHandle(ref, () => ({ showSearch, showConfirm, hide }));
@@ -255,8 +259,7 @@ function TrusteeMatchModal_(
   function handleCourtSelection(options: ComboOption[]) {
     // Supersedes any scoring call in flight for a pick made under the previous district - see
     // handleMatch's ticket check.
-    matchTicketRef.current += 1;
-    setIsScoring(false);
+    cancelScoring();
     const nextCourtId = options.length > 0 ? options[0].value : undefined;
     setSelectedCourtId(nextCourtId);
     setSearchResults([]);
@@ -271,8 +274,7 @@ function TrusteeMatchModal_(
   function handleSelection(options: ComboOption[]) {
     // Supersedes any scoring call in flight for the previous pick - see handleMatch's ticket
     // check.
-    matchTicketRef.current += 1;
-    setIsScoring(false);
+    cancelScoring();
     // The ComboBox clears its filter text on selection and on clear-all without notifying
     // onUpdateFilter, so the remembered query no longer matches what the input shows.
     lastQueryRef.current = '';
@@ -290,25 +292,22 @@ function TrusteeMatchModal_(
   // same non-blocking philosophy as the appointment-task preview and existing-appointments
   // fetches below: fall back to showing the pick with no differences marked, same as a candidate
   // the pipeline never scored at all.
-  async function handleMatch() {
-    // The submit button is disabled whenever pickedResult is null, so this never actually
-    // returns early at runtime - it exists for TypeScript's narrowing of pickedResult below.
-    if (!pickedResult) return;
+  async function handleMatch(picked: TrusteeSearchResult) {
     // Claims this attempt's ticket; a later close (handleModalClose) or a fresh showSearch/
     // showConfirm bumps matchTicketRef past it, so a response that arrives after either knows
     // to skip reopening the dialog - see the two checks below.
     const ticket = ++matchTicketRef.current;
     setIsScoring(true);
     try {
-      const response = await Api2.patchTrusteeMatchManualCandidate(id, pickedResult.trusteeId);
+      const response = await Api2.patchTrusteeMatchManualCandidate(id, picked.trusteeId);
       if (ticket !== matchTicketRef.current) return;
       const { data } = response as ResponseBody<EnrichedTrusteeMatchVerification>;
       const scoredCandidates = data.findings.candidates.map(toCandidate);
-      showConfirm(selectedTrusteeFromSearch(pickedResult, scoredCandidates));
+      showConfirm(selectedTrusteeFromSearch(picked, scoredCandidates));
     } catch (error) {
       console.error('Could not score the selected trustee', error);
       if (ticket !== matchTicketRef.current) return;
-      showConfirm(selectedTrusteeFromSearch(pickedResult, candidates), undefined, true);
+      showConfirm(selectedTrusteeFromSearch(picked, candidates), undefined, true);
     } finally {
       if (ticket === matchTicketRef.current) setIsScoring(false);
     }
@@ -448,28 +447,32 @@ function TrusteeMatchModal_(
     </section>
   );
 
+  function handleCancel() {
+    if (onCancel) onCancel();
+    hide();
+  }
+
+  function confirmActionButtonGroup(selection: SelectedTrustee) {
+    return {
+      modalId,
+      modalRef,
+      submitButton: {
+        label: isProcessing ? 'Matching Trustee...' : 'Match Trustee',
+        disabled: isProcessing,
+        // Without this, Modal closes itself on click by default, before isProcessing can render.
+        closeOnClick: false,
+        onClick: () => onConfirm(selection),
+      },
+      cancelButton: {
+        label: 'Cancel',
+        disabled: isProcessing,
+        onClick: handleCancel,
+      },
+    };
+  }
+
   const actionButtonGroup = confirmedSelection
-    ? {
-        modalId,
-        modalRef,
-        submitButton: {
-          label: isProcessing ? 'Matching Trustee...' : 'Match Trustee',
-          disabled: isProcessing,
-          // Without this, Modal closes itself on click by default, before isProcessing can render.
-          closeOnClick: false,
-          onClick: () => {
-            if (confirmedSelection) onConfirm(confirmedSelection);
-          },
-        },
-        cancelButton: {
-          label: 'Cancel',
-          disabled: isProcessing,
-          onClick: () => {
-            if (onCancel) onCancel();
-            hide();
-          },
-        },
-      }
+    ? confirmActionButtonGroup(confirmedSelection)
     : {
         modalId,
         modalRef,
@@ -478,14 +481,13 @@ function TrusteeMatchModal_(
           disabled: !pickedResult || isScoring,
           // The confirm phase takes over this same dialog once scoring completes.
           closeOnClick: false,
-          onClick: handleMatch,
+          onClick: () => {
+            if (pickedResult) handleMatch(pickedResult);
+          },
         },
         cancelButton: {
           label: 'Cancel',
-          onClick: () => {
-            if (onCancel) onCancel();
-            hide();
-          },
+          onClick: handleCancel,
         },
       };
 
@@ -607,7 +609,7 @@ function TrusteeMatchModal_(
                           </span>
                           {/* pickedResultRowValues is computed from this same pickedResult just
                               above, so it's never null in this branch. */}
-                          {pickedResultRowValues![key] ?? placeholderFor(key)}
+                          {pickedResultRowValues?.[key] ?? placeholderFor(key)}
                         </AccessibleFieldValue>
                       );
                     })}

@@ -423,7 +423,7 @@ describe('TrusteeMatchModal', () => {
         expect(searchSpy).toHaveBeenCalledWith('sm', '0208');
       });
 
-      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await userEvent.click(cancelButton());
       expect(onCancel).toHaveBeenCalled();
       act(() => modalRef.current?.showSearch());
 

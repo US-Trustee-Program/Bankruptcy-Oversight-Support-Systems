@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Accordion } from '@/lib/components/uswds/Accordion';
 import useReentrancyGuard from '@/lib/hooks/UseReentrancyGuard';
 import useFocusAfterOwnAction from '@/lib/hooks/UseFocusAfterOwnAction';
-import useFocusDuringOperation from '@/lib/hooks/UseFocusDuringOperation';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import { NewTabLink } from '@/lib/components/cams/NewTabLink/NewTabLink';
 import { getCaseNumber } from '@common/cams/cases';
@@ -214,11 +213,20 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
   // Only restores focus to the button if the user's focus is still on this row's progress
   // message when the refresh ends - if they moved it elsewhere (e.g. to check on another row
   // that's still refreshing), it's left where they put it.
-  useFocusDuringOperation(
-    isRefreshing,
-    refreshStatusRef,
-    `refresh-trustee-appointments-${order.id}`,
-  );
+  const wasRefreshingRef = useRef(false);
+  useEffect(() => {
+    if (isRefreshing) {
+      wasRefreshingRef.current = true;
+      refreshStatusRef.current?.focus();
+    } else if (wasRefreshingRef.current) {
+      wasRefreshingRef.current = false;
+      if (refreshStatusRef.current?.contains(document.activeElement)) {
+        document.getElementById(`refresh-trustee-appointments-${order.id}`)?.focus();
+      }
+    }
+    // refreshStatusRef is a ref - only the isRefreshing transitions matter here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRefreshing]);
 
   function renderContent() {
     return (

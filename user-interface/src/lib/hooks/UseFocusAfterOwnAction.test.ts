@@ -3,6 +3,10 @@ import { createRef } from 'react';
 import useFocusAfterOwnAction from './UseFocusAfterOwnAction';
 
 describe('useFocusAfterOwnAction', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
   test('focuses the target when trigger becomes true and the own-action flag is set', () => {
     const target = document.createElement('button');
     document.body.appendChild(target);
@@ -17,7 +21,6 @@ describe('useFocusAfterOwnAction', () => {
     rerender({ trigger: true });
 
     expect(target).toHaveFocus();
-    document.body.removeChild(target);
   });
 
   test('does not focus the target when the trigger was already true on mount', () => {
@@ -32,7 +35,6 @@ describe('useFocusAfterOwnAction', () => {
     renderHook(() => useFocusAfterOwnAction(true, didOwnActionRef, targetRef));
 
     expect(target).not.toHaveFocus();
-    document.body.removeChild(target);
   });
 
   test('clears the own-action flag after focusing, so a later unrelated trigger flip does not refocus', () => {
@@ -56,7 +58,5 @@ describe('useFocusAfterOwnAction', () => {
     rerender({ trigger: true });
 
     expect(other).toHaveFocus();
-    document.body.removeChild(target);
-    document.body.removeChild(other);
   });
 });

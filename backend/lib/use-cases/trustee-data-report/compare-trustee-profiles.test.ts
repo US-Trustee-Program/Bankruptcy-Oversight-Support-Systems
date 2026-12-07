@@ -248,6 +248,8 @@ describe('normalizeForComparison', () => {
   test.each([
     ['name', '  Pat   Q  Example ', 'pat q example'],
     ['phone', '(555) 010-0100', '5550100100'],
+    ['phone', '555-1234', '5551234'],
+    ['phone', '555-9999', '5559999'],
     ['email', ' PAT@Example.COM ', 'pat@example.com'],
     ['name', null, ''],
     ['email', undefined, ''],

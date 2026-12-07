@@ -82,10 +82,11 @@ export type CanonicalTrusteeSource = {
     fax?: string;
     email?: string;
     /**
-     * QC visibility into the parseCityStateZip result for this record's raw
-     * cityStateZipCountry string. null means a raw string was present but did not match the
-     * expected pattern; absent (undefined) means there was no raw string to parse. A parsed
-     * state of null means a city and zip were recovered but no USPS state token was present.
+     * QC visibility into the parse of this record's raw cityStateZipCountry string. null means
+     * a raw string was present but yielded neither a zip nor a trailing USPS state; absent
+     * (undefined) means there was no raw string to parse. A parsed state of null means no USPS
+     * state token was present. A parsed zipCode of '' means the address had no zip (e.g.
+     * "SAN DIEGO CA").
      */
     parsedCityStateZip?: { city: string; state: string | null; zipCode: string } | null;
   };
