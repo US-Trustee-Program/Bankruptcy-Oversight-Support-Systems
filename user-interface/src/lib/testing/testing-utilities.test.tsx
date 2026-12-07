@@ -20,4 +20,23 @@ describe('toggleComboBoxItemSelection', () => {
 
     expect(screen.getByRole('combobox')).toHaveFocus();
   });
+
+  test('should select an item when the id is not a valid CSS identifier', async () => {
+    const id = 'state-case-001:john doe';
+    render(
+      <ComboBox
+        id={id}
+        label="State"
+        options={[
+          { label: 'Alabama', value: 'AL' },
+          { label: 'California', value: 'CA' },
+        ]}
+        multiSelect={false}
+      />,
+    );
+
+    await TestingUtilities.toggleComboBoxItemSelection(id, 1);
+
+    expect(screen.getByRole('combobox')).toHaveValue('California');
+  });
 });
