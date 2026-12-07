@@ -239,3 +239,19 @@ ignore:
           backend/lib/adapters/utils/phonetic-helper.ts, and CAMS never
           connects to Postgres. Re-check for a fixed pg-protocol release.
         expires: 2027-01-04T00:00:00.000Z
+  SNYK-JS-PROTOBUFJS-23786811:
+    - '*':
+        reason: >-
+          Transitive dependency via applicationinsights > OpenTelemetry
+          exporters (otlp-transformer, and grpc-js > @grpc/proto-loader).
+          No fixed protobufjs version exists, and upgrading
+          applicationinsights to 3.15.1 still pulls protobufjs@7.6.6. The
+          flaw is util.safeProp() emitting invalid dot-notation for field
+          names that start with a digit, so a crafted JSON descriptor
+          passed to Root.fromJSON() throws a SyntaxError (availability
+          only; names are limited to word characters, so no code
+          injection). Not reachable in CAMS: CAMS code never imports
+          protobufjs or calls fromJSON, and the telemetry exporters only
+          use schemas bundled in their own packages, never user input.
+          Re-check for a fixed protobufjs release.
+        expires: 2027-01-07T00:00:00.000Z
