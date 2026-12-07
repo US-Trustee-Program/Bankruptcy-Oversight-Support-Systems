@@ -53,7 +53,7 @@
     "express": "5.3.0",
     "jsonwebtoken": "9.0.3",
     "mongodb": "7.9.1",
-    "mssql": "12.8.0",
+    "mssql": "12.8.1",
     "name-match": "1.0.4",
     "natural": "8.2.6"
   },
@@ -64,7 +64,7 @@
     "@types/node": "26.6.6",
     "@vitest/coverage-v8": "5.1.1",
     "azure-function-context-mock": "0.0.7",
-    "dependency-cruiser": "18.8.0",
+    "dependency-cruiser": "18.9.0",
     "esbuild": "0.28.2",
     "eslint": "10.15.0",
     "eslint-config-prettier": "10.1.8",
