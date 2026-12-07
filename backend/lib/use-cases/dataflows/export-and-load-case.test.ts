@@ -843,7 +843,7 @@ describe('Export and Load Case Tests', () => {
         );
         expect(errorLogSpy).toHaveBeenCalledWith(
           'EXPORT-AND-LOAD',
-          expect.stringMatching(patchFailureMessage),
+          'Failed to update appointment case fields for case 081-24-12345.',
           expect.anything(),
         );
         expect(syncSpy).toHaveBeenCalledWith(
@@ -851,6 +851,29 @@ describe('Export and Load Case Tests', () => {
         );
       },
     );
+
+    test('should not log that the case was synced when the sync also fails', async () => {
+      const { originalCase, updatedCase } = buildFieldChangeCases('081-24-12345');
+      const event = mockCaseSyncEvent({ caseId: '081-24-12345' });
+
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockResolvedValue(
+        updatedCase as unknown as CaseDetail,
+      );
+      vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(originalCase);
+      vi.spyOn(MockMongoRepository.prototype, 'findSyncedCaseByDxtrId').mockResolvedValue(null);
+      vi.spyOn(MockMongoRepository.prototype, 'updateCaseFields').mockRejectedValue(
+        new Error('Update failed'),
+      );
+      vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockRejectedValue(
+        new Error('Sync failed'),
+      );
+      const errorLogSpy = vi.spyOn(context.logger, 'error');
+
+      await ExportAndLoadCase.exportAndLoad(context, [event]);
+
+      const loggedMessages = errorLogSpy.mock.calls.map((call) => String(call[1]));
+      expect(loggedMessages.some((message) => message.includes('was synced'))).toBe(false);
+    });
 
     test('should record the patch failure only on the event whose patch failed', async () => {
       const failing = buildFieldChangeCases('081-24-11111');
@@ -1176,6 +1199,25 @@ describe('Export and Load Case Tests', () => {
         expect.objectContaining({ chapter: '11' }),
       );
       expect(syncSpy).toHaveBeenCalledTimes(2);
+    });
+
+    test('should clear an error left on the event by an earlier attempt', async () => {
+      const { originalCase, updatedCase } = buildFieldChangeCases();
+      const event = mockCaseSyncEvent({
+        caseId: '081-24-12345',
+        error: new Error('Left over from an earlier attempt'),
+      });
+
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockResolvedValue(
+        updatedCase as unknown as CaseDetail,
+      );
+      vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(originalCase);
+      vi.spyOn(MockMongoRepository.prototype, 'updateCaseFields').mockResolvedValue();
+      vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
+
+      const [result] = await ExportAndLoadCase.exportAndLoad(context, [event]);
+
+      expect(result.error).toBeUndefined();
     });
   });
 });

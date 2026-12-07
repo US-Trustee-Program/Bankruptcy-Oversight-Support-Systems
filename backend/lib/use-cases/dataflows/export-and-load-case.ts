@@ -125,6 +125,7 @@ async function exportAndLoad(
   const appointmentsRepo = factory.getTrusteeCaseAppointmentsRepository(context);
 
   for (const event of events) {
+    delete event.error;
     try {
       const caseDetail = await casesGateway.getCaseDetail(context, event.caseId);
       const caseWithPhoneticTokens = addPhoneticTokens(caseDetail);
@@ -188,12 +189,18 @@ async function exportAndLoad(
           if (isTransientInfraError(apptError)) {
             throw apptError;
           }
-          // The case is still synced; the failed patch is reported on event.error. This is not
+          // syncDxtrCase still runs below; the failed patch is reported on event.error. This is not
           // built with getCamsError, which returns a CamsError input (such as NotFoundError)
           // unchanged and would drop this message.
-          const message = `Case ${event.caseId} was synced, but its appointment case fields were not updated.`;
-          context.logger.error(MODULE_NAME, message, { error: apptError });
-          event.error = new UnknownError(MODULE_NAME, { message, originalError: apptError });
+          context.logger.error(
+            MODULE_NAME,
+            `Failed to update appointment case fields for case ${event.caseId}.`,
+            { error: apptError },
+          );
+          event.error = new UnknownError(MODULE_NAME, {
+            message: `Case ${event.caseId} was synced, but its appointment case fields were not updated.`,
+            originalError: apptError,
+          });
         }
       }
 
