@@ -2,7 +2,7 @@ import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { UserRoleAssignment } from '@common/cams/user-access';
 import MockData from '@common/cams/test-utilities/mock-data';
-import { holdersOfRole, readHoldersOfRole } from './staff-access';
+import { holdersByRole, holdersOfRole, readHoldersOfRole } from './staff-access';
 import { ApplicationContext } from '../../adapters/types/basic';
 import { createMockApplicationContext } from '../../testing/testing-utilities';
 import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
@@ -109,6 +109,83 @@ describe('holdersOfRole', () => {
 
     expect(ids(holdersOfRole(CamsRole.TrialAttorney, BUFFALO, permissions))).toEqual([
       SARAH.userId,
+    ]);
+  });
+});
+
+describe('holdersByRole', () => {
+  const ROLES = [CamsRole.OversightAttorney, CamsRole.OversightAuditor] as const;
+
+  test('should list each holder under their role, whatever the scope', () => {
+    const permissions = [
+      permission(SARAH, CamsRole.OversightAttorney, '2', MANHATTAN.officeCode),
+      permission(JOHN, CamsRole.OversightAuditor, null, null),
+    ];
+
+    expect(holdersByRole(ROLES, permissions)).toEqual({
+      [CamsRole.OversightAttorney]: [
+        {
+          id: SARAH.userId,
+          name: SARAH.userName,
+          email: SARAH.email,
+          roles: [CamsRole.OversightAttorney],
+        },
+      ],
+      [CamsRole.OversightAuditor]: [
+        {
+          id: JOHN.userId,
+          name: JOHN.userName,
+          email: undefined,
+          roles: [CamsRole.OversightAuditor],
+        },
+      ],
+    });
+  });
+
+  test('should list a user once per role, under each role they hold', () => {
+    const permissions = [
+      permission(SARAH, CamsRole.OversightAuditor, '2', MANHATTAN.officeCode),
+      permission(SARAH, CamsRole.OversightAuditor, '3', PHILADELPHIA.officeCode),
+      permission(SARAH, CamsRole.OversightAttorney, '2', null),
+    ];
+
+    const result = holdersByRole(ROLES, permissions);
+
+    expect(ids(result[CamsRole.OversightAuditor])).toEqual([SARAH.userId]);
+    expect(ids(result[CamsRole.OversightAttorney])).toEqual([SARAH.userId]);
+  });
+
+  test('should keep a user whose broader permission a narrower one for the same role replaced', () => {
+    const permissions = [
+      permission(SARAH, CamsRole.OversightAuditor, '2', null),
+      permission(SARAH, CamsRole.OversightAuditor, '2', MANHATTAN.officeCode),
+    ];
+
+    expect(ids(holdersByRole(ROLES, permissions)[CamsRole.OversightAuditor])).toEqual([
+      SARAH.userId,
+    ]);
+  });
+
+  test('should give a role nobody holds an empty list, and ignore roles not asked for', () => {
+    const permissions = [permission(SARAH, CamsRole.DataVerifier, '2', MANHATTAN.officeCode)];
+
+    expect(holdersByRole(ROLES, permissions)).toEqual({
+      [CamsRole.OversightAttorney]: [],
+      [CamsRole.OversightAuditor]: [],
+    });
+  });
+
+  test("should sort each role's holders by name", () => {
+    const zed = { userId: 'user-zed', userName: 'Zed Young' };
+    const amy = { userId: 'user-amy', userName: 'Amy Adams' };
+    const permissions = [
+      permission(zed, CamsRole.OversightAttorney, null, null),
+      permission(amy, CamsRole.OversightAttorney, null, null),
+    ];
+
+    expect(ids(holdersByRole(ROLES, permissions)[CamsRole.OversightAttorney])).toEqual([
+      amy.userId,
+      zed.userId,
     ]);
   });
 });

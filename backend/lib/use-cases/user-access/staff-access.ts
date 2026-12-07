@@ -1,6 +1,6 @@
 import { CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
-import { CamsUserReference } from '@common/cams/users';
+import { CamsUserReference, Staff } from '@common/cams/users';
 import { scopeContains, UserRoleAssignment } from '@common/cams/user-access';
 import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
@@ -48,4 +48,32 @@ export async function readHoldersOfRole(
   ]);
   const office = offices.find((o) => o.officeCode === officeCode);
   return office ? holdersOfRole(role, office, permissions) : [];
+}
+
+/**
+ * For each of `roles`, the users holding it at any scope, as staff with that one role: each user
+ * once per role, sorted by name. A role nobody holds maps to []. A narrower permission that replaced
+ * a broader one still grants the role, so no overlap resolution is needed. Other roles are ignored.
+ */
+export function holdersByRole<R extends CamsRoleType>(
+  roles: readonly R[],
+  permissions: UserRoleAssignment[],
+): Record<R, Staff[]> {
+  const byRole = new Map<R, Map<string, Staff>>(roles.map((role) => [role, new Map()]));
+  for (const permission of permissions) {
+    const holders = byRole.get(permission.role as R);
+    if (!holders || holders.has(permission.userId)) continue;
+    holders.set(permission.userId, {
+      id: permission.userId,
+      name: permission.userName,
+      email: permission.email,
+      roles: [permission.role],
+    });
+  }
+  return Object.fromEntries(
+    roles.map((role) => [
+      role,
+      [...byRole.get(role)!.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    ]),
+  ) as Record<R, Staff[]>;
 }

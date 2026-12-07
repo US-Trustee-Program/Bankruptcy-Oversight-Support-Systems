@@ -3,6 +3,7 @@ import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import { Staff } from '@common/cams/users';
 import { OversightRoles, OversightRoleType } from '@common/cams/roles';
+import { holdersByRole } from '../user-access/staff-access';
 
 const MODULE_NAME = 'STAFF-USE-CASE';
 
@@ -43,6 +44,12 @@ export default class StaffUseCase {
   async getOversightStaff(
     applicationContext: ApplicationContext,
   ): Promise<Record<OversightRoleType, Staff[]>> {
+    if (applicationContext.featureFlags['cams-role-assignments']) {
+      const permissions = await factory
+        .getUserRoleAssignmentRepository(applicationContext)
+        .findActiveByRoles([...OversightRoles]);
+      return holdersByRole(OversightRoles, permissions);
+    }
     const { roleToEmptyStaff: result, groupNameToRole } =
       this.buildOversightGroupMapping(applicationContext);
 

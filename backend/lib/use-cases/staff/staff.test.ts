@@ -1,11 +1,13 @@
-import { vi, Mocked } from 'vitest';
+import { vi, Mock, Mocked } from 'vitest';
 import StaffUseCase from './staff';
 import { ApplicationContext } from '../../adapters/types/basic';
 import { UserGroupsRepository } from '../gateways.types';
 import { UserGroup } from '@common/cams/users';
 import factory from '../../factory';
 import { createMockApplicationContext } from '../../testing/testing-utilities';
-import { CamsRole } from '@common/cams/roles';
+import { CamsRole, OversightRoles } from '@common/cams/roles';
+import MockData from '@common/cams/test-utilities/mock-data';
+import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
 import { StorageGateway } from '../../adapters/types/storage';
 
 describe('StaffUseCase', () => {
@@ -15,7 +17,9 @@ describe('StaffUseCase', () => {
   let staffUseCase: StaffUseCase;
 
   beforeEach(async () => {
+    vi.restoreAllMocks();
     mockApplicationContext = await createMockApplicationContext();
+    mockApplicationContext.featureFlags['cams-role-assignments'] = false;
 
     // Create mock repositories
     mockUserGroupsRepository = {
@@ -43,10 +47,6 @@ describe('StaffUseCase', () => {
     vi.spyOn(factory, 'getStorageGateway').mockReturnValue(mockStorageGateway);
 
     staffUseCase = new StaffUseCase(mockApplicationContext);
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 
   describe('getOversightStaff', () => {
@@ -279,6 +279,70 @@ describe('StaffUseCase', () => {
         [CamsRole.OversightAuditor]: [],
         [CamsRole.OversightParalegal]: [],
       });
+    });
+  });
+
+  describe('getOversightStaff when cams-role-assignments is on', () => {
+    let permissionsSpy: Mock;
+
+    beforeEach(() => {
+      mockApplicationContext.featureFlags['cams-role-assignments'] = true;
+      permissionsSpy = vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles');
+    });
+
+    test('should list the holders of each oversight role from their permissions', async () => {
+      const attorney = MockData.getUserRoleAssignment({
+        userName: 'Ann Attorney',
+        email: 'ann.attorney@example.com',
+        role: CamsRole.OversightAttorney,
+      });
+      const auditor = MockData.getUserRoleAssignment({
+        userName: 'Al Auditor',
+        role: CamsRole.OversightAuditor,
+        regionId: null,
+        officeCode: null,
+      });
+      permissionsSpy.mockResolvedValue([attorney, auditor]);
+
+      const result = await staffUseCase.getOversightStaff(mockApplicationContext);
+
+      expect(result).toEqual({
+        [CamsRole.OversightAttorney]: [
+          {
+            id: attorney.userId,
+            name: 'Ann Attorney',
+            email: 'ann.attorney@example.com',
+            roles: [CamsRole.OversightAttorney],
+          },
+        ],
+        [CamsRole.OversightAuditor]: [
+          {
+            id: auditor.userId,
+            name: 'Al Auditor',
+            email: auditor.email,
+            roles: [CamsRole.OversightAuditor],
+          },
+        ],
+        [CamsRole.OversightParalegal]: [],
+      });
+    });
+
+    test('should read only the oversight roles and not the synced AD groups', async () => {
+      permissionsSpy.mockResolvedValue([]);
+
+      await staffUseCase.getOversightStaff(mockApplicationContext);
+
+      expect(permissionsSpy).toHaveBeenCalledTimes(1);
+      expect(permissionsSpy).toHaveBeenCalledWith([...OversightRoles]);
+      expect(mockUserGroupsRepository.getUserGroupsByNames).not.toHaveBeenCalled();
+    });
+
+    test('should not hide a failed permission read as an empty staff list', async () => {
+      permissionsSpy.mockRejectedValue(new Error('cosmos unavailable'));
+
+      await expect(staffUseCase.getOversightStaff(mockApplicationContext)).rejects.toThrow(
+        'cosmos unavailable',
+      );
     });
   });
 });
