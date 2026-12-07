@@ -49,7 +49,6 @@ async function getDeletedCaseEvents(
   return { events, latestDeletedCaseDate };
 }
 
-/** Call only after every event from getDeletedCaseEvents is delivered, because this date is the ACMS cursor. */
 async function storeDeletedCasesSyncState(
   context: ApplicationContext,
   latestDeletedCaseDate: string,

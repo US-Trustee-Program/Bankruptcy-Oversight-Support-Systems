@@ -29,9 +29,8 @@ async function detectDeletedCasesTimer(_ignore: Timer, invocationContext: Invoca
 
     const detection = await DetectDeletedCases.getDeletedCaseEvents(context);
 
-    // Send each event directly rather than through the CASE_DELETED_EVENT_QUEUE output binding,
-    // which Azure Functions delivers only after this function returns. The sync date is stored
-    // after these sends, so a failed send leaves it unmoved and the next run detects the same cases.
+    // Not the CASE_DELETED_EVENT_QUEUE output binding: Azure Functions delivers it only after this
+    // function returns, which is after the sync date below is stored.
     const queueClient = StorageQueueHumbleObject.fromConnectionString(
       connectionString,
       CASE_DELETED_EVENT_QUEUE.queueName,
