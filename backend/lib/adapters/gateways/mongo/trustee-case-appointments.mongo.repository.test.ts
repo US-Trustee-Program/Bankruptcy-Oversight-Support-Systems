@@ -915,6 +915,32 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       repo.release();
     });
 
+    test('should carry the caseId and trusteeId shard keys in the filter for both partitions', async () => {
+      // Each partition is sharded on a different key (caseId, trusteeId). A filter on id alone
+      // is a cross-partition operation that can time out under RU pressure and strand the row.
+      const replaceOneSpy = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'replaceOne')
+        .mockResolvedValue(undefined);
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      await repo.updateCaseAppointment({ ...baseAppointment, unassignedOn: '2024-06-01' });
+
+      expect(replaceOneSpy).toHaveBeenCalledTimes(2);
+      replaceOneSpy.mock.calls.forEach(([query]) => {
+        expect(conditionOn(query, 'id')).toEqual(
+          expect.objectContaining({ condition: 'EQUALS', rightOperand: baseAppointment.id }),
+        );
+        expect(conditionOn(query, 'caseId')).toEqual(
+          expect.objectContaining({ condition: 'EQUALS', rightOperand: CASE_ID }),
+        );
+        expect(conditionOn(query, 'trusteeId')).toEqual(
+          expect.objectContaining({ condition: 'EQUALS', rightOperand: TRUSTEE_ID }),
+        );
+      });
+      repo.release();
+    });
+
     test('should throw when the trustee-partition update fails', async () => {
       vi.spyOn(MongoCollectionAdapter.prototype, 'replaceOne')
         .mockResolvedValueOnce(undefined)
@@ -1037,9 +1063,33 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
-      await repo.delete('appt-001');
+      await repo.delete(baseAppointment);
 
       expect(deleteOneSpy).toHaveBeenCalledTimes(2);
+      repo.release();
+    });
+
+    test('should carry the caseId and trusteeId shard keys in the filter for both partitions', async () => {
+      const deleteOneSpy = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'deleteOne')
+        .mockResolvedValue(undefined);
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      await repo.delete(baseAppointment);
+
+      expect(deleteOneSpy).toHaveBeenCalledTimes(2);
+      deleteOneSpy.mock.calls.forEach(([query]) => {
+        expect(conditionOn(query, 'id')).toEqual(
+          expect.objectContaining({ condition: 'EQUALS', rightOperand: baseAppointment.id }),
+        );
+        expect(conditionOn(query, 'caseId')).toEqual(
+          expect.objectContaining({ condition: 'EQUALS', rightOperand: CASE_ID }),
+        );
+        expect(conditionOn(query, 'trusteeId')).toEqual(
+          expect.objectContaining({ condition: 'EQUALS', rightOperand: TRUSTEE_ID }),
+        );
+      });
       repo.release();
     });
 
@@ -1050,7 +1100,7 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
-      await expect(repo.delete('appt-001')).rejects.toThrow(
+      await expect(repo.delete(baseAppointment)).rejects.toThrow(
         'Dual-delete from trustee partition failed',
       );
       repo.release();
@@ -1063,7 +1113,7 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
-      await expect(repo.delete('appt-001')).rejects.toThrow(
+      await expect(repo.delete(baseAppointment)).rejects.toThrow(
         'Failed to delete case appointment appt-001',
       );
       repo.release();
@@ -1081,7 +1131,7 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
-      await expect(repo.delete('appt-001')).resolves.toBeUndefined();
+      await expect(repo.delete(baseAppointment)).resolves.toBeUndefined();
 
       expect(deleteOneSpy).toHaveBeenCalledTimes(2);
       repo.release();
@@ -1097,7 +1147,7 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
-      await expect(repo.delete('appt-001')).resolves.toBeUndefined();
+      await expect(repo.delete(baseAppointment)).resolves.toBeUndefined();
 
       expect(deleteOneSpy).toHaveBeenCalledTimes(2);
       repo.release();
@@ -1112,7 +1162,7 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
-      await expect(repo.delete('appt-001')).rejects.toThrow(
+      await expect(repo.delete(baseAppointment)).rejects.toThrow(
         'Dual-delete from trustee partition failed',
       );
       repo.release();
@@ -2485,6 +2535,8 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
 
   describe('findStrandedActiveInTrusteePartition', () => {
     const OLD_TRUSTEE_ID = 'TRUSTEE-OLD';
+    const CASE_COLLECTION_NAME = 'case-trustee-appointments';
+    const TRUSTEE_COLLECTION_NAME = 'trustee-case-appointments';
     const closedOldAppointment: CaseAppointment = {
       ...baseAppointment,
       id: 'appt-old',
@@ -2497,7 +2549,14 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       unassignedOn: undefined,
     };
 
-    test('should return the trustee-partition row still active for a different trustee closed in the case partition', async () => {
+    // Reads the collection a MongoCollectionAdapter.find call was made against, so a test can
+    // tell the case-partition read from the trustee-partition read (both share the same
+    // prototype method, so spying on `find` alone cannot).
+    const collectionOf = (adapter: unknown): string =>
+      (adapter as { collectionHumble: { collection: { collectionName: string } } }).collectionHumble
+        .collection.collectionName;
+
+    test('should return the trustee-partition row still active when it is closed in the case partition', async () => {
       const findSpy = vi
         .spyOn(MongoCollectionAdapter.prototype, 'find')
         .mockResolvedValueOnce([closedOldAppointment])
@@ -2505,14 +2564,84 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
-      const result = await repo.findStrandedActiveInTrusteePartition(CASE_ID, TRUSTEE_ID);
+      const result = await repo.findStrandedActiveInTrusteePartition(CASE_ID);
 
-      expect(result).toEqual(strandedActiveOldAppointment);
+      expect(result).toEqual([strandedActiveOldAppointment]);
       expect(findSpy).toHaveBeenCalledTimes(2);
       repo.release();
     });
 
-    test('should return null without querying the trustee partition when the case has no closed rows for other trustees', async () => {
+    test('should return every stranded row rather than stopping at the first', async () => {
+      const otherClosed: CaseAppointment = {
+        ...closedOldAppointment,
+        id: 'appt-older',
+        trusteeId: 'TRUSTEE-OLDER',
+        assignedOn: '2022-01-01',
+      };
+      const otherStranded: CaseAppointment = { ...otherClosed, unassignedOn: undefined };
+      const findSpy = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'find')
+        .mockResolvedValueOnce([otherClosed, closedOldAppointment])
+        .mockResolvedValueOnce([otherStranded])
+        .mockResolvedValueOnce([strandedActiveOldAppointment]);
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      const result = await repo.findStrandedActiveInTrusteePartition(CASE_ID);
+
+      expect(result).toEqual([otherStranded, strandedActiveOldAppointment]);
+      expect(findSpy).toHaveBeenCalledTimes(3);
+      repo.release();
+    });
+
+    test('should skip closed rows that are already closed in the trustee partition', async () => {
+      const otherClosed: CaseAppointment = {
+        ...closedOldAppointment,
+        id: 'appt-older',
+        trusteeId: 'TRUSTEE-OLDER',
+        assignedOn: '2022-01-01',
+      };
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find')
+        .mockResolvedValueOnce([otherClosed, closedOldAppointment])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([strandedActiveOldAppointment]);
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      const result = await repo.findStrandedActiveInTrusteePartition(CASE_ID);
+
+      expect(result).toEqual([strandedActiveOldAppointment]);
+      repo.release();
+    });
+
+    test('should detect a stranded row that belongs to the trustee being assigned', async () => {
+      // A same-trustee soft-close commits in the case partition, then the trustee-partition
+      // write fails. Closed in one partition and open in the other is divergent whoever the
+      // trustee is, so no trustee is excluded from the scan.
+      const closedOwn: CaseAppointment = {
+        ...baseAppointment,
+        id: 'appt-own',
+        assignedOn: '2023-01-01',
+        unassignedOn: '2024-01-14',
+      };
+      const strandedOwn: CaseAppointment = { ...closedOwn, unassignedOn: undefined };
+      const findSpy = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'find')
+        .mockResolvedValueOnce([closedOwn])
+        .mockResolvedValueOnce([strandedOwn]);
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      const result = await repo.findStrandedActiveInTrusteePartition(CASE_ID);
+
+      expect(result).toEqual([strandedOwn]);
+      expect(conditionOn(findSpy.mock.calls[1][0], 'trusteeId')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: TRUSTEE_ID }),
+      );
+      repo.release();
+    });
+
+    test('should return an empty list without querying the trustee partition when no case row is closed', async () => {
       const findSpy = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValueOnce([
         baseAppointment,
         {
@@ -2525,74 +2654,73 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
-      const result = await repo.findStrandedActiveInTrusteePartition(CASE_ID, TRUSTEE_ID);
+      const result = await repo.findStrandedActiveInTrusteePartition(CASE_ID);
 
-      expect(result).toBeNull();
+      expect(result).toEqual([]);
       expect(findSpy).toHaveBeenCalledTimes(1);
       repo.release();
     });
 
-    test('should return null when the closed row is already closed in the trustee partition', async () => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'find')
-        .mockResolvedValueOnce([closedOldAppointment])
-        .mockResolvedValueOnce([]);
+    test('should read the case history from the case partition scoped by caseId, not the trustee partition', async () => {
+      // Guards against the original timeout: a caseId-only read of the trustee-sharded
+      // collection fans out across every physical partition.
+      const findSpy = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValueOnce([]);
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
-      const result = await repo.findStrandedActiveInTrusteePartition(CASE_ID, TRUSTEE_ID);
+      await repo.findStrandedActiveInTrusteePartition(CASE_ID);
 
-      expect(result).toBeNull();
-      repo.release();
-    });
-
-    test('should scope the trustee-partition query by the old trustee (shard key), caseId, assignedOn and active status', async () => {
-      const findSpy = vi
-        .spyOn(MongoCollectionAdapter.prototype, 'find')
-        .mockResolvedValueOnce([closedOldAppointment])
-        .mockResolvedValueOnce([]);
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
-
-      await repo.findStrandedActiveInTrusteePartition(CASE_ID, TRUSTEE_ID);
-
-      const query = findSpy.mock.calls[1][0];
-      const queryValues = (query as Record<string, unknown>).values as Record<string, unknown>[];
-      const conditionFor = (name: string) =>
-        queryValues.find((v) => (v.leftOperand as { name: string })?.name === name);
-      expect(conditionFor('trusteeId')).toEqual(
-        expect.objectContaining({ condition: 'EQUALS', rightOperand: OLD_TRUSTEE_ID }),
-      );
-      expect(conditionFor('caseId')).toEqual(
+      expect(collectionOf(findSpy.mock.contexts[0])).toBe(CASE_COLLECTION_NAME);
+      expect(conditionOn(findSpy.mock.calls[0][0], 'caseId')).toEqual(
         expect.objectContaining({ condition: 'EQUALS', rightOperand: CASE_ID }),
       );
-      expect(conditionFor('assignedOn')).toEqual(
-        expect.objectContaining({ condition: 'EQUALS', rightOperand: '2023-06-01' }),
-      );
-      expect(conditionFor('unassignedOn')).toEqual(
-        expect.objectContaining({ condition: 'EXISTS', rightOperand: false }),
-      );
       repo.release();
     });
 
-    test('should check each closed row of a different trustee until one is stranded', async () => {
-      const otherClosed: CaseAppointment = {
-        ...closedOldAppointment,
-        id: 'appt-old-2',
-        trusteeId: 'TRUSTEE-OLDER',
-        assignedOn: '2022-01-01',
-      };
+    test('should look up each closed row in the trustee partition by shard key, caseId, assignedOn and active status', async () => {
       const findSpy = vi
         .spyOn(MongoCollectionAdapter.prototype, 'find')
-        .mockResolvedValueOnce([otherClosed, closedOldAppointment])
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([strandedActiveOldAppointment]);
+        .mockResolvedValueOnce([closedOldAppointment])
+        .mockResolvedValueOnce([]);
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
-      const result = await repo.findStrandedActiveInTrusteePartition(CASE_ID, TRUSTEE_ID);
+      await repo.findStrandedActiveInTrusteePartition(CASE_ID);
 
-      expect(result).toEqual(strandedActiveOldAppointment);
-      expect(findSpy).toHaveBeenCalledTimes(3);
+      const query = findSpy.mock.calls[1][0];
+      expect(collectionOf(findSpy.mock.contexts[1])).toBe(TRUSTEE_COLLECTION_NAME);
+      expect(conditionOn(query, 'documentType')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: 'CASE_APPOINTMENT' }),
+      );
+      expect(conditionOn(query, 'trusteeId')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: OLD_TRUSTEE_ID }),
+      );
+      expect(conditionOn(query, 'caseId')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: CASE_ID }),
+      );
+      expect(conditionOn(query, 'assignedOn')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: '2023-06-01' }),
+      );
+      expect(conditionOn(query, 'unassignedOn')).toEqual(
+        expect.objectContaining({ condition: 'EXISTS', rightOperand: false }),
+      );
+      expect(findSpy.mock.calls[1][2]).toBe(1);
+      repo.release();
+    });
+
+    test('should strip Mongo _id from the returned stranded rows', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find')
+        .mockResolvedValueOnce([closedOldAppointment])
+        .mockResolvedValueOnce([
+          { ...strandedActiveOldAppointment, _id: 'mongo-object-id-trustee-partition' },
+        ]);
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      const result = await repo.findStrandedActiveInTrusteePartition(CASE_ID);
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).not.toHaveProperty('_id');
       repo.release();
     });
   });

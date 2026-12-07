@@ -543,6 +543,12 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
     return matched;
   }
 
+  /**
+   * The replaceOne filters in both partitions carry caseId (case-partition shard key) and
+   * trusteeId (trustee-partition shard key) alongside id. A filter on id alone is a
+   * cross-partition operation on Cosmos; when it times out on the trustee-partition write after
+   * the case-partition write has committed, the old row is left stranded active there.
+   */
   async updateCaseAppointment(appointment: CaseAppointment): Promise<CaseAppointment> {
     assertValidChapter(appointment.chapter);
 
@@ -577,6 +583,8 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
       const query = and(
         doc('documentType').equals('CASE_APPOINTMENT'),
         doc('id').equals(appointment.id),
+        doc('caseId').equals(appointment.caseId),
+        doc('trusteeId').equals(appointment.trusteeId),
       );
       await this.casePartition
         .adapter<CaseAppointmentDocument>()
@@ -592,6 +600,8 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
       const query = and(
         doc('documentType').equals('CASE_APPOINTMENT'),
         doc('id').equals(appointment.id),
+        doc('caseId').equals(appointment.caseId),
+        doc('trusteeId').equals(appointment.trusteeId),
       );
       await this.trusteePartition
         .adapter<CaseAppointmentDocument>()
@@ -619,11 +629,19 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
    * of leaving it stranded forever: remapPage's per-case catch would otherwise count the 404 as a
    * failure and leave the surrogate in place, so every future getSurrogatesByFingerprint call
    * rediscovers and re-fails the same case (CAMS-894).
+   *
+   * The filters carry caseId (case-partition shard key) and trusteeId (trustee-partition shard
+   * key) alongside id so neither deleteOne is a cross-partition operation.
    */
-  async delete(id: string): Promise<void> {
+  async delete(appointment: Pick<CaseAppointment, 'id' | 'caseId' | 'trusteeId'>): Promise<void> {
+    const { id, caseId, trusteeId } = appointment;
+    const doc = using<CaseAppointmentDocument>();
+    const query = and(
+      doc('id').equals(id),
+      doc('caseId').equals(caseId),
+      doc('trusteeId').equals(trusteeId),
+    );
     try {
-      const doc = using<CaseAppointmentDocument>();
-      const query = doc('id').equals(id);
       await this.casePartition.adapter<CaseAppointmentDocument>().deleteOne(query);
     } catch (originalError) {
       if (!isNotFoundError(originalError)) {
@@ -638,8 +656,6 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
     }
 
     try {
-      const doc = using<CaseAppointmentDocument>();
-      const query = doc('id').equals(id);
       await this.trusteePartition.adapter<CaseAppointmentDocument>().deleteOne(query);
     } catch (secondaryError) {
       if (isNotFoundError(secondaryError)) {
@@ -980,35 +996,34 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
   }
 
   /**
-   * Finds a trustee-partition row for this case, belonging to a DIFFERENT trustee than
-   * excludeTrusteeId, that is still active there although casePartition has it closed - the
-   * mirror-direction divergence to existsInTrusteePartition's same-trustee check. On a
-   * reassignment (case ${caseId} moving from an old trustee to excludeTrusteeId),
-   * updateCaseAppointment writes casePartition then trusteePartition sequentially and
-   * non-transactionally for the OLD trustee's row. A transient failure on that trusteePartition
-   * write after casePartition already committed means a retry's getActiveByCaseId
-   * (casePartition-only) sees nothing active for this case at all, so the reassignment-repair
-   * branch in applyResolvedTrustee is skipped and the old trustee's trusteePartition row would be
-   * left permanently active with no telemetry.
+   * Finds every trustee-partition row for this case that is still active there although
+   * casePartition has it closed - the mirror-direction divergence to existsInTrusteePartition's
+   * same-trustee check. A soft-close (a reassignment closing the old trustee's row, or a
+   * same-trustee event on a different assignedOn closing the current row) writes casePartition
+   * then trusteePartition sequentially and non-transactionally. A transient failure on the
+   * trusteePartition write after casePartition already committed means a retry's
+   * getActiveByCaseId (casePartition-only) sees nothing active for this case, so the row would
+   * be left permanently active in trusteePartition with no telemetry.
+   *
+   * A row closed in casePartition but open in trusteePartition is divergent whichever trustee it
+   * belongs to, so no trustee is excluded. Every match is returned, not just the first: more than
+   * one row can be stranded, and a later retry takes the same-trustee early return and would
+   * never rescan.
    *
    * Reads the case's rows from casePartition (sharded by caseId, so one physical partition) and
-   * checks each closed row of another trustee with a point lookup in trusteePartition that
-   * carries the shard key (trusteeId). The previous form queried trusteePartition by caseId
-   * alone, which fans out across every physical partition even with the caseId_1 index and
-   * timed out under RU pressure, sending reassignment events to the DLQ after retry exhaustion.
-   * A trusteePartition row with no casePartition counterpart at all is not detected here.
+   * checks each closed row with a point lookup in trusteePartition that carries the shard key
+   * (trusteeId). The previous form queried trusteePartition by caseId alone, which fans out
+   * across every physical partition even with the caseId_1 index and timed out under RU
+   * pressure, sending reassignment events to the DLQ after retry exhaustion. A trusteePartition
+   * row with no casePartition counterpart at all is not detected here.
    */
-  async findStrandedActiveInTrusteePartition(
-    caseId: string,
-    excludeTrusteeId: string,
-  ): Promise<CaseAppointment | null> {
+  async findStrandedActiveInTrusteePartition(caseId: string): Promise<CaseAppointment[]> {
     const caseRows = await this.getByCaseId(caseId);
-    const closedRowsOfOtherTrustees = caseRows.filter(
-      (row) => row.trusteeId !== excludeTrusteeId && row.unassignedOn,
-    );
+    const closedRows = caseRows.filter((row) => !!row.unassignedOn);
 
     const doc = using<CaseAppointmentDocument>();
-    for (const closedRow of closedRowsOfOtherTrustees) {
+    const stranded: CaseAppointment[] = [];
+    for (const closedRow of closedRows) {
       const query = and(
         doc('documentType').equals('CASE_APPOINTMENT'),
         doc('caseId').equals(caseId),
@@ -1020,10 +1035,10 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
         .adapter<CaseAppointmentDocument>()
         .find(query, undefined, 1);
       if (results[0]) {
-        return stripMongoId(results[0]);
+        stranded.push(stripMongoId(results[0]));
       }
     }
-    return null;
+    return stranded;
   }
 
   async replaceOneInTrusteePartition(
