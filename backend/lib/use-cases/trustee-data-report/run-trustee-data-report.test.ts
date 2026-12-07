@@ -30,6 +30,7 @@ import {
   TrusteeNotificationLogGateway,
 } from '../gateways.types';
 import RunTrusteeDataReport from './run-trustee-data-report';
+import { PER_TRUSTEE_LOGGING_BEGAN } from './email-outcomes';
 
 class InMemoryReportRepository implements TrusteeDataReportRepository {
   runs = new Map<string, TrusteeDataReportRun>();
@@ -450,7 +451,8 @@ describe('RunTrusteeDataReport', () => {
         .find((row) => row.kind === kind && row.camsTrusteeId === trusteeId);
 
     beforeEach(() => {
-      process.env.ANALYTICS_WORKSPACE_CUSTOMER_ID = WORKSPACE;
+      vi.unstubAllEnvs();
+      vi.stubEnv('ANALYTICS_WORKSPACE_CUSTOMER_ID', WORKSPACE);
       logGateway = {
         findEarliestRecordTime: async () => '2026-10-01T00:00:00.000Z',
         findNotificationRecords: async () => [
@@ -466,7 +468,7 @@ describe('RunTrusteeDataReport', () => {
     });
 
     afterEach(() => {
-      delete process.env.ANALYTICS_WORKSPACE_CUSTOMER_ID;
+      vi.unstubAllEnvs();
     });
 
     test('should store how far back email records go and the outcome of each CAMS-caused row', async () => {
@@ -477,7 +479,7 @@ describe('RunTrusteeDataReport', () => {
 
       const run = await reportRepo.readRun(RUN_ID);
       expect(run?.emailRecords).toEqual({ available: true, from: '2026-10-01T00:00:00.000Z' });
-      expect(earliest).toHaveBeenCalledWith(WORKSPACE, '2026-09-07T00:00:00.000Z');
+      expect(earliest).toHaveBeenCalledWith(WORKSPACE, PER_TRUSTEE_LOGGING_BEGAN);
       expect(rowFor('field', changedPhone.trusteeId)?.emailOutcome).toEqual('sent');
       expect(rowFor('cams-only', missingInTod.trusteeId)?.emailOutcome).toEqual(
         'no-email-for-new-trustees',
@@ -498,6 +500,34 @@ describe('RunTrusteeDataReport', () => {
       expect(query).toHaveBeenCalledWith(WORKSPACE, [changedPhone.trusteeId], CHANGED_ON);
     });
 
+    test('should query once from the earliest change, naming each trustee once, and match each row to its own change', async () => {
+      const appointment = camsAppointment(changedPhone, todAppointment());
+      camsAppointments = [appointment];
+      const createdOn = '2026-11-20T10:00:00.000Z';
+      const appointmentCreated = {
+        id: 'history-appointment',
+        trusteeId: changedPhone.trusteeId,
+        documentType: 'AUDIT_APPOINTMENT',
+        appointmentId: appointment.id,
+        updatedBy: { id: 'alex', name: 'Alex Admin' },
+        updatedOn: createdOn,
+        before: undefined,
+        after: appointment,
+      } as unknown as TrusteeHistory;
+      withHistory(phoneEdit(CHANGED_ON), appointmentCreated);
+      const query = vi.spyOn(logGateway, 'findNotificationRecords');
+
+      await runToCompletion(100);
+
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(query).toHaveBeenCalledWith(WORKSPACE, [changedPhone.trusteeId], createdOn);
+      // The one record is 2 minutes after the phone edit, days after the appointment was created.
+      expect(rowFor('field', changedPhone.trusteeId)?.emailOutcome).toEqual('sent');
+      expect(rowFor('appointment-cams-only', changedPhone.trusteeId)?.emailOutcome).toEqual(
+        'no-record',
+      );
+    });
+
     test('should not query records for a change before emails existed', async () => {
       withHistory(phoneEdit('2026-06-01T10:00:00.000Z'));
       const query = vi.spyOn(logGateway, 'findNotificationRecords');
@@ -509,9 +539,9 @@ describe('RunTrusteeDataReport', () => {
     });
 
     test.each([
-      ['the workspace is not configured', () => delete process.env.ANALYTICS_WORKSPACE_CUSTOMER_ID],
+      ['the workspace is not configured', () => vi.stubEnv('ANALYTICS_WORKSPACE_CUSTOMER_ID', '')],
       [
-        'the query fails',
+        'the earliest-record query fails',
         () =>
           vi.spyOn(logGateway, 'findEarliestRecordTime').mockRejectedValue(new Error('Forbidden')),
       ],
@@ -556,20 +586,23 @@ describe('RunTrusteeDataReport', () => {
     test('should fail the page when the workspace setting is removed after the run started', async () => {
       withHistory(phoneEdit(CHANGED_ON));
       await RunTrusteeDataReport.startRun(context, RUN_ID);
-      delete process.env.ANALYTICS_WORKSPACE_CUSTOMER_ID;
+      vi.stubEnv('ANALYTICS_WORKSPACE_CUSTOMER_ID', '');
 
       await expect(RunTrusteeDataReport.processPage(context, RUN_ID, null, 100)).rejects.toThrow(
         'ANALYTICS_WORKSPACE_CUSTOMER_ID',
       );
+      expect(reportRepo.rowsFor(RUN_ID)).toEqual([]);
     });
 
     test('should give no record-dependent outcome on a run started before email outcomes existed', async () => {
       withHistory(phoneEdit(CHANGED_ON));
+      const query = vi.spyOn(logGateway, 'findNotificationRecords');
       await reportRepo.upsertRun({ ...queuedRun(), status: 'running' });
 
       await RunTrusteeDataReport.processPage(context, RUN_ID, null, 100);
 
       expect(rowFor('field', changedPhone.trusteeId)?.emailOutcome).toBeUndefined();
+      expect(query).not.toHaveBeenCalled();
     });
   });
 
@@ -1133,6 +1166,15 @@ describe('RunTrusteeDataReport', () => {
           todAppointmentsNotTranslated: 0,
           changedOrCreatedInCams: 0,
           differedSinceLoad: 0,
+          emailOutcomes: {
+            sent: 0,
+            failed: 0,
+            'no-record': 0,
+            'before-emails': 0,
+            'older-than-records': 0,
+            'no-email-for-new-trustees': 0,
+            'no-email-for-internal-contact-changes': 0,
+          },
         }),
       );
     });

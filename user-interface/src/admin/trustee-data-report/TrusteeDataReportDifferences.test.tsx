@@ -63,6 +63,9 @@ const cellsOf = (row: HTMLElement) =>
     .getAllByRole('cell')
     .map((cell) => cell.textContent);
 const dataRows = () => screen.getAllByRole('row').slice(1);
+/** The first row's cell under the column with this header, so adding a column moves nothing. */
+const firstRowCell = (header: string) => cellsOf(dataRows()[0])[columnHeaders().indexOf(header)];
+const EMAIL_HEADER = 'Email to Office of Oversight';
 
 describe('TrusteeDataReportDifferences', () => {
   beforeEach(() => {
@@ -298,7 +301,7 @@ describe('TrusteeDataReportDifferences', () => {
 
     await renderAt('kind=field&field=phone');
 
-    expect(cellsOf(dataRows()[0]).at(-2)).toBe(text);
+    expect(firstRowCell('Cause')).toBe(text);
   });
 
   const CHANGED = {
@@ -313,16 +316,13 @@ describe('TrusteeDataReportDifferences', () => {
     ['no-record', 'No record'],
     ['before-emails', 'Before emails existed'],
     ['older-than-records', 'Older than records'],
-  ] as const)(
-    'should show the email outcome %s in plain words beside the cause',
-    async (emailOutcome, text) => {
-      mockRows([{ ...PHONE_ROW, cause: CHANGED, emailOutcome }]);
+  ] as const)('should show the email outcome %s in plain words', async (emailOutcome, text) => {
+    mockRows([{ ...PHONE_ROW, cause: CHANGED, emailOutcome }]);
 
-      await renderAt('kind=field&field=phone');
+    await renderAt('kind=field&field=phone');
 
-      expect(cellsOf(dataRows()[0]).at(-1)).toBe(text);
-    },
-  );
+    expect(firstRowCell(EMAIL_HEADER)).toBe(text);
+  });
 
   test('should say no email is sent for an internal contact change', async () => {
     mockRows([
@@ -336,7 +336,7 @@ describe('TrusteeDataReportDifferences', () => {
 
     await renderAt('kind=field&field=internalAddress');
 
-    expect(cellsOf(dataRows()[0]).at(-1)).toBe('No email is sent for internal contact changes');
+    expect(firstRowCell(EMAIL_HEADER)).toBe('No email is sent for internal contact changes');
   });
 
   test('should say no email is sent for a trustee created in CAMS', async () => {
@@ -353,18 +353,23 @@ describe('TrusteeDataReportDifferences', () => {
 
     await renderAt('kind=cams-only');
 
-    expect(cellsOf(dataRows()[0]).at(-1)).toBe('No email is sent for new trustees');
+    expect(firstRowCell(EMAIL_HEADER)).toBe('No email is sent for new trustees');
   });
 
   test.each([
     ['a CAMS change with no outcome recorded', CHANGED, 'Not recorded'],
+    [
+      'a CAMS creation with no outcome recorded',
+      { ...CHANGED, type: 'created-in-cams' as const },
+      'Not recorded',
+    ],
     ['a difference since load', { type: 'since-load' as const }, ''],
   ])('should show the email outcome of %s', async (_, cause, text) => {
     mockRows([{ ...PHONE_ROW, cause }]);
 
     await renderAt('kind=field&field=phone');
 
-    expect(cellsOf(dataRows()[0]).at(-1)).toBe(text);
+    expect(firstRowCell(EMAIL_HEADER)).toBe(text);
   });
 
   test('should show no Cause column for rows only TOD has', async () => {

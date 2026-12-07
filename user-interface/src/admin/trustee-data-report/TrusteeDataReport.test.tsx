@@ -35,13 +35,13 @@ const SUMMARY: TrusteeDataReportSummary = {
   changedOrCreatedInCams: 18,
   differedSinceLoad: 19,
   emailOutcomes: {
-    sent: 7,
-    failed: 2,
-    'no-record': 3,
-    'before-emails': 1,
-    'older-than-records': 2,
-    'no-email-for-new-trustees': 2,
-    'no-email-for-internal-contact-changes': 1,
+    sent: 21,
+    failed: 22,
+    'no-record': 23,
+    'before-emails': 24,
+    'older-than-records': 25,
+    'no-email-for-new-trustees': 26,
+    'no-email-for-internal-contact-changes': 27,
   },
 };
 
@@ -283,30 +283,37 @@ describe('TrusteeDataReport', () => {
   });
 
   describe('notification email', () => {
-    test('should count differences by email outcome, with new trustees apart, as plain numbers', async () => {
+    test('should count differences by each email outcome, then the changes that send no email, as plain numbers', async () => {
       mockGet({ latestCompletedRun: COMPLETED });
 
       await renderLoaded();
 
       const email = screen.getByTestId('trustee-data-report-email');
-      [
-        ['sent', 'Sent', '7'],
-        ['failed', 'Failed', '2'],
-        ['no-record', 'No record', '3'],
-        ['before-emails', 'Before emails existed', '1'],
-        ['older-than-records', 'Older than records', '2'],
-        ['no-email-for-new-trustees', 'No email is sent for new trustees', '2'],
+      const expected = [
+        ['sent', 'Sent', '21'],
+        ['failed', 'Failed', '22'],
+        ['no-record', 'No record', '23'],
+        ['before-emails', 'Before emails existed', '24'],
+        ['older-than-records', 'Older than records', '25'],
+        ['no-email-for-new-trustees', 'No email is sent for new trustees', '26'],
         [
           'no-email-for-internal-contact-changes',
           'No email is sent for internal contact changes',
-          '1',
+          '27',
         ],
-      ].forEach(([outcome, label, value]) => {
+      ];
+      expected.forEach(([outcome, label, value]) => {
         const cell = within(email).getByTestId(`trustee-data-report-count-email-${outcome}`);
         expect(cell.textContent).toBe(value);
         expect(within(cell).queryByRole('link')).toBeNull();
         expect(within(email).getByRole('rowheader', { name: label })).toBeInTheDocument();
       });
+      // In table order: the five outcomes, then the two changes for which no email is sent.
+      expect(
+        within(email)
+          .getAllByTestId(/^trustee-data-report-count-email-/)
+          .map((cell) => cell.dataset.testid?.replace('trustee-data-report-count-email-', '')),
+      ).toEqual(expected.map(([outcome]) => outcome));
     });
 
     test('should say how far back email records go and that they can be incomplete', async () => {

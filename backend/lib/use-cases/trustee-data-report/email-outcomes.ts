@@ -56,9 +56,10 @@ function ruleFor(row: TrusteeDataDifference, emailRecords?: TrusteeDataEmailReco
   }
   const changedOn = new Date(cause.updatedOn).toISOString();
   if (changedOn < NOTIFICATION_EMAILS_BEGAN) return { outcome: 'before-emails' };
-  if (!emailRecords?.available || !row.camsTrusteeId) return NONE;
+  if (!emailRecords?.available) return NONE;
   if (changedOn < emailRecords.from) return { outcome: 'older-than-records' };
-  return { needsRecords: true, trusteeId: row.camsTrusteeId, changedOn };
+  // Every row with a cause is about a CAMS trustee; only rows only TOD has lack the ID.
+  return { needsRecords: true, trusteeId: row.camsTrusteeId!, changedOn };
 }
 
 /** The trustee and change time of each row whose outcome depends on the log records. */

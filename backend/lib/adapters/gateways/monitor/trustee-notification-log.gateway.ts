@@ -32,6 +32,8 @@ AppTraces
 | project TimeGenerated, Message
 `;
 
+// The SDK returns datetime columns as Date objects; a string is accepted too, as the bounce
+// gateway does, so a change in how the SDK types the column does not break the report.
 const toIso = (value: unknown) =>
   (value instanceof Date ? value : new Date(String(value))).toISOString();
 
@@ -76,10 +78,13 @@ export class AppTracesTrusteeNotificationLogGateway implements TrusteeNotificati
     const ids = trusteeIds.filter((id) => SAFE_ID.test(id));
     if (ids.length === 0) return [];
     const table = await this.query(workspaceId, recordsQuery(ids), since);
+    // A successful query normally returns PrimaryResult; handled as the bounce gateway does.
     if (!table) return [];
 
     const timeIdx = table.columnDescriptors.findIndex((c) => c.name === 'TimeGenerated');
     const messageIdx = table.columnDescriptors.findIndex((c) => c.name === 'Message');
+    // The query extracts the trustee ID with its own pattern; keep only lines the parser agrees
+    // are about the trustees asked for, in case the two ever disagree.
     const wanted = new Set(ids);
     const records = table.rows.flatMap((row) => {
       const parsed = parseNotificationLogLine(String(row[messageIdx]));

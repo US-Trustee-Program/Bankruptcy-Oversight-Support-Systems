@@ -99,7 +99,7 @@ describe('email outcomes', () => {
     expect(outcomeOf(row(changedOn(NOTIFICATION_EMAILS_BEGAN)))).toEqual('older-than-records');
   });
 
-  test('a change just before records begin is older-than-records; at the start it is matched', () => {
+  test('a change just before records begin is older-than-records; at the start it is checked against the records', () => {
     expect(outcomeOf(row(changedOn('2026-09-30T23:59:59.999Z')))).toEqual('older-than-records');
     expect(outcomeOf(row(changedOn(RECORDS.from as string)))).toEqual('no-record');
   });

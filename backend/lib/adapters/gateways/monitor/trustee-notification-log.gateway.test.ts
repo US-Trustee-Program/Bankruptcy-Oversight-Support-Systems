@@ -32,7 +32,13 @@ const TRACE_COLUMNS: LogsColumn[] = [
   { name: 'Message', type: 'string' },
 ];
 
+const logger = () => ({ info: vi.fn(), error: vi.fn() });
+
 describe('AppTracesTrusteeNotificationLogGateway', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
   describe('findNotificationRecords', () => {
     test('returns a record for each notification line, as logged', async () => {
       const { client, queryWorkspace } = clientReturning(TRACE_COLUMNS, [
@@ -42,7 +48,8 @@ describe('AppTracesTrusteeNotificationLogGateway', () => {
         ],
         ['2026-11-26T09:00:00.000Z', asLogged(notificationNoRecipientsMessage(TRUSTEE_ID))],
       ]);
-      const gateway = new AppTracesTrusteeNotificationLogGateway(() => client);
+      const log = logger();
+      const gateway = new AppTracesTrusteeNotificationLogGateway(() => client, log);
 
       const records = await gateway.findNotificationRecords(WORKSPACE, [TRUSTEE_ID], SINCE);
 
@@ -55,6 +62,10 @@ describe('AppTracesTrusteeNotificationLogGateway', () => {
       expect(query).toContain('AppTraces');
       expect(query).toContain(`'${TRUSTEE_ID}'`);
       expect(timespan.startTime).toEqual(new Date(SINCE));
+      expect(log.info).toHaveBeenCalledWith(
+        expect.any(String),
+        'Found 2 notification record(s) for 1 trustee(s).',
+      );
     });
 
     test('skips lines that are not notification lines and records for other trustees', async () => {
@@ -73,14 +84,18 @@ describe('AppTracesTrusteeNotificationLogGateway', () => {
 
       await gateway.findNotificationRecords(WORKSPACE, [TRUSTEE_ID, "x') or 1==1 //"], SINCE);
 
-      expect(queryWorkspace.mock.calls[0][1]).not.toContain('or 1==1');
+      const query = queryWorkspace.mock.calls[0][1];
+      expect(query).toContain(`'${TRUSTEE_ID}'`);
+      expect(query).not.toContain('or 1==1');
     });
 
     test('does not query when no trustee ID is left', async () => {
       const { client, queryWorkspace } = clientReturning(TRACE_COLUMNS, []);
       const gateway = new AppTracesTrusteeNotificationLogGateway(() => client);
 
-      expect(await gateway.findNotificationRecords(WORKSPACE, [], SINCE)).toEqual([]);
+      expect(await gateway.findNotificationRecords(WORKSPACE, ["x') or 1==1 //"], SINCE)).toEqual(
+        [],
+      );
       expect(queryWorkspace).not.toHaveBeenCalled();
     });
 
@@ -101,10 +116,16 @@ describe('AppTracesTrusteeNotificationLogGateway', () => {
           .fn()
           .mockResolvedValue({ status: LogsQueryResultStatus.PartialFailure, tables: [] }),
       } as unknown as LogsQueryClient;
-      const gateway = new AppTracesTrusteeNotificationLogGateway(() => client);
+      const log = logger();
+      const gateway = new AppTracesTrusteeNotificationLogGateway(() => client, log);
 
       await expect(gateway.findNotificationRecords(WORKSPACE, [TRUSTEE_ID], SINCE)).rejects.toThrow(
         expect.objectContaining({ status: 500 }),
+      );
+      expect(log.error).toHaveBeenCalledWith(
+        expect.any(String),
+        "Log Analytics query did not succeed (status: 'PartialFailure').",
+        { workspaceId: WORKSPACE, since: SINCE },
       );
     });
   });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { LoggerImpl } from '../../adapters/services/logger.service';
 import {
+  NOTIFICATION_LOG_LINE_MARKER,
   notificationCompleteMessage,
   notificationNoRecipientsMessage,
   parseNotificationLogLine,
@@ -25,6 +26,17 @@ describe('trustee change notification log lines', () => {
     expect(notificationNoRecipientsMessage(TRUSTEE_ID)).toEqual(
       `Trustee change notification for trusteeId '${TRUSTEE_ID}' sent to 0 recipients; no mailing list resolved.`,
     );
+  });
+
+  test('both lines contain the text the log query filters on', () => {
+    expect(notificationCompleteMessage(TRUSTEE_ID, 12, 10)).toContain(NOTIFICATION_LOG_LINE_MARKER);
+    expect(notificationNoRecipientsMessage(TRUSTEE_ID)).toContain(NOTIFICATION_LOG_LINE_MARKER);
+  });
+
+  test('parses a complete line with multi-digit counts', () => {
+    expect(
+      parseNotificationLogLine(asLogged(notificationCompleteMessage(TRUSTEE_ID, 12, 10))),
+    ).toEqual({ trusteeId: TRUSTEE_ID, attempted: 12, failed: 10 });
   });
 
   test('parses a complete line as logged', () => {
