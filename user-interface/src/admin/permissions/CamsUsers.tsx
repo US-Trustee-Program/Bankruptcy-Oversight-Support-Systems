@@ -33,7 +33,7 @@ import { PagePredicate, PERMISSIONS_PAGE_SIZE } from './permissions-paging';
 import { PermissionsTextFilter } from './PermissionsTextFilter';
 
 const ALL = 'All';
-// Same as the data-verification searches (TrusteeSearchModal, TrusteesList).
+// Same as the data-verification searches (TrusteeMatchModal, TrusteesList).
 const MIN_FILTER_LENGTH = 2;
 const FILTER_DEBOUNCE_MS = 300;
 

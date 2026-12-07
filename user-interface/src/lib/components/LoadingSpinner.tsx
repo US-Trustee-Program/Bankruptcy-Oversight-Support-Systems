@@ -2,6 +2,14 @@ import './LoadingSpinner.scss';
 
 import type { JSX } from 'react';
 
+/**
+ * CONVENTION - avoid duplicate loading indicators: when adding or reviewing a loading state,
+ * check whether a sibling element (a heading, a static guidance line, another status region)
+ * already says "Loading..." or similar for the SAME fetch. This component should be the one
+ * visible indicator per in-flight fetch - pair it with a caption instead of leaving a separate
+ * text-only line next to it, and hide/unmount anything else that would say the same thing while
+ * this is showing.
+ */
 export type LoadingSpinnerProps = JSX.IntrinsicElements['div'] & {
   id?: string;
   caption?: string;
