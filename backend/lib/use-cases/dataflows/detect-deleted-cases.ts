@@ -20,8 +20,6 @@ async function getDeletedCaseEvents(
   try {
     syncState = await runtimeStateRepo.read('DELETED_CASES_SYNC_STATE');
   } catch (originalError) {
-    // Only a missing document means a first run. Any other read failure must propagate, or a
-    // transient error would restart the ACMS cursor from the 2018 default.
     if (!isNotFoundError(originalError)) {
       throw originalError;
     }
