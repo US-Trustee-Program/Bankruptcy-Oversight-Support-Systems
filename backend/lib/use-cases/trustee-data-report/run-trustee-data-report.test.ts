@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import MockData from '@common/cams/test-utilities/mock-data';
-import { Trustee } from '@common/cams/trustees';
+import { Trustee, TrusteeHistory } from '@common/cams/trustees';
+import { SYSTEM_USER_REFERENCE } from '@common/cams/auditable';
 import {
   TrusteeDataDifference,
   TrusteeDataReportRun,
@@ -296,6 +297,118 @@ describe('RunTrusteeDataReport', () => {
       documentType: 'TRUSTEE_DATA_REPORT_RUN',
       runId: RUN_ID,
       startedAt: '2026-11-17T10:00:00.000Z',
+    });
+  });
+
+  describe('causes', () => {
+    const edit = (
+      trusteeId: string,
+      override: Partial<TrusteeHistory> & { documentType: TrusteeHistory['documentType'] },
+    ) =>
+      ({
+        id: `history-${trusteeId}`,
+        trusteeId,
+        updatedBy: { id: 'alex', name: 'Alex Admin' },
+        updatedOn: '2026-06-01T10:00:00.000Z',
+        ...override,
+      }) as TrusteeHistory;
+
+    test('should give each difference the cause found in the history of its trustee', async () => {
+      const phoneEdit = edit(changedPhone.trusteeId, {
+        documentType: 'AUDIT_PUBLIC_CONTACT',
+        before: { ...changedPhone.public, phone: { number: '555-010-0002' } },
+        after: changedPhone.public,
+      });
+      const created = edit(missingInTod.trusteeId, {
+        documentType: 'AUDIT_NAME',
+        before: undefined,
+        after: missingInTod.name,
+      });
+      const readHistory = vi
+        .spyOn(trusteesRepo, 'listTrusteeHistoryForTrustees')
+        .mockImplementation(async (ids) =>
+          [phoneEdit, created].filter((entry) => ids.includes(entry.trusteeId)),
+        );
+
+      await runToCompletion(100);
+
+      const rows = reportRepo.rowsFor(RUN_ID);
+      expect(rows.find((row) => row.kind === 'field')?.cause).toEqual({
+        type: 'changed-in-cams',
+        updatedBy: 'Alex Admin',
+        updatedOn: '2026-06-01T10:00:00.000Z',
+      });
+      expect(
+        rows.find((row) => row.kind === 'cams-only' && row.camsTrusteeId === missingInTod.trusteeId)
+          ?.cause,
+      ).toEqual({
+        type: 'created-in-cams',
+        updatedBy: 'Alex Admin',
+        updatedOn: '2026-06-01T10:00:00.000Z',
+      });
+      expect(readHistory.mock.calls[0][1]).toEqual(
+        expect.arrayContaining([
+          'AUDIT_NAME',
+          'AUDIT_PUBLIC_CONTACT',
+          'AUDIT_INTERNAL_CONTACT',
+          'AUDIT_APPOINTMENT',
+        ]),
+      );
+    });
+
+    test('should count rows by cause across the pages and the finalize page', async () => {
+      // The system's phone edit leaves that difference since load, on a regular page; the creation of
+      // missingInTod is a CAMS user's, and noTruIds has none, both on the finalize page.
+      const systemPhoneEdit = edit(changedPhone.trusteeId, {
+        documentType: 'AUDIT_PUBLIC_CONTACT',
+        updatedBy: SYSTEM_USER_REFERENCE,
+        before: { ...changedPhone.public, phone: { number: '555-010-0002' } },
+        after: changedPhone.public,
+      });
+      const created = edit(missingInTod.trusteeId, {
+        documentType: 'AUDIT_NAME',
+        before: undefined,
+        after: missingInTod.name,
+      });
+      vi.spyOn(trusteesRepo, 'listTrusteeHistoryForTrustees').mockImplementation(async (ids) =>
+        [systemPhoneEdit, created].filter((entry) => ids.includes(entry.trusteeId)),
+      );
+
+      await runToCompletion(1);
+
+      const summary = (await reportRepo.readRun(RUN_ID))?.summary;
+      expect(summary?.changedOrCreatedInCams).toBe(1);
+      expect(summary?.differedSinceLoad).toBe(2);
+    });
+
+    test('should read the history of trustees only CAMS has for creation entries only', async () => {
+      const readHistory = vi
+        .spyOn(trusteesRepo, 'listTrusteeHistoryForTrustees')
+        .mockResolvedValue([]);
+
+      await runToCompletion(100);
+
+      const finalizeCall = readHistory.mock.calls.find(([ids]) =>
+        ids.includes(missingInTod.trusteeId),
+      );
+      expect(finalizeCall?.[1]).toEqual(['AUDIT_NAME']);
+    });
+
+    test('should read history in chunks of at most 500 trustees', async () => {
+      const many = Array.from({ length: 1001 }, (_, index) =>
+        MockData.getTrustee({ trusteeId: `only-cams-${index}`, legacy: { truIds: ['99'] } }),
+      );
+      camsTrustees = [unchanged, ...many];
+      const readHistory = vi
+        .spyOn(trusteesRepo, 'listTrusteeHistoryForTrustees')
+        .mockResolvedValue([]);
+
+      await runToCompletion(100);
+
+      const chunkSizes = readHistory.mock.calls
+        .filter(([, types]) => types.length === 1)
+        .map(([ids]) => ids.length);
+      expect(chunkSizes).toEqual([500, 500, 1]);
     });
   });
 
@@ -857,6 +970,8 @@ describe('RunTrusteeDataReport', () => {
           appointmentFieldDifferences: 0,
           appointmentFieldDifferencesByField: { status: 0, appointedDate: 0, effectiveDate: 0 },
           todAppointmentsNotTranslated: 0,
+          changedOrCreatedInCams: 0,
+          differedSinceLoad: 0,
         }),
       );
     });

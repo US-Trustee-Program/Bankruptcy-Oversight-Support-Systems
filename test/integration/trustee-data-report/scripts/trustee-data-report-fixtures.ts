@@ -913,6 +913,133 @@ export const SCENARIOS: Scenario[] = [
   },
 ];
 
+export type ExpectedCause =
+  | { type: 'changed-in-cams' | 'created-in-cams'; updatedBy: string; updatedOn: string }
+  | { type: 'since-load' };
+
+/** Kinds of row that carry a cause. The others exist only in TOD, so nothing in CAMS explains them. */
+const KINDS_WITH_CAUSE: ExpectedDifference['kind'][] = [
+  'field',
+  'cams-only',
+  'appointment-cams-only',
+  'appointment-field',
+  'appointment-divisions-narrowed',
+];
+export const hasCause = (kind: ExpectedDifference['kind']) => KINDS_WITH_CAUSE.includes(kind);
+
+export const HARNESS_EDITOR = { id: 'harness-editor', name: 'Casey Clerk' };
+const SYSTEM_USER = { id: 'SYSTEM', name: 'SYSTEM' };
+export const EDITED_ON = '2026-11-25T15:30:00.000Z';
+
+/** A trustee history document for a scenario's CAMS trustee; the harness adds its trusteeId. */
+export type HistoryFixture = {
+  documentType: 'AUDIT_NAME' | 'AUDIT_PUBLIC_CONTACT' | 'AUDIT_APPOINTMENT';
+  /** AUDIT_APPOINTMENT only: which of the scenario's appointments (chapter and type). */
+  appointment?: { chapter: string; appointmentType: string };
+  before?: unknown;
+  after?: unknown;
+  updatedBy: { id: string; name: string };
+};
+
+/**
+ * Trustee history for the cause scenarios, on a scenario above that already has the difference
+ * (so no TOD rows are added), and the cause the report should give that scenario's rows.
+ * Rows of those scenarios not named in `causes` read since-load.
+ */
+export type CauseScenario = {
+  id: string;
+  title: string;
+  /** The scenario above whose trustee gets the history. */
+  scenarioId: string;
+  history: HistoryFixture[];
+  causes: { kind: ExpectedDifference['kind']; field?: string; cause: ExpectedCause }[];
+};
+
+const scenarioCams = (id: string) => SCENARIOS.find((scenario) => scenario.id === id)!.cams!;
+const changedByEditor = (): ExpectedCause => ({
+  type: 'changed-in-cams',
+  updatedBy: HARNESS_EDITOR.name,
+  updatedOn: EDITED_ON,
+});
+
+export const CAUSE_SCENARIOS: CauseScenario[] = [
+  {
+    id: 'S61',
+    title: 'A user changed the phone that differs: changed in CAMS, naming the user and date',
+    scenarioId: 'S16',
+    history: [
+      {
+        documentType: 'AUDIT_PUBLIC_CONTACT',
+        before: { ...scenarioCams('S16').public, phone: { number: '217-555-0125' } },
+        after: scenarioCams('S16').public,
+        updatedBy: HARNESS_EDITOR,
+      },
+    ],
+    causes: [{ kind: 'field', field: 'phone', cause: changedByEditor() }],
+  },
+  {
+    id: 'S62',
+    title:
+      'A user changed only the email, so the differing address is not blamed on that edit: since load',
+    scenarioId: 'S14',
+    history: [
+      {
+        documentType: 'AUDIT_PUBLIC_CONTACT',
+        before: { ...scenarioCams('S14').public, email: 'kai.m@example.com' },
+        after: scenarioCams('S14').public,
+        updatedBy: HARNESS_EDITOR,
+      },
+    ],
+    causes: [{ kind: 'field', field: 'publicAddress', cause: { type: 'since-load' } }],
+  },
+  {
+    id: 'S63',
+    title: 'The only edit to the differing email was made by the system: since load',
+    scenarioId: 'S17',
+    history: [
+      {
+        documentType: 'AUDIT_PUBLIC_CONTACT',
+        before: { ...scenarioCams('S17').public, email: 'noel.mailer@example.com' },
+        after: scenarioCams('S17').public,
+        updatedBy: SYSTEM_USER,
+      },
+    ],
+    causes: [{ kind: 'field', field: 'email', cause: { type: 'since-load' } }],
+  },
+  {
+    id: 'S64',
+    title: 'A user changed the status of the appointment whose status differs: changed in CAMS',
+    scenarioId: 'S52',
+    history: [
+      {
+        documentType: 'AUDIT_APPOINTMENT',
+        appointment: { chapter: '7', appointmentType: 'panel' },
+        before: ch7Panel(),
+        after: ch7Panel({ status: 'voluntarily-suspended' }),
+        updatedBy: HARNESS_EDITOR,
+      },
+    ],
+    causes: [{ kind: 'appointment-field', field: 'status', cause: changedByEditor() }],
+  },
+  {
+    id: 'S65',
+    title: 'A user created the trustee that is in CAMS only: created in CAMS',
+    scenarioId: 'S29',
+    history: [{ documentType: 'AUDIT_NAME', after: 'Xen Native', updatedBy: HARNESS_EDITOR }],
+    causes: [
+      {
+        kind: 'cams-only',
+        cause: { type: 'created-in-cams', updatedBy: HARNESS_EDITOR.name, updatedOn: EDITED_ON },
+      },
+    ],
+  },
+];
+
+/** The rows whose cause is changed or created in CAMS, from the cause scenarios. */
+const changedOrCreatedCount = () =>
+  CAUSE_SCENARIOS.flatMap(({ causes }) => causes).filter(({ cause }) => cause.type !== 'since-load')
+    .length;
+
 /** The TOD IDs of the trustees the report compares. */
 export function comparedTodIds(): string[] {
   return SCENARIOS.filter((scenario) => scenario.compared).flatMap(
@@ -968,6 +1095,8 @@ export function expectedSummary(rowsWithoutDistrict: number, knownGaps = false) 
     appointmentFieldDifferencesByField,
     appointmentsDivisionsNarrowed: count('appointment-divisions-narrowed'),
     todAppointmentsNotTranslated: rowsWithoutDistrict + count('tod-appointment-not-translated'),
+    changedOrCreatedInCams: changedOrCreatedCount(),
+    differedSinceLoad: all.filter(({ kind }) => hasCause(kind)).length - changedOrCreatedCount(),
   };
 }
 

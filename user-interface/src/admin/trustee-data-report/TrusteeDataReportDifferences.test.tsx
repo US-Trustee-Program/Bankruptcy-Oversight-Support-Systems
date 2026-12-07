@@ -83,13 +83,21 @@ describe('TrusteeDataReportDifferences', () => {
       'href',
       '/admin/trustee-data-report',
     );
-    expect(columnHeaders()).toEqual(['Trustee', 'TOD ID', 'Field', 'CAMS value', 'TOD value']);
+    expect(columnHeaders()).toEqual([
+      'Trustee',
+      'TOD ID',
+      'Field',
+      'CAMS value',
+      'TOD value',
+      'Cause',
+    ]);
     expect(cellsOf(dataRows()[0])).toEqual([
       'Ann Able',
       '101',
       'Phone',
       '555-010-0101',
       '555-010-0199',
+      'Not recorded',
     ]);
     // The profile opens in a new tab, so the list stays where the administrator left it.
     const profile = screen.getByRole('link', { name: 'Ann Able opens in a new tab' });
@@ -129,8 +137,8 @@ describe('TrusteeDataReportDifferences', () => {
         trusteeName: 'Cam Only',
         todIds: [],
       },
-      headers: ['Trustee', 'TOD ID'],
-      cells: ['Cam Only', ''],
+      headers: ['Trustee', 'TOD ID', 'Cause'],
+      cells: ['Cam Only', '', 'Not recorded'],
     },
     {
       search: 'kind=appointment-tod-only',
@@ -153,8 +161,8 @@ describe('TrusteeDataReportDifferences', () => {
         todIds: ['107'],
         appointment: APPOINTMENT,
       },
-      headers: ['Trustee', 'TOD ID', 'District', 'Chapter', 'Appointment type'],
-      cells: ['Abe Appt', '107', 'Southern District of New York', '7', 'Panel'],
+      headers: ['Trustee', 'TOD ID', 'District', 'Chapter', 'Appointment type', 'Cause'],
+      cells: ['Abe Appt', '107', 'Southern District of New York', '7', 'Panel', 'Not recorded'],
     },
   ])('should show the columns for $search', async ({ search, row, headers, cells }) => {
     mockRows([row]);
@@ -198,6 +206,7 @@ describe('TrusteeDataReportDifferences', () => {
       'Field',
       'CAMS value',
       'TOD value',
+      'Cause',
     ]);
     expect(cellsOf(dataRows()[0])).toEqual([
       'Bea Baker',
@@ -208,6 +217,7 @@ describe('TrusteeDataReportDifferences', () => {
       'Status',
       'active',
       'resigned',
+      'Not recorded',
     ]);
   });
 
@@ -234,6 +244,7 @@ describe('TrusteeDataReportDifferences', () => {
       'Appointment type',
       'Divisions in CAMS',
       'Divisions in TOD',
+      'Cause',
     ]);
     // Without a court name, the court ID stands in for the district.
     expect(cellsOf(dataRows()[0])).toEqual([
@@ -244,7 +255,52 @@ describe('TrusteeDataReportDifferences', () => {
       'Panel',
       '081',
       '081, 087',
+      'Not recorded',
     ]);
+  });
+
+  test.each([
+    [
+      'changed',
+      {
+        type: 'changed-in-cams' as const,
+        updatedBy: 'Alex Admin',
+        updatedOn: '2026-06-01T10:00:00.000Z',
+      },
+      'Changed in CAMS by Alex Admin on 06/01/2026',
+    ],
+    [
+      'created',
+      {
+        type: 'created-in-cams' as const,
+        updatedBy: 'Blake Boss',
+        updatedOn: '2026-07-04T10:00:00.000Z',
+      },
+      'Created in CAMS by Blake Boss on 07/04/2026',
+    ],
+    ['unexplained', { type: 'since-load' as const }, 'Differed since load'],
+  ])('should say in the Cause column when a %s difference came from', async (_, cause, text) => {
+    mockRows([{ ...PHONE_ROW, cause }]);
+
+    await renderAt('kind=field&field=phone');
+
+    expect(cellsOf(dataRows()[0]).at(-1)).toBe(text);
+  });
+
+  test('should show no Cause column for rows only TOD has', async () => {
+    mockRows([
+      {
+        kind: 'appointment-tod-only',
+        camsTrusteeId: 't-6',
+        trusteeName: 'Ada Appt',
+        todIds: ['106'],
+        appointment: APPOINTMENT,
+      },
+    ]);
+
+    await renderAt('kind=appointment-tod-only');
+
+    expect(columnHeaders()).not.toContain('Cause');
   });
 
   test('should show each untranslated TOD appointment with why it was not translated', async () => {
