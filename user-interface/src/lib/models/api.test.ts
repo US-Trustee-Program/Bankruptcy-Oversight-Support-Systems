@@ -320,7 +320,7 @@ describe('Specific tests for the API model', () => {
   });
 
   describe('Sanitization', () => {
-    test('POST should sanitize body and log stripped content to Application Insights before sending to backend', async () => {
+    test('POST should sanitize body and log only the stripped length to Application Insights before sending to backend', async () => {
       const mockTrackTrace = vi.fn();
       const mockAppInsights = {
         trackTrace: mockTrackTrace,
@@ -331,7 +331,8 @@ describe('Specific tests for the API model', () => {
         appInsights: mockAppInsights,
         reactPlugin: mockReactPlugin,
       });
-      const payload = { name: 'John', script: '<script>alert("xss")</script>' };
+      const strippedText = '<script>alert("xss")</script>';
+      const payload = { name: 'John', script: strippedText };
       const mockHttpPost = vi.fn().mockResolvedValue({
         text: () => Promise.resolve(JSON.stringify({ success: true })),
         ok: true,
@@ -345,10 +346,11 @@ describe('Specific tests for the API model', () => {
         severityLevel: 2,
         properties: {
           endpoint: '/some/path',
-          strippedContent: '<script>alert("xss")</script>',
+          strippedLength: strippedText.length,
           timestamp: expect.any(String),
         },
       });
+      expect(JSON.stringify(mockTrackTrace.mock.calls)).not.toContain(strippedText);
       const [[callArgs]] = mockHttpPost.mock.calls;
       expect(callArgs.body.script).toBe('');
       expect(callArgs.body.name).toBe('John');
