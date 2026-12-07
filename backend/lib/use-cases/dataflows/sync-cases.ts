@@ -11,6 +11,9 @@ function isLegacySyncState(
 
 const MS_PER_HOUR = 60 * 60 * 1000;
 
+// DXTR court loads still committing during a run can add rows stamped before the newest row read.
+const REREAD_MARGIN_MS = 3 * MS_PER_HOUR;
+
 /**
  * Moves an ISO date back by the given milliseconds. Both the stored watermarks and the
  * gateway's dates are parsed as UTC; a string without a zone designator would be read in the
@@ -51,12 +54,11 @@ async function getCaseIds(context: ApplicationContext, lastSyncDate?: string) {
       }
     : rawState;
 
-  const marginMs = context.config.casesSyncRereadHours * MS_PER_HOUR;
   const { caseIds, latestCasesSyncDate, latestTransactionsSyncDate } =
     await casesGateway.getUpdatedCaseIds(
       context,
-      shiftBack(storedState.lastCasesSyncDate, marginMs),
-      shiftBack(storedState.lastTransactionsSyncDate, marginMs),
+      shiftBack(storedState.lastCasesSyncDate, REREAD_MARGIN_MS),
+      shiftBack(storedState.lastTransactionsSyncDate, REREAD_MARGIN_MS),
     );
 
   return {
