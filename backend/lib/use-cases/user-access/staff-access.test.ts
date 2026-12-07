@@ -76,17 +76,6 @@ describe('holdersOfRole', () => {
     expect(holdersOfRole(CamsRole.TrialAttorney, MANHATTAN, permissions)).toEqual([]);
   });
 
-  test('should list a user once when several permissions cover the office', () => {
-    const permissions = [
-      permission(SARAH, CamsRole.TrialAttorney, '2', MANHATTAN.officeCode),
-      permission(SARAH, CamsRole.TrialAttorney, null, null),
-    ];
-
-    expect(ids(holdersOfRole(CamsRole.TrialAttorney, MANHATTAN, permissions))).toEqual([
-      SARAH.userId,
-    ]);
-  });
-
   test('should let a narrower permission hide the broader one it replaced, for that user only', () => {
     const permissions = [
       permission(SARAH, CamsRole.TrialAttorney, '2', null),

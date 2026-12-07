@@ -27,6 +27,23 @@ export type UserRoleAssignment = {
   activeKey: string;
 };
 
+/**
+ * The fields of an active permission that staff lists need: who holds which role, and where. Read
+ * by UserRoleAssignmentRepository.findActiveByRoles, which projects only these.
+ */
+export const PERMISSION_HOLDING_FIELDS = [
+  'userId',
+  'userName',
+  'email',
+  'role',
+  'regionId',
+  'officeCode',
+] as const;
+export type PermissionHolding = Pick<
+  UserRoleAssignment,
+  (typeof PERMISSION_HOLDING_FIELDS)[number]
+>;
+
 type RoleAssignmentState = {
   role: CamsRoleType;
   regionId: string | null;

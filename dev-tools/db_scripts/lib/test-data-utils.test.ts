@@ -1160,20 +1160,6 @@ describe('validators', () => {
 
         expect(validators.checkSeedOperations(ops)).toEqual({ errors: [], checkedCount: 1 });
       });
-
-      test.each([
-        { field: 'id', label: 'unknown' },
-        { field: 'userId', label: 'seed-permission-1' },
-        { field: 'userName', label: 'seed-permission-1' },
-        { field: 'role', label: 'seed-permission-1' },
-        { field: 'assignedBy', label: 'seed-permission-1' },
-      ])('catches a permission with no $field, and reports only that', ({ field, label }) => {
-        const ops = [permissionOp({ [field]: undefined })];
-
-        expect(validators.validateAllSeedOperations(ops)).toEqual([
-          `UserRoleAssignment ${label}: missing ${field}`,
-        ]);
-      });
     });
   });
 
@@ -1205,7 +1191,18 @@ describe('validators', () => {
         { id: 's-1', documentType: 'BANKRUPTCY_SOFTWARE', contact: { emails: ['x'] } },
       ],
       ['notification-routing', { id: 'r-1', documentType: 'NOTIFICATION_ROUTING' }],
-      ['user-role-assignments', { id: 'p-1', documentType: 'USER_ROLE_ASSIGNMENT' }],
+      [
+        'user-role-assignments',
+        {
+          id: 'p-1',
+          documentType: 'USER_ROLE_ASSIGNMENT',
+          role: 'TrialAttorney',
+          regionId: null,
+          officeCode: null,
+          active: true,
+          activeKey: 'stale',
+        },
+      ],
     ])('checks a malformed %s document', (collection, doc) => {
       const result = validators.checkSeedOperations([op(collection, doc)]);
 

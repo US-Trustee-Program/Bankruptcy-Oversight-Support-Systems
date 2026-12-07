@@ -343,6 +343,12 @@ describe('UserRoleAssignmentMongoRepository', () => {
           doc('active').equals(true),
           doc('role').contains([CamsRole.TrialAttorney, CamsRole.Paralegal]),
         ),
+        undefined,
+        undefined,
+        {
+          mode: 'INCLUDE',
+          fields: ['userId', 'userName', 'email', 'role', 'regionId', 'officeCode'],
+        },
       );
     });
 

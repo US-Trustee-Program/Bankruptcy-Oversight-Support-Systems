@@ -755,17 +755,21 @@ describe('Case assignment tests', () => {
         expect(createAssignment).not.toHaveBeenCalled();
       });
 
-      test.each([
-        { field: 'name', assignee: { ...attorneyJaneSmith, name: 'Someone Else' } },
-        { field: 'id', assignee: { ...attorneyJaneSmith, id: 'userId-Other' } },
-      ])(
-        "should reject the request when the assignee's $field does not match the permission holder",
-        async ({ assignee }) => {
-          await expect(assign([assignee])).rejects.toThrow('Invalid assignments found.');
+      test('should reject the request when the assignee id does not match a permission holder', async () => {
+        await expect(assign([{ ...attorneyJaneSmith, id: 'userId-Other' }])).rejects.toThrow(
+          'Invalid assignments found.',
+        );
 
-          expect(createAssignment).not.toHaveBeenCalled();
-        },
-      );
+        expect(createAssignment).not.toHaveBeenCalled();
+      });
+
+      test('should match the assignee by id and save the name on their permission', async () => {
+        await assign([{ ...attorneyJaneSmith, name: 'Smith, Jane (staff sync)' }]);
+
+        expect(createAssignment).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: attorneyJaneSmith.id, name: attorneyJaneSmith.name }),
+        );
+      });
 
       test('should check a Lead Trial Attorney against Trial Attorney permissions', async () => {
         await assign([attorneyJaneSmith], CamsRole.LeadTrialAttorney);

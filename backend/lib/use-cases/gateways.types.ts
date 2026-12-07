@@ -1,4 +1,8 @@
-import { RoleAssignmentAuditEntry, UserRoleAssignment } from '@common/cams/user-access';
+import {
+  PermissionHolding,
+  RoleAssignmentAuditEntry,
+  UserRoleAssignment,
+} from '@common/cams/user-access';
 import { CamsRoleType } from '@common/cams/roles';
 import {
   TrusteeDataDifference,
@@ -1258,8 +1262,8 @@ export interface UserRoleAssignmentRepository extends Releasable {
   /** How many active assignments for the role exist across all users. */
   countActiveByRole(role: CamsRoleType): Promise<number>;
   findActiveByUserIds(userIds: string[]): Promise<UserRoleAssignment[]>;
-  /** Active assignments for any of the roles, across all users. */
-  findActiveByRoles(roles: CamsRoleType[]): Promise<UserRoleAssignment[]>;
+  /** Who holds any of the roles, and where, across all users: active permissions, holding fields only. */
+  findActiveByRoles(roles: CamsRoleType[]): Promise<PermissionHolding[]>;
   /**
    * Permissions by id, active or inactive. Each id comes with its userId, the collection's shard
    * key, so the read stays within those users' partitions. An empty input returns [] without
