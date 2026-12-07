@@ -162,7 +162,6 @@ describe('getCaseIds tests', () => {
 
     const actual = await SyncCases.getCaseIds(context);
 
-    // Should call gateway with the legacy date, shifted back by the 3-hour re-read margin
     expect(getIdSpy).toHaveBeenCalledWith(
       expect.anything(),
       '2025-01-15T05:00:00.000Z',
@@ -225,12 +224,11 @@ describe('getCaseIds tests', () => {
 
   test('should pick up a case changed inside the re-read margin that the stored watermark would skip', async () => {
     const lateCaseId = '081-20-10003';
-    // Stamped 30 minutes before the stored cases watermark, so only a start shifted back by the
-    // margin is before the stamp.
-    const rowStamp = Date.parse('2025-02-11T10:00:00.000Z');
+    const storedCases = '2025-02-11T10:30:00.000Z';
+    const rowStamp = Date.parse(storedCases) - 30 * 60 * 1000;
     vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue({
       documentType: 'CASES_SYNC_STATE',
-      lastCasesSyncDate: '2025-02-11T10:30:00.000Z',
+      lastCasesSyncDate: storedCases,
       lastTransactionsSyncDate: '2025-02-11T12:00:00.000Z',
     });
     vi.spyOn(CasesLocalGateway.prototype, 'getUpdatedCaseIds').mockImplementation(

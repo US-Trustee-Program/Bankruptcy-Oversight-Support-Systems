@@ -14,19 +14,10 @@ const MS_PER_HOUR = 60 * 60 * 1000;
 // DXTR court loads still committing during a run can add rows stamped before the newest row read.
 const REREAD_MARGIN_MS = 3 * MS_PER_HOUR;
 
-/**
- * Moves an ISO date back by the given milliseconds. Both the stored watermarks and the
- * gateway's dates are parsed as UTC; a string without a zone designator would be read in the
- * host's time zone and shift the window by the host's offset.
- */
 function shiftBack(isoDate: string, marginMs: number): string {
   return new Date(Date.parse(isoDate) - marginMs).toISOString();
 }
 
-/**
- * The gateway echoes its start date when no rows match, so its date can sit before the stored
- * watermark. The watermark must never move backward.
- */
 function laterOf(storedDate: string, gatewayDate: string): string {
   return Date.parse(gatewayDate) > Date.parse(storedDate) ? gatewayDate : storedDate;
 }
