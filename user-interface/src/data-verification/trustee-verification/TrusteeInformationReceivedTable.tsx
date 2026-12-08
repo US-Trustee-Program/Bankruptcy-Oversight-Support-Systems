@@ -1,5 +1,5 @@
 import { ComparisonColumns } from './TrusteeComparisonTable';
-import { sourceAddress, TrusteeComparison } from './trustee-comparison';
+import { NOT_PROVIDED, sourceAddress, TrusteeComparison } from './trustee-comparison';
 
 export type TrusteeInformationReceivedTableProps = {
   comparison: TrusteeComparison;
@@ -35,7 +35,7 @@ export default function TrusteeInformationReceivedTable({
         <tbody>
           <tr>
             <th scope="row" data-label="Name">
-              {source.name ?? 'Not Provided'}
+              {source.name ?? NOT_PROVIDED}
             </th>
             <td data-label="Address">
               <span className="address-lines">
@@ -45,11 +45,11 @@ export default function TrusteeInformationReceivedTable({
                         {line}
                       </span>
                     ))
-                  : 'Not Provided'}
+                  : NOT_PROVIDED}
               </span>
             </td>
-            <td data-label="Phone">{source.phone ?? 'Not Provided'}</td>
-            {showEmail && <td data-label="Email">{source.email ?? 'Not Provided'}</td>}
+            <td data-label="Phone">{source.phone ?? NOT_PROVIDED}</td>
+            {showEmail && <td data-label="Email">{source.email ?? NOT_PROVIDED}</td>}
           </tr>
         </tbody>
       </table>

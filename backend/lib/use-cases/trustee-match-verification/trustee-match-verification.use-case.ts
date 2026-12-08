@@ -14,6 +14,12 @@ import {
 import { TrusteeVerificationRemapMessage } from '@common/cams/dataflow-events';
 import { OrderStatus } from '@common/cams/orders';
 import { rankCandidates } from '@common/cams/trustee-match-pipeline';
+import {
+  createCandidate,
+  projectTrustee,
+  serializeCandidate,
+} from '../dataflows/trustee-match-pipeline';
+import { scoreCandidate } from '../dataflows/trustee-match-pipeline-stages';
 import { CourtsUseCase } from '../courts/courts';
 import { getCaseIdParts } from '@common/cams/cases';
 import { CourtDivisionDetails } from '@common/cams/courts';
@@ -388,7 +394,6 @@ export class TrusteeMatchVerificationUseCase {
     context: ApplicationContext,
     id: string,
     resolvedTrusteeId: string,
-    resolvedTrusteeName?: string,
   ): Promise<void> {
     const trace = context.observability.startTrace(context.invocationId);
     try {
@@ -416,11 +421,17 @@ export class TrusteeMatchVerificationUseCase {
       const now = new Date().toISOString();
       const userRef = getCamsUserReference(context.session.user);
 
-      // 2. Snapshot affected case IDs while surrogates are still live — the remap job
-      // enqueued later deletes them, and this is the only remaining chance to read them.
-      const surrogates = await factory
-        .getTrusteeCaseAppointmentsRepository(context)
-        .getSurrogatesByFingerprints([verification.fingerprint]);
+      // 2. Reads a real trustee by resolvedTrusteeId - rejects an unknown id instead of
+      // persisting an approval against one - and snapshots affected case IDs while surrogates
+      // are still live (the remap job enqueued later deletes them, and this is the only
+      // remaining chance to read them). The two reads are independent.
+      const [trustee, surrogates] = await Promise.all([
+        factory.getTrusteesRepository(context).read(resolvedTrusteeId),
+        factory
+          .getTrusteeCaseAppointmentsRepository(context)
+          .getSurrogatesByFingerprints([verification.fingerprint]),
+      ]);
+      const resolvedTrusteeName = trustee.name;
       const affectedCaseIds =
         this.groupAffectedCaseIdsByFingerprint(context, surrogates).get(verification.fingerprint) ??
         [];
@@ -604,65 +615,128 @@ export class TrusteeMatchVerificationUseCase {
   ): Promise<EnrichedTrusteeMatchVerification> {
     try {
       const repo = factory.getTrusteeMatchVerificationRepository(context);
-      const trusteesRepo = factory.getTrusteesRepository(context);
-
       const verification = await repo.findById(id);
-      let affectedCaseIds: string[];
-      let appointmentTaskPreview: AppointmentTaskPreviewGroup[] | undefined;
-      if (verification.status === 'approved') {
-        // Only approveVerification writes a snapshot, so read it for approved verifications.
-        affectedCaseIds = verification.affectedCaseIds ?? [];
-      } else {
-        // Pending and (legacy, read-only) rejected verifications have no snapshot — rejection
-        // never touched surrogates, and pending hasn't been resolved yet — so derive live in
-        // both cases.
-        // The surrogates, the trustee's appointments and the courts are independent reads; the
-        // last two are only needed for the preview of a pending verification.
-        const wantsPreview = !!trusteeId && verification.status === 'pending';
-        const [surrogates, trusteeAppointments, courts] = await Promise.all([
-          factory
-            .getTrusteeCaseAppointmentsRepository(context)
-            .getSurrogatesByFingerprints([verification.fingerprint]),
-          wantsPreview
-            ? factory.getTrusteeAppointmentsRepository(context).getTrusteeAppointments(trusteeId)
-            : undefined,
-          wantsPreview ? new CourtsUseCase().getCourts(context) : undefined,
-        ]);
-        affectedCaseIds =
-          this.groupAffectedCaseIdsByFingerprint(context, surrogates).get(
-            verification.fingerprint,
-          ) ?? [];
-        if (wantsPreview && trusteeAppointments && courts) {
-          appointmentTaskPreview = this.buildAppointmentTaskPreview(
-            surrogates,
-            trusteeId,
-            trusteeAppointments,
-            courts,
-          );
-        }
+      return await this.enrichVerification(context, verification, trusteeId);
+    } catch (originalError) {
+      throw getCamsError(originalError, MODULE_NAME);
+    }
+  }
+
+  /**
+   * The enrichment getEnrichedVerification applies after its own read, split out so
+   * scoreManualCandidate can enrich the verification it just wrote without a redundant
+   * read-after-write (updateIfPending already hands back no document of its own to enrich from).
+   */
+  private async enrichVerification(
+    context: ApplicationContext,
+    verification: TrusteeMatchVerification,
+    trusteeId?: string,
+  ): Promise<EnrichedTrusteeMatchVerification> {
+    const trusteesRepo = factory.getTrusteesRepository(context);
+    let affectedCaseIds: string[];
+    let appointmentTaskPreview: AppointmentTaskPreviewGroup[] | undefined;
+    if (verification.status === 'approved') {
+      // Only approveVerification writes a snapshot, so read it for approved verifications.
+      affectedCaseIds = verification.affectedCaseIds ?? [];
+    } else {
+      // Pending and (legacy, read-only) rejected verifications have no snapshot — rejection
+      // never touched surrogates, and pending hasn't been resolved yet — so derive live in
+      // both cases.
+      // The surrogates, the trustee's appointments and the courts are independent reads; the
+      // last two are only needed for the preview of a pending verification.
+      const wantsPreview = !!trusteeId && verification.status === 'pending';
+      const [surrogates, trusteeAppointments, courts] = await Promise.all([
+        factory
+          .getTrusteeCaseAppointmentsRepository(context)
+          .getSurrogatesByFingerprints([verification.fingerprint]),
+        wantsPreview
+          ? factory.getTrusteeAppointmentsRepository(context).getTrusteeAppointments(trusteeId)
+          : undefined,
+        wantsPreview ? new CourtsUseCase().getCourts(context) : undefined,
+      ]);
+      affectedCaseIds =
+        this.groupAffectedCaseIdsByFingerprint(context, surrogates).get(verification.fingerprint) ??
+        [];
+      if (wantsPreview && trusteeAppointments && courts) {
+        appointmentTaskPreview = this.buildAppointmentTaskPreview(
+          surrogates,
+          trusteeId,
+          trusteeAppointments,
+          courts,
+        );
+      }
+    }
+
+    // Approval stores resolvedTrusteeName; read the trustee only when it is missing.
+    let resolvedTrusteeName = verification.resolvedTrusteeName;
+    if (
+      verification.status === 'approved' &&
+      verification.resolvedTrusteeId &&
+      !resolvedTrusteeName
+    ) {
+      try {
+        const resolved = await trusteesRepo.read(verification.resolvedTrusteeId);
+        resolvedTrusteeName = resolved.name;
+      } catch {
+        // name unavailable — UI falls back to trustee ID
+      }
+    }
+
+    return {
+      ...verification,
+      resolvedTrusteeName,
+      affectedCaseIds,
+      ...(appointmentTaskPreview ? { appointmentTaskPreview } : {}),
+    };
+  }
+
+  /**
+   * Scores a trustee a verifier picked by hand, rather than one the async pipeline already
+   * ranked, using the same scorer the pipeline uses for a ranked candidate (scoreCandidate) -
+   * never a frontend-only approximation. Pure preview, never persisted: Cancel couldn't undo a
+   * save, so only approveVerification may change a verification's stored state, and only once
+   * the verifier actually confirms.
+   *
+   * Skips shouldEvictFromDiscovery (the recall-time eviction addAndScoreCandidate applies to a
+   * freshly-discovered candidate): the verifier's explicit choice is never silently dropped for
+   * a coarse state/name mismatch the way an auto-discovered one can be.
+   *
+   * Scores against a clone of the stored sourceNormalized, never the stored object itself:
+   * scoreCandidate's scorers cache derived values (parsed address, normalized name) on whatever
+   * object they are given, and this preview is never written back, so cloning keeps that
+   * computation from touching the stored document even transiently.
+   */
+  async scoreManualCandidate(
+    context: ApplicationContext,
+    id: string,
+    trusteeId: string,
+  ): Promise<EnrichedTrusteeMatchVerification> {
+    try {
+      const repo = factory.getTrusteeMatchVerificationRepository(context);
+      // The trustee read depends only on `trusteeId`, so it runs concurrently with the
+      // verification read rather than after the status check.
+      const [verification, trustee] = await Promise.all([
+        repo.findById(id),
+        factory.getTrusteesRepository(context).read(trusteeId),
+      ]);
+      if (verification.status !== 'pending') {
+        throw pendingVerificationNotFound(id);
       }
 
-      // Approval stores resolvedTrusteeName; read the trustee only when it is missing.
-      let resolvedTrusteeName = verification.resolvedTrusteeName;
-      if (
-        verification.status === 'approved' &&
-        verification.resolvedTrusteeId &&
-        !resolvedTrusteeName
-      ) {
-        try {
-          const resolved = await trusteesRepo.read(verification.resolvedTrusteeId);
-          resolvedTrusteeName = resolved.name;
-        } catch {
-          // name unavailable — UI falls back to trustee ID
-        }
-      }
+      const camsRaw = projectTrustee(trustee);
+      const scored = scoreCandidate(
+        structuredClone(verification.findings.sourceNormalized),
+        createCandidate(camsRaw, 'manual-search'),
+      );
+      const serializedCandidate = serializeCandidate(scored);
 
-      return {
-        ...verification,
-        resolvedTrusteeName,
-        affectedCaseIds,
-        ...(appointmentTaskPreview ? { appointmentTaskPreview } : {}),
-      };
+      const candidates = [
+        ...verification.findings.candidates.filter((c) => c.camsRaw.trusteeId !== trusteeId),
+        serializedCandidate,
+      ];
+      const findings = { ...verification.findings, candidates };
+
+      return await this.enrichVerification(context, { ...verification, findings });
     } catch (originalError) {
       throw getCamsError(originalError, MODULE_NAME);
     }

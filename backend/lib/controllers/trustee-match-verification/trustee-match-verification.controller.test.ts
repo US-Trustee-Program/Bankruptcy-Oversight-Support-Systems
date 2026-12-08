@@ -278,9 +278,59 @@ describe('TrusteeMatchVerificationController', () => {
         context,
         'verification-1',
         'trustee-001',
-        undefined,
       );
       expect(response.statusCode).toBe(204);
+    });
+
+    test('should call useCase.scoreManualCandidate and return the enriched verification', async () => {
+      context.request.body = { action: 'score-manual-candidate', trusteeId: 'trustee-manual' };
+      const enriched = { ...sampleOrder, affectedCaseIds: [] };
+      vi.spyOn(TrusteeMatchVerificationUseCase.prototype, 'scoreManualCandidate').mockResolvedValue(
+        enriched,
+      );
+
+      const controller = new TrusteeMatchVerificationController();
+      const response = await controller.handleRequest(context);
+
+      expect(TrusteeMatchVerificationUseCase.prototype.scoreManualCandidate).toHaveBeenCalledWith(
+        context,
+        'verification-1',
+        'trustee-manual',
+      );
+      expect(response.statusCode).toBe(200);
+      expect(response.body.data).toEqual(enriched);
+    });
+
+    test('should throw BadRequestError when trusteeId is missing for score-manual-candidate', async () => {
+      context.request.body = { action: 'score-manual-candidate' };
+
+      const controller = new TrusteeMatchVerificationController();
+
+      await expect(controller.handleRequest(context)).rejects.toThrow('Missing trusteeId.');
+    });
+
+    test('should throw BadRequestError when trusteeId is not a string for score-manual-candidate', async () => {
+      // The request body is untyped JSON over the wire - `!body.trusteeId` alone only rejects
+      // falsy values, so a truthy non-string (e.g. an object, used to probe for operator
+      // injection in a downstream repo query) would otherwise reach the use case unchecked.
+      context.request.body = {
+        action: 'score-manual-candidate',
+        trusteeId: { $ne: null },
+      };
+
+      const controller = new TrusteeMatchVerificationController();
+
+      await expect(controller.handleRequest(context)).rejects.toThrow('Missing trusteeId.');
+    });
+
+    test('should throw BadRequestError when trusteeId is an empty string for score-manual-candidate', async () => {
+      // A `typeof` check alone passes an empty string through - it is a string, just not one
+      // that identifies any trustee - so the empty-falsy check must also run.
+      context.request.body = { action: 'score-manual-candidate', trusteeId: '' };
+
+      const controller = new TrusteeMatchVerificationController();
+
+      await expect(controller.handleRequest(context)).rejects.toThrow('Missing trusteeId.');
     });
 
     test('should throw BadRequestError for reject action since rejection is no longer supported', async () => {
@@ -301,6 +351,25 @@ describe('TrusteeMatchVerificationController', () => {
 
     test('should throw BadRequestError when resolvedTrusteeId is missing for approve', async () => {
       context.request.body = { action: 'approve' };
+
+      const controller = new TrusteeMatchVerificationController();
+
+      await expect(controller.handleRequest(context)).rejects.toThrow('Missing resolvedTrusteeId.');
+    });
+
+    test('should throw BadRequestError when resolvedTrusteeId is not a string for approve', async () => {
+      context.request.body = {
+        action: 'approve',
+        resolvedTrusteeId: { $ne: null },
+      };
+
+      const controller = new TrusteeMatchVerificationController();
+
+      await expect(controller.handleRequest(context)).rejects.toThrow('Missing resolvedTrusteeId.');
+    });
+
+    test('should throw BadRequestError when resolvedTrusteeId is an empty string for approve', async () => {
+      context.request.body = { action: 'approve', resolvedTrusteeId: '' };
 
       const controller = new TrusteeMatchVerificationController();
 

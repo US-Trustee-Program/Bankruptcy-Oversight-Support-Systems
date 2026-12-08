@@ -175,7 +175,7 @@ describe('SyncTrusteeCaseAppointments', () => {
         getByCaseId: vi.fn().mockResolvedValue([]),
         upsert: vi.fn().mockResolvedValue({}),
         updateCaseAppointment: vi.fn().mockResolvedValue({}),
-        findStrandedActiveInTrusteePartition: vi.fn().mockResolvedValue(null),
+        findStrandedActiveInTrusteePartition: vi.fn().mockResolvedValue([]),
         // Partition-repair and surrogate-cleanup defaults: both partitions agree, and no
         // surrogates exist. Tests that exercise those paths override these.
         existsInTrusteePartition: vi.fn().mockResolvedValue(true),
@@ -747,7 +747,7 @@ describe('SyncTrusteeCaseAppointments', () => {
       (mockTrusteeCaseAppointmentsRepo.getByCaseId as ReturnType<typeof vi.fn>).mockResolvedValue([
         closedCaseRow,
       ]);
-      const findStrandedActiveInTrusteePartition = vi.fn().mockResolvedValue(strandedRow);
+      const findStrandedActiveInTrusteePartition = vi.fn().mockResolvedValue([strandedRow]);
       mockTrusteeCaseAppointmentsRepo.findStrandedActiveInTrusteePartition =
         findStrandedActiveInTrusteePartition;
       const replaceOneInTrusteePartition =
@@ -759,7 +759,7 @@ describe('SyncTrusteeCaseAppointments', () => {
         [makeEvent('case-001', 'John Doe')],
       );
 
-      expect(findStrandedActiveInTrusteePartition).toHaveBeenCalledWith('case-001', 'trustee-123');
+      expect(findStrandedActiveInTrusteePartition).toHaveBeenCalledWith('case-001');
       expect(replaceOneInTrusteePartition).toHaveBeenCalledWith(
         { caseId: 'case-001', trusteeId: 'trustee-old', assignedOn: '2023-06-01' },
         expect.objectContaining({
@@ -794,7 +794,7 @@ describe('SyncTrusteeCaseAppointments', () => {
       (mockTrusteeCaseAppointmentsRepo.getByCaseId as ReturnType<typeof vi.fn>).mockResolvedValue(
         [],
       );
-      const findStrandedActiveInTrusteePartition = vi.fn().mockResolvedValue(strandedRow);
+      const findStrandedActiveInTrusteePartition = vi.fn().mockResolvedValue([strandedRow]);
       mockTrusteeCaseAppointmentsRepo.findStrandedActiveInTrusteePartition =
         findStrandedActiveInTrusteePartition;
       const replaceOneInTrusteePartition = vi.fn().mockResolvedValue(undefined);
@@ -815,11 +815,68 @@ describe('SyncTrusteeCaseAppointments', () => {
       expect(successCount).toBe(1);
     });
 
+    test('repairs every stranded row, including one that belongs to the incoming trustee', async () => {
+      // More than one row can be stranded, and a later retry takes the same-trustee early return
+      // and never rescans, so all of them must be repaired in this pass.
+      const baseRow: CaseAppointment = {
+        id: 'ca-old',
+        caseId: 'case-001',
+        trusteeId: 'trustee-old',
+        assignedOn: '2023-06-01',
+        createdOn: '2023-06-01T00:00:00Z',
+        createdBy: { id: 'system', name: 'System' },
+        updatedOn: '2023-06-01T00:00:00Z',
+        updatedBy: { id: 'system', name: 'System' },
+      };
+      const strandedOld: CaseAppointment = baseRow;
+      const strandedOwn: CaseAppointment = {
+        ...baseRow,
+        id: 'ca-own',
+        trusteeId: 'trustee-123',
+        assignedOn: '2022-01-01',
+      };
+      const closedOld = { ...strandedOld, unassignedOn: '2024-01-01T00:00:00Z' };
+      const closedOwn = { ...strandedOwn, unassignedOn: '2023-05-31T00:00:00Z' };
+      (
+        mockTrusteeCaseAppointmentsRepo.getActiveByCaseId as ReturnType<typeof vi.fn>
+      ).mockResolvedValue(null);
+      (mockTrusteeCaseAppointmentsRepo.getByCaseId as ReturnType<typeof vi.fn>).mockResolvedValue([
+        closedOld,
+        closedOwn,
+      ]);
+      mockTrusteeCaseAppointmentsRepo.findStrandedActiveInTrusteePartition = vi
+        .fn()
+        .mockResolvedValue([strandedOld, strandedOwn]);
+      const replaceOneInTrusteePartition = vi.fn().mockResolvedValue(undefined);
+      mockTrusteeCaseAppointmentsRepo.replaceOneInTrusteePartition = replaceOneInTrusteePartition;
+      const errorSpy = vi.spyOn(context.logger, 'error');
+
+      await SyncTrusteeCaseAppointments.processAppointments(
+        SyncTrusteeCaseAppointments.createDeps(context),
+        [makeEvent('case-001', 'John Doe')],
+      );
+
+      expect(replaceOneInTrusteePartition).toHaveBeenCalledTimes(2);
+      expect(replaceOneInTrusteePartition).toHaveBeenCalledWith(
+        { caseId: 'case-001', trusteeId: 'trustee-old', assignedOn: '2023-06-01' },
+        expect.objectContaining({ ...closedOld, documentType: 'CASE_APPOINTMENT' }),
+      );
+      expect(replaceOneInTrusteePartition).toHaveBeenCalledWith(
+        { caseId: 'case-001', trusteeId: 'trustee-123', assignedOn: '2022-01-01' },
+        expect.objectContaining({ ...closedOwn, documentType: 'CASE_APPOINTMENT' }),
+      );
+      const divergenceLogs = errorSpy.mock.calls.filter(
+        ([, message]) =>
+          typeof message === 'string' && message.includes('TRUSTEE PARTITION DIVERGENCE'),
+      );
+      expect(divergenceLogs).toHaveLength(2);
+    });
+
     test('does not repair trusteePartition when no stranded row exists for this case', async () => {
       (
         mockTrusteeCaseAppointmentsRepo.getActiveByCaseId as ReturnType<typeof vi.fn>
       ).mockResolvedValue(null);
-      const findStrandedActiveInTrusteePartition = vi.fn().mockResolvedValue(null);
+      const findStrandedActiveInTrusteePartition = vi.fn().mockResolvedValue([]);
       mockTrusteeCaseAppointmentsRepo.findStrandedActiveInTrusteePartition =
         findStrandedActiveInTrusteePartition;
       const replaceOneInTrusteePartition =
@@ -830,7 +887,7 @@ describe('SyncTrusteeCaseAppointments', () => {
         [makeEvent('case-001', 'John Doe')],
       );
 
-      expect(findStrandedActiveInTrusteePartition).toHaveBeenCalledWith('case-001', 'trustee-123');
+      expect(findStrandedActiveInTrusteePartition).toHaveBeenCalledWith('case-001');
       expect(replaceOneInTrusteePartition).not.toHaveBeenCalled();
     });
 
@@ -3938,6 +3995,32 @@ describe('SyncTrusteeCaseAppointments', () => {
           city: 'New York',
           state: 'NY',
           zipCode: '10001',
+        });
+      });
+
+      // Real backtest finding (pipeline-replay-backtest.ts, 2026-09-25 export): 71 real ACMS
+      // records carry a city+state with no zip at all. The pipeline's own re-parse at scoring
+      // time already recovers this shape; this enrichment must store the same recovery so a
+      // caller reading the stored field directly (no candidates found, so no pipeline re-parse to
+      // fall back to - see trustee-comparison.ts's sourceTrusteeComparison) doesn't see it go blank.
+      test('populates dxtrTrustee.legacy.parsedCityStateZip for a zipless city+state address', async () => {
+        const event: TrusteeAppointmentSyncEvent = {
+          ...makeEvent('case-001', 'Jordan Roe'),
+          sourceTrustee: {
+            fullName: 'Jordan Roe',
+            legacy: { cityStateZipCountry: 'San Diego CA' },
+          },
+        };
+
+        await SyncTrusteeCaseAppointments.processAppointments(
+          SyncTrusteeCaseAppointments.createDeps(context),
+          [event],
+        );
+
+        expect(event.sourceTrustee.legacy?.parsedCityStateZip).toEqual({
+          city: 'San Diego',
+          state: 'CA',
+          zipCode: '',
         });
       });
 

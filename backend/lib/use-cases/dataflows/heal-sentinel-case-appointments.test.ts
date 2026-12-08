@@ -119,7 +119,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
     expect(mockUpsert.mock.calls[0][0]).not.toHaveProperty('acmsProfessionalId');
     expect(mockUpsert.mock.calls[0][0]).not.toHaveProperty('_id');
     expect(mockUpsert.mock.calls[0][0]).not.toHaveProperty('id');
-    expect(mockDelete).toHaveBeenCalledWith(sentinel.id);
+    expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: sentinel.id }));
     const upsertOrder = mockUpsert.mock.invocationCallOrder[0];
     const deleteOrder = mockDelete.mock.invocationCallOrder[0];
     expect(upsertOrder).toBeLessThan(deleteOrder);
@@ -170,7 +170,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
     const result = await useCase.healPage(null, 25);
 
     expect(mockUpsert).not.toHaveBeenCalled();
-    expect(mockDelete).toHaveBeenCalledWith(sentinel.id);
+    expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: sentinel.id }));
     expect(result.documentsWritten).toBe(1);
   });
 
@@ -188,7 +188,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
     await useCase.healPage(null, 25);
 
     expect(mockUpsert).not.toHaveBeenCalled();
-    expect(mockDelete).toHaveBeenCalledWith(sentinel.id);
+    expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: sentinel.id }));
   });
 
   test.each([
@@ -209,7 +209,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
       expect(mockUpsert).toHaveBeenCalledWith(
         expect.objectContaining({ trusteeId: 'trustee-resolved' }),
       );
-      expect(mockDelete).toHaveBeenCalledWith(sentinel.id);
+      expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: sentinel.id }));
     },
   );
 
@@ -302,8 +302,8 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
 
     const result = await useCase.healPage(null, 25);
 
-    expect(mockDelete).not.toHaveBeenCalledWith('sentinel-a');
-    expect(mockDelete).toHaveBeenCalledWith('sentinel-b');
+    expect(mockDelete).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'sentinel-a' }));
+    expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'sentinel-b' }));
     expect(result.documentsWritten).toBe(1);
     expect(result.documentsFailed).toBe(1);
     expect(result.nextLastId).toBe('mongo-b');

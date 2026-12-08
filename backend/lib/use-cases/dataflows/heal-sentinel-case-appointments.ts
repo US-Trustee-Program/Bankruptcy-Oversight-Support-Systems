@@ -111,7 +111,7 @@ class HealSentinelCaseAppointmentsUseCase {
       await this.appointmentsRepo.upsert({ ...rest, trusteeId });
     }
 
-    await this.appointmentsRepo.delete(sentinel.id);
+    await this.appointmentsRepo.delete(sentinel);
 
     return { healed: true };
   }

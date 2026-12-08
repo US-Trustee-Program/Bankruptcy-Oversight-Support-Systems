@@ -1,5 +1,5 @@
 import './DataVerificationScreen.scss';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ComboBox, { ComboOption } from '@/lib/components/combobox/ComboBox';
 import { useSessionState } from '@/lib/hooks/UseSessionState';
 import { AccordionGroup } from '@/lib/components/uswds/Accordion';
@@ -10,6 +10,7 @@ import { taskType, orderStatusType } from '@/lib/utils/labels';
 import { ConsolidationOrderAccordion } from './consolidation/ConsolidationOrderAccordion';
 import { ConsolidationOrder, Order, OrderStatus, TransferOrder } from '@common/cams/orders';
 import {
+  DataVerificationItem,
   DataVerificationItemType,
   isConsolidationOrder,
   isTransferOrder,
@@ -39,6 +40,81 @@ import { Stop } from '@/lib/components/Stop';
 
 export const TYPE_FILTER_SESSION_KEY = 'cams:filter:data-verification:type';
 
+type FilteredOrder = { order: DataVerificationItem; isHidden: boolean };
+
+type FilterAndSortResult = {
+  orderedItems: FilteredOrder[];
+  visibleItemCount: number;
+  pendingItemCount: number;
+};
+
+/**
+ * Pure: applies the feature-flag exclusions, the taskDate sort, and the type/status hidden
+ * computation that the screen owns, independent of fetching or rendering. Exported so this
+ * logic can be unit-tested directly, without mocking any child component.
+ */
+export function filterAndSortOrders(
+  orderList: DataVerificationItem[],
+  featureFlags: FeatureFlagSet,
+  typeFilter: DataVerificationItemType[],
+  statusFilter: OrderStatus[],
+): FilterAndSortResult {
+  let visibleItemCount = 0;
+  let pendingItemCount = 0;
+
+  const orderedItems = orderList
+    .filter((o) => {
+      if (isConsolidationOrder(o)) {
+        return featureFlags[CONSOLIDATIONS_ENABLED];
+      } else {
+        return true;
+      }
+    })
+    .filter((o) => {
+      if (isTransferOrder(o)) {
+        return featureFlags[TRANSFER_ORDERS_ENABLED];
+      } else {
+        return true;
+      }
+    })
+    .filter((o) => {
+      if (isTrusteeMatchVerification(o) || isTrusteeAppointmentVerification(o)) {
+        return featureFlags[TRUSTEE_VERIFICATION_ENABLED];
+      } else {
+        return true;
+      }
+    })
+    .sort((a, b) => {
+      // Records missing taskDate sort to the TOP of the list ('' < any ISO date).
+      // To sort them to the BOTTOM instead, change '' to '9999-12-31'.
+      const MISSING_TASK_DATE_SORT_KEY = '';
+      return sortByDate(
+        a.taskDate ?? MISSING_TASK_DATE_SORT_KEY,
+        b.taskDate ?? MISSING_TASK_DATE_SORT_KEY,
+      );
+    })
+    .map((order) => {
+      const noFiltersSelected = typeFilter.length === 0 && statusFilter.length === 0;
+      const statusMismatch =
+        statusFilter.length > 0 &&
+        !isTrusteeMatchVerification(order) &&
+        !statusFilter.includes(order.status);
+      const isHidden =
+        noFiltersSelected ||
+        (typeFilter.length > 0 && !typeFilter.includes(order.taskType)) ||
+        statusMismatch;
+      if (!isHidden) {
+        visibleItemCount++;
+      }
+      if (order.status === 'pending') {
+        pendingItemCount++;
+      }
+      return { order, isHidden };
+    });
+
+  return { orderedItems, visibleItemCount, pendingItemCount };
+}
+
 export default function DataVerificationScreen() {
   const featureFlags = useFeatureFlags();
   const [typeSelections, setTypeSelections] = useSessionState<ComboOption[]>(
@@ -53,8 +129,14 @@ export default function DataVerificationScreen() {
       { value: 'rejected', label: 'Rejected' },
     ],
   );
-  const typeFilter = typeSelections.map((s) => s.value as DataVerificationItemType);
-  const statusFilter = statusSelections.map((s) => s.value as OrderStatus);
+  const typeFilter = useMemo(
+    () => typeSelections.map((s) => s.value as DataVerificationItemType),
+    [typeSelections],
+  );
+  const statusFilter = useMemo(
+    () => statusSelections.map((s) => s.value as OrderStatus),
+    [statusSelections],
+  );
   const taskTypeOptions = getTaskTypeOptions(featureFlags);
   const typeSelectionsWithCurrentLabels = typeSelections.map((selection) => ({
     ...selection,
@@ -262,111 +344,69 @@ export default function DataVerificationScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [featureFlags[TRUSTEE_VERIFICATION_ENABLED], verificationStatusParam]);
 
-  const orderList = [...orders, ...verifications, ...appointmentTasks];
+  const orderList = useMemo(
+    () => [...orders, ...verifications, ...appointmentTasks],
+    [orders, verifications, appointmentTasks],
+  );
 
-  let visibleItemCount = 0;
-  let pendingItemCount = 0;
-  const accordionItems = orderList
-    .filter((o) => {
-      if (isConsolidationOrder(o)) {
-        return featureFlags[CONSOLIDATIONS_ENABLED];
-      } else {
-        return true;
-      }
-    })
-    .filter((o) => {
-      if (isTransferOrder(o)) {
-        return featureFlags[TRANSFER_ORDERS_ENABLED];
-      } else {
-        return true;
-      }
-    })
-    .filter((o) => {
-      if (isTrusteeMatchVerification(o)) {
-        return featureFlags[TRUSTEE_VERIFICATION_ENABLED];
-      } else {
-        return true;
-      }
-    })
-    .sort((a, b) => {
-      // Records missing taskDate sort to the TOP of the list ('' < any ISO date).
-      // To sort them to the BOTTOM instead, change '' to '9999-12-31'.
-      const MISSING_TASK_DATE_SORT_KEY = '';
-      return sortByDate(
-        a.taskDate ?? MISSING_TASK_DATE_SORT_KEY,
-        b.taskDate ?? MISSING_TASK_DATE_SORT_KEY,
+  const { orderedItems, visibleItemCount, pendingItemCount } = useMemo(
+    () => filterAndSortOrders(orderList, featureFlags, typeFilter, statusFilter),
+    [orderList, featureFlags, typeFilter, statusFilter],
+  );
+  const accordionItems = orderedItems.map(({ order, isHidden }) => {
+    if (isTransferOrder(order)) {
+      return (
+        <TransferOrderAccordion
+          key={`accordion-${order.id}`}
+          order={order}
+          courts={courts}
+          taskType={taskType}
+          statusType={orderStatusType}
+          onOrderUpdate={handleTransferOrderUpdate}
+          fieldHeaders={orderAccordionFieldHeaders}
+          hidden={isHidden}
+        ></TransferOrderAccordion>
       );
-    })
-    .map((order) => {
-      const noFiltersSelected = typeFilter.length === 0 && statusFilter.length === 0;
-      const statusMismatch =
-        statusFilter.length > 0 &&
-        !isTrusteeMatchVerification(order) &&
-        !statusFilter.includes(order.status);
-      const isHidden =
-        noFiltersSelected ||
-        (typeFilter.length > 0 && !typeFilter.includes(order.taskType)) ||
-        statusMismatch;
-      if (!isHidden) {
-        visibleItemCount++;
-      }
-      if (order.status === 'pending') {
-        pendingItemCount++;
-      }
-
-      if (isTransferOrder(order)) {
-        return (
-          <TransferOrderAccordion
-            key={`accordion-${order.id}`}
-            order={order}
-            courts={courts}
-            taskType={taskType}
-            statusType={orderStatusType}
-            onOrderUpdate={handleTransferOrderUpdate}
-            fieldHeaders={orderAccordionFieldHeaders}
-            hidden={isHidden}
-          ></TransferOrderAccordion>
-        );
-      } else if (isTrusteeAppointmentVerification(order)) {
-        return (
-          <TrusteeAppointmentVerificationRow
-            key={`accordion-${order.id}`}
-            order={order}
-            taskType={taskType}
-            statusType={orderStatusType}
-            fieldHeaders={accordionFieldHeaders}
-            hidden={isHidden}
-            onOrderUpdate={handleTrusteeAppointmentVerificationUpdate}
-          />
-        );
-      } else if (isTrusteeMatchVerification(order)) {
-        return (
-          <TrusteeMatchVerificationAccordion
-            key={`accordion-${order.id}`}
-            order={order}
-            taskType={taskType}
-            statusType={orderStatusType}
-            fieldHeaders={accordionFieldHeaders}
-            courts={courts}
-            hidden={isHidden}
-            onOrderUpdate={handleTrusteeMatchVerificationUpdate}
-          ></TrusteeMatchVerificationAccordion>
-        );
-      } else {
-        return (
-          <ConsolidationOrderAccordion
-            key={`accordion-${order.id}`}
-            order={order}
-            courts={courts}
-            taskType={taskType}
-            statusType={orderStatusType}
-            onOrderUpdate={handleConsolidationOrderUpdate}
-            fieldHeaders={orderAccordionFieldHeaders}
-            hidden={isHidden}
-          ></ConsolidationOrderAccordion>
-        );
-      }
-    });
+    } else if (isTrusteeAppointmentVerification(order)) {
+      return (
+        <TrusteeAppointmentVerificationRow
+          key={`accordion-${order.id}`}
+          order={order}
+          taskType={taskType}
+          statusType={orderStatusType}
+          fieldHeaders={accordionFieldHeaders}
+          hidden={isHidden}
+          onOrderUpdate={handleTrusteeAppointmentVerificationUpdate}
+        />
+      );
+    } else if (isTrusteeMatchVerification(order)) {
+      return (
+        <TrusteeMatchVerificationAccordion
+          key={`accordion-${order.id}`}
+          order={order}
+          taskType={taskType}
+          statusType={orderStatusType}
+          fieldHeaders={accordionFieldHeaders}
+          courts={courts}
+          hidden={isHidden}
+          onOrderUpdate={handleTrusteeMatchVerificationUpdate}
+        ></TrusteeMatchVerificationAccordion>
+      );
+    } else {
+      return (
+        <ConsolidationOrderAccordion
+          key={`accordion-${order.id}`}
+          order={order}
+          courts={courts}
+          taskType={taskType}
+          statusType={orderStatusType}
+          onOrderUpdate={handleConsolidationOrderUpdate}
+          fieldHeaders={orderAccordionFieldHeaders}
+          hidden={isHidden}
+        ></ConsolidationOrderAccordion>
+      );
+    }
+  });
 
   return (
     <MainContent data-testid="data-verification-screen" className="data-verification-screen">

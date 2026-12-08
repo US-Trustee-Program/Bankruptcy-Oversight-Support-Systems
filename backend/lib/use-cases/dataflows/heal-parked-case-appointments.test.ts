@@ -99,7 +99,7 @@ function makeCaseAppointmentsRepo() {
     existsInTrusteePartition: vi.fn<Repo['existsInTrusteePartition']>().mockResolvedValue(true),
     findStrandedActiveInTrusteePartition: vi
       .fn<Repo['findStrandedActiveInTrusteePartition']>()
-      .mockResolvedValue(null),
+      .mockResolvedValue([]),
     replaceOneInTrusteePartition: vi
       .fn<Repo['replaceOneInTrusteePartition']>()
       .mockResolvedValue(undefined),
@@ -184,7 +184,9 @@ describe('heal-parked-case-appointments', () => {
         matchedBy: 'professional-id',
       },
     });
-    expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith('parked-1');
+    expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'parked-1', caseId: '081-26-00001' }),
+    );
     expect(result).toEqual({ healed: 1, stillParked: 0, failed: 0, nextLastId: 'mongo-1' });
   });
 
@@ -252,7 +254,9 @@ describe('heal-parked-case-appointments', () => {
     expect(caseAppointmentsRepo.upsert).toHaveBeenCalledWith(
       expect.objectContaining({ trusteeId: 'trustee-1', unassignedOn: '2026-11-03' }),
     );
-    expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith('parked-1');
+    expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'parked-1', caseId: '081-26-00001' }),
+    );
   });
 
   test('an older parked appointment is written closed under the active-trustee rule', async () => {
@@ -279,7 +283,9 @@ describe('heal-parked-case-appointments', () => {
     const result = await run();
 
     expect(caseAppointmentsRepo.upsert).not.toHaveBeenCalled();
-    expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith('parked-1');
+    expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'parked-1', caseId: '081-26-00001' }),
+    );
     expect(result.healed).toBe(1);
   });
 
@@ -312,7 +318,9 @@ describe('heal-parked-case-appointments', () => {
 
       expect(caseAppointmentsRepo.upsert).not.toHaveBeenCalled();
       expect(caseAppointmentsRepo.updateCaseAppointment).not.toHaveBeenCalled();
-      expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith('parked-1');
+      expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'parked-1', caseId: '081-26-00001' }),
+      );
       expect(result).toEqual({ healed: 1, stillParked: 0, failed: 0, nextLastId: 'mongo-1' });
     },
   );
@@ -389,7 +397,9 @@ describe('heal-parked-case-appointments', () => {
       chapter: '7',
       dateFiled: '2026-10-30',
     });
-    expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith('parked-1');
+    expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'parked-1', caseId: '081-26-00001' }),
+    );
     expect(result.healed).toBe(1);
   });
 
@@ -437,7 +447,9 @@ describe('heal-parked-case-appointments', () => {
     const result = await run();
 
     expect(caseAppointmentsRepo.delete).toHaveBeenCalledTimes(1);
-    expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith('parked-2');
+    expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'parked-2', caseId: '081-26-00002' }),
+    );
     expect(errorSpy).toHaveBeenCalledWith(
       'HEAL-PARKED-CASE-APPOINTMENTS-USE-CASE',
       expect.any(String),
@@ -618,7 +630,9 @@ describe('heal-parked-case-appointments', () => {
           'appointment-inactive',
           SYSTEM,
         );
-        expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith('parked-1');
+        expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'parked-1', caseId: '081-26-00001' }),
+        );
         expect(result.healed).toBe(1);
       });
 
@@ -658,7 +672,9 @@ describe('heal-parked-case-appointments', () => {
 
           expect(getTrusteeAppointments).not.toHaveBeenCalled();
           expect(openOrJoin).not.toHaveBeenCalled();
-          expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith('parked-1');
+          expect(caseAppointmentsRepo.delete).toHaveBeenCalledWith(
+            expect.objectContaining({ id: 'parked-1', caseId: '081-26-00001' }),
+          );
         },
       );
     });
