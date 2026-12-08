@@ -107,8 +107,13 @@ and 087 for 0208, the seeded full-district appointments are also noted as narrow
 Seeded by `trial-attorney-permissions.ts` into CAMS (`user-role-assignments`). With
 `cams-role-assignments` on, the attorneys offered when assigning a case are the users holding Trial
 Attorney for the case's office, its region, or all regions. The users are fake (`seed-user-*`); case
-assignment does not look them up in Okta, so they can be assigned. Open the Assign Attorney modal on
-any Manhattan (division 081) case.
+assignment does not look them up in Okta, so they can be assigned.
+
+With the flag on, your own roles and offices also come only from your CAMS permissions, not your
+login groups (mock login included), and none is seeded for you. First grant yourself Case Assignment
+Manager for Region 2 - Manhattan on the Permissions screen (see
+[Super User Permission](#super-user-permission) if you cannot open it). Then open the Assign
+Attorney modal on any Manhattan (division 081) case.
 
 | User                          | Permission                             | Offered for a Manhattan case |
 | ----------------------------- | -------------------------------------- | ---------------------------- |

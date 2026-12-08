@@ -202,7 +202,7 @@ export class CaseAssignmentUseCase {
     for (const existingAssignment of existingAssignmentRecords) {
       const stillAssigned = listOfAssignments.find((newAssignment) => {
         return (
-          newAssignment.name === existingAssignment.name &&
+          newAssignment.userId === existingAssignment.userId &&
           newAssignment.role === existingAssignment.role
         );
       });
@@ -218,7 +218,7 @@ export class CaseAssignmentUseCase {
 
     for (const assignment of listOfAssignments) {
       const existingAssignment = existingAssignmentRecords.find((ea) => {
-        return ea.name === assignment.name && ea.role === assignment.role;
+        return ea.userId === assignment.userId && ea.role === assignment.role;
       });
       if (!existingAssignment) {
         addedAssignments.push(assignment);
