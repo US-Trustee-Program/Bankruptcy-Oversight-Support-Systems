@@ -1,4 +1,10 @@
-import { activeKeyFor, inactiveKeyFor, UserRoleAssignment } from '@common/cams/user-access';
+import {
+  PERMISSION_HOLDING_FIELDS,
+  PermissionHolding,
+  UserRoleAssignment,
+  activeKeyFor,
+  inactiveKeyFor,
+} from '@common/cams/user-access';
 import { CamsRoleType } from '@common/cams/roles';
 import { CamsError } from '../../../common-errors/cams-error';
 import { getCamsError } from '../../../common-errors/error-utilities';
@@ -154,6 +160,23 @@ export class UserRoleAssignmentMongoRepository
     );
     try {
       return await this.getAdapter<UserRoleAssignment>().find(query);
+    } catch (originalError) {
+      throw getCamsError(originalError, MODULE_NAME, 'Unable to retrieve role assignments.');
+    }
+  }
+
+  /** Reads across every user's partition. */
+  async findActiveByRoles(roles: CamsRoleType[]): Promise<PermissionHolding[]> {
+    const query = and(
+      doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
+      doc('active').equals(true),
+      doc('role').contains(roles),
+    );
+    try {
+      return await this.getAdapter<UserRoleAssignment>().find(query, undefined, undefined, {
+        mode: 'INCLUDE',
+        fields: [...PERMISSION_HOLDING_FIELDS],
+      });
     } catch (originalError) {
       throw getCamsError(originalError, MODULE_NAME, 'Unable to retrieve role assignments.');
     }

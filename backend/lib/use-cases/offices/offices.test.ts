@@ -6,12 +6,12 @@ import factory from '../../factory';
 import { CamsUserGroup, Staff } from '@common/cams/users';
 import MockData from '@common/cams/test-utilities/mock-data';
 import { MOCKED_USTP_OFFICES_ARRAY } from '@common/cams/test-utilities/offices.mock';
-import StaffUseCase from '../staff/staff';
 import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
 import { CamsRole } from '@common/cams/roles';
 import UsersGroupManagement from '../users/usersGroupManagement';
 import MockUserGroupGateway from '../../testing/mock-gateways/mock-user-group-gateway';
 import { buildOfficeCode, getOfficeName } from './offices';
+import * as StaffAccess from '../user-access/staff-access';
 
 const MANHATTAN_OFFICE = MOCKED_USTP_OFFICES_ARRAY.find(
   (office) => office.officeCode === 'USTP_CAMS_Region_2_Office_Manhattan',
@@ -47,19 +47,39 @@ describe('offices use case tests', () => {
     expect(offices).toEqual(MOCKED_USTP_OFFICES_ARRAY);
   });
 
-  test('should return attorneys for office', async () => {
+  test('should return attorneys for office from synced office staff when cams-role-assignments is off', async () => {
+    applicationContext.featureFlags['cams-role-assignments'] = false;
     const useCase = new OfficesUseCase();
-    const mockAttorneys = [];
+    const mockAttorneys = MockData.buildArray(MockData.getCamsUserReference, 2);
     const repoSpy = vi
       .spyOn(MockMongoRepository.prototype, 'getOfficeAttorneys')
       .mockResolvedValue(mockAttorneys);
-    const attorneysSpy = vi.spyOn(StaffUseCase.prototype, 'getOversightStaff');
+    const permissionsSpy = vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles');
 
     const { officeCode } = MANHATTAN_OFFICE;
     const officeAttorneys = await useCase.getOfficeAttorneys(applicationContext, officeCode);
     expect(officeAttorneys).toEqual(mockAttorneys);
     expect(repoSpy).toHaveBeenCalledWith(officeCode);
-    expect(attorneysSpy).not.toHaveBeenCalled();
+    expect(permissionsSpy).not.toHaveBeenCalled();
+  });
+
+  test('should return the Trial Attorneys holding a permission for the office when cams-role-assignments is on', async () => {
+    applicationContext.featureFlags['cams-role-assignments'] = true;
+    const useCase = new OfficesUseCase();
+    const holders = MockData.buildArray(MockData.getCamsUserReference, 2);
+    const holdersSpy = vi.spyOn(StaffAccess, 'readHoldersOfRole').mockResolvedValue(holders);
+
+    const officeAttorneys = await useCase.getOfficeAttorneys(
+      applicationContext,
+      MANHATTAN_OFFICE.officeCode,
+    );
+
+    expect(officeAttorneys).toEqual(holders);
+    expect(holdersSpy).toHaveBeenCalledWith(
+      applicationContext,
+      CamsRole.TrialAttorney,
+      MANHATTAN_OFFICE.officeCode,
+    );
   });
 
   test('should return assigned attorneys for office', async () => {

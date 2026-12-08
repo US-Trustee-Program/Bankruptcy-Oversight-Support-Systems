@@ -401,6 +401,12 @@ export class MockMongoRepository
     );
   }
 
+  findActiveByRoles(roles: string[]): Promise<UserRoleAssignment[]> {
+    return Promise.resolve(
+      MockMongoRepository.roleAssignments.filter((a) => a.active && roles.includes(a.role)),
+    );
+  }
+
   findByIds(refs: Pick<UserRoleAssignment, 'userId' | 'id'>[]): Promise<UserRoleAssignment[]> {
     return Promise.resolve(
       MockMongoRepository.roleAssignments.filter((a) =>

@@ -147,6 +147,7 @@ const COSMOS_COLLECTIONS: { db: string; name: string }[] = [
   { db: 'cams', name: 'trustee-data-report' },
   { db: 'cams', name: 'banks' },
   { db: 'cams', name: 'bankruptcy-software' },
+  { db: 'cams', name: 'user-role-assignments' },
 ];
 
 // No scenario file ever seeds this collection (verified) — every document in it in a dev

@@ -474,9 +474,13 @@ async function getMe() {
   return api().get<CamsSession>(`/me`);
 }
 
+/**
+ * Not cached: with cams-role-assignments on, the list follows CAMS permissions, and a granted or
+ * removed permission must show the next time the list is opened (CAMS-980).
+ */
 async function getOfficeAttorneys(officeCode: string) {
   const path = `/offices/${officeCode}/attorneys`;
-  return withCache({ key: path }).get<AttorneyUser[]>(path);
+  return api().get<AttorneyUser[]>(path);
 }
 
 async function getOfficeAssignees(officeCode: string) {
