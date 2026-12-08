@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { vi, MockInstance } from 'vitest';
 import MockData from '@common/cams/test-utilities/mock-data';
 import { createMockApplicationContext } from '../../testing/testing-utilities';
 import { ApplicationContext } from '../../adapters/types/basic';
@@ -10,10 +10,12 @@ import {
   TrusteeNotesRepository,
   TrusteesRepository,
   UserGroupsRepository,
+  UserRoleAssignmentRepository,
 } from '../gateways.types';
 import { StorageGateway } from '../../adapters/types/storage';
 import { UserGroup } from '@common/cams/users';
-import { CamsRole, CamsRoleType } from '@common/cams/roles';
+import { CamsRole, CamsRoleType, OversightRoles } from '@common/cams/roles';
+import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
 import { NotFoundError } from '../../common-errors/not-found-error';
 
 const ALL_PERMISSION_GROUPS: UserGroup[] = [
@@ -51,7 +53,9 @@ describe('TrusteeNotesMetricsUseCase', () => {
   let mockStateRepo: Partial<RuntimeStateRepository<TrusteeNotesMetricsState>>;
 
   beforeEach(async () => {
+    vi.restoreAllMocks();
     context = await createMockApplicationContext();
+    context.featureFlags['cams-role-assignments'] = false;
 
     mockNotesRepo = { getNotesSince: vi.fn().mockResolvedValue([]) };
     mockTrusteesRepo = { listTrustees: vi.fn().mockResolvedValue([]) };
@@ -80,10 +84,6 @@ describe('TrusteeNotesMetricsUseCase', () => {
     vi.spyOn(factory, 'getTrusteeNotesMetricsSyncStateRepo').mockReturnValue(
       mockStateRepo as RuntimeStateRepository<TrusteeNotesMetricsState>,
     );
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 
   describe('Slice 1 metrics', () => {
@@ -191,6 +191,22 @@ describe('TrusteeNotesMetricsUseCase', () => {
       expect(metrics.userEngagementPercent).toBe(0);
     });
 
+    test('should leave authors no longer in a note-writing AD group out of engagement', async () => {
+      vi.mocked(mockNotesRepo.getNotesSince).mockResolvedValue([
+        MockData.getTrusteeNote({ createdBy: { id: 'user-1', name: 'U1' } }),
+        MockData.getTrusteeNote({ createdBy: { id: 'removed-user', name: 'Removed' } }),
+      ]);
+      vi.mocked(mockUserGroupsRepo.getUserGroupsByNames).mockResolvedValue([
+        makeUserGroup('USTP CAMS Trustee Admin', ['user-1']),
+      ]);
+
+      const metrics = await new TrusteeNotesMetricsUseCase().gatherMetrics(context);
+
+      expect(metrics.uniqueNoteAuthors).toBe(2);
+      expect(metrics.usersWithNotePermission).toBe(1);
+      expect(metrics.userEngagementPercent).toBe(100);
+    });
+
     test('should deduplicate users appearing in multiple groups', async () => {
       vi.mocked(mockUserGroupsRepo.getUserGroupsByNames).mockResolvedValue([
         makeUserGroup('USTP CAMS Trustee Admin', ['user-1', 'user-2']),
@@ -243,6 +259,107 @@ describe('TrusteeNotesMetricsUseCase', () => {
       await expect(new TrusteeNotesMetricsUseCase().gatherMetrics(context)).rejects.toThrow(
         'DB connection failed',
       );
+    });
+  });
+
+  test('should count from AD groups, not permissions, and log that, when cams-role-assignments is off', async () => {
+    const permissionsSpy = vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles');
+    vi.mocked(mockUserGroupsRepo.getUserGroupsByNames).mockResolvedValue([
+      makeUserGroup('USTP CAMS Trustee Admin', ['user-1', 'user-2']),
+    ]);
+    const info = vi.spyOn(context.logger, 'info');
+
+    await new TrusteeNotesMetricsUseCase().gatherMetrics(context);
+
+    expect(permissionsSpy).not.toHaveBeenCalled();
+    expect(info).toHaveBeenCalledWith(
+      'TRUSTEE-NOTES-METRICS',
+      expect.any(String),
+      expect.objectContaining({ source: 'ad-groups', usersWithNotePermission: 2 }),
+    );
+  });
+
+  describe('when cams-role-assignments is on', () => {
+    let permissionsSpy: MockInstance<UserRoleAssignmentRepository['findActiveByRoles']>;
+
+    beforeEach(() => {
+      context.featureFlags['cams-role-assignments'] = true;
+      permissionsSpy = vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles');
+    });
+
+    test('should count each user allowed to write trustee notes once, from their permissions', async () => {
+      permissionsSpy.mockResolvedValue([
+        MockData.getUserRoleAssignment({ userId: 'user-1', role: CamsRole.TrialAttorney }),
+        MockData.getUserRoleAssignment({
+          userId: 'user-1',
+          role: CamsRole.TrusteeAdmin,
+          regionId: null,
+          officeCode: null,
+        }),
+        MockData.getUserRoleAssignment({ userId: 'user-2', role: CamsRole.Paralegal }),
+        MockData.getUserRoleAssignment({ userId: 'user-3', role: CamsRole.Auditor }),
+      ]);
+      vi.mocked(mockNotesRepo.getNotesSince).mockResolvedValue([
+        MockData.getTrusteeNote({ createdBy: { id: 'user-2', name: 'U2' } }),
+      ]);
+
+      const metrics = await new TrusteeNotesMetricsUseCase().gatherMetrics(context);
+
+      expect(metrics.usersWithNotePermission).toBe(3);
+      expect(metrics.userEngagementPercent).toBe(33);
+    });
+
+    test('should leave authors whose permission was revoked out of engagement', async () => {
+      permissionsSpy.mockResolvedValue([
+        MockData.getUserRoleAssignment({ userId: 'user-1', role: CamsRole.TrialAttorney }),
+        MockData.getUserRoleAssignment({ userId: 'user-2', role: CamsRole.Paralegal }),
+      ]);
+      vi.mocked(mockNotesRepo.getNotesSince).mockResolvedValue([
+        MockData.getTrusteeNote({ createdBy: { id: 'user-1', name: 'U1' } }),
+        MockData.getTrusteeNote({ createdBy: { id: 'revoked-1', name: 'R1' } }),
+        MockData.getTrusteeNote({ createdBy: { id: 'revoked-2', name: 'R2' } }),
+      ]);
+
+      const metrics = await new TrusteeNotesMetricsUseCase().gatherMetrics(context);
+
+      expect(metrics.uniqueNoteAuthors).toBe(3);
+      expect(metrics.usersWithNotePermission).toBe(2);
+      expect(metrics.userEngagementPercent).toBe(50);
+    });
+
+    test('should read exactly the note-writing roles from permissions and not the synced AD groups', async () => {
+      permissionsSpy.mockResolvedValue([]);
+
+      const metrics = await new TrusteeNotesMetricsUseCase().gatherMetrics(context);
+
+      expect(new Set(permissionsSpy.mock.calls[0][0])).toEqual(
+        new Set([...OversightRoles, CamsRole.TrusteeAdmin]),
+      );
+      expect(mockUserGroupsRepo.getUserGroupsByNames).not.toHaveBeenCalled();
+      expect(metrics.usersWithNotePermission).toBe(0);
+      expect(metrics.userEngagementPercent).toBe(0);
+    });
+
+    test('should log that the count came from permissions', async () => {
+      permissionsSpy.mockResolvedValue([MockData.getUserRoleAssignment({ userId: 'user-1' })]);
+      const info = vi.spyOn(context.logger, 'info');
+
+      await new TrusteeNotesMetricsUseCase().gatherMetrics(context);
+
+      expect(info).toHaveBeenCalledWith(
+        'TRUSTEE-NOTES-METRICS',
+        expect.any(String),
+        expect.objectContaining({ source: 'permissions', usersWithNotePermission: 1 }),
+      );
+    });
+
+    test('should fail the run, not report zero, when permissions cannot be read', async () => {
+      permissionsSpy.mockRejectedValue(new Error('cosmos unavailable'));
+
+      await expect(new TrusteeNotesMetricsUseCase().gatherMetrics(context)).rejects.toThrow(
+        'cosmos unavailable',
+      );
+      expect(mockStateRepo.upsert).not.toHaveBeenCalled();
     });
   });
 });
