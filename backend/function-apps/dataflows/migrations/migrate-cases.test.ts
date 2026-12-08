@@ -602,6 +602,103 @@ describe('migrate-cases handleRetry', () => {
     expect(extraOutputsSetSpy).not.toHaveBeenCalled();
   });
 
+  test('routes a flagged event to HARD_STOP when its load succeeds', async () => {
+    const { handleRetry } = await import('./migrate-cases');
+    const event: CaseSyncEvent = {
+      type: 'MIGRATION',
+      caseId: '001-25-00001',
+      appointmentPatchFailed: true,
+    };
+    const invocationContext = makeInvocationContext();
+    const traceSpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+
+    vi.spyOn(ExportAndLoadCaseModule.default, 'exportCase').mockResolvedValue({
+      caseDetail: MockData.getDxtrCase(),
+    });
+    vi.spyOn(ExportAndLoadCaseModule.default, 'loadCase').mockResolvedValue({});
+    const mockContext = await createMockApplicationContext();
+    const extraOutputsSetSpy = vi.spyOn(mockContext.extraOutputs, 'set');
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(mockContext);
+
+    await handleRetry(event, invocationContext);
+
+    const queuedTo = (queue: string) =>
+      extraOutputsSetSpy.mock.calls
+        .filter(([key]) => (key as { queueName?: string }).queueName?.includes(queue))
+        .flatMap(([, events]) => events as CaseSyncEvent[]);
+    expect(queuedTo('dlq')).toEqual([]);
+    expect(queuedTo('hard-stop')).toEqual([
+      expect.objectContaining({ caseId: '001-25-00001', appointmentPatchFailed: true }),
+    ]);
+    expect(traceSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'MIGRATE-CASES',
+      'handleRetry',
+      expect.anything(),
+      expect.objectContaining({
+        success: true,
+        documentsWritten: 1,
+        documentsFailed: 1,
+        details: expect.objectContaining({ disposition: 'appointment-patch-failed' }),
+      }),
+    );
+  });
+
+  test('routes a flagged event to DLQ when its load fails', async () => {
+    const { handleRetry } = await import('./migrate-cases');
+    const event: CaseSyncEvent = {
+      type: 'MIGRATION',
+      caseId: '001-25-00001',
+      appointmentPatchFailed: true,
+    };
+    const invocationContext = makeInvocationContext();
+    const loadError = new CamsError('TEST', { message: 'load failed' });
+
+    vi.spyOn(ExportAndLoadCaseModule.default, 'exportCase').mockResolvedValue({
+      caseDetail: MockData.getDxtrCase(),
+    });
+    vi.spyOn(ExportAndLoadCaseModule.default, 'loadCase').mockResolvedValue({ error: loadError });
+    const mockContext = await createMockApplicationContext();
+    const extraOutputsSetSpy = vi.spyOn(mockContext.extraOutputs, 'set');
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(mockContext);
+
+    await handleRetry(event, invocationContext);
+
+    const queuedTo = (queue: string) =>
+      extraOutputsSetSpy.mock.calls
+        .filter(([key]) => (key as { queueName?: string }).queueName?.includes(queue))
+        .flatMap(([, events]) => events as CaseSyncEvent[]);
+    expect(queuedTo('hard-stop')).toEqual([]);
+    expect(queuedTo('dlq')).toEqual([
+      expect.objectContaining({ caseId: '001-25-00001', error: loadError }),
+    ]);
+  });
+
+  test('keeps the appointment flag on the HARD_STOP event past the retry limit', async () => {
+    const { handleRetry } = await import('./migrate-cases');
+    const event: CaseSyncEvent = {
+      type: 'MIGRATION',
+      caseId: '001-25-00001',
+      retryCount: 3,
+      appointmentPatchFailed: true,
+    };
+    const invocationContext = makeInvocationContext();
+    const mockContext = await createMockApplicationContext();
+    const extraOutputsSetSpy = vi.spyOn(mockContext.extraOutputs, 'set');
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(mockContext);
+
+    await handleRetry(event, invocationContext);
+
+    const hardStopCall = extraOutputsSetSpy.mock.calls.find(([key]) =>
+      (key as { queueName?: string }).queueName?.includes('hard-stop'),
+    );
+    const [hardStopEvent] = hardStopCall?.[1] as CaseSyncEvent[];
+    expect(hardStopEvent).toEqual(
+      expect.objectContaining({ caseId: '001-25-00001', appointmentPatchFailed: true }),
+    );
+  });
+
   test('loads the case that exportCase fetched, as a SYNCED_CASE, and writes nothing on success', async () => {
     const { handleRetry } = await import('./migrate-cases');
     const event: CaseSyncEvent = { type: 'MIGRATION', caseId: '001-25-00001' };
