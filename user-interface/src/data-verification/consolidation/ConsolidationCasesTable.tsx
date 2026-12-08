@@ -83,9 +83,9 @@ function ConsolidationCaseTable_(
     const newIdList = [];
     const newCaseList = [];
     let bCase = 0;
-    const checkboxes = document.querySelectorAll(
-      `#id-${id}.consolidation-cases-table input[name="case-selection"]`,
-    );
+    const checkboxes = document
+      .getElementById(`id-${id}`)
+      ?.querySelectorAll('input[name="case-selection"]');
     if (checkboxes) {
       for (const checkBox of checkboxes) {
         bCase = Number.parseInt((checkBox as HTMLInputElement).value);

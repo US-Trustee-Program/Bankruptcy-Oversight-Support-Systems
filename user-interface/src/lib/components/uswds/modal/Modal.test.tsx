@@ -611,6 +611,26 @@ describe('Test Modal handleTab via action buttons', () => {
   });
 });
 
+describe('Test Modal focus trap when modalId is not a valid CSS identifier', () => {
+  test('should move focus to close button when Shift-Tab is pressed on the first element', async () => {
+    const modalId = 'trustee-search-modal-case-001:john doe';
+    renderModal({
+      modalId,
+      openButtonIndex: 'unsafe-id',
+      content: <Checkbox id="unsafe-id-checkbox" value={1} />,
+    });
+    fireEvent.click(screen.getByTestId('open-modal-button_unsafe-id'));
+    const firstElement = screen.getByTestId('button-checkbox-unsafe-id-checkbox-click-target');
+    expect(firstElement).toHaveFocus();
+
+    fireEvent.keyDown(firstElement, { key: 'Tab', shiftKey: true });
+
+    await vi.waitFor(() => {
+      expect(screen.getByTestId(`modal-x-button-${modalId}`)).toHaveFocus();
+    });
+  });
+});
+
 describe('Test Modal component with force action set to true', () => {
   const modalId = 'test-modal';
 
