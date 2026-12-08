@@ -11,10 +11,9 @@ expected results. Run it after changing any of these queries:
 - Feature usage per person: hidden parameter `FeaturePeopleCountedFrom`, Tab-Level Adoption, Tab
   Adoption Trend (all sections and one section), and Case Notes Visit Rate
 
-Not covered yet: the browser Engaged vs. Occasional pie, `PeopleCohortNote` dropping its
-`isnotempty(who)` filter, and the _Browser-based feature history_ copies of the feature queries.
-Those copies share the person-based queries' Section/Tab route mapping, and the script stops if any
-of the four copies of that mapping differ.
+Not covered yet: `PeopleCohortNote` dropping its `isnotempty(who)` filter, and the _Browser-based
+feature history_ copies of the feature queries. Those copies share the person-based queries'
+Section/Tab route mapping, and the script stops if any of the four copies of that mapping differ.
 
 ## How it works
 

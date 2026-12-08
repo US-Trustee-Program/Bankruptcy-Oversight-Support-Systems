@@ -149,9 +149,9 @@ test.describe('Data Verification', () => {
 
     // Open the confirmation modal for the second candidate
     await page.locator('[data-testid="approve-candidate-seed-trustee-match-multi-b"]').click();
-    const cancelButton = page.locator(`[id="trustee-confirmation-modal-${taskId}-cancel-button"]`);
+    const cancelButton = page.locator(`[id="trustee-match-modal-${taskId}-cancel-button"]`);
     await expect(cancelButton).toBeVisible();
-    await expect(page.locator('[data-testid="confirm-match-selected"]')).toBeVisible();
+    await expect(page.locator('[data-testid="trustee-match-selected"]')).toBeVisible();
     // Let the modal's fade-in finish so axe doesn't read its text at partial opacity.
     await page.waitForTimeout(ANALYZE_DELAY);
 
@@ -181,11 +181,17 @@ test.describe('Data Verification', () => {
     await page.waitForTimeout(ANALYZE_DELAY);
     const searchModalScan = await createAxeBuilder(page).analyze();
     expect(searchModalScan.violations).toEqual([]);
-    await page.locator(`[id="trustee-search-modal-${taskId}-submit-button"]`).click();
+    await page.locator(`[id="trustee-match-modal-${taskId}-submit-button"]`).click();
 
-    const cancelButton = page.locator(`[id="trustee-confirmation-modal-${taskId}-cancel-button"]`);
+    const cancelButton = page.locator(`[id="trustee-match-modal-${taskId}-cancel-button"]`);
+    // The cancel-button id and trustee-match-selected's text are shared with the search-phase
+    // preview that precedes this click, so neither proves the confirm phase has actually
+    // rendered - wait on text that exists only in the confirm phase instead.
+    await expect(
+      page.getByText('Is this the same trustee as the information sent to CAMS?'),
+    ).toBeVisible();
     await expect(cancelButton).toBeVisible();
-    await expect(page.locator('[data-testid="confirm-match-selected"]')).toContainText(
+    await expect(page.locator('[data-testid="trustee-match-selected"]')).toContainText(
       'Riley Searchable',
     );
     // Let the modal's fade-in finish so axe doesn't read its text at partial opacity.
@@ -209,15 +215,15 @@ test.describe('Data Verification', () => {
 
     await page.locator(`[data-testid="accordion-button-order-list-${taskId}"]`).click();
     const content = page.locator(`[data-testid="accordion-content-${taskId}"]`);
-    await expect(content.locator('.problem-statement')).toContainText('No cases yet.');
+    await expect(content.locator('.problem-statement')).toContainText('No cases affected yet.');
 
     let accessibilityScanResults = await createAxeBuilder(page).analyze();
     expect(accessibilityScanResults.violations).toEqual([]);
 
     await page.locator('[data-testid="approve-candidate-seed-trustee-match-caseless-b"]').click();
-    const cancelButton = page.locator(`[id="trustee-confirmation-modal-${taskId}-cancel-button"]`);
+    const cancelButton = page.locator(`[id="trustee-match-modal-${taskId}-cancel-button"]`);
     await expect(cancelButton).toBeVisible();
-    await expect(page.locator('[data-testid="confirm-match-selected"]')).toContainText(
+    await expect(page.locator('[data-testid="trustee-match-selected"]')).toContainText(
       'Carter Caselessmatch',
     );
     // Let the modal's fade-in finish so axe doesn't read its text at partial opacity.
@@ -228,6 +234,28 @@ test.describe('Data Verification', () => {
 
     await cancelButton.click();
     await expect(cancelButton).toBeHidden();
+  });
+
+  test('should not have accessibility issues on a resolved (approved) identity task', async ({
+    page,
+  }) => {
+    // The fake API serves one approved DXTR identity task (mock-api2.ts
+    // trusteeMatchVerificationApprovedDetail) - the resolved-view "Original Trustee Information
+    // Received" table, rendered straight from the list response with no detail fetch.
+    const taskId = 'e8c1f0a2-identity-task-approved';
+    await expect(page.locator('[data-testid="data-verification-screen"]')).toBeVisible();
+
+    await narrowToTrusteeIdentityTasks(page);
+
+    await page.locator(`[data-testid="accordion-button-order-list-${taskId}"]`).click();
+    await expect(page.getByTestId('resolved-statement')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Original Trustee Information Received' }),
+    ).toBeVisible();
+    await expect(page.getByTestId('trustee-information-received-table')).toBeVisible();
+
+    const accessibilityScanResults = await createAxeBuilder(page).analyze();
+    expect(accessibilityScanResults.violations).toEqual([]);
   });
 
   test('should not have accessibility issues on an identity task with more than 5 candidates', async ({

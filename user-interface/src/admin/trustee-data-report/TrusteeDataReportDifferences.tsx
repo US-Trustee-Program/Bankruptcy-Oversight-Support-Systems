@@ -14,7 +14,7 @@ import {
   CamsTableHeaderCell,
   CamsTableRow,
 } from '@/lib/components/cams/CamsTable';
-import { formatDateTime } from '@/lib/utils/datetime';
+import { formatDate, formatDateTime } from '@/lib/utils/datetime';
 import { Pagination as PaginationModel } from '@common/api/pagination';
 import { DEFAULT_SEARCH_LIMIT, SearchPredicate } from '@common/api/search';
 import { formatAppointmentType } from '@common/cams/trustees';
@@ -54,6 +54,23 @@ const appointmentField: Column = {
   header: 'Field',
   value: (row) => APPOINTMENT_FIELD_LABELS[row.field as TrusteeAppointmentField],
 };
+const NOT_RECORDED = 'Not recorded';
+const cause: Column = {
+  header: 'Cause',
+  value: ({ cause }) => {
+    switch (cause?.type) {
+      case 'changed-in-cams':
+        return `Changed in CAMS by ${cause.updatedBy} on ${formatDate(cause.updatedOn)}`;
+      case 'created-in-cams':
+        return `Created in CAMS by ${cause.updatedBy} on ${formatDate(cause.updatedOn)}`;
+      case 'since-load':
+        return 'Differed since load';
+      default:
+        // A run saved before causes were recorded.
+        return NOT_RECORDED;
+    }
+  },
+};
 const appointment: Column[] = [
   {
     header: 'District',
@@ -69,17 +86,26 @@ const appointment: Column[] = [
 /** The columns that carry something for each kind of row. */
 const COLUMNS: Record<TrusteeDataDifferenceKind, Column[]> = {
   'tod-only': [trustee, todIds],
-  'cams-only': [trustee, todIds],
-  field: [trustee, todIds, profileField, camsValue, todValue],
+  'cams-only': [trustee, todIds, cause],
+  field: [trustee, todIds, profileField, camsValue, todValue, cause],
   'appointment-tod-only': [trustee, todIds, ...appointment],
-  'appointment-cams-only': [trustee, todIds, ...appointment],
-  'appointment-field': [trustee, todIds, ...appointment, appointmentField, camsValue, todValue],
+  'appointment-cams-only': [trustee, todIds, ...appointment, cause],
+  'appointment-field': [
+    trustee,
+    todIds,
+    ...appointment,
+    appointmentField,
+    camsValue,
+    todValue,
+    cause,
+  ],
   'appointment-divisions-narrowed': [
     trustee,
     todIds,
     ...appointment,
     { header: 'Divisions in CAMS', value: (row) => row.camsValue },
     { header: 'Divisions in TOD', value: (row) => row.todValue },
+    cause,
   ],
   'tod-appointment-not-translated': [
     trustee,

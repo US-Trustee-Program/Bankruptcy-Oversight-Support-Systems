@@ -35,6 +35,17 @@ test.describe('Trustee Data Report admin page', () => {
     await expectNoViolations(page);
   });
 
+  test('a list with the Cause column should not have accessibility issues', async ({ page }) => {
+    await page.goto(getUrl('/admin/trustee-data-report/differences?kind=field'));
+    await expect(page.getByRole('columnheader', { name: 'Cause' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Differed since load' }).first()).toBeVisible();
+    await expect(
+      page.getByRole('cell', { name: /^Changed in CAMS by Mock Admin on / }).first(),
+    ).toBeVisible();
+
+    await expectNoViolations(page);
+  });
+
   test('a paged list should not have accessibility issues', async ({ page }) => {
     await page.goto(getUrl('/admin/trustee-data-report/differences?kind=cams-only'));
     await expect(page.getByTestId('pagination-button-next-results')).toBeVisible();

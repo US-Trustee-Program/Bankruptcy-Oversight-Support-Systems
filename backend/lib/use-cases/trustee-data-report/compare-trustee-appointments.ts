@@ -11,7 +11,10 @@ import {
 } from '@common/cams/trustee-data-report';
 import { DivisionInfo, getAppointmentKey } from '../dataflows/trustee-load-rules';
 
-function fieldValue(appointment: TrusteeAppointmentInput, field: TrusteeAppointmentField): string {
+export function fieldValue(
+  appointment: Pick<TrusteeAppointmentInput, TrusteeAppointmentField>,
+  field: TrusteeAppointmentField,
+): string {
   const value = appointment[field];
   return field === 'status' ? value : value.slice(0, 10);
 }
@@ -111,6 +114,10 @@ export function compareTrusteeAppointments(
     trusteeName: camsTrustee.name,
     appointment: identity(appointment),
   });
+  const camsRow = (appointment: TrusteeAppointment) => ({
+    ...row(appointment),
+    camsAppointmentId: appointment.id,
+  });
 
   const todOnly: TrusteeDataDifference[] = [...expected]
     .filter(([key]) => !camsByKey.has(key))
@@ -119,7 +126,7 @@ export function compareTrusteeAppointments(
   const camsRows: TrusteeDataDifference[] = [...camsByKey].flatMap(([key, group]) => {
     const camsOnly = (appointment: TrusteeAppointment): TrusteeDataDifference => ({
       kind: 'appointment-cams-only',
-      ...row(appointment),
+      ...camsRow(appointment),
     });
     const todAppointment = expected.get(key);
     if (!todAppointment) return group.map(camsOnly);
@@ -131,7 +138,7 @@ export function compareTrusteeAppointments(
       (field) => fieldValue(cams, field) !== fieldValue(todAppointment, field),
     ).map((field) => ({
       kind: 'appointment-field',
-      ...row(cams),
+      ...camsRow(cams),
       field,
       camsValue: fieldValue(cams, field),
       todValue: fieldValue(todAppointment, field),
@@ -142,7 +149,7 @@ export function compareTrusteeAppointments(
       ? [
           {
             kind: 'appointment-divisions-narrowed',
-            ...row(cams),
+            ...camsRow(cams),
             camsValue: getDivisionCodes(cams).join(', '),
             todValue: districtCodes.join(', '),
           },

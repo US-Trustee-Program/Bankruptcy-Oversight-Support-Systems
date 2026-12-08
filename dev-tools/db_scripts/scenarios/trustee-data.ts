@@ -114,7 +114,7 @@ export async function generate(ctx: SeedContext): Promise<SeedOperation[]> {
 
     // ── Cosmos: active trustee missing email (constructed literally, not via  ──
     // createTrusteeBase, since that helper always faker-fills phone/email) ────
-    // Exercises TrusteeSearchModal's "Email not provided" placeholder for the
+    // Exercises TrusteeMatchModal's "Email not provided" placeholder for the
     // selected-trustee side (the court side's missing-contact case is already
     // covered by the pending trustee-match-verification fixture below, which has
     // no DXTR legacy address/phone/email at all).

@@ -125,28 +125,28 @@ test.describe('Trustee Identity Verification', () => {
 
     await content.getByTestId('approve-candidate-seed-trustee-match-multi-b').click();
 
-    const modal = page.getByTestId(`modal-content-trustee-confirmation-modal-${AMBIGUOUS_TASK_ID}`);
+    const modal = page.getByTestId(`modal-content-trustee-match-modal-${AMBIGUOUS_TASK_ID}`);
     await expect(modal).toBeVisible(timeoutOption);
     await expect(modal.getByRole('heading', { name: 'Confirm Trustee Match' })).toBeVisible();
     await expect(modal).toContainText('Is this the same trustee as the information sent to CAMS?');
     await expect(modal.getByRole('heading', { name: 'Information Sent to CAMS' })).toBeVisible();
 
     // The same stored differences the table marks for this candidate: name, phone and street.
-    const selected = modal.getByTestId('confirm-match-selected');
+    const selected = modal.getByTestId('trustee-match-selected');
     await expect(selected.getByRole('heading', { name: 'Selected CAMS Trustee' })).toBeVisible();
     await expect(selected.getByRole('link', { name: /Tyler Multimatch/ })).toBeVisible();
     await expect(selected.getByLabel('Name differs from the source record')).toBeVisible();
     await expect(selected.getByLabel('Phone differs from the source record')).toBeVisible();
     await expect(selected.getByLabel('Street differs from the source record')).toBeVisible();
     await expect(selected.getByLabel(/differs from the source record/)).toHaveCount(3);
-    await expect(modal.getByTestId('confirm-match-source').getByRole('img')).toHaveCount(0);
+    await expect(modal.getByTestId('trustee-match-source').getByRole('img')).toHaveCount(0);
     // DXTR records carry email, so a DXTR task compares it (ACMS tasks leave the row out).
-    await expect(modal.getByTestId('confirm-match-source')).toContainText('Email:');
+    await expect(modal.getByTestId('trustee-match-source')).toContainText('Email:');
 
     await expect(modal).toContainText('1 case will be assigned to Tyler Multimatch.');
 
     // Approval is not submitted here: see the CAMS-956 deferred specs in the Slice 4 prompts.
-    await page.locator(`#trustee-confirmation-modal-${AMBIGUOUS_TASK_ID}-cancel-button`).click();
+    await page.locator(`#trustee-match-modal-${AMBIGUOUS_TASK_ID}-cancel-button`).click();
     await expect(modal).toBeHidden(timeoutOption);
   });
 
@@ -181,7 +181,7 @@ test.describe('Trustee Identity Verification', () => {
 
     const resolvedStatement = content.getByTestId('resolved-statement');
     await expect(resolvedStatement).toBeVisible(timeoutOption);
-    await expect(resolvedStatement).toContainText('was appointed to case');
+    await expect(resolvedStatement).toContainText('was matched to case');
   });
 
   test('shows the right "Why CAMS needs you" sentence for each kind of pending task', async ({
@@ -201,27 +201,27 @@ test.describe('Trustee Identity Verification', () => {
     );
   });
 
-  test('shows "No cases yet" for a caseless task, and the modal\'s zero-case sentence', async ({
+  test('shows "No cases affected yet" for a caseless task, and the modal\'s zero-case sentence', async ({
     page,
   }) => {
     const content = await expandTask(page, CASELESS_TASK_ID);
 
     await expect(content.getByTestId('problem-statement')).toContainText(
-      'No cases yet.',
+      'No cases affected yet.',
       timeoutOption,
     );
     await expect(content.getByTestId('problem-statement').locator('a.new-tab-link')).toHaveCount(0);
 
     await content.getByTestId('approve-candidate-seed-trustee-match-caseless-b').click();
 
-    const modal = page.getByTestId(`modal-content-trustee-confirmation-modal-${CASELESS_TASK_ID}`);
+    const modal = page.getByTestId(`modal-content-trustee-match-modal-${CASELESS_TASK_ID}`);
     await expect(modal).toBeVisible(timeoutOption);
     await expect(modal).toContainText(
       'No cases are affected yet. Future cases sent with this information will be matched to Carter Caselessmatch automatically.',
     );
 
     // Approval is not submitted here: see the CAMS-956 deferred specs in the Slice 4 prompts.
-    await page.locator(`#trustee-confirmation-modal-${CASELESS_TASK_ID}-cancel-button`).click();
+    await page.locator(`#trustee-match-modal-${CASELESS_TASK_ID}-cancel-button`).click();
     await expect(modal).toBeHidden(timeoutOption);
   });
 
@@ -241,7 +241,7 @@ test.describe('Trustee Identity Verification', () => {
         `${taskId} is already approved; reseed the e2e database`,
       ).toBeVisible(timeoutOption);
       await content.getByTestId(`approve-candidate-${trusteeId}`).click();
-      const modal = page.getByTestId(`modal-content-trustee-confirmation-modal-${taskId}`);
+      const modal = page.getByTestId(`modal-content-trustee-match-modal-${taskId}`);
       await expect(modal).toBeVisible(timeoutOption);
       return {
         modal,
@@ -252,7 +252,7 @@ test.describe('Trustee Identity Verification', () => {
               response.request().method() === 'PATCH',
             timeoutOption,
           );
-          await page.locator(`#trustee-confirmation-modal-${taskId}-submit-button`).click();
+          await page.locator(`#trustee-match-modal-${taskId}-submit-button`).click();
           // status() rather than ok() so a failure shows the actual code.
           expect((await approval).status()).toBeLessThan(300);
         },
@@ -270,11 +270,11 @@ test.describe('Trustee Identity Verification', () => {
       await submit();
 
       await expect(page.getByTestId('alert-message-data-verification-alert')).toContainText(
-        'Trustee Quinn Lakeshore appointed. No cases affected.',
+        'Trustee Quinn Lakeshore matched. No cases affected.',
         timeoutOption,
       );
       await expect(content.getByTestId('resolved-statement')).toContainText(
-        'Trustee Quinn Lakeshore was approved. No cases affected.',
+        'Trustee Quinn Lakeshore was matched. No cases affected.',
         timeoutOption,
       );
     });
@@ -289,7 +289,7 @@ test.describe('Trustee Identity Verification', () => {
       const content = await expandTask(page, ACMS_AMBIGUOUS_TASK_ID);
 
       await expect(content.getByTestId('problem-statement')).toContainText(
-        'Trustee information sent to CAMS matches multiple trustees in CAMS. No cases yet.',
+        'Trustee information sent to CAMS matches multiple trustees in CAMS. No cases affected yet.',
         timeoutOption,
       );
       await expect(
@@ -304,19 +304,19 @@ test.describe('Trustee Identity Verification', () => {
         'seed-trustee-match-nocases-b',
       );
       // ACMS records carry no email, so the comparison leaves the Email row out for ACMS tasks.
-      await expect(modal.getByTestId('confirm-match-source')).not.toContainText('Email:');
-      await expect(modal.getByTestId('confirm-match-selected')).not.toContainText('Email:');
+      await expect(modal.getByTestId('trustee-match-source')).not.toContainText('Email:');
+      await expect(modal.getByTestId('trustee-match-selected')).not.toContainText('Email:');
       await expect(modal).toContainText(
         'No cases are affected yet. Future cases sent with this information will be matched to Jesse Nocasematch automatically.',
       );
       await submit();
 
       await expect(page.getByTestId('alert-message-data-verification-alert')).toContainText(
-        'Trustee Jesse Nocasematch appointed. No cases affected.',
+        'Trustee Jesse Nocasematch matched. No cases affected.',
         timeoutOption,
       );
       await expect(content.getByTestId('resolved-statement')).toContainText(
-        'Trustee Jesse Nocasematch was approved. No cases affected.',
+        'Trustee Jesse Nocasematch was matched. No cases affected.',
         timeoutOption,
       );
     });
@@ -335,7 +335,7 @@ test.describe('Trustee Identity Verification', () => {
       const content = await expandTask(page, ACMS_NO_MATCH_TASK_ID);
 
       await expect(content.getByTestId('problem-statement')).toContainText(
-        'Trustee state sent to CAMS does not exactly match a trustee in CAMS. No cases yet.',
+        'Trustee state sent to CAMS does not exactly match a trustee in CAMS. No cases affected yet.',
         timeoutOption,
       );
       const table = content.getByTestId('trustee-comparison-table');
@@ -351,7 +351,7 @@ test.describe('Trustee Identity Verification', () => {
       await submit();
 
       await expect(content.getByTestId('resolved-statement')).toContainText(
-        'Trustee Noel Acmsnomatch was approved. No cases affected.',
+        'Trustee Noel Acmsnomatch was matched. No cases affected.',
         timeoutOption,
       );
     });

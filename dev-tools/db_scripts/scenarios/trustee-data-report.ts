@@ -34,6 +34,16 @@
  * 1 TOD appointment not translated. If dev's DXTR lists other divisions for 0208, the seeded
  * full-district appointments are also noted as narrowed.
  *
+ * Causes (Slice 3): the load wrote no trustee history, so a difference has a CAMS cause only where
+ * this scenario seeds history (see causeHistory). Seeded editor: Casey Clerk, 2026-11-25.
+ *   - changed in CAMS (2): Morgan Caller's phone, Lane Backoffice's chapter 7 appointment status
+ *   - created in CAMS (1): Xen Native, in CAMS only
+ *   - differed since load (10): every other row that has a cause, including Kai Mover's address
+ *     (the only edit was to the email), Noel Mailer's email (the only edit was the system's) and
+ *     the 1 divisions-narrowed finding
+ * So the summary shows 3 changed or created in CAMS and 10 differed since load. Rows only TOD has
+ * (3 trustees, 2 appointments, 1 not translated) have no cause.
+ *
  * Unseed removes the TOD rows by ID range and the CAMS trustees and appointments by their seed-
  * ids.
  */
@@ -400,6 +410,10 @@ function trusteeRow(tod: TodTrustee) {
 }
 
 const SEEDED_BY = { id: 'SEED', name: 'Seed Data' };
+/** The CAMS user whose edits the seeded trustee history records. Fixed, so the catalog can name it. */
+export const SEED_EDITOR = { id: 'seed-editor', name: 'Casey Clerk' };
+const SYSTEM = { id: 'SYSTEM', name: 'SYSTEM' };
+const EDITED_ON = '2026-11-25T15:30:00.000Z';
 const SEEDED_ON = '2026-11-24T00:00:00.000Z';
 
 function camsAppointment(slug: string, appointment: CamsAppointment) {
@@ -431,6 +445,79 @@ function camsTrustee(slug: string, profile: CamsProfile, truIds: string[]) {
     status: 'active',
     legacy: { truIds },
   };
+}
+
+const slugId = (slug: string) => `seed-trustee-data-report-${slug}`;
+
+function historyDoc(
+  slug: string,
+  documentType: string,
+  name: string,
+  user: { id: string; name: string },
+  change: object,
+) {
+  return {
+    id: `seed-trustee-data-report-history-${slug}-${name}`,
+    documentType,
+    trusteeId: slugId(slug),
+    ...change,
+    updatedOn: EDITED_ON,
+    updatedBy: user,
+    createdOn: EDITED_ON,
+    createdBy: user,
+  };
+}
+
+const publicOf = (slug: string) => LINKED.find((l) => l.slug === slug)!.cams.public;
+
+/**
+ * Trustee history for the "cause" cases. The load wrote none, so only these differences have an
+ * explanation in CAMS; every other difference has differed since the load.
+ *   - phone: Casey Clerk changed Morgan Caller's phone. Changed in CAMS.
+ *   - public-address: Casey Clerk changed only Kai Mover's email, so the address difference is
+ *     not blamed on that edit. Differed since load.
+ *   - email: the system changed Noel Mailer's email. Not a CAMS user change, so differed since load.
+ *   - internal-address: Casey Clerk resigned Lane Backoffice's chapter 7 appointment status
+ *     (the appointment difference) . Changed in CAMS.
+ *   - cams-only: Casey Clerk created Xen Native. Created in CAMS.
+ */
+function causeHistory() {
+  const withPhone = (slug: string, number: string) => ({
+    ...publicOf(slug),
+    phone: { number },
+  });
+  const lane = (status: string) => ({
+    chapter: '7',
+    appointmentType: 'panel',
+    ...SDNY,
+    divisionCode: SDNY_DIVISIONS[0],
+    divisionCodes: SDNY_DIVISIONS,
+    appointedDate: APPOINTED,
+    effectiveDate: APPOINTED,
+    status,
+  });
+  return [
+    historyDoc('phone', 'AUDIT_PUBLIC_CONTACT', 'phone', SEED_EDITOR, {
+      before: withPhone('phone', '217-555-0125'),
+      after: publicOf('phone'),
+    }),
+    historyDoc('public-address', 'AUDIT_PUBLIC_CONTACT', 'email-only', SEED_EDITOR, {
+      before: { ...publicOf('public-address'), email: 'kai.m@example.com' },
+      after: publicOf('public-address'),
+    }),
+    historyDoc('email', 'AUDIT_PUBLIC_CONTACT', 'system-email', SYSTEM, {
+      before: { ...publicOf('email'), email: 'noel.mailer@example.com' },
+      after: publicOf('email'),
+    }),
+    historyDoc('internal-address', 'AUDIT_APPOINTMENT', 'status', SEED_EDITOR, {
+      appointmentId: 'seed-trustee-data-report-internal-address-ch7-panel',
+      before: lane('active'),
+      after: lane('voluntarily-suspended'),
+    }),
+    historyDoc('cams-only', 'AUDIT_NAME', 'created', SEED_EDITOR, {
+      after: CAMS_ONLY.cams.name,
+    }),
+  ];
 }
 
 export async function generate(): Promise<SeedOperation[]> {
@@ -478,6 +565,7 @@ export async function generate(): Promise<SeedOperation[]> {
         camsTrustee(CAMS_ONLY.slug, CAMS_ONLY.cams, CAMS_ONLY.truIds),
       ],
     },
+    { db: 'cams', collectionOrTable: 'trustees', data: causeHistory() },
     {
       db: 'cams',
       collectionOrTable: 'trustee-appointments',

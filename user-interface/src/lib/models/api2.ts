@@ -542,15 +542,22 @@ async function getTrusteeMatchVerificationDetail(id: string, trusteeId?: string)
   );
 }
 
-async function patchTrusteeVerificationOrderApproval(
-  id: string,
-  resolvedTrusteeId: string,
-  resolvedTrusteeName?: string,
-) {
+async function patchTrusteeVerificationOrderApproval(id: string, resolvedTrusteeId: string) {
   return api().patch(`/trustee-match-verification/${id}`, {
     action: 'approve',
     resolvedTrusteeId,
-    resolvedTrusteeName,
+  });
+}
+
+/** Scores a trustee a verifier picked by hand (not one the pipeline already ranked) against the
+ * task's source record, using the real pipeline scorer - never a frontend approximation. A
+ * preview only, never persisted - the response's candidate carries real cells so
+ * selectedTrusteeFromSearch (trustee-comparison.ts) can show them immediately, without writing
+ * anything to the verification's stored findings. */
+async function patchTrusteeMatchManualCandidate(id: string, trusteeId: string) {
+  return api().patch<EnrichedTrusteeMatchVerification>(`/trustee-match-verification/${id}`, {
+    action: 'score-manual-candidate',
+    trusteeId,
   });
 }
 
@@ -904,6 +911,7 @@ export const _Api2 = {
   getTrusteeAppointmentVerificationDetail,
   refreshTrusteeAppointmentVerification,
   patchTrusteeVerificationOrderApproval,
+  patchTrusteeMatchManualCandidate,
   getOrderSuggestions,
   getPrivilegedIdentityUsers,
   getPrivilegedIdentityUser,

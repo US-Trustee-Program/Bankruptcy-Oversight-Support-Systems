@@ -149,6 +149,17 @@ export const REPORT_COUNTS: ReportCount[] = [
     category: { kind: 'tod-appointment-not-translated' },
     noun: { one: 'TOD appointment not translated', many: 'TOD appointments not translated' },
   },
+  // No category: no list holds just these rows. Listing by cause comes with filtering (Slice 5b).
+  {
+    key: 'changed-or-created-in-cams',
+    label: 'Changed or created in CAMS',
+    value: (s) => s.changedOrCreatedInCams,
+  },
+  {
+    key: 'differed-since-load',
+    label: 'Differed since load',
+    value: (s) => s.differedSinceLoad,
+  },
 ];
 
 /** "36 trustees in TOD only". */
