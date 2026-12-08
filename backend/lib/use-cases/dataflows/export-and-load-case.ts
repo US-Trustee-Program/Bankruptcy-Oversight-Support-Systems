@@ -135,9 +135,7 @@ async function exportAndLoad(
   const appointmentsRepo = factory.getTrusteeCaseAppointmentsRepository(context);
 
   for (const event of events) {
-    const appointmentPatchFailedEarlier = event.appointmentPatchFailed === true;
     delete event.error;
-    delete event.appointmentPatchFailed;
     try {
       const caseDetail = await casesGateway.getCaseDetail(context, event.caseId);
       const caseWithPhoneticTokens = addPhoneticTokens(caseDetail);
@@ -197,6 +195,7 @@ async function exportAndLoad(
             event.caseId,
             fieldsToUpdate,
           );
+          delete event.appointmentPatchFailed;
         } catch (apptError) {
           if (isTransientInfraError(apptError)) {
             throw apptError;
@@ -208,7 +207,7 @@ async function exportAndLoad(
           );
           recordAppointmentPatchFailure(event, apptError);
         }
-      } else if (appointmentPatchFailedEarlier) {
+      } else if (event.appointmentPatchFailed) {
         // An earlier attempt synced the case after its patch failed, so this attempt sees no
         // field difference and the appointments are still stale.
         recordAppointmentPatchFailure(event);

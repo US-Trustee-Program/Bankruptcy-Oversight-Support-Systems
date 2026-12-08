@@ -1182,7 +1182,9 @@ describe('Export and Load Case Tests', () => {
         .mockRejectedValueOnce(new TooManyRequestsError('TEST'))
         .mockResolvedValueOnce();
 
-      await expect(ExportAndLoadCase.exportAndLoad(context, [{ ...event }])).rejects.toThrow();
+      await expect(ExportAndLoadCase.exportAndLoad(context, [{ ...event }])).rejects.toThrow(
+        TooManyRequestsError,
+      );
       expect(updateCaseFieldsSpy).toHaveBeenCalledTimes(1);
       expect(updateCaseFieldsSpy).toHaveBeenNthCalledWith(
         1,
@@ -1231,7 +1233,9 @@ describe('Export and Load Case Tests', () => {
       );
       vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
 
-      await expect(ExportAndLoadCase.exportAndLoad(context, page)).rejects.toThrow();
+      await expect(ExportAndLoadCase.exportAndLoad(context, page)).rejects.toThrow(
+        TooManyRequestsError,
+      );
 
       // The requeued page reaches the retry as JSON. 081-24-11111 was synced on the first
       // attempt, so the retry sees no field difference for it.
@@ -1260,7 +1264,9 @@ describe('Export and Load Case Tests', () => {
         updatedCase as unknown as CaseDetail,
       );
       // The first attempt's sync fails too, so the retry still sees the field difference.
-      vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(originalCase);
+      const getSyncedCaseSpy = vi
+        .spyOn(MockMongoRepository.prototype, 'getSyncedCase')
+        .mockResolvedValue(originalCase);
       vi.spyOn(MockMongoRepository.prototype, 'findSyncedCaseByDxtrId').mockResolvedValue(null);
       vi.spyOn(MockMongoRepository.prototype, 'updateCaseFields')
         .mockRejectedValueOnce(new Error('Update failed'))
@@ -1271,14 +1277,72 @@ describe('Export and Load Case Tests', () => {
         .mockResolvedValue();
 
       const [firstAttempt] = await ExportAndLoadCase.exportAndLoad(context, [event]);
-      expect(firstAttempt.error).toBeDefined();
+      expect(firstAttempt.appointmentPatchFailed).toBe(true);
 
       const [retry] = await ExportAndLoadCase.exportAndLoad(
         context,
         JSON.parse(JSON.stringify([firstAttempt])),
       );
-
       expect(retry.error).toBeUndefined();
+
+      // The stored case now matches the source, so a third attempt sees no field difference. Only a
+      // cleared flag stops it from reporting a patch failure that the retry already fixed.
+      getSyncedCaseSpy.mockResolvedValue(updatedCase);
+      const [thirdAttempt] = await ExportAndLoadCase.exportAndLoad(
+        context,
+        JSON.parse(JSON.stringify([retry])),
+      );
+      expect(thirdAttempt.error).toBeUndefined();
+    });
+
+    test('should still report a stale appointment patch after an earlier attempt fails transiently', async () => {
+      const { updatedCase } = buildFieldChangeCases();
+      const event = mockCaseSyncEvent({ caseId: '081-24-12345', appointmentPatchFailed: true });
+
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail')
+        .mockRejectedValueOnce(new TooManyRequestsError('TEST'))
+        .mockResolvedValue(updatedCase as unknown as CaseDetail);
+      vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(updatedCase);
+      vi.spyOn(MockMongoRepository.prototype, 'findSyncedCaseByDxtrId').mockResolvedValue(null);
+      vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
+
+      await expect(ExportAndLoadCase.exportAndLoad(context, [event])).rejects.toThrow(
+        TooManyRequestsError,
+      );
+
+      const [retry] = await ExportAndLoadCase.exportAndLoad(
+        context,
+        JSON.parse(JSON.stringify([event])),
+      );
+
+      expect(retry.error).toEqual(
+        expect.objectContaining({
+          message: expect.stringMatching(
+            /was synced, but its appointment case fields were not updated/,
+          ),
+        }),
+      );
+    });
+
+    test('should keep an earlier patch failure when the appointment patch itself fails transiently', async () => {
+      const { originalCase, updatedCase } = buildFieldChangeCases();
+      const event = mockCaseSyncEvent({ caseId: '081-24-12345', appointmentPatchFailed: true });
+
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockResolvedValue(
+        updatedCase as unknown as CaseDetail,
+      );
+      vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(originalCase);
+      vi.spyOn(MockMongoRepository.prototype, 'findSyncedCaseByDxtrId').mockResolvedValue(null);
+      vi.spyOn(MockMongoRepository.prototype, 'updateCaseFields').mockRejectedValue(
+        new TooManyRequestsError('TEST'),
+      );
+      vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
+
+      await expect(ExportAndLoadCase.exportAndLoad(context, [event])).rejects.toThrow(
+        TooManyRequestsError,
+      );
+
+      expect(event.appointmentPatchFailed).toBe(true);
     });
 
     test('should clear an error left on the event by an earlier attempt', async () => {
