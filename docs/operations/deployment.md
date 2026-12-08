@@ -294,13 +294,14 @@ calendar month so the charts stay readable as history grows. A week counts in th
 falls in, so the first and latest months can be partial. The stored files keep only each week's
 median, so a month's lead time and time to restore are the median of its weeks' medians. The
 workflow's history job downloads each stored run's four by-period CSVs (never the detail CSVs, which
-hold issue text) with the publish job's identity, so no other role is needed. A week counts only
-once it had settled at its run (ended at least 7 days before). Where several runs cover a week, the
-current run's numbers are used; for older weeks, the newest stored run that also covered the week
-before. A run cannot see deployments from before its oldest week, so its copy of that week is used
-only when no other run has the week. Runs from before the calendar-week change are left out. On
-`main`, a failed read fails the run without a page, so the site keeps the previous page; runs off
-`main` skip the history job and render the page without the long-term section.
+hold issue text) with its own identity, which has Storage Blob Data Reader on the container, so it
+cannot change or delete the stored runs. A week counts only once it had settled at its run (ended at
+least 7 days before). Where several runs cover a week, the current run's numbers are used; for older
+weeks, the newest stored run that also covered the week before. A run cannot see deployments from
+before its oldest week, so its copy of that week is used only when no other run has the week. Runs
+from before the calendar-week change are left out. On `main`, a failed read fails the run without a
+page, so the site keeps the previous page; runs off `main` skip the history job and render the page
+without the long-term section.
 
 Lead time is measured per pull request merged into `main`, from its earliest commit to the
 Continuous Deployment run for its merge (`change-lead-time-by-period.csv`, with people's and
@@ -355,6 +356,14 @@ In this order:
    `ops/scripts/utility/federated-credentials/setup-dora-metrics-federated-credential.sh`. It grants
    the publish identity Storage Blob Data Contributor on the container only, plus read access to
    that one Key Vault secret, and sets `AZ_CLIENT_ID` in the environment.
+5. Create the empty `dora-metrics-read` GitHub environment with a deployment branch policy that
+   allows `main` only, then, with the same three variables exported, run
+   `ops/scripts/utility/federated-credentials/setup-dora-metrics-read-federated-credential.sh`. It
+   grants the history job's identity Storage Blob Data Reader on the container only, plus read
+   access to the same Key Vault secret, and sets `AZ_CLIENT_ID` in that environment. Create the
+   environment first: the federated credential's subject doesn't include the branch, so the branch
+   policy is what stops other branches from reading the container. If a workflow run reaches the job
+   before the environment exists, GitHub creates it with no branch policy.
 
 ## CI/CD Pipeline Runtime Variables
 

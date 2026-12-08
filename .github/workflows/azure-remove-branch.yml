@@ -636,7 +636,7 @@ jobs:
           # at all, so a run with a different target-hash set can't erase
           # another run's in-progress debounce; only overwrite entries for
           # hashes this run actually re-checked.
-          carriedForward=$(jq -c --argjson target "${TARGET_HASH_IDS}" --slurpfile cached unresolved-orphans.json \
+          carriedForward=$(jq -cn --argjson target "${TARGET_HASH_IDS}" --slurpfile cached unresolved-orphans.json \
             '($cached[0] // []) - $target')
           newState=$(jq -cn --argjson carried "${carriedForward}" --argjson today "${stillPresent}" \
             '($carried + $today) | unique')

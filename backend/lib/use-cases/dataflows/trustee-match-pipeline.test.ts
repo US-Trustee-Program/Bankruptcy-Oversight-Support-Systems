@@ -7,6 +7,8 @@ import {
   foldKleene,
   addCandidate,
   addScore,
+  candidatePool,
+  createCandidate,
   createTrusteeInitialState as createInitialState,
   normalize,
   NormalizedMemo,
@@ -14,6 +16,7 @@ import {
   projectTrustee,
   promoteCandidate,
   runPipeline,
+  serializeCandidate,
   serializeState,
   TrusteeStage as Stage,
 } from './trustee-match-pipeline';
@@ -82,6 +85,51 @@ describe('createInitialState', () => {
   });
 });
 
+describe('createCandidate', () => {
+  test('builds a fresh, unscored candidate from a raw record, independent of any PipelineState', () => {
+    const trustee = makeTrustee({ trusteeId: 't1' });
+
+    const candidate = createCandidate(projectTrustee(trustee), 'test');
+
+    expect(candidate.camsRaw).toEqual(projectTrustee(trustee));
+    expect(candidate.scores).toEqual({});
+    expect(candidate.origin).toBe('test');
+  });
+
+  test("starts camsNormalized as a clone of camsRaw's scalar name/contact fields, excluding address/name (reshaped, not passthrough, fields)", () => {
+    const trustee = makeTrustee({
+      trusteeId: 't1',
+      firstName: 'Jane',
+      middleName: 'Q',
+      lastName: 'Smith',
+    });
+    const projected = projectTrustee(trustee);
+
+    const candidate = createCandidate(projected, 'test');
+
+    expect(candidate.camsNormalized).toEqual({
+      firstName: 'Jane',
+      middleName: 'Q',
+      lastName: 'Smith',
+      phone: projected.phone,
+      email: projected.email,
+      legacy: undefined,
+      fullName: undefined,
+    });
+  });
+
+  test('two calls for the same trusteeId produce two independent candidates - no pooling or dedup, unlike addCandidate', () => {
+    const trustee = makeTrustee({ trusteeId: 't1' });
+
+    const first = createCandidate(projectTrustee(trustee), 'test');
+    addScore(first, 'doesNameMatch', { pass: true, quality: 'exact' });
+    const second = createCandidate(projectTrustee(trustee), 'test');
+
+    expect(second).not.toBe(first);
+    expect(second.scores).toEqual({});
+  });
+});
+
 describe('addCandidate', () => {
   test('adds a new candidate keyed by trusteeId with an empty score history', () => {
     const state = createInitialState(makeDxtrTrustee());
@@ -93,27 +141,14 @@ describe('addCandidate', () => {
     expect(candidate.scores).toEqual({});
   });
 
-  test("starts as a clone of camsRaw's scalar name/contact fields, excluding address/name (reshaped, not passthrough, fields)", () => {
+  test('builds its entry the same way createCandidate does - camsNormalized shape is covered there, not re-asserted here', () => {
     const state = createInitialState(makeDxtrTrustee());
-    const trustee = makeTrustee({
-      trusteeId: 't1',
-      firstName: 'Jane',
-      middleName: 'Q',
-      lastName: 'Smith',
-    });
-
-    const candidate = addCandidate(state, projectTrustee(trustee), 'test');
+    const trustee = makeTrustee({ trusteeId: 't1', firstName: 'Jane', middleName: 'Q' });
     const projected = projectTrustee(trustee);
 
-    expect(candidate.camsNormalized).toEqual({
-      firstName: 'Jane',
-      middleName: 'Q',
-      lastName: 'Smith',
-      phone: projected.phone,
-      email: projected.email,
-      legacy: undefined,
-      fullName: undefined,
-    });
+    const candidate = addCandidate(state, projected, 'test');
+
+    expect(candidate.camsNormalized).toEqual(createCandidate(projected, 'test').camsNormalized);
   });
 
   test('is idempotent - proposing the same trusteeId twice returns the SAME candidate, preserving prior scores', () => {
@@ -139,6 +174,22 @@ describe('addCandidate', () => {
     expect(state.candidates.size).toBe(2);
     expect(state.candidates.has('t1')).toBe(true);
     expect(state.candidates.has('t2')).toBe(true);
+  });
+});
+
+describe('candidatePool', () => {
+  test('returns the candidate Map as an array, reflecting insertion order', () => {
+    const state = createInitialState(makeDxtrTrustee());
+    const t1 = addCandidate(state, projectTrustee(makeTrustee({ trusteeId: 't1' })), 'test');
+    const t2 = addCandidate(state, projectTrustee(makeTrustee({ trusteeId: 't2' })), 'test');
+
+    expect(candidatePool(state)).toEqual([t1, t2]);
+  });
+
+  test('returns an empty array for a state with no candidates', () => {
+    const state = createInitialState(makeDxtrTrustee());
+
+    expect(candidatePool(state)).toEqual([]);
   });
 });
 
@@ -382,15 +433,44 @@ describe('runPipeline', () => {
   });
 });
 
+describe('serializeCandidate', () => {
+  test('produces a JSON.stringify-safe plain object - the memo Map becomes a plain object', () => {
+    const candidate = createCandidate(
+      projectTrustee(makeTrustee({ trusteeId: 't1' })),
+      'manual-search',
+    );
+    candidate.camsNormalized.name = 'john doe';
+    normalize(candidate.memo, 'lastNameToken', 'John Doe', () => 'doe');
+    addScore(candidate, 'doesNameMatch', { pass: true, quality: 'exact' });
+
+    const serialized = serializeCandidate(candidate);
+    const roundTripped = JSON.parse(JSON.stringify(serialized));
+
+    expect(roundTripped).toEqual({
+      camsRaw: candidate.camsRaw,
+      camsNormalized: {
+        firstName: 'John',
+        lastName: 'Doe',
+        email: candidate.camsRaw.email,
+        phone: candidate.camsRaw.phone,
+        name: 'john doe',
+      },
+      memo: { lastNameToken: [{ key: 'John Doe', value: 'doe' }] },
+      scores: { doesNameMatch: { pass: true, quality: 'exact' } },
+      origin: 'manual-search',
+    });
+  });
+});
+
 describe('serializeState', () => {
   test('produces a JSON.stringify-safe plain object - Maps become plain objects/arrays', () => {
     const state = createInitialState(makeDxtrTrustee());
     state.sourceNormalized.name = 'john doe';
     normalize(state.memo, 'lastNameToken', 'John Doe', () => 'doe');
+    // Per-candidate serialization detail (camsNormalized/memo/scores shape) is covered once, in
+    // serializeCandidate's own test - this only needs to prove serializeState's own job: wrapping
+    // sourceNormalized/memo, and converting the candidates Map to an array via serializeCandidate.
     const candidate = addCandidate(state, projectTrustee(makeTrustee({ trusteeId: 't1' })), 'test');
-    candidate.camsNormalized.name = 'john doe';
-    normalize(candidate.memo, 'lastNameToken', 'John Doe', () => 'doe');
-    addScore(candidate, 'doesNameMatch', { pass: true, quality: 'exact' });
 
     const serialized = serializeState(state);
     const roundTripped = JSON.parse(JSON.stringify(serialized));
@@ -404,21 +484,7 @@ describe('serializeState', () => {
         name: 'john doe',
       },
       memo: { lastNameToken: [{ key: 'John Doe', value: 'doe' }] },
-      candidates: [
-        {
-          camsRaw: candidate.camsRaw,
-          camsNormalized: {
-            firstName: 'John',
-            lastName: 'Doe',
-            email: candidate.camsRaw.email,
-            phone: candidate.camsRaw.phone,
-            name: 'john doe',
-          },
-          memo: { lastNameToken: [{ key: 'John Doe', value: 'doe' }] },
-          scores: { doesNameMatch: { pass: true, quality: 'exact' } },
-          origin: 'test',
-        },
-      ],
+      candidates: [serializeCandidate(candidate)],
       match: null,
       skip: false,
       error: null,

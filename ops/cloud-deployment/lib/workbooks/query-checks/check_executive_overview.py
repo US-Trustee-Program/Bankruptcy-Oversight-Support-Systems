@@ -485,6 +485,26 @@ check("browser dau/wau/mau", run("dau-wau-mau-trend", BROWSERS), [
 check("browser new vs returning", run("new-returning-pie", BROWSERS), [
     {"Status": "New", "Users": 2}, {"Status": "Returning", "Users": 2},
 ])
+# Engaged vs. Occasional (browsers; range 12-01..12-09, end exclusive), rows split across both tables.
+#   b-eve: 12-01..12-08 = 8 distinct days (twice on 12-04, still 8) -> Engaged.
+#   b-edge: 12-02..12-08 = 7 days in range; 11-30 and 12-09T00 are outside -> Occasional.
+#   b-occ: 3 days -> Occasional. The empty user_Id is active on all 8 days and would add a second
+#   Engaged "user" if it were counted.
+def browser_rows(rows):
+    body = ",\n".join(f'    datetime(2026-{d}:00:00Z), "{b}"' for d, b in rows)
+    return f"datatable(timestamp: datetime, user_Id: string) [\n{body}\n]"
+
+
+beng_pv = [(f"12-0{d}T09", "b-eve") for d in range(1, 9)] + [("12-04T17", "b-eve")]
+beng_pv += [(f"12-0{d}T09", "b-occ") for d in (1, 3, 5)]
+beng_ce = [(f"12-0{d}T09", "b-edge") for d in range(2, 9)] + [("11-30T09", "b-edge"), ("12-09T00", "b-edge")]
+beng_ce += [(f"12-0{d}T09", "") for d in range(1, 9)]
+check("browser engaged vs occasional, ignores empty user_Id",
+      run("engaged-occasional-pie", (browser_rows(beng_pv), browser_rows(beng_ce)), "2026-12-01T00:00:00Z", "2026-12-09T00:00:00Z"), [
+    {"Segment": "Engaged (8+ active days)", "Users": 1},
+    {"Segment": "Occasional (1-7 active days)", "Users": 2},
+])
+check("browser engaged vs occasional, no data", run("engaged-occasional-pie", EMPTY_B), [])
 # Cohorts: 11-01 {b-pat-1}: w0, w4. 11-22 {b-kim, b-lee}: w0 100, w1 50. 11-29 {b-pat-2, b-sam}: w0. 12-06 {b-late}: w0.
 check("browser cohort retention", run("retention-cohort-trend", BROWSERS, now=NOW), cohorts)
 # An empty user_Id on 11-10 would form its own 11-08 cohort if it were counted.

@@ -35,6 +35,10 @@ export type TrusteeDataReportSummary = {
   appointmentsDivisionsNarrowed: number;
   /** TOD appointments the original load skipped or could not translate, so not compared. */
   todAppointmentsNotTranslated: number;
+  /** Rows a CAMS user changed or created after the load. Counts only rows that have a cause. */
+  changedOrCreatedInCams: number;
+  /** Rows with a cause that have differed since the original load. */
+  differedSinceLoad: number;
 };
 
 /** Counts added after the first runs were stored. Older runs have no value for them. */
@@ -45,7 +49,9 @@ type CountsAddedLater =
   | 'appointmentFieldDifferences'
   | 'appointmentFieldDifferencesByField'
   | 'appointmentsDivisionsNarrowed'
-  | 'todAppointmentsNotTranslated';
+  | 'todAppointmentsNotTranslated'
+  | 'changedOrCreatedInCams' // Slice 3
+  | 'differedSinceLoad';
 
 /** A summary as stored on a run, which may predate some counts. */
 export type StoredTrusteeDataReportSummary = Omit<TrusteeDataReportSummary, CountsAddedLater> &
@@ -92,6 +98,14 @@ type TrusteeDataTodAppointment = {
   status?: string;
 };
 
+/**
+ * Where a difference came from. 'changed-in-cams' and 'created-in-cams' name the CAMS user and the
+ * date of the latest relevant change; 'since-load' means no CAMS user change explains it.
+ */
+export type TrusteeDataCause =
+  | { type: 'changed-in-cams' | 'created-in-cams'; updatedBy: string; updatedOn: string }
+  | { type: 'since-load' };
+
 export type TrusteeDataDifference = {
   kind: TrusteeDataDifferenceKind;
   camsTrusteeId?: string;
@@ -106,6 +120,10 @@ export type TrusteeDataDifference = {
   todStatusMissing?: boolean;
   /** tod-appointment-not-translated only: the TOD appointment row, raw TOD values. */
   todAppointment?: TrusteeDataTodAppointment;
+  /** The CAMS appointment an appointment-* row is about, except appointment-tod-only. */
+  camsAppointmentId?: string;
+  /** Absent on tod-only, appointment-tod-only and tod-appointment-not-translated, and on rows saved before Slice 3. */
+  cause?: TrusteeDataCause;
   /** tod-appointment-not-translated only: why the load did not translate it. */
   reason?: string;
 };

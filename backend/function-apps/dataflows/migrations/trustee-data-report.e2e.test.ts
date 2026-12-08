@@ -50,6 +50,36 @@ describe('trustee-data-report dataflow with dbMock', () => {
     expect(context.config.get('dbMock')).toBe(true);
     const runId = `e2e-${Date.now()}`;
     const recordPage = vi.spyOn(MockMongoRepository.prototype, 'replacePageResults');
+    // A CAMS user changed the phone that differs from TOD; nothing else has history.
+    vi.spyOn(MockMongoRepository.prototype, 'listTrusteeHistoryForTrustees').mockResolvedValue([
+      {
+        id: 'e2e-phone-edit',
+        documentType: 'AUDIT_PUBLIC_CONTACT',
+        trusteeId: 'mock-tdr-changed-phone',
+        before: {
+          address: {
+            address1: '1 Old St',
+            city: 'Dayton',
+            state: 'OH',
+            zipCode: '45402',
+            countryCode: 'US',
+          },
+          phone: { number: '555-010-0002' },
+        },
+        after: {
+          address: {
+            address1: '1 Old St',
+            city: 'Dayton',
+            state: 'OH',
+            zipCode: '45402',
+            countryCode: 'US',
+          },
+          phone: { number: '555-010-0199' },
+        },
+        updatedBy: { id: 'alex', name: 'Alex Admin' },
+        updatedOn: '2026-06-01T10:00:00.000Z',
+      },
+    ]);
 
     // Seed what the start use case does: create the queued run and claim the lock.
     await factory.getTrusteeDataReportRepository(context).upsertRun({
@@ -101,6 +131,9 @@ describe('trustee-data-report dataflow with dbMock', () => {
           appointmentsDivisionsNarrowed: 1,
           // The other mock rows of the 3 compared trustees have no serving state.
           todAppointmentsNotTranslated: 8,
+          changedOrCreatedInCams: 1,
+          // The two CAMS-only trustees on the finalize page and three appointment rows on the page.
+          differedSinceLoad: 5,
         }),
       }),
     );
@@ -142,6 +175,11 @@ describe('trustee-data-report dataflow with dbMock', () => {
               camsTrusteeId: 'mock-tdr-changed-phone',
               todIds: ['2'],
               camsValue: '555-010-0199',
+              cause: {
+                type: 'changed-in-cams',
+                updatedBy: 'Alex Admin',
+                updatedOn: '2026-06-01T10:00:00.000Z',
+              },
             }),
           ],
         },
