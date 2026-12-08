@@ -361,6 +361,12 @@ export class TrusteesUseCase {
         software,
       );
 
+      // With the daily digest on, Zoom changes are emailed once a day by the
+      // daily-zoom-digest dataflow (CAMS-989) instead of on every save.
+      if (context.featureFlags['daily-zoom-change-email']) {
+        changeSet.fields = changeSet.fields.filter((field) => field.category !== 'zoom-341');
+      }
+
       if (changeSet.fields.length > 0) {
         await this.dispatchChangeNotification(context, changeSet, trusteeId);
       }

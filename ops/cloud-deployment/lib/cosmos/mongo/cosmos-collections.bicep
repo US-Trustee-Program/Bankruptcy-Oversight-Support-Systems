@@ -507,6 +507,15 @@ resource trusteesCollection 'Microsoft.DocumentDB/databaseAccounts/mongodbDataba
           }
         }
         {
+          // Daily Zoom digest (CAMS-989): one day's AUDIT_ZOOM_INFO across all trustees.
+          key: {
+            keys: [
+              'documentType'
+              'updatedOn'
+            ]
+          }
+        }
+        {
           key: {
             // Cosmos rejects nested paths in compound indexes; keep single-field.
             keys: ['legacy.truIds']

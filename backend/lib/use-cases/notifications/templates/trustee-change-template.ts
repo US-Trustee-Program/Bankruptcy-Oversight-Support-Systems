@@ -1,6 +1,11 @@
-import { TrusteeChangeField, TrusteeChangeSet } from '@common/cams/notifications';
+import {
+  TrusteeChangeDigest,
+  TrusteeChangeField,
+  TrusteeChangeSet,
+  TrusteeDigestItem,
+} from '@common/cams/notifications';
 import { formatChapterType } from '@common/cams/trustees';
-import { TRUSTEE_CHANGE_TEMPLATE } from './trustee-change.template';
+import { TRUSTEE_CHANGE_TEMPLATE, TRUSTEE_ZOOM_DIGEST_TEMPLATE } from './trustee-change.template';
 
 export type CompiledTemplate = {
   subject: string;
@@ -239,7 +244,75 @@ function buildSubjectContextSuffix(changeSet: TrusteeChangeSet): string {
   return parts.length > 0 ? ` (${parts.join(', ')})` : '';
 }
 
+function formatDigestDay(day: string): string {
+  const [year, month, date] = day.split('-');
+  return `${month}/${date}/${year}`;
+}
+
+function wasRemoved(item: TrusteeDigestItem): boolean {
+  return !item.current && item.previous !== undefined;
+}
+
+function digestRow(item: TrusteeDigestItem): string {
+  const current = wasRemoved(item) ? '<em>Removed</em>' : escapeHtml(item.current);
+  const previous = item.previous === undefined ? '' : escapeHtml(item.previous);
+  return `
+                                <tr class="digest-row">
+                                    <td width="200" style="border-bottom: 1px solid #000000; font-weight: bold; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">${escapeHtml(item.label)}</td>
+                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">${current}</td>
+                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">${previous}</td>
+                                </tr>`;
+}
+
+function digestTextLine(item: TrusteeDigestItem): string {
+  const current = wasRemoved(item) ? '(removed)' : item.current;
+  const previous = item.previous === undefined ? '' : ` (previous: ${item.previous})`;
+  return `${item.label}: ${current}${previous}`;
+}
+
+function compileDigest(changeSet: TrusteeChangeSet, digest: TrusteeChangeDigest): CompiledTemplate {
+  const day = formatDigestDay(digest.day);
+  const profileLinkSection = changeSet.profileLink
+    ? `<tr>
+                        <td style="padding-top: 10px;">
+                            <p style="margin: 0; font-size: 13px;"><a href="${escapeHtml(changeSet.profileLink)}" style="color: #005ea2;">View Trustee Profile in CAMS</a></p>
+                        </td>
+                    </tr>`
+    : '';
+
+  const html = TRUSTEE_ZOOM_DIGEST_TEMPLATE.replace('{{trustee_name}}', () =>
+    escapeHtml(changeSet.trusteeName),
+  )
+    .replace('{{day}}', () => escapeHtml(day))
+    .replace('{{zoom_rows}}', () => digest.zoom.map(digestRow).join(''))
+    .replace('{{public_contact_rows}}', () => digest.publicContact.map(digestRow).join(''))
+    .replace('{{profile_link_section}}', () => profileLinkSection);
+
+  const safeName = changeSet.trusteeName.replace(/[\r\n]/g, ' ');
+  const lines = [
+    `Trustee ${safeName}'s Zoom information has changed.`,
+    `Zoom information changes made on ${day} (Eastern time).`,
+    '',
+    '341 Meeting Information',
+    ...digest.zoom.map(digestTextLine),
+    '',
+    'Public Contact Information',
+    ...digest.publicContact.map(digestTextLine),
+  ];
+  if (changeSet.profileLink) {
+    lines.push('', `View profile: ${changeSet.profileLink}`);
+  }
+
+  return {
+    subject: `Daily Zoom Change Summary: ${safeName}`,
+    html: stripTrailingWhitespace(html),
+    text: lines.join('\n'),
+  };
+}
+
 export function compileTrusteeChangeTemplate(changeSet: TrusteeChangeSet): CompiledTemplate {
+  if (changeSet.digest) return compileDigest(changeSet, changeSet.digest);
+
   const appointmentFields = changeSet.fields.filter((f) => f.section === 'appointment');
   const meetingFields = changeSet.fields.filter((f) => f.section === 'meeting');
   const appointmentRows = compileRows(appointmentFields);

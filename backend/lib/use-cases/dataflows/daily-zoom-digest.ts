@@ -1,0 +1,217 @@
+import {
+  TrusteeChangeComparison,
+  TrusteeChangeSet,
+  TrusteeDigestItem,
+} from '@common/cams/notifications';
+import { Trustee, TrusteeZoomInfoHistory, ZoomInfo } from '@common/cams/trustees';
+import { ContactInformation } from '@common/cams/contact';
+import { ApplicationContext } from '../../adapters/types/basic';
+import factory from '../../factory';
+import { isNotFoundError } from '../../common-errors/not-found-error';
+import { DailyZoomDigestState, RuntimeStateRepository } from '../gateways.types';
+import { TrusteeChangeNotificationUseCase } from '../notifications/trustee-change-notification';
+import { NOTIFICATION_SEND_FAILURE_TAG } from '../notifications/notification-alert-tag';
+import { addDays, EasternDayWindow, getOwedEasternDays } from '@common/eastern-day-windows';
+
+const MODULE_NAME = 'DAILY-ZOOM-DIGEST';
+const STATE_TYPE = 'DAILY_ZOOM_DIGEST_STATE';
+
+const ZOOM_ITEMS: { key: keyof ZoomInfo; label: string }[] = [
+  { key: 'link', label: 'Link' },
+  { key: 'phone', label: 'Phone' },
+  { key: 'meetingId', label: 'Meeting ID' },
+  { key: 'passcode', label: 'Passcode' },
+  { key: 'accountEmail', label: 'Account Email' },
+];
+
+export type DailyZoomDigestSummary = {
+  daysProcessed: string[];
+  sent: number;
+  failed: number;
+};
+
+/**
+ * CAMS-989: one email per trustee per Eastern calendar day in which the trustee's Zoom
+ * information changed, showing the whole current Zoom and public contact entry. Each run
+ * handles every complete Eastern day not yet processed, oldest first, so re-fires and late
+ * starts neither skip nor repeat a day.
+ */
+export class DailyZoomDigestUseCase {
+  async run(context: ApplicationContext, now: Date = new Date()): Promise<DailyZoomDigestSummary> {
+    const summary: DailyZoomDigestSummary = { daysProcessed: [], sent: 0, failed: 0 };
+    const stateRepo = factory.getRuntimeStateRepository<DailyZoomDigestState>(context);
+    const state = await readState(stateRepo);
+    const owedDays = getOwedEasternDays(state?.lastProcessedDay, now);
+    if (owedDays.length === 0) return summary;
+
+    if (!context.featureFlags['daily-zoom-change-email']) {
+      // The per-save email covers these days; record them so a later turn-on does not backfill.
+      await saveDayComplete(stateRepo, owedDays[owedDays.length - 1].day);
+      context.logger.info(MODULE_NAME, 'Daily Zoom digest is off; no emails sent.');
+      return summary;
+    }
+
+    if (!state?.lastProcessedDay) {
+      // First run: pin the starting point so a run that dies partway resumes the same day.
+      await saveDayComplete(stateRepo, addDays(owedDays[0].day, -1));
+    }
+
+    let alreadySent = state?.sentTrusteeIds ?? [];
+    for (const window of owedDays) {
+      const outcome = await this.processDay(context, stateRepo, window, alreadySent);
+      summary.sent += outcome.sent;
+      summary.failed += outcome.failed;
+      if (outcome.failed > 0) break; // Retry the unsent trustees before any later day.
+
+      await saveDayComplete(stateRepo, window.day);
+      summary.daysProcessed.push(window.day);
+      alreadySent = [];
+    }
+    return summary;
+  }
+
+  private async processDay(
+    context: ApplicationContext,
+    stateRepo: RuntimeStateRepository<DailyZoomDigestState>,
+    window: EasternDayWindow,
+    alreadySent: string[],
+  ): Promise<{ sent: number; failed: number }> {
+    const trusteesRepo = factory.getTrusteesRepository(context);
+    const notifier = new TrusteeChangeNotificationUseCase(context);
+
+    const history = await trusteesRepo.listZoomHistoryBetween(window.start, window.end);
+    const historyByTrustee = groupByTrustee(history);
+    const sentIds = [...alreadySent];
+    const pendingIds = [...historyByTrustee.keys()].filter((id) => !sentIds.includes(id));
+    if (pendingIds.length === 0) return { sent: 0, failed: 0 };
+
+    const trustees = await trusteesRepo.findTrusteesByIds(pendingIds);
+    const trusteesById = new Map(trustees.map((trustee) => [trustee.trusteeId, trustee]));
+
+    let sent = 0;
+    let failed = 0;
+    for (const trusteeId of pendingIds) {
+      const trustee = trusteesById.get(trusteeId);
+      if (!trustee) {
+        context.logger.warn(
+          MODULE_NAME,
+          `Trustee ${trusteeId} has Zoom history on ${window.day} but no longer exists; skipped.`,
+        );
+        continue;
+      }
+
+      const changeSet = buildDigestChangeSet(trustee, historyByTrustee.get(trusteeId)!, window.day);
+      const result = await notifier.notify(context, changeSet);
+      // 'skipped' means no mailing list resolved; retrying cannot fix that, so it does not hold the day.
+      const sendFailures = result.failures.filter((failure) => failure.reason !== 'skipped');
+      if (sendFailures.length > 0) {
+        failed++;
+        context.logger.error(
+          MODULE_NAME,
+          `${NOTIFICATION_SEND_FAILURE_TAG} Daily Zoom digest for trustee ${trusteeId} on ${window.day} failed; it will be retried on the next run.`,
+          sendFailures,
+        );
+        continue;
+      }
+
+      sentIds.push(trusteeId);
+      await stateRepo.setField(STATE_TYPE, 'sentTrusteeIds', sentIds);
+      sent++;
+    }
+    return { sent, failed };
+  }
+}
+
+async function readState(
+  stateRepo: RuntimeStateRepository<DailyZoomDigestState>,
+): Promise<DailyZoomDigestState | undefined> {
+  try {
+    return await stateRepo.read(STATE_TYPE);
+  } catch (error) {
+    if (isNotFoundError(error)) return undefined;
+    throw error;
+  }
+}
+
+async function saveDayComplete(
+  stateRepo: RuntimeStateRepository<DailyZoomDigestState>,
+  day: string,
+): Promise<void> {
+  await stateRepo.upsert({ documentType: STATE_TYPE, lastProcessedDay: day, sentTrusteeIds: [] });
+}
+
+function groupByTrustee(history: TrusteeZoomInfoHistory[]): Map<string, TrusteeZoomInfoHistory[]> {
+  const grouped = new Map<string, TrusteeZoomInfoHistory[]>();
+  for (const record of history) {
+    grouped.set(record.trusteeId, [...(grouped.get(record.trusteeId) ?? []), record]);
+  }
+  for (const records of grouped.values()) {
+    records.sort((a, b) => a.updatedOn.localeCompare(b.updatedOn));
+  }
+  return grouped;
+}
+
+function buildZoomItems(
+  current: ZoomInfo | undefined,
+  dayHistory: TrusteeZoomInfoHistory[],
+): TrusteeDigestItem[] {
+  return ZOOM_ITEMS.map(({ key, label }) => {
+    const item: TrusteeDigestItem = { label, current: current?.[key] ?? '' };
+    // dayHistory is oldest first: the first record where this item changed holds its prior value.
+    const firstChange = dayHistory.find(
+      (record) => (record.before?.[key] ?? '') !== (record.after?.[key] ?? ''),
+    );
+    if (firstChange) item.previous = firstChange.before?.[key] ?? '';
+    return item;
+  });
+}
+
+function formatAddress(address: ContactInformation['address']): string {
+  const cityStateZip = [address.city, `${address.state} ${address.zipCode}`.trim()]
+    .filter(Boolean)
+    .join(', ');
+  return [address.address1, address.address2, address.address3, cityStateZip]
+    .filter(Boolean)
+    .join(', ');
+}
+
+function formatPhone(phone: ContactInformation['phone']): string {
+  if (!phone?.number) return '';
+  return phone.extension ? `${phone.number} ext. ${phone.extension}` : phone.number;
+}
+
+function buildPublicContactItems(trustee: Trustee): TrusteeDigestItem[] {
+  const contact = trustee.public;
+  return [
+    { label: 'Name', current: trustee.name },
+    { label: 'Company', current: contact.companyName ?? '' },
+    { label: 'Address', current: formatAddress(contact.address) },
+    { label: 'Phone', current: formatPhone(contact.phone) },
+    { label: 'Email', current: contact.email ?? '' },
+    { label: 'Website', current: contact.website ?? '' },
+  ];
+}
+
+function buildDigestChangeSet(
+  trustee: Trustee,
+  dayHistory: TrusteeZoomInfoHistory[],
+  day: string,
+): TrusteeChangeSet {
+  const zoom = buildZoomItems(trustee.zoomInfo, dayHistory);
+  const comparisons: TrusteeChangeComparison[] = zoom
+    .filter((item) => item.previous !== undefined)
+    .map((item) => ({ propertyName: item.label, before: item.previous!, after: item.current }));
+
+  const changeSet: TrusteeChangeSet = {
+    trusteeId: trustee.trusteeId,
+    trusteeName: trustee.name,
+    // The Zoom field routes the email to the 341 Meeting Oversight list; the digest is what renders.
+    fields: [{ label: 'Zoom Info', comparisons, category: 'zoom-341', section: 'meeting' }],
+    digest: { day, zoom, publicContact: buildPublicContactItems(trustee) },
+  };
+  const frontendUrl = process.env.CAMS_FRONTEND_URL?.replace(/\/+$/, '');
+  if (frontendUrl && /^https?:\/\//i.test(frontendUrl)) {
+    changeSet.profileLink = `${frontendUrl}/trustees/${trustee.trusteeId}`;
+  }
+  return changeSet;
+}
