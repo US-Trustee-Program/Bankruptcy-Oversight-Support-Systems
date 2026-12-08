@@ -233,3 +233,26 @@ ignore:
           use schemas bundled in their own packages, never user input.
           Re-check for a fixed protobufjs release.
         expires: 2027-01-07T00:00:00.000Z
+  SNYK-JS-DIFF-24169313:
+    - '*':
+        reason: >-
+          Uncontrolled Recursion (CVE-2026-147505) in diff@4.0.4's
+          applyPatches(): a multi-file patch with thousands of sections
+          recurses synchronously without bound and crashes the process
+          with a RangeError. No fixed version exists yet — the jsdiff fix
+          landed on master (kpdecker/jsdiff#740) but hasn't been
+          published to npm. Transitive dependency via
+          ts-node@10.9.2 (devDependency of common and test/e2e). Not
+          reachable in CAMS: neither common's nor test/e2e's npm scripts,
+          nor any CI workflow or ops/ script, ever invoke ts-node at all
+          (common uses tsc/vitest; test/e2e uses tsx for its scripts), so
+          `diff` is never loaded in the first place. Even if ts-node were
+          invoked, it only ever calls diff.diffLines (ts-node/dist/repl.js,
+          REPL-only) — never applyPatches.
+          As a backstop in case that ever changes, guard-no-diff-apply-
+          patches.sh (wired into .pre-commit-config.yaml) fails any commit
+          that imports `diff` and calls applyPatches(). Remove that hook
+          and this ignore together once a fixed diff version is released
+          and the override/dependency is bumped past it.
+          Re-check for a fixed diff release.
+        expires: 2027-01-07T00:00:00.000Z
