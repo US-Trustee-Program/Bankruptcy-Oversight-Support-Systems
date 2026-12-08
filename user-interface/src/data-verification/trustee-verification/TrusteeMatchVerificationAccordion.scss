@@ -140,3 +140,14 @@
     }
   }
 }
+
+// Alert's inline-alert styling centers it; the load error sits flush left with the task content.
+.detail-load-alert.inline-alert {
+  margin-left: 0;
+  margin-right: 0;
+
+  .usa-alert {
+    margin-left: 0;
+    margin-right: 0;
+  }
+}

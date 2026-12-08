@@ -362,7 +362,7 @@ describe('TrusteeSearchUseCase', () => {
     });
 
     test('does not apply either filter when courtId is omitted, even with divisionCode and chapter present', async () => {
-      // Reachable in production: TrusteeSearchModal's district dropdown lets a user clear the
+      // Reachable in production: TrusteeMatchModal's district dropdown lets a user clear the
       // selected court independently of divisionCode/chapter. If the `courtId &&` guard were
       // ever dropped, this combination would call isAppointmentMatch with courtId=undefined,
       // which never matches any real appointment -- silently returning zero results instead
