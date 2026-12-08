@@ -620,7 +620,7 @@ describe('Test Modal focus trap when modalId is not a valid CSS identifier', () 
       content: <Checkbox id="unsafe-id-checkbox" value={1} />,
     });
     fireEvent.click(screen.getByTestId('open-modal-button_unsafe-id'));
-    const firstElement = document.querySelector('.usa-checkbox__label') as HTMLElement;
+    const firstElement = screen.getByTestId('button-checkbox-unsafe-id-checkbox-click-target');
     expect(firstElement).toHaveFocus();
 
     fireEvent.keyDown(firstElement, { key: 'Tab', shiftKey: true });

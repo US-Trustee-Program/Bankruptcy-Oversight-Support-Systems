@@ -253,28 +253,70 @@ describe('DropdownMenu component tests', () => {
     expect(document.activeElement).toBe(menu);
   });
 
-  test('should move focus through the menu when the id is not a valid CSS identifier', async () => {
-    const id = 'user-menu:john doe';
-    render(
-      <BrowserRouter>
-        <DropdownMenu id={id} menuItems={menuItems} ariaLabel="Invalid Id Menu">
-          Test Menu
-        </DropdownMenu>
-      </BrowserRouter>,
-    );
-    const firstItem = document.getElementById(`menu-link-${id}-0`);
-    const lastItem = document.getElementById(`menu-link-${id}-${menuItems.length - 1}`);
+  describe('when the id is not a valid CSS identifier', () => {
+    const invalidCssId = 'user-menu:john doe';
+    const itemAt = (index: number) => document.getElementById(`menu-link-${invalidCssId}-${index}`);
+    const firstItem = () => itemAt(0);
+    const lastItem = () => itemAt(menuItems.length - 1);
 
-    await userEvent.click(document.getElementById(id)!);
-    expect(firstItem).toHaveFocus();
+    async function openInvalidIdMenu() {
+      render(
+        <BrowserRouter>
+          <DropdownMenu id={invalidCssId} menuItems={menuItems} ariaLabel="Invalid Id Menu">
+            Test Menu
+          </DropdownMenu>
+        </BrowserRouter>,
+      );
+      await userEvent.click(document.getElementById(invalidCssId)!);
+    }
 
-    await userEvent.keyboard('{End}');
-    expect(lastItem).toHaveFocus();
-    await userEvent.keyboard('{ArrowDown}');
-    expect(firstItem).toHaveFocus();
+    test('should focus the first item when the menu opens', async () => {
+      await openInvalidIdMenu();
 
-    await userEvent.keyboard('b');
-    expect(document.getElementById(`menu-link-${id}-1`)).toHaveFocus();
+      expect(firstItem()).toHaveFocus();
+    });
+
+    test('should focus the last item when End is pressed', async () => {
+      await openInvalidIdMenu();
+
+      await userEvent.keyboard('{End}');
+
+      expect(lastItem()).toHaveFocus();
+    });
+
+    test('should focus the first item when Home is pressed', async () => {
+      await openInvalidIdMenu();
+      lastItem()!.focus();
+
+      await userEvent.keyboard('{Home}');
+
+      expect(firstItem()).toHaveFocus();
+    });
+
+    test('should wrap to the first item when ArrowDown is pressed on the last item', async () => {
+      await openInvalidIdMenu();
+      lastItem()!.focus();
+
+      await userEvent.keyboard('{ArrowDown}');
+
+      expect(firstItem()).toHaveFocus();
+    });
+
+    test('should wrap to the last item when ArrowUp is pressed on the first item', async () => {
+      await openInvalidIdMenu();
+
+      await userEvent.keyboard('{ArrowUp}');
+
+      expect(lastItem()).toHaveFocus();
+    });
+
+    test('should jump to the item that starts with the pressed letter', async () => {
+      await openInvalidIdMenu();
+
+      await userEvent.keyboard('b');
+
+      expect(itemAt(1)).toHaveFocus();
+    });
   });
 
   test('Should call click function onClick', async () => {
