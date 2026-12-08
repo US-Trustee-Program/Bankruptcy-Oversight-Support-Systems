@@ -10,110 +10,38 @@ import {
   isKnownNicknamePair,
   nameSimilarity,
 } from '../../adapters/utils/phonetic-helper';
+import {
+  normalizeAddressLine,
+  normalizeEmail,
+  normalizeGenerationalSuffix,
+  normalizeName,
+  normalizeNameForMatching,
+  normalizePhoneDigits,
+  stripChapterAnnotation,
+  stripParentheticalAnnotations,
+  stripSourceSystemArtifacts,
+  stripTrusteeRoleSuffix,
+} from '@common/cams/trustee-identity-normalization';
 
 const MODULE_NAME = 'TRUSTEE-MATCH';
 
-/**
- * Normalizes a name by trimming whitespace and collapsing multiple spaces.
- * This is the canonical normalization function for trustee name matching.
- */
-export function normalizeName(name: string): string {
-  return name.trim().replace(/\s+/g, ' ');
-}
+// Re-exported so this module's external consumers (trustees.mongo.repository.ts,
+// migrate-trustees.ts, sync-trustee-case-appointments.ts, import-zoom-csv.ts for normalizeName;
+// trustee-professional-ids.types.ts and trustee-match-pipeline-stages.ts for the other two) can
+// keep importing from this module, even though the normalization logic itself lives in
+// common/cams/trustee-identity-normalization.ts. Only these 3 have callers outside this file; the
+// rest of that module's exports are used here only, via the direct import above.
+export {
+  normalizeName,
+  normalizeAddressLine,
+  stripParentheticalAnnotations,
+} from '@common/cams/trustee-identity-normalization';
 
 /**
  * Escapes special regex characters in a string for safe use in RegExp.
  */
 export function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-}
-
-/**
- * Removes any parenthetical annotation from a name, wherever it appears - court-office codes
- * ("(SV)", "(ND)"), role markers ("(TR)", "(MON)"), or a mid-name nickname ("(Bill)").
- * Example: "John J. (Johnny) Doe Jr." -> "John J. Doe Jr."
- */
-export function stripParentheticalAnnotations(name: string): string {
-  return name
-    .replace(/ ?\([^)]*\)/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/**
- * Removes a trailing trustee-role marker: " Trustee" or "-Trustee" (case-insensitive).
- * Example: "John R. Doe-Trustee" -> "John R. Doe".
- * Deliberately does NOT strip a bare trailing " tr"/"Tr" - indistinguishable from a real name
- * ending in a token that looks like "Tr", and over-strips in practice ("John Doe Tr" -> "John
- * Doe"). A name relying on that convention falls through to human verification instead.
- */
-export function stripTrusteeRoleSuffix(name: string): string {
-  return name
-    .trim()
-    .replace(/(?:\s+trustee|-trustee)$/i, '')
-    .trim();
-}
-
-/**
- * Removes a trailing chapter/subchapter annotation, e.g. " - Ch 11 SubV" or " -SBRA V".
- * Example: "John P. Doe -SBRA V" -> "John P. Doe".
- */
-export function stripChapterAnnotation(name: string): string {
-  return name
-    .trim()
-    .replace(/\s*-\s*ch(?:apter)?\.?\s*\d+\s*(?:sub\s*v)?$/i, '')
-    .replace(/\s*-\s*sbra\s*v$/i, '')
-    .trim();
-}
-
-/**
- * Removes trailing source-system artifacts: a "_\d+" suffix (e.g. "_13") or a bare trailing
- * apostrophe left behind by an upstream export (e.g. "Soule'").
- * Example: "John M. Doe_13" -> "John M. Doe".
- */
-export function stripSourceSystemArtifacts(name: string): string {
-  return name
-    .replace(/_\d+\s*$/, '')
-    .replace(/'\s*$/, '')
-    .trim();
-}
-
-/**
- * Normalizes a trailing generational suffix (Jr, Sr, II, III, IV) so that formatting differences
- * (a preceding comma, a trailing period) don't prevent two names from comparing equal.
- * Example: "John Doe Jr." and "John Doe, Jr." both normalize to "John Doe Jr".
- * Does NOT bridge a suffix present on only one side (e.g. "John Doe" vs "John Doe, Jr.") - that
- * gap is instead handled by the first-token-lastName search tier in matchTrusteeByName (see
- * firstLastNameToken).
- */
-export function normalizeGenerationalSuffix(name: string): string {
-  return name.trim().replace(/,?\s+(Jr|Sr|II|III|IV)\.?$/i, ' $1');
-}
-
-/**
- * Final normalization pass for name-matching comparison: lowercases, drops apostrophes, converts
- * periods and hyphens to spaces (so "M.A." and "M. A." converge, and "Jean-Pierre" splits into
- * separate words), and collapses whitespace.
- * Example: "John D ODoe" and "John D. O'Doe" both normalize to "john d odoe".
- */
-export function stripNamePunctuation(name: string): string {
-  return name.toLowerCase().replaceAll("'", '').replace(/[.-]/g, ' ').replace(/\s+/g, ' ').trim();
-}
-
-/**
- * Orchestrates the normalization pipeline used to compare a DXTR trustee name against a CAMS
- * trustee's stored name when matchTrusteeByName's exact-match path finds nothing. Order matters -
- * outermost/most specific annotations are stripped first, generic punctuation last. Distinct from
- * normalizeName, which is used unchanged for query construction and write paths.
- */
-export function normalizeNameForMatching(name: string): string {
-  return stripNamePunctuation(
-    normalizeGenerationalSuffix(
-      stripSourceSystemArtifacts(
-        stripChapterAnnotation(stripTrusteeRoleSuffix(stripParentheticalAnnotations(name))),
-      ),
-    ),
-  );
 }
 
 /**
@@ -131,23 +59,9 @@ export function normalizeNameForMatching(name: string): string {
  * Symmetrically, some ACMS records omit the city entirely (e.g. "TX 79417-0000") - city: '' is
  * returned rather than discarding the whole parse, so a real state+zip match still corroborates.
  *
- * Real bug, confirmed via pipeline-replay-backtest.ts against the 2026-09-25 export: a record with
- * NO zip token at all (e.g. "SAN DIEGO CA" - no zip ever recorded for this ACMS professional) used
- * to return null unconditionally the instant no zip-like token was found (the OLD first check
- * below), discarding a genuine, comparable city+state pair sitting right there in the string. 71
- * real records share this exact shape - a real city+state match this genuine, with the ACMS side
- * carrying no other comparable data (no street address, "0" phone sentinel), previously produced
- * ZERO city/state/zip/address evidence anywhere in the pipeline, even though a human reviewer can
- * see the match immediately (a real shape, name synthesized: ACMS "Jordan Roe", "San Diego CA" - no
- * zip - vs. the sole CAMS candidate "Jordan A. Roe" whose own address is also San Diego, CA).
- * zipIndex === -1 now falls back to treating the trailing token as a potential state (same
- * STATE_TOKEN/VALID_STATE_CODES check the zip-anchored path already uses) and everything before it
- * as the city, with zipCode: '' (never null - every real caller already treats a
- * shorter-than-5-digit zip as "not comparable," so an empty string flows through safely to the same
- * "no record when data unavailable" outcome the zip-comparison scorers already produce for a
- * genuinely absent zip - see scoreZipCodeMatch's own zip5 comparison). Only when
- * NEITHER a zip token NOR a recognizable trailing state token exists does this return null - the
- * same "too weak to trust" bar the zip-anchored path already enforces below.
+ * Returns null when no zip-like token exists at all (e.g. "SAN DIEGO CA") - DXTR paths that use
+ * this parser directly need the stricter bar. parseSourceCityStateZip below wraps this with a
+ * recovery for that exact shape.
  */
 const STATE_TOKEN = /^[A-Za-z]{2}$/;
 const ZIP_TOKEN = /^\d{5}(?:-\d{4})?$/;
@@ -200,6 +114,44 @@ export function parseCityStateZip(cityStateZipCountry?: string): {
 }
 
 /**
+ * parseCityStateZip, plus a fallback for a zipless "CITY ST" address common in ACMS (e.g. "SAN
+ * DIEGO CA" - no zip ever recorded for this ACMS professional). The shared parser stays strict
+ * because DXTR paths use it directly; this wrapper recovers the zipless shape for callers that
+ * read a legacy address for matching/display rather than for DXTR's own stricter comparisons.
+ *
+ * Real bug, confirmed via pipeline-replay-backtest.ts against the 2026-09-25 export: 71 real
+ * records share this exact shape - a genuine city+state match, with the ACMS side carrying no
+ * other comparable data (no street address, "0" phone sentinel) - previously produced ZERO
+ * city/state/zip/address evidence anywhere in the pipeline, even though a human reviewer can see
+ * the match immediately (a real shape, name synthesized: ACMS "Jordan Roe", "San Diego CA" - no
+ * zip - vs. the sole CAMS candidate "Jordan A. Roe" whose own address is also San Diego, CA).
+ * A recovered address has zipCode: '' (never null - every real caller already treats a
+ * shorter-than-5-digit zip as "not comparable," so an empty string flows through safely to the
+ * same "no record when data unavailable" outcome the zip-comparison scorers already produce for a
+ * genuinely absent zip). Only when NEITHER a zip token NOR a recognizable trailing state token
+ * exists does this return null - the same "too weak to trust" bar parseCityStateZip enforces.
+ */
+export function parseSourceCityStateZip(
+  cityStateZipCountry?: string,
+): ReturnType<typeof parseCityStateZip> {
+  const parsed = parseCityStateZip(cityStateZipCountry);
+  if (parsed) return parsed;
+  if (!cityStateZipCountry) return null;
+
+  const tokens = cityStateZipCountry.replaceAll(',', ' ').trim().split(/\s+/);
+  const trailingToken = tokens[tokens.length - 1];
+  const trailingIsState =
+    trailingToken !== undefined &&
+    STATE_TOKEN.test(trailingToken) &&
+    VALID_STATE_CODES.has(trailingToken.toUpperCase());
+  if (!trailingIsState) return null;
+
+  const city = tokens.slice(0, tokens.length - 1).join(' ');
+  if (!city) return null;
+  return { city, state: trailingToken, zipCode: '' };
+}
+
+/**
  * Computes Jaccard similarity (intersection over union) between two bigram sets, scaled to
  * 0-100. Duplicate bigrams within either input are deduplicated first (Jaccard operates on sets,
  * not multisets). Returns 0 when either set is empty, including when both are - two blank inputs
@@ -219,37 +171,6 @@ export function jaccardSimilarity(bigramsA: string[], bigramsB: string[]): numbe
   const unionSize = setA.size + setB.size - intersectionSize;
   return (intersectionSize / unionSize) * 100;
 }
-
-/**
- * Common USPS street-suffix, secondary-unit-designator, and directional abbreviations
- * encountered in trustee office addresses. Scoped to what's plausible for a law office address,
- * not the full USPS Publication 28 standard. Expanding to full word form before bigramming means
- * "St"/"Street" and "Ste"/"Suite" share bigrams instead of scoring as unrelated tokens. Keys are
- * matched as whole tokens only (see normalizeAddressLine), so this never mis-expands an
- * abbreviation embedded inside a longer word.
- */
-const ADDRESS_ABBREVIATIONS: Record<string, string> = {
-  st: 'street',
-  ave: 'avenue',
-  blvd: 'boulevard',
-  dr: 'drive',
-  rd: 'road',
-  ln: 'lane',
-  ct: 'court',
-  pl: 'place',
-  ste: 'suite',
-  apt: 'apartment',
-  fl: 'floor',
-  bldg: 'building',
-  pkwy: 'parkway',
-  n: 'north',
-  s: 'south',
-  e: 'east',
-  w: 'west',
-};
-
-/** Unit designators (post-expansion) that already convey the same thing a bare "#" marker does. */
-const UNIT_DESIGNATOR_WORDS = new Set(['suite', 'apartment', 'floor', 'unit', 'room']);
 
 /**
  * Pads a single-digit all-digit token with a leading "0" so it reaches generateBigrams's minimum
@@ -305,54 +226,6 @@ export function calculateNumericTokenScore(
   }
 
   return (matchCount / largerSideSize) * 100;
-}
-
-/**
- * Normalizes a single address line (or lines already joined into one string) for Jaccard/bigram
- * comparison: lowercases, strips punctuation, expands common USPS street-suffix/unit/directional
- * abbreviations (see ADDRESS_ABBREVIATIONS) token-by-token, resolves a bare "#" unit marker (see
- * below), and collapses whitespace. Returns an empty string for undefined/blank input.
- *
- * "#" is handled separately from the abbreviation map: expanding it to "suite" unconditionally
- * would double up when the line already spells out a unit designator ("Suite #4" would otherwise
- * become "suite suite 4"). A "#" is dropped when the preceding token already expanded to a unit
- * designator (see UNIT_DESIGNATOR_WORDS), and expanded to "suite" only when it stands alone.
- *
- * Example: "123 Main St., Suite #4" -> "123 main street suite 4".
- * Example: "123 Main St. #4" -> "123 main street suite 4".
- * Example: "P.O. Box 51067" -> "po box 51067" (same as "PO Box 51067").
- */
-export function normalizeAddressLine(line?: string): string {
-  if (!line) return '';
-
-  const withoutPunctuation = line
-    .toLowerCase()
-    // "P.O." has to collapse to "po" before the generic punctuation strip below runs, or its
-    // periods leave "p" and "o" as separate 1-character tokens instead of one token equal to
-    // "PO" Box's own "po" - the same PO box would otherwise never bigram-match itself.
-    .replace(/\bp\.?\s*o\.?\b/g, 'po ')
-    .replaceAll('#', ' # ')
-    .replace(/[.,]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  if (!withoutPunctuation) return '';
-
-  const tokens = withoutPunctuation
-    .split(' ')
-    .map((token) => ADDRESS_ABBREVIATIONS[token] ?? token);
-
-  const resolved: string[] = [];
-  for (const token of tokens) {
-    if (token === '#') {
-      const previous = resolved.at(-1);
-      if (!UNIT_DESIGNATOR_WORDS.has(previous)) resolved.push('suite');
-      continue;
-    }
-    resolved.push(token);
-  }
-
-  return resolved.join(' ').replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -990,12 +863,12 @@ export function calculatePhoneScore(
   dxtrPhone: string | undefined,
   camsPhone: PhoneNumber | undefined,
 ): number | null {
-  const dxtrDigits = (dxtrPhone ?? '').replace(/\D/g, '');
-  const camsDigits = (camsPhone?.number ?? '').replace(/\D/g, '');
+  const dxtrDigits = normalizePhoneDigits(dxtrPhone);
+  const camsDigits = normalizePhoneDigits(camsPhone?.number);
 
-  if (dxtrDigits.length < 10 || camsDigits.length < 10) return null;
+  if (!dxtrDigits || !camsDigits) return null;
 
-  return dxtrDigits.slice(-10) === camsDigits.slice(-10) ? 100 : 0;
+  return dxtrDigits === camsDigits ? 100 : 0;
 }
 
 /**
@@ -1009,8 +882,8 @@ export function calculateEmailScore(
   dxtrEmail: string | undefined,
   camsEmail: string | undefined,
 ): number | null {
-  const dxtrNormalized = (dxtrEmail ?? '').trim().toLowerCase();
-  const camsNormalized = (camsEmail ?? '').trim().toLowerCase();
+  const dxtrNormalized = normalizeEmail(dxtrEmail);
+  const camsNormalized = normalizeEmail(camsEmail);
 
   if (!dxtrNormalized || !camsNormalized) return null;
 

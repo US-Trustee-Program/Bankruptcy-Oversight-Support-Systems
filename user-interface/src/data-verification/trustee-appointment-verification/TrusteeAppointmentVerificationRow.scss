@@ -22,6 +22,13 @@
   .original-reason-label {
     font-weight: bold;
     margin: 0;
+
+    // A label sits closer to what it labels than to the unrelated sentence above it - tighten
+    // the gap to the reason text that follows, rather than sharing that paragraph's own
+    // top margin (sized for when it opens a fresh section with no label above it).
+    + p.problem-statement {
+      margin-top: 0.25rem;
+    }
   }
 
   // Keeps the button focusable while a refresh runs; the pointer cursor signals it is not clickable.

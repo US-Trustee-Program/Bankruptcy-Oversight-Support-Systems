@@ -37,6 +37,17 @@ const eslintUiConfig = tsEslint.config(
       '@eslint-react/rules-of-hooks': 'warn',
       '@eslint-react/no-create-ref': 'warn',
       '@eslint-react/error-boundaries': 'warn',
+      // An id can contain ':' or spaces, which make an `#${id}` selector throw. Look the element
+      // up with getElementById or a ref instead. Test files are exempt (see eslint-ui-test).
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'CallExpression[callee.property.name=/^(querySelector|querySelectorAll|closest|matches)$/] > TemplateLiteral > TemplateElement[tail=false][value.raw=/#[\\w-]*$/]',
+          message:
+            'Do not build an id selector from a variable: ids may contain characters that are invalid in CSS. Use document.getElementById or a ref.',
+        },
+      ],
     },
   },
 );

@@ -8,6 +8,7 @@ import {
   ProjectedTrustee,
   ScoreByScorer,
   ScoreRecord,
+  SerializedCandidate,
   SerializedState,
 } from '@common/cams/trustee-match-pipeline';
 import { SerializedCamsError } from '@common/cams/serialized-cams-error';
@@ -121,6 +122,23 @@ function createInitialState<TSource extends Partial<NormalizedTrustee>, TCandida
   };
 }
 
+/** Builds a fresh, unscored candidate from a raw record - the same shape addCandidate produces,
+ * but with no PipelineState pool to dedup against. For scoring one already-known candidate
+ * standalone (e.g. a trustee a verifier picked by hand), not during recall/discovery, where a
+ * candidate's identity and survival are tracked across the whole pool. */
+export function createCandidate<TCandidate extends Partial<NormalizedTrustee>>(
+  camsRaw: TCandidate,
+  origin: string,
+): PipelineCandidate<TCandidate> {
+  return {
+    camsRaw,
+    camsNormalized: cloneNormalizableFields(camsRaw),
+    memo: new Map(),
+    scores: {},
+    origin,
+  };
+}
+
 /** Adds a candidate to the pool, or returns the existing entry unchanged if its trusteeId is
  * already present, preserving its score history and origin. */
 export function addCandidate<TSource, TCandidate extends Partial<NormalizedTrustee>>(
@@ -131,13 +149,7 @@ export function addCandidate<TSource, TCandidate extends Partial<NormalizedTrust
   const existing = state.candidates.get(camsRaw.trusteeId);
   if (existing) return existing;
 
-  const candidate: PipelineCandidate<TCandidate> = {
-    camsRaw,
-    camsNormalized: cloneNormalizableFields(camsRaw),
-    memo: new Map(),
-    scores: {},
-    origin,
-  };
+  const candidate = createCandidate(camsRaw, origin);
   state.candidates.set(camsRaw.trusteeId, candidate);
   return candidate;
 }
@@ -204,6 +216,21 @@ export async function runPipeline<TSource, TCandidate>(
   return state;
 }
 
+/** Converts one PipelineCandidate to its JSON-safe SerializedCandidate - the memo Map becomes a
+ * plain object. Standalone (not only via serializeState) for persisting a single on-demand
+ * score, e.g. a manually-picked trustee never discovered through recall. */
+export function serializeCandidate<TCandidate>(
+  candidate: PipelineCandidate<TCandidate>,
+): SerializedCandidate<TCandidate> {
+  return {
+    camsRaw: candidate.camsRaw,
+    camsNormalized: candidate.camsNormalized,
+    memo: Object.fromEntries(candidate.memo),
+    scores: candidate.scores,
+    origin: candidate.origin,
+  };
+}
+
 /** Converts a PipelineState to its SerializedState. */
 export function serializeState<TSource, TCandidate>(
   state: PipelineState<TSource, TCandidate>,
@@ -212,13 +239,7 @@ export function serializeState<TSource, TCandidate>(
     sourceRaw: state.sourceRaw,
     sourceNormalized: state.sourceNormalized,
     memo: Object.fromEntries(state.memo),
-    candidates: [...state.candidates.values()].map((candidate) => ({
-      camsRaw: candidate.camsRaw,
-      camsNormalized: candidate.camsNormalized,
-      memo: Object.fromEntries(candidate.memo),
-      scores: candidate.scores,
-      origin: candidate.origin,
-    })),
+    candidates: [...state.candidates.values()].map(serializeCandidate),
     match: state.match,
     skip: state.skip,
     error: state.error && serializeError(state.error),

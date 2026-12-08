@@ -51,6 +51,8 @@ const eslintUiTestConfig = tsEslint.config(
       'testing-library/prefer-query-by-disappearance': 'error',
       'testing-library/prefer-screen-queries': 'off', // default: error
       'testing-library/render-result-naming-convention': 'error',
+      // Tests choose their own ids, so id selectors built from them are safe here.
+      'no-restricted-syntax': 'off',
     },
   },
 );

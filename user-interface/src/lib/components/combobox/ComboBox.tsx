@@ -121,6 +121,7 @@ function ComboBox_(props: ComboBoxProps, ref: React.Ref<ComboBoxRef>) {
   const comboBoxRef = useRef(null);
   const comboBoxListRef = useRef<HTMLUListElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
+  const inputContainerRef = useRef<HTMLDivElement>(null);
   const selectedMapRef = useRef<Map<string, ComboOption>>(selectedMap);
 
   // Keep ref in sync with state
@@ -487,19 +488,8 @@ function ComboBox_(props: ComboBoxProps, ref: React.Ref<ComboBoxRef>) {
       return;
     }
 
-    const inputContainer = document.querySelector(`#${comboBoxId} .input-container`);
-    if (!inputContainer) {
-      console.warn(`Input container not found for combobox: ${comboBoxId}`);
-      setDropdownLocation(null);
-      if (!expanded) {
-        openDropdown();
-        focusInput();
-      } else {
-        closeDropdown();
-      }
-      return;
-    }
-
+    // The container always renders, and this only runs from event handlers after mount.
+    const inputContainer = inputContainerRef.current!;
     const topYPos = inputContainer.getBoundingClientRect().top;
     const bottomYPos = inputContainer.getBoundingClientRect().bottom;
     const windowMiddle = window.innerHeight * DROPDOWN_POSITION_THRESHOLD_RATIO;
@@ -616,6 +606,7 @@ function ComboBox_(props: ComboBoxProps, ref: React.Ref<ComboBoxRef>) {
         </span>
         {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
         <div
+          ref={inputContainerRef}
           className={`input-container usa-input ${comboboxDisabled ? 'disabled' : ''} ${errorMessage && errorMessage.length > 0 ? 'usa-input-group--error' : ''}`}
           onClick={() => !comboboxDisabled && !expanded && openDropdown()}
         >

@@ -60,7 +60,7 @@ describe('TrusteeInformationReceivedTable', () => {
     expect(row).toHaveTextContent('jane@example.com');
   });
 
-  test('shows "Not Provided" for missing values', () => {
+  test('shows "Not provided" for missing values', () => {
     render(
       <TrusteeInformationReceivedTable
         comparison={{
@@ -74,10 +74,10 @@ describe('TrusteeInformationReceivedTable', () => {
     const [addressCell, , emailCell] = within(row).getAllByRole('cell');
     expect(addressCell).toHaveTextContent('Albany, NY 12207');
     expect(addressCell).not.toHaveTextContent('1 Main St');
-    expect(emailCell).toHaveTextContent('Not Provided');
+    expect(emailCell).toHaveTextContent('Not provided');
   });
 
-  test('shows "Not Provided" for the address when every part is missing', () => {
+  test('shows "Not provided" for the address when every part is missing', () => {
     render(
       <TrusteeInformationReceivedTable
         comparison={{
@@ -95,17 +95,17 @@ describe('TrusteeInformationReceivedTable', () => {
 
     const row = screen.getByRole('rowheader', { name: 'Jane Q. Doe' }).closest('tr')!;
     const [addressCell] = within(row).getAllByRole('cell');
-    expect(addressCell).toHaveTextContent('Not Provided');
+    expect(addressCell).toHaveTextContent('Not provided');
   });
 
-  test('shows "Not Provided" for the name when it is missing', () => {
+  test('shows "Not provided" for the name when it is missing', () => {
     render(
       <TrusteeInformationReceivedTable
         comparison={{ ...comparison, source: { ...comparison.source, name: undefined } }}
       />,
     );
 
-    expect(screen.getByRole('rowheader', { name: 'Not Provided' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'Not provided' })).toBeInTheDocument();
   });
 
   test('takes its accessible name from the heading it is labelled by', () => {
@@ -120,11 +120,15 @@ describe('TrusteeInformationReceivedTable', () => {
   });
 
   describe('reserveActionColumn', () => {
+    // The col/class rendering itself (col count per showEmail/showAction combination) is
+    // ComparisonColumns' own responsibility and is exhaustively covered by its test.each in
+    // TrusteeComparisonTable.test.tsx. These tests only check what this component is responsible
+    // for: forwarding reserveActionColumn as showAction, and never rendering an Action header/cell
+    // of its own regardless.
     test('reserves an Action col without adding an Action header or cell', () => {
       render(<TrusteeInformationReceivedTable comparison={comparison} reserveActionColumn />);
 
       const table = screen.getByTestId('trustee-information-received-table');
-      expect(table.querySelectorAll('colgroup col')).toHaveLength(5);
       expect(table.querySelector('.comparison-col-action')).toBeInTheDocument();
       expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual([
         'Name',
@@ -136,7 +140,7 @@ describe('TrusteeInformationReceivedTable', () => {
       expect(within(row).getAllByRole('cell')).toHaveLength(3);
     });
 
-    test('reserves 4 cols when the comparison has no email row', () => {
+    test('still adds no Action header or cell when the comparison has no email row', () => {
       render(
         <TrusteeInformationReceivedTable
           comparison={{ ...comparison, rows: comparison.rows.filter((r) => r.key !== 'email') }}
@@ -144,9 +148,9 @@ describe('TrusteeInformationReceivedTable', () => {
         />,
       );
 
-      const table = screen.getByTestId('trustee-information-received-table');
-      expect(table.querySelectorAll('colgroup col')).toHaveLength(4);
       expect(screen.getAllByRole('columnheader')).toHaveLength(3);
+      const row = screen.getByRole('rowheader', { name: 'Jane Q. Doe' }).closest('tr')!;
+      expect(within(row).getAllByRole('cell')).toHaveLength(2);
     });
 
     test('omits the Action col by default', () => {
@@ -154,7 +158,6 @@ describe('TrusteeInformationReceivedTable', () => {
 
       const table = screen.getByTestId('trustee-information-received-table');
       expect(table.querySelector('.comparison-col-action')).toBeNull();
-      expect(table.querySelectorAll('colgroup col')).toHaveLength(4);
     });
   });
 
@@ -175,7 +178,7 @@ describe('TrusteeInformationReceivedTable', () => {
     });
   });
 
-  test('shows "Not Provided" for phone when it is missing', () => {
+  test('shows "Not provided" for phone when it is missing', () => {
     render(
       <TrusteeInformationReceivedTable
         comparison={{ ...comparison, source: { ...comparison.source, phone: undefined } }}
@@ -184,6 +187,6 @@ describe('TrusteeInformationReceivedTable', () => {
 
     const row = screen.getByRole('rowheader', { name: 'Jane Q. Doe' }).closest('tr')!;
     const phoneCell = within(row).getAllByRole('cell')[1];
-    expect(phoneCell).toHaveTextContent('Not Provided');
+    expect(phoneCell).toHaveTextContent('Not provided');
   });
 });
