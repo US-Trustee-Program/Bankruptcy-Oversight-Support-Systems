@@ -29,12 +29,16 @@ cd "$REPO_ROOT"
 
 violations=()
 while IFS= read -r file; do
-  [[ -f "$file" ]] || continue
-  if grep -qE "from ['\"]diff['\"]|require\(['\"]diff['\"]\)" "$file" \
-    && grep -qE "\bapplyPatches\s*\(" "$file"; then
+  # Check the STAGED (index) content, not the working-tree file on disk --
+  # otherwise a vulnerable version staged with `git add` and then edited (but
+  # not re-staged) in the working tree would pass this check while the
+  # vulnerable version is what actually gets committed.
+  content="$(git show ":$file" 2>/dev/null)" || continue
+  if grep -qE "from ['\"]diff['\"]|require\(['\"]diff['\"]\)" <<<"$content" \
+    && grep -qE "\bapplyPatches\s*\(" <<<"$content"; then
     violations+=("$file")
   fi
-done < <(git ls-files -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' | grep -v '/node_modules/')
+done < <(git ls-files -- '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.jsx' '*.mjs' '*.cjs' | grep -v '/node_modules/')
 
 if [[ ${#violations[@]} -gt 0 ]]; then
   echo "ERROR: found a call to diff's applyPatches() in:" >&2

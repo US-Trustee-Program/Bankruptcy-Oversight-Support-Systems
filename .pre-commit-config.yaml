@@ -90,7 +90,7 @@ repos:
         # Scans every tracked JS/TS source file on any JS/TS change: a new
         # caller could be added right next to a `diff` import this guard has
         # already cleared.
-        files: '\.[jt]sx?$|\.[mc]js$'
+        files: '\.[jt]sx?$|\.[mc]js$|\.[mc]ts$'
         pass_filenames: false
         verbose: true
       - id: kv-to-env-tests
