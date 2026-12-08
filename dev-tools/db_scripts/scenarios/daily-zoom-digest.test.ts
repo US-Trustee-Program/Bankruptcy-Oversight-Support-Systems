@@ -56,6 +56,9 @@ describe('daily-zoom-digest scenario', () => {
       'seed-daily-zoom-two-changes': 2,
       'seed-daily-zoom-second-trustee': 1,
       'seed-daily-zoom-mixed-status': 1,
+      'seed-daily-zoom-added-removed': 2,
+      'seed-daily-zoom-changed-back': 2,
+      'seed-daily-zoom-partly-cancels': 2,
     });
   });
 
@@ -145,5 +148,38 @@ describe('daily-zoom-digest scenario', () => {
 
     expect(appointments.length).toBeGreaterThan(0);
     expect(appointments.every((doc) => doc.id.startsWith('seed-'))).toBe(true);
+  });
+
+  /** Zoom items whose value after the day's last change differs from before its first change. */
+  function netChangedItems(docs: Doc[], trusteeId: string): string[] {
+    const history = zoomHistoryInPreviousDay(docs)
+      .filter((doc) => doc.trusteeId === trusteeId)
+      .sort((a, b) => String(a.updatedOn).localeCompare(String(b.updatedOn)));
+    const start = (history[0].before ?? {}) as Record<string, unknown>;
+    const end = (history[history.length - 1].after ?? {}) as Record<string, unknown>;
+    return ['link', 'phone', 'meetingId', 'passcode', 'accountEmail'].filter(
+      (key) => start[key] !== end[key],
+    );
+  }
+
+  test('seeds two trustees whose Zoom changes that day cancel out', async () => {
+    const docs = docsOf(await generate(undefined, NOW));
+
+    expect(netChangedItems(docs, 'seed-daily-zoom-added-removed')).toEqual([]);
+    expect(netChangedItems(docs, 'seed-daily-zoom-changed-back')).toEqual([]);
+    const addedRemoved = zoomHistoryInPreviousDay(docs).filter(
+      (doc) => doc.trusteeId === 'seed-daily-zoom-added-removed',
+    );
+    expect(addedRemoved.some((doc) => (doc.after as Record<string, unknown>)?.passcode)).toBe(true);
+  });
+
+  test('seeds a trustee whose meeting ID cancels out while the phone really changes', async () => {
+    const docs = docsOf(await generate(undefined, NOW));
+
+    expect(netChangedItems(docs, 'seed-daily-zoom-partly-cancels')).toEqual(['phone']);
+    const meetingIds = zoomHistoryInPreviousDay(docs)
+      .filter((doc) => doc.trusteeId === 'seed-daily-zoom-partly-cancels')
+      .map((doc) => (doc.after as Record<string, unknown>).meetingId);
+    expect(new Set(meetingIds).size).toBe(2);
   });
 });

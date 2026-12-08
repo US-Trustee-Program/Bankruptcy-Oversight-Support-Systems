@@ -13,6 +13,13 @@
  *   - seed-daily-zoom-appointment-only an appointment change that day and no Zoom change
  *                                     (must not be emailed)
  *
+ * Changes that cancel out (Slice 3: no email when every item ends the day where it started):
+ *
+ *   - seed-daily-zoom-added-removed   passcode added, then removed (must not be emailed)
+ *   - seed-daily-zoom-changed-back    meeting ID changed, then changed back (must not be emailed)
+ *   - seed-daily-zoom-partly-cancels  meeting ID changed and back, phone changed: the email shows
+ *                                     only the phone as changed
+ *
  * Appointments (Slice 2: the email lists USTP offices and chapters of active appointments):
  *
  *   - one-change      active ch 7 in '081' and active ch 13 in '111': Manhattan (Region 2) and
@@ -44,7 +51,7 @@ type Zoom = {
   link: string;
   phone: string;
   meetingId: string;
-  passcode: string;
+  passcode?: string;
   accountEmail?: string;
 };
 
@@ -155,6 +162,10 @@ export async function generate(
   const mixedStatus = { ...zoom('5'), passcode: '5656565656' };
   const appointmentOnlySpec: AppointmentSpec = { divisionCode: '081', chapter: '7' };
   const appointmentOnlyChange = after(start, 12 * HOUR);
+  const { passcode: _unused, ...noPasscode } = zoom('7');
+  const changedBackMid = { ...zoom('8'), meetingId: '8989898989' };
+  const partlyMid = { ...zoom('9'), meetingId: '9090909090' };
+  const partlyFinal = { ...zoom('9'), phone: '202-555-0190' };
 
   return [
     {
@@ -167,12 +178,21 @@ export async function generate(
         trustee('older', 'Oren', older),
         trustee('mixed-status', 'Mira', mixedStatus),
         trustee('appointment-only', 'Abel', zoom('6')),
+        trustee('added-removed', 'Ada', noPasscode),
+        trustee('changed-back', 'Cole', zoom('8')),
+        trustee('partly-cancels', 'Pia', partlyFinal),
         zoomHistory('one-change', 1, after(start, 9 * HOUR), zoom('1'), oneChange),
         zoomHistory('two-changes', 1, after(start, 10 * HOUR), zoom('2'), twoChangesFirst),
         zoomHistory('two-changes', 2, after(start, 15 * HOUR), twoChangesFirst, twoChangesSecond),
         zoomHistory('second-trustee', 1, after(start, 11 * HOUR), zoom('3'), secondTrustee),
         zoomHistory('older', 1, after(start, -2 * DAY + 9 * HOUR), zoom('4'), older),
         zoomHistory('mixed-status', 1, after(start, 13 * HOUR), zoom('5'), mixedStatus),
+        zoomHistory('added-removed', 1, after(start, 9 * HOUR), noPasscode, zoom('7')),
+        zoomHistory('added-removed', 2, after(start, 14 * HOUR), zoom('7'), noPasscode),
+        zoomHistory('changed-back', 1, after(start, 10 * HOUR), zoom('8'), changedBackMid),
+        zoomHistory('changed-back', 2, after(start, 16 * HOUR), changedBackMid, zoom('8')),
+        zoomHistory('partly-cancels', 1, after(start, 11 * HOUR), zoom('9'), partlyMid),
+        zoomHistory('partly-cancels', 2, after(start, 17 * HOUR), partlyMid, partlyFinal),
         {
           id: 'seed-daily-zoom-history-appointment-only-1',
           documentType: 'AUDIT_APPOINTMENT',

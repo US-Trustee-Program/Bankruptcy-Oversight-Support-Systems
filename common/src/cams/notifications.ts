@@ -114,13 +114,16 @@ export type TrusteeChangeField = {
 /** One line of the daily Zoom digest. */
 export type TrusteeDigestItem = {
   label: string;
-  /** Value as saved now. Empty string when the item was removed. */
+  /**
+   * Zoom items: value at the end of the digest day. Public contact items: value when sent.
+   * Empty string when the item was removed.
+   */
   current: string;
   /** Value before the day's first change. Present only when the item changed that day. */
   previous?: string;
 };
 
-/** The trustee's whole current Zoom and public contact entry, for the daily Zoom digest (CAMS-989). */
+/** The trustee's whole Zoom entry as of the end of the day, and current public contact entry, for the daily Zoom digest (CAMS-989). */
 export type TrusteeChangeDigest = {
   /** YYYY-MM-DD: the Eastern calendar day the changes were made. */
   day: string;

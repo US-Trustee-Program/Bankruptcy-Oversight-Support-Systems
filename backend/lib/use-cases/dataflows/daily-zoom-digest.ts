@@ -119,6 +119,15 @@ export class DailyZoomDigestUseCase {
         continue;
       }
 
+      const zoom = buildZoomItems(historyByTrustee.get(trusteeId)!);
+      if (!zoom.some((item) => item.previous !== undefined)) {
+        context.logger.info(
+          MODULE_NAME,
+          `Trustee ${trusteeId}'s Zoom changes on ${window.day} cancel out; no email sent.`,
+        );
+        continue;
+      }
+
       const { offices, chapters, unmappedDivisionCodes } = deriveOfficesAndChapters(
         appointmentsByTrustee.get(trusteeId) ?? [],
         officesByDivision,
@@ -130,7 +139,7 @@ export class DailyZoomDigestUseCase {
         );
       }
 
-      const changeSet = buildDigestChangeSet(trustee, historyByTrustee.get(trusteeId)!, {
+      const changeSet = buildDigestChangeSet(trustee, zoom, {
         day: window.day,
         offices,
         chapters,
@@ -198,17 +207,17 @@ function groupAppointmentsByTrustee(
   return grouped;
 }
 
-function buildZoomItems(
-  current: ZoomInfo | undefined,
-  dayHistory: TrusteeZoomInfoHistory[],
-): TrusteeDigestItem[] {
+/**
+ * Zoom items as they stood at the end of the day, from that day's history (oldest first), so a
+ * later edit is left to the next day's email. An item changed only if it ended the day at a
+ * different value than it started, so changes that cancel out are not reported.
+ */
+function buildZoomItems(dayHistory: TrusteeZoomInfoHistory[]): TrusteeDigestItem[] {
   return ZOOM_ITEMS.map(({ key, label }) => {
-    const item: TrusteeDigestItem = { label, current: current?.[key] ?? '' };
-    // dayHistory is oldest first: the first record where this item changed holds its prior value.
-    const firstChange = dayHistory.find(
-      (record) => (record.before?.[key] ?? '') !== (record.after?.[key] ?? ''),
-    );
-    if (firstChange) item.previous = firstChange.before?.[key] ?? '';
+    const startOfDay = dayHistory[0].before?.[key] ?? '';
+    const endOfDay = dayHistory[dayHistory.length - 1].after?.[key] ?? '';
+    const item: TrusteeDigestItem = { label, current: endOfDay };
+    if (startOfDay !== endOfDay) item.previous = startOfDay;
     return item;
   });
 }
@@ -241,10 +250,9 @@ function buildPublicContactItems(trustee: Trustee): TrusteeDigestItem[] {
 
 function buildDigestChangeSet(
   trustee: Trustee,
-  dayHistory: TrusteeZoomInfoHistory[],
+  zoom: TrusteeDigestItem[],
   digestContext: Pick<TrusteeChangeDigest, 'day' | 'offices' | 'chapters'>,
 ): TrusteeChangeSet {
-  const zoom = buildZoomItems(trustee.zoomInfo, dayHistory);
   const comparisons: TrusteeChangeComparison[] = zoom
     .filter((item) => item.previous !== undefined)
     .map((item) => ({ propertyName: item.label, before: item.previous!, after: item.current }));

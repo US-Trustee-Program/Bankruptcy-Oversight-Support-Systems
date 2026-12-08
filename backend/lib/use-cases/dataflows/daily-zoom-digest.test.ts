@@ -155,7 +155,7 @@ describe('DailyZoomDigestUseCase', () => {
     ).toEqual(['t-1', 't-2']);
   });
 
-  test("previous value is the 'before' of the day's earliest record for that item; current values come from the trustee now", async () => {
+  test("previous value is the 'before' of the day's earliest record; current is the value at the end of the day, not a later edit", async () => {
     const valueB = { ...zoomA, meetingId: 'B' };
     const valueC = { ...zoomA, meetingId: 'C' };
     const savedNow = { ...valueC, passcode: '7777777777' };
@@ -173,8 +173,27 @@ describe('DailyZoomDigestUseCase', () => {
       { label: 'Link', current: zoomA.link },
       { label: 'Phone', current: zoomA.phone },
       { label: 'Meeting ID', current: 'C', previous: 'A' },
-      { label: 'Passcode', current: '7777777777' },
+      { label: 'Passcode', current: zoomA.passcode },
       { label: 'Account Email', current: zoomA.accountEmail },
+    ]);
+  });
+
+  test("a change undone after the day ended still shows that day's change", async () => {
+    const changed = { ...zoomA, meetingId: 'B' };
+    // Changed back after midnight, before the run: that belongs to the next day's email.
+    trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA })];
+    historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), zoomA, changed)];
+
+    await run();
+
+    const [changeSet] = sentChangeSets();
+    expect(changeSet.digest!.zoom).toContainEqual({
+      label: 'Meeting ID',
+      current: 'B',
+      previous: zoomA.meetingId,
+    });
+    expect(changeSet.fields[0].comparisons).toEqual([
+      { propertyName: 'Meeting ID', before: zoomA.meetingId, after: 'B' },
     ]);
   });
 
@@ -366,13 +385,10 @@ describe('DailyZoomDigestUseCase', () => {
 
   test('missed days are processed oldest first, one email per trustee per day', async () => {
     state = { documentType: 'DAILY_ZOOM_DIGEST_STATE', lastProcessedDay: '2026-12-05' };
-    trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA })];
-    historyByDayStart[DEC_6.start] = [zoomRecord('t-1', at(DEC_6.start, 1), undefined, zoomA)];
     const changed = { ...zoomA, meetingId: '222222222' };
-    historyByDayStart[DEC_7.start] = [
-      zoomRecord('t-1', at(DEC_7.start, 1), zoomA, changed),
-      zoomRecord('t-1', at(DEC_7.start, 2), changed, zoomA),
-    ];
+    trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: changed })];
+    historyByDayStart[DEC_6.start] = [zoomRecord('t-1', at(DEC_6.start, 1), undefined, zoomA)];
+    historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), zoomA, changed)];
 
     await run();
 
@@ -496,6 +512,84 @@ describe('DailyZoomDigestUseCase', () => {
 
     expect(notifySpy).not.toHaveBeenCalled();
     expect(state?.lastProcessedDay).toBe('2026-12-07');
+  });
+
+  describe('changes that cancel out (net zero)', () => {
+    test('an item added and removed the same day sends nothing', async () => {
+      const withoutPasscode: ZoomInfo = { ...zoomA, passcode: '' };
+      trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: withoutPasscode })];
+      historyByDayStart[DEC_7.start] = [
+        zoomRecord('t-1', at(DEC_7.start, 1), withoutPasscode, zoomA),
+        zoomRecord('t-1', at(DEC_7.start, 2), zoomA, withoutPasscode),
+      ];
+
+      await run();
+
+      expect(notifySpy).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['the start-of-day value', { ...zoomA }],
+      // Edited again after the day ended; that edit belongs to the next day's email.
+      ['a later edit', { ...zoomA, meetingId: 'B' }],
+    ])(
+      'an item changed and changed back the same day sends nothing, with the current record at %s',
+      async (_label, current) => {
+        const changed = { ...zoomA, meetingId: 'B' };
+        trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: current })];
+        historyByDayStart[DEC_7.start] = [
+          zoomRecord('t-1', at(DEC_7.start, 1), zoomA, changed),
+          zoomRecord('t-1', at(DEC_7.start, 2), changed, zoomA),
+        ];
+
+        await run();
+
+        expect(notifySpy).not.toHaveBeenCalled();
+      },
+    );
+
+    test("one item cancelling out does not hide another item's change", async () => {
+      const meetingChanged = { ...zoomA, meetingId: 'B' };
+      const final = { ...zoomA, phone: '555-555-9999' };
+      trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: final })];
+      historyByDayStart[DEC_7.start] = [
+        zoomRecord('t-1', at(DEC_7.start, 1), zoomA, meetingChanged),
+        zoomRecord('t-1', at(DEC_7.start, 2), meetingChanged, final),
+      ];
+
+      await run();
+
+      const zoomItems = sentChangeSets()[0].digest!.zoom;
+      expect(zoomItems).toContainEqual({
+        label: 'Phone',
+        current: '555-555-9999',
+        previous: zoomA.phone,
+      });
+      expect(zoomItems).toContainEqual({ label: 'Meeting ID', current: zoomA.meetingId });
+      expect(sentChangeSets()[0].fields[0].comparisons).toEqual([
+        { propertyName: 'Phone', before: zoomA.phone, after: '555-555-9999' },
+      ]);
+    });
+
+    test('a trustee whose changes cancel out does not hold the day open or block others', async () => {
+      const changed = { ...zoomA, meetingId: 'B' };
+      trustees = [
+        MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA }),
+        MockData.getTrustee({ trusteeId: 't-2', zoomInfo: changed }),
+      ];
+      historyByDayStart[DEC_7.start] = [
+        zoomRecord('t-1', at(DEC_7.start, 1), zoomA, changed),
+        zoomRecord('t-1', at(DEC_7.start, 2), changed, zoomA),
+        zoomRecord('t-2', at(DEC_7.start, 3), zoomA, changed),
+      ];
+      const infoSpy = vi.spyOn(context.logger, 'info');
+
+      await run();
+
+      expect(sentChangeSets().map((changeSet) => changeSet.trusteeId)).toEqual(['t-2']);
+      expect(infoSpy).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('t-1'));
+      expect(state?.lastProcessedDay).toBe('2026-12-07');
+    });
   });
 
   describe('offices and chapters', () => {
