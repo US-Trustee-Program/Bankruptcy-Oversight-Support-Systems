@@ -228,7 +228,7 @@ export async function healParkedPage(
         result.failed++;
         continue;
       }
-      await deps.caseAppointmentsRepo.delete(row.id);
+      await deps.caseAppointmentsRepo.delete(row);
       result.healed++;
     } catch (originalError) {
       if (isTransientInfraError(originalError)) throw originalError;

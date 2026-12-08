@@ -1,3 +1,5 @@
+import { LoadingSpinner } from './LoadingSpinner';
+
 export default function LoadingIndicator() {
-  return <p data-testid="loading-indicator">Loading...</p>;
+  return <LoadingSpinner id="loading-indicator" caption="Loading..." />;
 }

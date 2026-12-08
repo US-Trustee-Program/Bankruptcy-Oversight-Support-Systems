@@ -76,19 +76,42 @@ describe('holdersOfRole', () => {
     expect(holdersOfRole(CamsRole.TrialAttorney, MANHATTAN, permissions)).toEqual([]);
   });
 
-  test('should let a narrower permission hide the broader one it replaced, for that user only', () => {
+  test('should list a user who holds the role for two offices under each office', () => {
     const permissions = [
-      permission(SARAH, CamsRole.TrialAttorney, '2', null),
       permission(SARAH, CamsRole.TrialAttorney, '2', MANHATTAN.officeCode),
-      permission(JOHN, CamsRole.TrialAttorney, '2', null),
+      permission(SARAH, CamsRole.TrialAttorney, '2', BUFFALO.officeCode),
     ];
 
-    expect(ids(holdersOfRole(CamsRole.TrialAttorney, BUFFALO, permissions))).toEqual([JOHN.userId]);
-    expect(ids(holdersOfRole(CamsRole.TrialAttorney, MANHATTAN, permissions)).sort()).toEqual([
-      JOHN.userId,
+    expect(ids(holdersOfRole(CamsRole.TrialAttorney, MANHATTAN, permissions))).toEqual([
+      SARAH.userId,
+    ]);
+    expect(ids(holdersOfRole(CamsRole.TrialAttorney, BUFFALO, permissions))).toEqual([
       SARAH.userId,
     ]);
   });
+
+  test.each([
+    { order: 'broader first', narrowerFirst: false },
+    { order: 'narrower first', narrowerFirst: true },
+  ])(
+    'should let a narrower permission hide the broader one it replaced, for that user only ($order)',
+    ({ narrowerFirst }) => {
+      const broader = permission(SARAH, CamsRole.TrialAttorney, '2', null);
+      const narrower = permission(SARAH, CamsRole.TrialAttorney, '2', MANHATTAN.officeCode);
+      const permissions = [
+        ...(narrowerFirst ? [narrower, broader] : [broader, narrower]),
+        permission(JOHN, CamsRole.TrialAttorney, '2', null),
+      ];
+
+      expect(ids(holdersOfRole(CamsRole.TrialAttorney, BUFFALO, permissions))).toEqual([
+        JOHN.userId,
+      ]);
+      expect(ids(holdersOfRole(CamsRole.TrialAttorney, MANHATTAN, permissions)).sort()).toEqual([
+        JOHN.userId,
+        SARAH.userId,
+      ]);
+    },
+  );
 
   test("should not let a narrower permission for another role hide the user's broader one", () => {
     const permissions = [

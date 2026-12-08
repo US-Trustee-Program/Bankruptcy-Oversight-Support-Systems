@@ -92,6 +92,7 @@ describe('compareTrusteeAppointments', () => {
         todIds: ['101'],
         trusteeName: 'Pat Example',
         appointment: identity(appointment),
+        camsAppointmentId: appointment.id,
       },
     ]);
   });
@@ -126,20 +127,15 @@ describe('compareTrusteeAppointments', () => {
     ['effectiveDate', { effectiveDate: '2020-01-15' }, '2020-01-15', '2015-03-01'],
   ] as const)('should report a %s that differs', (field, camsOverride, camsValue, todValue) => {
     const appointment = todAppointment();
-    expect(
-      compareTrusteeAppointments(
-        trustee,
-        [camsAppointment(appointment, camsOverride)],
-        tod([appointment]),
-        DIVISIONS,
-      ),
-    ).toEqual([
+    const cams = camsAppointment(appointment, camsOverride);
+    expect(compareTrusteeAppointments(trustee, [cams], tod([appointment]), DIVISIONS)).toEqual([
       {
         kind: 'appointment-field',
         camsTrusteeId: trustee.trusteeId,
         todIds: ['101'],
         trusteeName: 'Pat Example',
         appointment: identity(appointment),
+        camsAppointmentId: cams.id,
         field,
         camsValue,
         todValue,
@@ -184,6 +180,7 @@ describe('compareTrusteeAppointments', () => {
         todIds: ['101'],
         trusteeName: 'Pat Example',
         appointment: identity(appointment),
+        camsAppointmentId: narrowed.id,
         camsValue: '081, 083',
         todValue: '081, 082, 083',
       },
@@ -313,6 +310,7 @@ describe('compareTrusteeAppointments', () => {
           todIds: ['101'],
           trusteeName: 'Pat Example',
           appointment: identity(resigned),
+          camsAppointmentId: resigned.id,
         },
       ]);
     });

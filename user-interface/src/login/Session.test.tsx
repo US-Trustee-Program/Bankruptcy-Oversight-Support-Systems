@@ -1,6 +1,5 @@
-import { render, waitFor } from '@testing-library/react';
-import { BrowserRouter, MemoryRouter } from 'react-router-dom';
-import * as reactRouter from 'react-router';
+import { render, screen, waitFor } from '@testing-library/react';
+import { BrowserRouter, MemoryRouter, useLocation } from 'react-router-dom';
 import { CamsSession } from '@common/cams/session';
 import LocalStorage from '@/lib/utils/local-storage';
 import { LOGIN_BASE_PATH, LOGIN_PATHS } from './login-library';
@@ -11,8 +10,6 @@ import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices
 import * as sessionEndLogout from './session-end-logout';
 import TestingUtilities from '@/lib/testing/testing-utilities';
 import * as applicationInsights from '@/lib/hooks/UseApplicationInsights';
-
-vi.mock('react-router', { spy: true });
 
 describe('Session', () => {
   const testSession: CamsSession = {
@@ -26,7 +23,20 @@ describe('Session', () => {
     expires: Number.MAX_SAFE_INTEGER,
     issuer: 'http://issuer/',
   };
-  const navigate = vi.fn();
+
+  function CurrentPath() {
+    return <span data-testid="current-path">{useLocation().pathname}</span>;
+  }
+
+  function renderAtPath(path: string) {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <Session {...testSession}>
+          <CurrentPath />
+        </Session>
+      </MemoryRouter>,
+    );
+  }
 
   function renderWithProps(props: Partial<SessionProps> = {}) {
     const defaultProps: SessionProps = testSession;
@@ -40,9 +50,6 @@ describe('Session', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(reactRouter, 'useNavigate').mockImplementation(() => {
-      return navigate;
-    });
     // Mock the initializeSessionEndLogout function to prevent infinite timers
     vi.spyOn(sessionEndLogout, 'initializeSessionEndLogout').mockImplementation(() => {
       // Do nothing
@@ -71,24 +78,20 @@ describe('Session', () => {
   });
 
   test.each(LOGIN_PATHS)('should redirect to "/" if path is "%s"', async (path: string) => {
-    // In React 19, we need to manually trigger the navigation logic
-    vi.spyOn(Api2, 'getMe').mockImplementation(async () => {
-      // Simulate API response
-      const response = { data: testSession };
-      // Manually trigger navigation after API response
-      navigate(LOGIN_BASE_PATH);
-      return response;
-    });
-    render(
-      <MemoryRouter initialEntries={[path]}>
-        <Session {...testSession}></Session>
-      </MemoryRouter>,
-    );
+    vi.spyOn(Api2, 'getMe').mockResolvedValue({ data: testSession });
+    renderAtPath(path);
 
-    // Wait for the navigation to be called
     await waitFor(() => {
-      expect(navigate).toHaveBeenCalledWith(LOGIN_BASE_PATH);
+      expect(screen.getByTestId('current-path').textContent).toEqual(LOGIN_BASE_PATH);
     });
+  });
+
+  test('should stay on the current path if it is not a login path', async () => {
+    const path = '/my-cases';
+    vi.spyOn(Api2, 'getMe').mockResolvedValue({ data: testSession });
+    renderAtPath(path);
+
+    expect((await screen.findByTestId('current-path')).textContent).toEqual(path);
   });
 
   test('should display Access Denied if getMe returns an error', async () => {
@@ -170,5 +173,50 @@ describe('Session', () => {
       expect(document.querySelector('.usa-alert__heading')).toHaveTextContent('Access Denied');
     });
     expect(setTelemetryUser).not.toHaveBeenCalled();
+  });
+
+  test('should report only the stored user id when getMe fails', async () => {
+    const trackEvent = vi.spyOn(applicationInsights.getAppInsights().appInsights, 'trackEvent');
+    vi.spyOn(Api2, 'getMe').mockRejectedValue(new Error('user does not exist'));
+
+    renderWithProps({
+      user: { id: 'stored-id', name: 'Stored Person', email: 'stored.person@example.gov' },
+    });
+
+    await waitFor(() => {
+      expect(trackEvent).toHaveBeenCalledWith(
+        { name: 'Api2.getMe() error' },
+        expect.objectContaining({
+          localStorageSession: {
+            user: { id: 'stored-id' },
+            provider: testSession.provider,
+            issuer: testSession.issuer,
+          },
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(trackEvent).toHaveBeenCalledWith({ name: 'Session state error' }, expect.anything());
+    });
+    const allTelemetry = JSON.stringify(trackEvent.mock.calls);
+    expect(allTelemetry).not.toContain('stored.person@example.gov');
+    expect(allTelemetry).not.toContain('Stored Person');
+  });
+
+  test('should report the getMe error without a user id when the stored session has no user', async () => {
+    const trackEvent = vi.spyOn(applicationInsights.getAppInsights().appInsights, 'trackEvent');
+    vi.spyOn(LocalStorage, 'getSession').mockReturnValue({} as CamsSession);
+    vi.spyOn(Api2, 'getMe').mockRejectedValue(new Error('user does not exist'));
+
+    renderWithProps();
+
+    await waitFor(() => {
+      expect(trackEvent).toHaveBeenCalledWith(
+        { name: 'Api2.getMe() error' },
+        expect.objectContaining({
+          localStorageSession: { user: { id: undefined }, provider: undefined, issuer: undefined },
+        }),
+      );
+    });
   });
 });

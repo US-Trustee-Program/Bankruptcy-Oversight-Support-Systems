@@ -771,6 +771,31 @@ describe('Case assignment tests', () => {
         );
       });
 
+      test('should leave an existing assignment alone when its stored name differs from the permission name', async () => {
+        const updateAssignment = vi.spyOn(MockMongoRepository.prototype, 'update');
+        vi.spyOn(MockMongoRepository.prototype, 'getAssignmentsForCases').mockResolvedValue(
+          new Map([
+            [
+              caseId,
+              [
+                MockData.getAttorneyAssignment({
+                  caseId,
+                  userId: attorneyJaneSmith.id,
+                  name: 'Smith, Jane (staff sync)',
+                  role,
+                }),
+              ],
+            ],
+          ]),
+        );
+
+        await assign([attorneyJaneSmith]);
+
+        expect(updateAssignment).not.toHaveBeenCalled();
+        expect(createAssignment).not.toHaveBeenCalled();
+        expect(assignmentEventSpy).not.toHaveBeenCalled();
+      });
+
       test('should check a Lead Trial Attorney against Trial Attorney permissions', async () => {
         await assign([attorneyJaneSmith], CamsRole.LeadTrialAttorney);
 
