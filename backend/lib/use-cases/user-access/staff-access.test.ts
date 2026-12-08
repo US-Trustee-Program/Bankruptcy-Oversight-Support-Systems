@@ -178,6 +178,23 @@ describe('holdersByRole', () => {
     ]);
   });
 
+  test("should show the first permission's name and email when a user holds a role more than once", () => {
+    const sarahBefore = { ...SARAH, userName: 'Sarah Jones', email: 'sj@example.com' };
+    const permissions = [
+      permission(SARAH, CamsRole.OversightAuditor, '2', MANHATTAN.officeCode),
+      permission(sarahBefore, CamsRole.OversightAuditor, '3', PHILADELPHIA.officeCode),
+    ];
+
+    expect(holdersByRole(ROLES, permissions)[CamsRole.OversightAuditor]).toEqual([
+      {
+        id: SARAH.userId,
+        name: SARAH.userName,
+        email: SARAH.email,
+        roles: [CamsRole.OversightAuditor],
+      },
+    ]);
+  });
+
   test('should give a role nobody holds an empty list, and ignore roles not asked for', () => {
     const permissions = [permission(SARAH, CamsRole.DataVerifier, '2', MANHATTAN.officeCode)];
 
