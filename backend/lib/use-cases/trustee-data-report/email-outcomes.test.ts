@@ -51,12 +51,16 @@ function record(
 const minutesAfter = (iso: string, minutes: number) =>
   new Date(new Date(iso).getTime() + minutes * 60_000).toISOString();
 
+// Records read well after every change in these tests, so the match window has passed.
+const READ_ON = '2026-12-01T00:00:00.000Z';
+
 function outcomeOf(
   difference: TrusteeDataDifference,
   records: TrusteeNotificationLogRecord[] = [],
   emailRecords: TrusteeDataEmailRecords | undefined = RECORDS,
 ) {
-  return assignEmailOutcomes([difference], records, emailRecords)[0].emailOutcome;
+  return assignEmailOutcomes([difference], emailRecords, { records, readOn: READ_ON })[0]
+    .emailOutcome;
 }
 
 describe('email outcomes', () => {
@@ -90,9 +94,7 @@ describe('email outcomes', () => {
     const beforeEmails = row(changedOn('2026-07-07T23:59:59.999Z'));
     expect(outcomeOf(beforeEmails)).toEqual('before-emails');
     expect(outcomeOf(beforeEmails, [], { available: false })).toEqual('before-emails');
-    expect(assignEmailOutcomes([beforeEmails], [], undefined)[0].emailOutcome).toEqual(
-      'before-emails',
-    );
+    expect(assignEmailOutcomes([beforeEmails], undefined)[0].emailOutcome).toEqual('before-emails');
   });
 
   test('a change when emails began is older-than-records when records start later', () => {
@@ -147,7 +149,7 @@ describe('email outcomes', () => {
     );
   });
 
-  test('the closest record after the change decides', () => {
+  test('the closest record after the change decides, whatever order the records come in', () => {
     const difference = row(changedOn(CHANGED_ON));
     expect(
       outcomeOf(difference, [
@@ -155,13 +157,41 @@ describe('email outcomes', () => {
         record(minutesAfter(CHANGED_ON, 2), 1, 1),
       ]),
     ).toEqual('failed');
+    expect(
+      outcomeOf(difference, [
+        record(minutesAfter(CHANGED_ON, 2), 1, 0),
+        record(minutesAfter(CHANGED_ON, 10), 1, 1),
+      ]),
+    ).toEqual('sent');
+  });
+
+  test('a change still within the match window when records were read has no outcome yet', () => {
+    const difference = row(changedOn(CHANGED_ON));
+    const readOn = minutesAfter(CHANGED_ON, EMAIL_MATCH_WINDOW_MINUTES);
+    const assign = (records: TrusteeNotificationLogRecord[], at: string) =>
+      assignEmailOutcomes([difference], RECORDS, { records, readOn: at })[0].emailOutcome;
+
+    expect(assign([], readOn)).toBeUndefined();
+    expect(assign([], minutesAfter(readOn, 1))).toEqual('no-record');
+    // A record that has already arrived still decides.
+    expect(assign([record(minutesAfter(CHANGED_ON, 1))], readOn)).toEqual('sent');
+  });
+
+  test('record-dependent rows have no outcome when the records could not be read', () => {
+    expect(
+      assignEmailOutcomes([row(changedOn(CHANGED_ON))], RECORDS)[0].emailOutcome,
+    ).toBeUndefined();
+    // Rules that need no records still apply.
+    expect(
+      assignEmailOutcomes([row(changedOn('2026-06-01T00:00:00.000Z'))], RECORDS)[0].emailOutcome,
+    ).toEqual('before-emails');
   });
 
   test('record-dependent rows have no outcome when records are not available', () => {
     expect(outcomeOf(row(changedOn(CHANGED_ON)), [], { available: false })).toBeUndefined();
     // A run started before Slice 4 has no emailRecords.
     expect(
-      assignEmailOutcomes([row(changedOn(CHANGED_ON))], [], undefined)[0].emailOutcome,
+      assignEmailOutcomes([row(changedOn(CHANGED_ON))], undefined)[0].emailOutcome,
     ).toBeUndefined();
   });
 

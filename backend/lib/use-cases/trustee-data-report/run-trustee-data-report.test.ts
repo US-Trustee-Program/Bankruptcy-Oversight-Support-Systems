@@ -572,26 +572,42 @@ describe('RunTrusteeDataReport', () => {
       );
     });
 
-    test('should fail the page, so it is retried, when the records query fails', async () => {
-      withHistory(phoneEdit(CHANGED_ON));
-      vi.spyOn(logGateway, 'findNotificationRecords').mockRejectedValue(new Error('Throttled'));
-      await RunTrusteeDataReport.startRun(context, RUN_ID);
-
-      await expect(RunTrusteeDataReport.processPage(context, RUN_ID, null, 100)).rejects.toThrow(
+    test.each([
+      [
+        'the records query fails',
+        () =>
+          vi.spyOn(logGateway, 'findNotificationRecords').mockRejectedValue(new Error('Throttled')),
         'Throttled',
-      );
-      expect(reportRepo.rowsFor(RUN_ID)).toEqual([]);
-    });
-
-    test('should fail the page when the workspace setting is removed after the run started', async () => {
-      withHistory(phoneEdit(CHANGED_ON));
-      await RunTrusteeDataReport.startRun(context, RUN_ID);
-      vi.stubEnv('ANALYTICS_WORKSPACE_CUSTOMER_ID', '');
-
-      await expect(RunTrusteeDataReport.processPage(context, RUN_ID, null, 100)).rejects.toThrow(
+      ],
+      [
+        'the workspace setting is removed after the run started',
+        () => vi.stubEnv('ANALYTICS_WORKSPACE_CUSTOMER_ID', ''),
         'ANALYTICS_WORKSPACE_CUSTOMER_ID',
-      );
-      expect(reportRepo.rowsFor(RUN_ID)).toEqual([]);
+      ],
+    ])(
+      'should record the page without record-dependent outcomes when %s',
+      async (_label, breakRecords, reason) => {
+        withHistory(phoneEdit(CHANGED_ON));
+        await RunTrusteeDataReport.startRun(context, RUN_ID);
+        breakRecords();
+        const warn = vi.spyOn(context.logger, 'warn');
+
+        await RunTrusteeDataReport.processPage(context, RUN_ID, null, 100);
+
+        expect(rowFor('field', changedPhone.trusteeId)?.cause?.type).toEqual('changed-in-cams');
+        expect(rowFor('field', changedPhone.trusteeId)?.emailOutcome).toBeUndefined();
+        expect(warn).toHaveBeenCalledWith(expect.anything(), expect.stringContaining(reason));
+      },
+    );
+
+    test('should leave a change without an outcome while its log line could still arrive', async () => {
+      const justNow = new Date(Date.now() - 60_000).toISOString();
+      withHistory(phoneEdit(justNow));
+      vi.spyOn(logGateway, 'findNotificationRecords').mockResolvedValue([]);
+
+      await runToCompletion(100);
+
+      expect(rowFor('field', changedPhone.trusteeId)?.emailOutcome).toBeUndefined();
     });
 
     test('should give no record-dependent outcome on a run started before email outcomes existed', async () => {
@@ -626,6 +642,22 @@ describe('RunTrusteeDataReport', () => {
 
     test('should skip a run that does not exist', async () => {
       expect(await RunTrusteeDataReport.startRun(context, 'missing')).toBe('skipped');
+    });
+
+    test('should not overwrite a run that finished while email records were measured', async () => {
+      vi.spyOn(factory, 'getTrusteeNotificationLogGateway').mockImplementation(() => ({
+        findEarliestRecordTime: async () => {
+          // A duplicate start's run finishes while this one waits on Log Analytics.
+          await reportRepo.upsertRun({ ...queuedRun(), status: 'completed' });
+          return '2026-10-01T00:00:00.000Z';
+        },
+        findNotificationRecords: async () => [],
+      }));
+      vi.stubEnv('ANALYTICS_WORKSPACE_CUSTOMER_ID', 'workspace');
+
+      expect(await RunTrusteeDataReport.startRun(context, RUN_ID)).toBe('skipped');
+      expect((await reportRepo.readRun(RUN_ID))?.status).toEqual('completed');
+      vi.unstubAllEnvs();
     });
 
     test('should fail a run that does not hold the lock', async () => {

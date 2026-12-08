@@ -19,6 +19,12 @@ const MODULE_NAME = 'TRUSTEE-NOTIFICATION-LOG-GATEWAY';
 /** Trustee IDs are UUIDs; anything else is left out rather than written into the query. */
 const SAFE_ID = /^[A-Za-z0-9-]+$/;
 
+/**
+ * The workspace is shared with the API and web app, so this is the oldest row of any app. It
+ * still marks how far back dataflows records go: retention applies to the whole table and the
+ * dataflows app logs continuously. Using the first notification line instead would treat a
+ * stretch with no trustee changes as having no records.
+ */
 const EARLIEST_QUERY = `
 AppTraces
 | summarize earliest = min(TimeGenerated)

@@ -32,7 +32,7 @@ const SUMMARY: TrusteeDataReportSummary = {
   appointmentFieldDifferencesByField: { status: 14, appointedDate: 16, effectiveDate: 17 },
   appointmentsDivisionsNarrowed: 13,
   todAppointmentsNotTranslated: 10,
-  changedOrCreatedInCams: 18,
+  changedOrCreatedInCams: 200,
   differedSinceLoad: 19,
   emailOutcomes: {
     sent: 21,
@@ -130,7 +130,7 @@ describe('TrusteeDataReport', () => {
       'appointment-field-effectiveDate': '17',
       'appointments-divisions-narrowed': '13',
       'tod-appointments-not-translated': '10',
-      'changed-or-created-in-cams': '18',
+      'changed-or-created-in-cams': '200',
       'differed-since-load': '19',
     };
     Object.entries(counts).forEach(([key, value]) =>
@@ -263,7 +263,7 @@ describe('TrusteeDataReport', () => {
 
     ['changed-or-created-in-cams', 'differed-since-load'].forEach((key, i) => {
       const cell = screen.getByTestId(`trustee-data-report-count-${key}`);
-      expect(cell.textContent).toBe(['18', '19'][i]);
+      expect(cell.textContent).toBe(['200', '19'][i]);
       expect(within(cell).queryByRole('link')).toBeNull();
     });
   });
@@ -301,6 +301,8 @@ describe('TrusteeDataReport', () => {
           'No email is sent for internal contact changes',
           '27',
         ],
+        // 200 changed or created in CAMS, less the 168 with an outcome.
+        ['not-available', 'Email outcome not available', '32'],
       ];
       expected.forEach(([outcome, label, value]) => {
         const cell = within(email).getByTestId(`trustee-data-report-count-email-${outcome}`);
@@ -308,7 +310,7 @@ describe('TrusteeDataReport', () => {
         expect(within(cell).queryByRole('link')).toBeNull();
         expect(within(email).getByRole('rowheader', { name: label })).toBeInTheDocument();
       });
-      // In table order: the five outcomes, then the two changes for which no email is sent.
+      // In table order: the five outcomes, the two changes for which no email is sent, then the rest.
       expect(
         within(email)
           .getAllByTestId(/^trustee-data-report-count-email-/)
@@ -351,6 +353,9 @@ describe('TrusteeDataReport', () => {
         'not recorded for this report',
       );
       expect(screen.getByTestId('trustee-data-report-count-email-sent').textContent).toBe(
+        'Not recorded',
+      );
+      expect(screen.getByTestId('trustee-data-report-count-email-not-available').textContent).toBe(
         'Not recorded',
       );
       expectStartBlocked(false);

@@ -252,6 +252,12 @@ Feature: Administrators can see where CAMS and TOD trustee data disagree
     When the trustee data report runs
     Then the difference shows "no email is sent for internal contact changes"
 
+  Scenario: A change too recent to be sure of shows no email outcome
+    Given a difference caused by a CAMS user's change made minutes before the report runs
+    And the records do not yet show a notification for that change
+    When the trustee data report runs
+    Then the difference shows no notification email outcome
+
   Scenario: Differences not caused by a CAMS change show no email outcome
     Given a difference that has differed since the original load
     When the trustee data report runs
@@ -261,6 +267,7 @@ Feature: Administrators can see where CAMS and TOD trustee data disagree
     When the trustee data report finishes
     Then the summary shows counts of CAMS-caused differences by notification email outcome
     And the summary counts trustees created in CAMS and internal contact changes, for which no email is sent, separately
+    And the summary counts the differences with no email outcome, so the counts add up to the differences changed or created in CAMS
     And the summary says how far back the email records go
     And the summary says that email records can be incomplete
 
@@ -270,6 +277,13 @@ Feature: Administrators can see where CAMS and TOD trustee data disagree
     Then the report finishes with its differences and causes
     And the summary says the email records were not available
     And differences whose outcome depends on those records show no notification email outcome
+
+  Scenario: The report still finishes when email records cannot be read for some trustees
+    Given the email records can be read when the report starts
+    But they cannot be read for one page of trustees
+    When the trustee data report runs
+    Then the report finishes with its differences and causes
+    And differences on that page whose outcome depends on the records show no notification email outcome
 
   # SLICE 5a: See the rows behind each count
   # Dependencies: Slice 1 (benefits from Slices 2-4)

@@ -28,6 +28,7 @@ import {
 import {
   APPOINTMENT_FIELD_LABELS,
   EMAIL_OUTCOME_LABELS,
+  EMAIL_OUTCOME_NOT_AVAILABLE,
   FIELD_LABELS,
   describeCount,
   findCount,
@@ -76,8 +77,9 @@ const emailOutcome: Column = {
   header: 'Email to Office of Oversight',
   value: ({ cause, emailOutcome }) => {
     if (emailOutcome) return EMAIL_OUTCOME_LABELS[emailOutcome];
-    // Rows saved before outcomes were recorded, or when the run could not read email records.
-    if (cause?.type === 'changed-in-cams' || cause?.type === 'created-in-cams') return NOT_RECORDED;
+    if (cause?.type === 'changed-in-cams' || cause?.type === 'created-in-cams') {
+      return EMAIL_OUTCOME_NOT_AVAILABLE;
+    }
     return '';
   },
 };

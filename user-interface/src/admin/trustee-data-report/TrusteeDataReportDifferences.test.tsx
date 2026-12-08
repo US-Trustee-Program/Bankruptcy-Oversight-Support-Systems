@@ -357,11 +357,11 @@ describe('TrusteeDataReportDifferences', () => {
   });
 
   test.each([
-    ['a CAMS change with no outcome recorded', CHANGED, 'Not recorded'],
+    ['a CAMS change with no outcome', CHANGED, 'Email outcome not available'],
     [
-      'a CAMS creation with no outcome recorded',
+      'a CAMS creation with no outcome',
       { ...CHANGED, type: 'created-in-cams' as const },
-      'Not recorded',
+      'Email outcome not available',
     ],
     ['a difference since load', { type: 'since-load' as const }, ''],
   ])('should show the email outcome of %s', async (_, cause, text) => {

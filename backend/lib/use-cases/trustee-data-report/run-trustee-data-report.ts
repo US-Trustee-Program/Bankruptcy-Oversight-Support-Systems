@@ -175,14 +175,14 @@ async function measureEmailRecords(
       ? emailRecords
       : notAvailable('the workspace holds no app log records.');
   } catch (error) {
-    return notAvailable(getCamsError(error, MODULE_NAME).message);
+    return notAvailable((error as Error).message);
   }
 }
 
 /**
  * Adds each CAMS-caused row's notification email outcome, with one log query for the trustees
- * whose outcome depends on the records, and none when no row does. A failed query fails the page,
- * so it is retried.
+ * whose outcome depends on the records, and none when no row does. Never throws: if the records
+ * cannot be read, those rows are left without an outcome and a warning is logged, as at run start.
  */
 async function withEmailOutcomes(
   context: ApplicationContext,
@@ -190,23 +190,33 @@ async function withEmailOutcomes(
   differences: TrusteeDataDifference[],
 ): Promise<TrusteeDataDifference[]> {
   const lookups = emailRecords?.available ? emailRecordLookups(differences, emailRecords) : [];
-  if (lookups.length === 0) return assignEmailOutcomes(differences, [], emailRecords);
+  if (lookups.length === 0) return assignEmailOutcomes(differences, emailRecords);
 
   const workspaceId = emailRecordsWorkspace();
-  if (!workspaceId) {
-    throw new CamsError(MODULE_NAME, {
-      message: 'ANALYTICS_WORKSPACE_CUSTOMER_ID is no longer configured.',
-    });
-  }
-  const since = lookups.map(({ changedOn }) => changedOn).sort()[0];
-  const records = await factory
-    .getTrusteeNotificationLogGateway(context)
-    .findNotificationRecords(
-      workspaceId,
-      [...new Set(lookups.map(({ trusteeId }) => trusteeId))],
-      since,
+  const notRead = (reason: string) => {
+    context.logger.warn(
+      MODULE_NAME,
+      `Email outcomes left unset for ${lookups.length} row(s): ${reason}`,
     );
-  return assignEmailOutcomes(differences, records, emailRecords);
+    return assignEmailOutcomes(differences, emailRecords);
+  };
+  if (!workspaceId) return notRead('ANALYTICS_WORKSPACE_CUSTOMER_ID is no longer configured.');
+
+  const since = lookups.map(({ changedOn }) => changedOn).sort()[0];
+  // Taken before the query, so a log line that lands during it is never treated as missing.
+  const readOn = new Date().toISOString();
+  try {
+    const records = await factory
+      .getTrusteeNotificationLogGateway(context)
+      .findNotificationRecords(
+        workspaceId,
+        [...new Set(lookups.map(({ trusteeId }) => trusteeId))],
+        since,
+      );
+    return assignEmailOutcomes(differences, emailRecords, { records, readOn });
+  } catch (error) {
+    return notRead((error as Error).message);
+  }
 }
 
 const FINALIZE_PAGE_KEY = 'finalize';
@@ -215,11 +225,15 @@ const pageKeyFor = (cursor: number | null) => `page-${cursor ?? 'start'}`;
 /**
  * Moves a queued run to running. Returns 'skipped' for a missing run or one already past
  * queued (a redelivered start message), and fails a run that does not hold the lock.
+ *
+ * Email records are measured before the run is read, so the run is checked and written with
+ * nothing slow between them: a duplicate start cannot overwrite a run that finished meanwhile.
  */
 async function startRun(
   context: ApplicationContext,
   runId: string,
 ): Promise<'started' | 'skipped'> {
+  const emailRecords = await measureEmailRecords(context, runId);
   const reportRepo = factory.getTrusteeDataReportRepository(context);
   const run = await reportRepo.readRun(runId);
   if (!run || run.status !== 'queued') {
@@ -233,7 +247,6 @@ async function startRun(
     await failRun(context, runId, 'The run did not hold the run lock when it started.');
     return 'skipped';
   }
-  const emailRecords = await measureEmailRecords(context, runId);
   await reportRepo.upsertRun({
     ...run,
     status: 'running',

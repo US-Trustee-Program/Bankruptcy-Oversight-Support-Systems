@@ -10,6 +10,7 @@ import { AppTracesTrusteeNotificationLogGateway } from './trustee-notification-l
 const WORKSPACE = 'workspace-guid';
 const SINCE = '2026-10-01T00:00:00.000Z';
 const TRUSTEE_ID = '6c1a9f2e-0b7d-4d3a-9e55-2f1c8b7a4d10';
+const OTHER_TRUSTEE_ID = '0b9e3c2a-5f41-4e8d-a6b7-3d2c1e0f9a88';
 
 function asLogged(message: string): string {
   let line = '';
@@ -78,16 +79,30 @@ describe('AppTracesTrusteeNotificationLogGateway', () => {
       expect(await gateway.findNotificationRecords(WORKSPACE, [TRUSTEE_ID], SINCE)).toEqual([]);
     });
 
-    test('leaves IDs that are not plain identifiers out of the query', async () => {
+    test('names every trustee asked for in one list', async () => {
       const { client, queryWorkspace } = clientReturning(TRACE_COLUMNS, []);
       const gateway = new AppTracesTrusteeNotificationLogGateway(() => client);
 
-      await gateway.findNotificationRecords(WORKSPACE, [TRUSTEE_ID, "x') or 1==1 //"], SINCE);
+      await gateway.findNotificationRecords(WORKSPACE, [TRUSTEE_ID, OTHER_TRUSTEE_ID], SINCE);
 
-      const query = queryWorkspace.mock.calls[0][1];
-      expect(query).toContain(`'${TRUSTEE_ID}'`);
-      expect(query).not.toContain('or 1==1');
+      expect(queryWorkspace.mock.calls[0][1]).toContain(
+        `| where trusteeId in ('${TRUSTEE_ID}', '${OTHER_TRUSTEE_ID}')`,
+      );
     });
+
+    test.each(["x') or 1==1 //", "x') or 1==1 //a"])(
+      'leaves IDs that are not plain identifiers out of the query: %s',
+      async (unsafe) => {
+        const { client, queryWorkspace } = clientReturning(TRACE_COLUMNS, []);
+        const gateway = new AppTracesTrusteeNotificationLogGateway(() => client);
+
+        await gateway.findNotificationRecords(WORKSPACE, [TRUSTEE_ID, unsafe], SINCE);
+
+        const query = queryWorkspace.mock.calls[0][1];
+        expect(query).toContain(`'${TRUSTEE_ID}'`);
+        expect(query).not.toContain('or 1==1');
+      },
+    );
 
     test('does not query when no trustee ID is left', async () => {
       const { client, queryWorkspace } = clientReturning(TRACE_COLUMNS, []);

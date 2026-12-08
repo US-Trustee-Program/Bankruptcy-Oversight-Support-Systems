@@ -131,11 +131,11 @@ not available and still completes.
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
 | **Jamie Firm**'s company name                                | "Before emails existed" (changed 2026-05-15; CAMS began sending them on 2026-07-08) |
 | **Xen Native**, in CAMS only                                 | "No email is sent for new trustees"                                                 |
-| **Morgan Caller**'s phone, **Lane Backoffice**'s Ch 7 status | Read from the logs. With no email records: no outcome                               |
+| **Morgan Caller**'s phone, **Lane Backoffice**'s Ch 7 status | Read from the logs. With no email records: "Email outcome not available"            |
 | Rows that differed since load, TOD only                      | None                                                                                |
 
-Email outcome totals from these trustees with no email records: 1 before emails existed and 1 no
-email is sent for new trustees.
+Email outcome totals from these trustees with no email records: 1 before emails existed, 1 no email
+is sent for new trustees and 2 email outcome not available.
 
 ### Administrative Data
 

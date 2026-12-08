@@ -48,8 +48,11 @@ const NONE: Rule = { outcome: undefined };
 function ruleFor(row: TrusteeDataDifference, emailRecords?: TrusteeDataEmailRecords): Rule {
   const { cause } = row;
   if (!cause || cause.type === 'since-load') return NONE;
-  // CAMS sends no notification when a trustee is created.
-  if (row.kind === 'cams-only') return { outcome: 'no-email-for-new-trustees' };
+  // CAMS sends no notification when a trustee is created. A cams-only row's only other cause is
+  // since-load, handled above; the check on the cause keeps that true if causes change.
+  if (row.kind === 'cams-only' && cause.type === 'created-in-cams') {
+    return { outcome: 'no-email-for-new-trustees' };
+  }
   // Nor when a trustee's internal contact is edited (decided by Jon Harcey, 2026-12-07).
   if (row.kind === 'field' && row.field === 'internalAddress') {
     return { outcome: 'no-email-for-internal-contact-changes' };
@@ -90,25 +93,38 @@ function matchingRecord(
   return closest?.record;
 }
 
+/** Notification log records read for a page, and when they were read. */
+export type EmailRecordsRead = {
+  /** Records for any trustees; each row uses its own trustee's. */
+  records: TrusteeNotificationLogRecord[];
+  readOn: string;
+};
+
+/** Whether a change's log line could still arrive after the records were read. */
+function withinMatchWindow(changedOn: string, readOn: string): boolean {
+  return new Date(readOn).getTime() <= new Date(changedOn).getTime() + EMAIL_MATCH_WINDOW_MS;
+}
+
 /**
  * Adds the notification email outcome to each row a CAMS user caused. Sent means every address
- * was attempted with none failing; a failed address or no recipients is failed. A row whose
- * outcome needs records the run could not read is left without one.
+ * was attempted with none failing; a failed address or no recipients is failed.
  *
- * @param records - notification log records for any trustees; each row uses its own trustee's.
+ * A row whose outcome needs records is left without one when the records were not read, or when
+ * none matches yet but its log line could still arrive: a report never stores a 'no-record' it
+ * could not be sure of.
  */
 export function assignEmailOutcomes(
   differences: TrusteeDataDifference[],
-  records: TrusteeNotificationLogRecord[],
   emailRecords: TrusteeDataEmailRecords | undefined,
+  read?: EmailRecordsRead,
 ): TrusteeDataDifference[] {
   return differences.map((row) => {
     const rule = ruleFor(row, emailRecords);
     let emailOutcome: TrusteeDataEmailOutcome | undefined;
     if ('needsRecords' in rule) {
-      const match = matchingRecord(records, rule.trusteeId, rule.changedOn);
-      if (!match) emailOutcome = 'no-record';
-      else emailOutcome = match.attempted > 0 && match.failed === 0 ? 'sent' : 'failed';
+      const match = read && matchingRecord(read.records, rule.trusteeId, rule.changedOn);
+      if (match) emailOutcome = match.attempted > 0 && match.failed === 0 ? 'sent' : 'failed';
+      else if (read && !withinMatchWindow(rule.changedOn, read.readOn)) emailOutcome = 'no-record';
     } else {
       emailOutcome = rule.outcome;
     }
