@@ -13,6 +13,8 @@ import {
   TrusteeChangeNotificationUseCase,
 } from '../notifications/trustee-change-notification';
 import { NOTIFICATION_SEND_FAILURE_TAG } from '../notifications/notification-alert-tag';
+import { MockOfficesGateway } from '../../testing/mock-gateways/mock.offices.gateway';
+import { TrusteeAppointment } from '@common/cams/trustee-appointments';
 import { DailyZoomDigestUseCase } from './daily-zoom-digest';
 
 // 00:30 EST on Dec 8, so Dec 7 is the latest complete Eastern day.
@@ -56,6 +58,7 @@ describe('DailyZoomDigestUseCase', () => {
   let state: DailyZoomDigestState | undefined;
   let historyByDayStart: Record<string, TrusteeZoomInfoHistory[]>;
   let trustees: Trustee[];
+  let appointments: TrusteeAppointment[];
   let notifySpy: ReturnType<typeof vi.spyOn>;
 
   function sentChangeSets(): TrusteeChangeSet[] {
@@ -74,6 +77,7 @@ describe('DailyZoomDigestUseCase', () => {
     state = { documentType: 'DAILY_ZOOM_DIGEST_STATE', lastProcessedDay: '2026-12-06' };
     historyByDayStart = {};
     trustees = [];
+    appointments = [];
 
     // In-memory runtime-state document, so tests assert on what was persisted.
     vi.spyOn(MockMongoRepository.prototype, 'read').mockImplementation(async () => {
@@ -96,6 +100,10 @@ describe('DailyZoomDigestUseCase', () => {
     vi.spyOn(MockMongoRepository.prototype, 'findTrusteesByIds').mockImplementation(
       async (ids: string[]) => trustees.filter((trustee) => ids.includes(trustee.trusteeId)),
     );
+    vi.spyOn(MockMongoRepository.prototype, 'getAppointmentsByTrusteeIds').mockImplementation(
+      async (ids: string[]) => appointments.filter((appt) => ids.includes(appt.trusteeId)),
+    );
+    vi.spyOn(MockOfficesGateway.prototype, 'getOffices');
     notifySpy = vi
       .spyOn(TrusteeChangeNotificationUseCase.prototype, 'notify')
       .mockResolvedValue(OK);
@@ -488,5 +496,138 @@ describe('DailyZoomDigestUseCase', () => {
 
     expect(notifySpy).not.toHaveBeenCalled();
     expect(state?.lastProcessedDay).toBe('2026-12-07');
+  });
+
+  describe('offices and chapters', () => {
+    function appointment(trusteeId: string, divisionCode: string, override = {}) {
+      return MockData.getTrusteeAppointment({
+        trusteeId,
+        divisionCode,
+        divisionCodes: [divisionCode],
+        ...override,
+      });
+    }
+
+    test("each trustee's email lists the offices and chapters of that trustee's own active appointments", async () => {
+      trustees = [
+        MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA }),
+        MockData.getTrustee({ trusteeId: 't-2', zoomInfo: zoomA }),
+      ];
+      historyByDayStart[DEC_7.start] = [
+        zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA),
+        zoomRecord('t-2', at(DEC_7.start, 2), undefined, zoomA),
+      ];
+      appointments = [
+        appointment('t-1', '081', { chapter: '7' }),
+        appointment('t-2', '111', { chapter: '13', appointmentType: 'standing' }),
+      ];
+
+      await run();
+
+      const digests = Object.fromEntries(
+        sentChangeSets().map((changeSet) => [changeSet.trusteeId, changeSet.digest]),
+      );
+      expect(digests['t-1']).toEqual(
+        expect.objectContaining({ offices: ['Manhattan (Region 2)'], chapters: ['7'] }),
+      );
+      expect(digests['t-2']).toEqual(
+        expect.objectContaining({ offices: ['Wilmington (Region 3)'], chapters: ['13'] }),
+      );
+    });
+
+    test('a trustee with no active appointments gets no offices and no chapters', async () => {
+      trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA })];
+      historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA)];
+      appointments = [appointment('t-1', '081', { status: 'inactive' })];
+
+      await run();
+
+      expect(sentChangeSets()[0].digest).toEqual(
+        expect.objectContaining({ offices: [], chapters: [] }),
+      );
+    });
+
+    test('chapters on the digest do not change routing', async () => {
+      trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA })];
+      historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA)];
+      appointments = [appointment('t-1', '081', { chapter: '7' })];
+
+      await run();
+
+      expect(sentChangeSets()[0].chapters).toBeUndefined();
+    });
+
+    test('logs a division code with no office and lists the offices that do map', async () => {
+      trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA })];
+      historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA)];
+      appointments = [appointment('t-1', '999'), appointment('t-1', '081')];
+      const warnSpy = vi.spyOn(context.logger, 'warn');
+
+      await run();
+
+      expect(sentChangeSets()[0].digest?.offices).toEqual(['Manhattan (Region 2)']);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.stringMatching(/t-1.*999|999.*t-1/),
+      );
+    });
+
+    test("loads offices once per run and appointments once per day for that day's trustees", async () => {
+      state = { documentType: 'DAILY_ZOOM_DIGEST_STATE', lastProcessedDay: '2026-12-05' };
+      trustees = [
+        MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA }),
+        MockData.getTrustee({ trusteeId: 't-2', zoomInfo: zoomA }),
+      ];
+      historyByDayStart[DEC_6.start] = [zoomRecord('t-1', at(DEC_6.start, 1), undefined, zoomA)];
+      historyByDayStart[DEC_7.start] = [
+        zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA),
+        zoomRecord('t-2', at(DEC_7.start, 2), undefined, zoomA),
+      ];
+
+      await run();
+
+      expect(MockOfficesGateway.prototype.getOffices).toHaveBeenCalledTimes(1);
+      expect(MockMongoRepository.prototype.getAppointmentsByTrusteeIds).toHaveBeenCalledTimes(2);
+      expect(MockMongoRepository.prototype.getAppointmentsByTrusteeIds).toHaveBeenNthCalledWith(1, [
+        't-1',
+      ]);
+      expect(MockMongoRepository.prototype.getAppointmentsByTrusteeIds).toHaveBeenNthCalledWith(2, [
+        't-1',
+        't-2',
+      ]);
+    });
+
+    test.each([
+      ['a resumed run', '2026-12-06'],
+      ['a first run', undefined],
+    ])(
+      'if offices cannot be loaded on %s, the run fails before sending and progress is unchanged',
+      async (_label, lastProcessedDay) => {
+        state = lastProcessedDay
+          ? { documentType: 'DAILY_ZOOM_DIGEST_STATE', lastProcessedDay }
+          : undefined;
+        trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA })];
+        historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA)];
+        vi.spyOn(MockOfficesGateway.prototype, 'getOffices').mockRejectedValue(
+          new Error('dxtr down'),
+        );
+        const before = state && { ...state };
+
+        await expect(run()).rejects.toThrow('dxtr down');
+
+        expect(notifySpy).not.toHaveBeenCalled();
+        expect(state).toEqual(before);
+      },
+    );
+
+    test('a trustee with only appointment changes and no Zoom change gets no email', async () => {
+      trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA })];
+      appointments = [appointment('t-1', '081', { updatedOn: at(DEC_7.start, 1) })];
+
+      await run();
+
+      expect(notifySpy).not.toHaveBeenCalled();
+      expect(state?.lastProcessedDay).toBe('2026-12-07');
+    });
   });
 });

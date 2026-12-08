@@ -19,6 +19,8 @@ exports[`compileTrusteeChangeTemplate > daily Zoom digest (CAMS-989) > matches s
                         <td style="padding-bottom: 20px;">
                             <p style="margin: 0; font-size: 14px; color: #000000;">Trustee Henry Green's Zoom information has changed.</p>
                             <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Zoom information changes made on 12/07/2026 (Eastern time).</p>
+                            <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Offices: Manhattan (Region 2), Wilmington (Region 3)</p>
+                            <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Chapters: 7, 11 Subchapter V, 13</p>
                         </td>
                     </tr>
 
@@ -112,6 +114,8 @@ exports[`compileTrusteeChangeTemplate > daily Zoom digest (CAMS-989) > matches s
 exports[`compileTrusteeChangeTemplate > daily Zoom digest (CAMS-989) > matches snapshot 2`] = `
 "Trustee Henry Green's Zoom information has changed.
 Zoom information changes made on 12/07/2026 (Eastern time).
+Offices: Manhattan (Region 2), Wilmington (Region 3)
+Chapters: 7, 11 Subchapter V, 13
 
 341 Meeting Information
 Link: https://zoom.us/j/333

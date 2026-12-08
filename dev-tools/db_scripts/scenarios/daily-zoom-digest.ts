@@ -9,6 +9,23 @@
  *   - seed-daily-zoom-two-changes     two changes that day (previous value comes from the first)
  *   - seed-daily-zoom-second-trustee  a change that day (a separate email)
  *   - seed-daily-zoom-older           a change two days earlier (must not be emailed)
+ *   - seed-daily-zoom-mixed-status    a change that day
+ *   - seed-daily-zoom-appointment-only an appointment change that day and no Zoom change
+ *                                     (must not be emailed)
+ *
+ * Appointments (Slice 2: the email lists USTP offices and chapters of active appointments):
+ *
+ *   - one-change      active ch 7 in '081' and active ch 13 in '111': Manhattan (Region 2) and
+ *                     Wilmington (Region 3); chapters 7, 13
+ *   - two-changes     active ch 7 in '081' and active ch 13 in '087': Manhattan listed once
+ *   - second-trustee  none: office unknown, chapters None
+ *   - mixed-status    active ch 7 in '091' (Buffalo, Region 2) and inactive ch 7 in '111': only
+ *                     Buffalo listed
+ *   - appointment-only active ch 7 in '081'
+ *
+ * Division codes '081' and '087' (Manhattan), '091' (Buffalo) and '111' (Wilmington) are the
+ * real ACMS codes in USTP_OFFICE_NAME_MAP (backend dxtr.constants.ts); dev offices come from
+ * DXTR, not the backend mock.
  *
  * Recipients come from the '341-meeting-oversight' record in notification-routing.ts.
  * Re-seeding on a later day moves the history into the new previous day; the digest only emails
@@ -65,6 +82,45 @@ function trustee(slug: string, firstName: string, zoomInfo: Zoom) {
   };
 }
 
+const COURTS = {
+  '081': { courtId: '0208', courtName: 'Southern District of New York', division: 'Manhattan' },
+  '087': { courtId: '0208', courtName: 'Southern District of New York', division: 'Manhattan' },
+  '091': { courtId: '0209', courtName: 'Western District of New York', division: 'Buffalo' },
+  '111': { courtId: '0311', courtName: 'District of Delaware', division: 'Wilmington' },
+} as const;
+
+type AppointmentSpec = {
+  divisionCode: keyof typeof COURTS;
+  chapter: '7' | '13';
+  status?: 'active' | 'inactive';
+};
+
+function appointmentData({ divisionCode, chapter, status = 'active' }: AppointmentSpec) {
+  const court = COURTS[divisionCode];
+  return {
+    chapter,
+    appointmentType: chapter === '7' ? 'panel' : 'standing',
+    courtId: court.courtId,
+    courtName: court.courtName,
+    courtDivisionName: court.division,
+    divisionCodes: [divisionCode],
+    appointedDate: '2020-01-01',
+    effectiveDate: '2020-01-01',
+    status,
+  };
+}
+
+function appointment(slug: string, spec: AppointmentSpec) {
+  return {
+    id: `seed-daily-zoom-appt-${slug}-${spec.divisionCode}-ch${spec.chapter}`,
+    documentType: 'TRUSTEE_APPOINTMENT',
+    trusteeId: `seed-daily-zoom-${slug}`,
+    ...appointmentData(spec),
+    updatedOn: '2025-03-01T00:00:00.000Z',
+    updatedBy: SEEDER,
+  };
+}
+
 function zoomHistory(
   slug: string,
   n: number,
@@ -96,6 +152,9 @@ export async function generate(
   const twoChangesSecond = { ...twoChangesFirst, phone: '202-555-0123', passcode: '2424242424' };
   const secondTrustee = { ...zoom('3'), link: 'https://us02web.zoom.us/j/3434343434' };
   const older = { ...zoom('4'), meetingId: '4545454545' };
+  const mixedStatus = { ...zoom('5'), passcode: '5656565656' };
+  const appointmentOnlySpec: AppointmentSpec = { divisionCode: '081', chapter: '7' };
+  const appointmentOnlyChange = after(start, 12 * HOUR);
 
   return [
     {
@@ -106,11 +165,39 @@ export async function generate(
         trustee('two-changes', 'Tobias', twoChangesSecond),
         trustee('second-trustee', 'Sasha', secondTrustee),
         trustee('older', 'Oren', older),
+        trustee('mixed-status', 'Mira', mixedStatus),
+        trustee('appointment-only', 'Abel', zoom('6')),
         zoomHistory('one-change', 1, after(start, 9 * HOUR), zoom('1'), oneChange),
         zoomHistory('two-changes', 1, after(start, 10 * HOUR), zoom('2'), twoChangesFirst),
         zoomHistory('two-changes', 2, after(start, 15 * HOUR), twoChangesFirst, twoChangesSecond),
         zoomHistory('second-trustee', 1, after(start, 11 * HOUR), zoom('3'), secondTrustee),
         zoomHistory('older', 1, after(start, -2 * DAY + 9 * HOUR), zoom('4'), older),
+        zoomHistory('mixed-status', 1, after(start, 13 * HOUR), zoom('5'), mixedStatus),
+        {
+          id: 'seed-daily-zoom-history-appointment-only-1',
+          documentType: 'AUDIT_APPOINTMENT',
+          trusteeId: 'seed-daily-zoom-appointment-only',
+          appointmentId: appointment('appointment-only', appointmentOnlySpec).id,
+          before: { ...appointmentData(appointmentOnlySpec), status: 'inactive' },
+          after: appointmentData(appointmentOnlySpec),
+          updatedOn: appointmentOnlyChange,
+          updatedBy: SEEDER,
+          createdOn: appointmentOnlyChange,
+          createdBy: SEEDER,
+        },
+      ],
+    },
+    {
+      db: 'cams',
+      collectionOrTable: 'trustee-appointments',
+      data: [
+        appointment('one-change', { divisionCode: '081', chapter: '7' }),
+        appointment('one-change', { divisionCode: '111', chapter: '13' }),
+        appointment('two-changes', { divisionCode: '081', chapter: '7' }),
+        appointment('two-changes', { divisionCode: '087', chapter: '13' }),
+        appointment('mixed-status', { divisionCode: '091', chapter: '7' }),
+        appointment('mixed-status', { divisionCode: '111', chapter: '7', status: 'inactive' }),
+        appointment('appointment-only', appointmentOnlySpec),
       ],
     },
   ];

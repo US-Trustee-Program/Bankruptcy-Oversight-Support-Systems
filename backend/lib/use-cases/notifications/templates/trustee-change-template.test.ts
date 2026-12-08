@@ -786,6 +786,8 @@ describe('compileTrusteeChangeTemplate', () => {
             { label: 'Phone', current: '555-555-1234' },
             { label: 'Email', current: 'henry@example.test' },
           ],
+          offices: ['Manhattan (Region 2)', 'Wilmington (Region 3)'],
+          chapters: ['7', '11-subchapter-v', '13'],
           ...overrides,
         },
       });
@@ -885,6 +887,49 @@ describe('compileTrusteeChangeTemplate', () => {
 
       expect(html).toContain('Zoom information changes made on 12/07/2026 (Eastern time).');
       expect(text).toContain('Zoom information changes made on 12/07/2026 (Eastern time).');
+    });
+
+    test('lists the USTP offices after the day line', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest());
+
+      const officesLine = 'Offices: Manhattan (Region 2), Wilmington (Region 3)';
+      expect(html).toContain(officesLine);
+      expect(html.indexOf(officesLine)).toBeGreaterThan(
+        html.indexOf('Zoom information changes made on'),
+      );
+      expect(text).toContain(`(Eastern time).\n${officesLine}\n`);
+    });
+
+    test('says the office is unknown when there are no offices', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest({ offices: [] }));
+
+      expect(html).toContain('Offices: Office unknown');
+      expect(text).toContain('Offices: Office unknown\n');
+    });
+
+    test('lists the chapters with their display names', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest());
+
+      expect(html).toContain('Chapters: 7, 11 Subchapter V, 13');
+      expect(text).toContain(
+        'Offices: Manhattan (Region 2), Wilmington (Region 3)\nChapters: 7, 11 Subchapter V, 13\n',
+      );
+    });
+
+    test('says None when there are no chapters', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest({ chapters: [] }));
+
+      expect(html).toContain('Chapters: None');
+      expect(text).toContain('Chapters: None\n');
+    });
+
+    test('escapes HTML in office names', () => {
+      const { html } = compileTrusteeChangeTemplate(
+        buildDigest({ offices: ['<b>Office</b> (Region 2)'] }),
+      );
+
+      expect(html).toContain('Offices: &lt;b&gt;Office&lt;/b&gt; (Region 2)');
+      expect(html).not.toContain('<b>Office</b>');
     });
 
     test('escapes HTML in values', () => {

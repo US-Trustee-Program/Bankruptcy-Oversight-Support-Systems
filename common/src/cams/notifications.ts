@@ -126,6 +126,10 @@ export type TrusteeChangeDigest = {
   day: string;
   zoom: TrusteeDigestItem[];
   publicContact: TrusteeDigestItem[];
+  /** USTP office labels ("Name (Region N)") from active appointments. Empty means office unknown. */
+  offices: string[];
+  /** Distinct chapters of active appointments. Display only; routing reads TrusteeChangeSet.chapters. */
+  chapters: AppointmentChapterType[];
 };
 
 export type TrusteeChangeSet = {

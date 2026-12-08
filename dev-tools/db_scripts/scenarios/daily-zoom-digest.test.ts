@@ -5,8 +5,30 @@ import { generate } from './daily-zoom-digest.js';
 
 type Doc = Record<string, unknown> & { id: string; documentType: string; trusteeId: string };
 
-function docsOf(ops: SeedOperation[]): Doc[] {
-  return ops.filter((op) => op.collectionOrTable === 'trustees').flatMap((op) => op.data) as Doc[];
+function docsOf(ops: SeedOperation[], collection = 'trustees'): Doc[] {
+  return ops.filter((op) => op.collectionOrTable === collection).flatMap((op) => op.data) as Doc[];
+}
+
+type Appointment = Doc & { chapter: string; status: string; divisionCodes: string[] };
+
+async function appointmentsByTrustee(): Promise<Record<string, Appointment[]>> {
+  const appointments = docsOf(
+    await generate(undefined, NOW),
+    'trustee-appointments',
+  ) as Appointment[];
+  return appointments.reduce<Record<string, Appointment[]>>(
+    (byTrustee, appt) => ({
+      ...byTrustee,
+      [appt.trusteeId]: [...(byTrustee[appt.trusteeId] ?? []), appt],
+    }),
+    {},
+  );
+}
+
+function summarize(appointments: Appointment[] = []) {
+  return appointments
+    .map((appt) => `${appt.status} ch${appt.chapter} ${appt.divisionCodes.join('+')}`)
+    .sort();
 }
 
 const NOW = new Date('2026-12-08T15:00:00.000Z');
@@ -33,6 +55,7 @@ describe('daily-zoom-digest scenario', () => {
       'seed-daily-zoom-one-change': 1,
       'seed-daily-zoom-two-changes': 2,
       'seed-daily-zoom-second-trustee': 1,
+      'seed-daily-zoom-mixed-status': 1,
     });
   });
 
@@ -49,7 +72,12 @@ describe('daily-zoom-digest scenario', () => {
   test("each trustee's current Zoom info is the last change's after value", async () => {
     const docs = docsOf(await generate(undefined, NOW));
 
-    for (const trustee of docs.filter((doc) => doc.documentType === 'TRUSTEE')) {
+    // The appointment-only trustee has no Zoom history by design; its own test covers it.
+    const withZoomHistory = docs.filter(
+      (doc) =>
+        doc.documentType === 'TRUSTEE' && doc.trusteeId !== 'seed-daily-zoom-appointment-only',
+    );
+    for (const trustee of withZoomHistory) {
       const history = docs
         .filter(
           (doc) => doc.documentType === 'AUDIT_ZOOM_INFO' && doc.trusteeId === trustee.trusteeId,
@@ -73,5 +101,49 @@ describe('daily-zoom-digest scenario', () => {
     const docs = docsOf(await generate(undefined, NOW));
 
     expect(docs.every((doc) => doc.id.startsWith('seed-'))).toBe(true);
+  });
+
+  test('seeds active appointments in two offices, chapters 7 and 13, for the one-change trustee', async () => {
+    expect(summarize((await appointmentsByTrustee())['seed-daily-zoom-one-change'])).toEqual([
+      'active ch13 111',
+      'active ch7 081',
+    ]);
+  });
+
+  test('seeds two active appointments in Manhattan divisions for the two-changes trustee', async () => {
+    expect(summarize((await appointmentsByTrustee())['seed-daily-zoom-two-changes'])).toEqual([
+      'active ch13 087',
+      'active ch7 081',
+    ]);
+  });
+
+  test('seeds no appointments for the second trustee, so the office is unknown', async () => {
+    expect((await appointmentsByTrustee())['seed-daily-zoom-second-trustee']).toBeUndefined();
+  });
+
+  test('seeds one active and one inactive appointment in different offices', async () => {
+    expect(summarize((await appointmentsByTrustee())['seed-daily-zoom-mixed-status'])).toEqual([
+      'active ch7 091',
+      'inactive ch7 111',
+    ]);
+  });
+
+  test('seeds an appointment change, and no Zoom change, on the previous day for one trustee', async () => {
+    const docs = docsOf(await generate(undefined, NOW));
+
+    const history = docs.filter((doc) => doc.trusteeId === 'seed-daily-zoom-appointment-only');
+    expect(history.filter((doc) => doc.documentType === 'AUDIT_ZOOM_INFO')).toEqual([]);
+    const appointmentChanges = history.filter((doc) => doc.documentType === 'AUDIT_APPOINTMENT');
+    expect(appointmentChanges).toHaveLength(1);
+    expect(String(appointmentChanges[0].updatedOn) >= PREVIOUS_DAY.start).toBe(true);
+    expect(String(appointmentChanges[0].updatedOn) < PREVIOUS_DAY.end).toBe(true);
+    expect((await appointmentsByTrustee())['seed-daily-zoom-appointment-only']).toHaveLength(1);
+  });
+
+  test('every appointment id starts with seed- so unseed removes it', async () => {
+    const appointments = docsOf(await generate(undefined, NOW), 'trustee-appointments');
+
+    expect(appointments.length).toBeGreaterThan(0);
+    expect(appointments.every((doc) => doc.id.startsWith('seed-'))).toBe(true);
   });
 });

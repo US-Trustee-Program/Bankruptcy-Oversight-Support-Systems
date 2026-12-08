@@ -122,6 +122,8 @@ export const TRUSTEE_ZOOM_DIGEST_TEMPLATE = `<!DOCTYPE html>
                         <td style="padding-bottom: 20px;">
                             <p style="margin: 0; font-size: 14px; color: #000000;">Trustee {{trustee_name}}'s Zoom information has changed.</p>
                             <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Zoom information changes made on {{day}} (Eastern time).</p>
+                            <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Offices: {{offices}}</p>
+                            <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Chapters: {{chapters}}</p>
                         </td>
                     </tr>
 

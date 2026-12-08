@@ -272,6 +272,10 @@ function digestTextLine(item: TrusteeDigestItem): string {
 
 function compileDigest(changeSet: TrusteeChangeSet, digest: TrusteeChangeDigest): CompiledTemplate {
   const day = formatDigestDay(digest.day);
+  const offices = digest.offices.length ? digest.offices.join(', ') : 'Office unknown';
+  const chapters = digest.chapters.length
+    ? digest.chapters.map(formatChapterType).join(', ')
+    : 'None';
   const profileLinkSection = changeSet.profileLink
     ? `<tr>
                         <td style="padding-top: 10px;">
@@ -284,6 +288,8 @@ function compileDigest(changeSet: TrusteeChangeSet, digest: TrusteeChangeDigest)
     escapeHtml(changeSet.trusteeName),
   )
     .replace('{{day}}', () => escapeHtml(day))
+    .replace('{{offices}}', () => escapeHtml(offices))
+    .replace('{{chapters}}', () => escapeHtml(chapters))
     .replace('{{zoom_rows}}', () => digest.zoom.map(digestRow).join(''))
     .replace('{{public_contact_rows}}', () => digest.publicContact.map(digestRow).join(''))
     .replace('{{profile_link_section}}', () => profileLinkSection);
@@ -292,6 +298,8 @@ function compileDigest(changeSet: TrusteeChangeSet, digest: TrusteeChangeDigest)
   const lines = [
     `Trustee ${safeName}'s Zoom information has changed.`,
     `Zoom information changes made on ${day} (Eastern time).`,
+    `Offices: ${offices}`,
+    `Chapters: ${chapters}`,
     '',
     '341 Meeting Information',
     ...digest.zoom.map(digestTextLine),

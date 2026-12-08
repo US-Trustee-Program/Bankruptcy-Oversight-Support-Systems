@@ -1,5 +1,6 @@
 import {
   TrusteeChangeComparison,
+  TrusteeChangeDigest,
   TrusteeChangeSet,
   TrusteeDigestItem,
 } from '@common/cams/notifications';
@@ -12,6 +13,9 @@ import { DailyZoomDigestState, RuntimeStateRepository } from '../gateways.types'
 import { TrusteeChangeNotificationUseCase } from '../notifications/trustee-change-notification';
 import { NOTIFICATION_SEND_FAILURE_TAG } from '../notifications/notification-alert-tag';
 import { addDays, EasternDayWindow, getOwedEasternDays } from '@common/eastern-day-windows';
+import { mapDivisionCodeToUstpOffice, UstpOfficeDetails } from '@common/cams/offices';
+import { TrusteeAppointment } from '@common/cams/trustee-appointments';
+import { deriveOfficesAndChapters } from './daily-zoom-digest-offices';
 
 const MODULE_NAME = 'DAILY-ZOOM-DIGEST';
 const STATE_TYPE = 'DAILY_ZOOM_DIGEST_STATE';
@@ -51,6 +55,10 @@ export class DailyZoomDigestUseCase {
       return summary;
     }
 
+    // Read before any send or state change: a digest is never sent without its offices.
+    const offices = await factory.getOfficesGateway(context).getOffices(context);
+    const officesByDivision = mapDivisionCodeToUstpOffice(offices);
+
     if (!state?.lastProcessedDay) {
       // First run: pin the starting point so a run that dies partway resumes the same day.
       await saveDayComplete(stateRepo, addDays(owedDays[0].day, -1));
@@ -58,7 +66,13 @@ export class DailyZoomDigestUseCase {
 
     let alreadySent = state?.sentTrusteeIds ?? [];
     for (const window of owedDays) {
-      const outcome = await this.processDay(context, stateRepo, window, alreadySent);
+      const outcome = await this.processDay(
+        context,
+        stateRepo,
+        window,
+        alreadySent,
+        officesByDivision,
+      );
       summary.sent += outcome.sent;
       summary.failed += outcome.failed;
       if (outcome.failed > 0) break; // Retry the unsent trustees before any later day.
@@ -75,6 +89,7 @@ export class DailyZoomDigestUseCase {
     stateRepo: RuntimeStateRepository<DailyZoomDigestState>,
     window: EasternDayWindow,
     alreadySent: string[],
+    officesByDivision: Map<string, UstpOfficeDetails>,
   ): Promise<{ sent: number; failed: number }> {
     const trusteesRepo = factory.getTrusteesRepository(context);
     const notifier = new TrusteeChangeNotificationUseCase(context);
@@ -87,6 +102,10 @@ export class DailyZoomDigestUseCase {
 
     const trustees = await trusteesRepo.findTrusteesByIds(pendingIds);
     const trusteesById = new Map(trustees.map((trustee) => [trustee.trusteeId, trustee]));
+    const appointments = await factory
+      .getTrusteeAppointmentsRepository(context)
+      .getAppointmentsByTrusteeIds(pendingIds);
+    const appointmentsByTrustee = groupAppointmentsByTrustee(appointments);
 
     let sent = 0;
     let failed = 0;
@@ -100,7 +119,22 @@ export class DailyZoomDigestUseCase {
         continue;
       }
 
-      const changeSet = buildDigestChangeSet(trustee, historyByTrustee.get(trusteeId)!, window.day);
+      const { offices, chapters, unmappedDivisionCodes } = deriveOfficesAndChapters(
+        appointmentsByTrustee.get(trusteeId) ?? [],
+        officesByDivision,
+      );
+      for (const divisionCode of unmappedDivisionCodes) {
+        context.logger.warn(
+          MODULE_NAME,
+          `Trustee ${trusteeId} has an active appointment in division ${divisionCode}, which maps to no USTP office.`,
+        );
+      }
+
+      const changeSet = buildDigestChangeSet(trustee, historyByTrustee.get(trusteeId)!, {
+        day: window.day,
+        offices,
+        chapters,
+      });
       const result = await notifier.notify(context, changeSet);
       // 'skipped' means no mailing list resolved; retrying cannot fix that, so it does not hold the day.
       const sendFailures = result.failures.filter((failure) => failure.reason !== 'skipped');
@@ -151,6 +185,19 @@ function groupByTrustee(history: TrusteeZoomInfoHistory[]): Map<string, TrusteeZ
   return grouped;
 }
 
+function groupAppointmentsByTrustee(
+  appointments: TrusteeAppointment[],
+): Map<string, TrusteeAppointment[]> {
+  const grouped = new Map<string, TrusteeAppointment[]>();
+  for (const appointment of appointments) {
+    grouped.set(appointment.trusteeId, [
+      ...(grouped.get(appointment.trusteeId) ?? []),
+      appointment,
+    ]);
+  }
+  return grouped;
+}
+
 function buildZoomItems(
   current: ZoomInfo | undefined,
   dayHistory: TrusteeZoomInfoHistory[],
@@ -195,7 +242,7 @@ function buildPublicContactItems(trustee: Trustee): TrusteeDigestItem[] {
 function buildDigestChangeSet(
   trustee: Trustee,
   dayHistory: TrusteeZoomInfoHistory[],
-  day: string,
+  digestContext: Pick<TrusteeChangeDigest, 'day' | 'offices' | 'chapters'>,
 ): TrusteeChangeSet {
   const zoom = buildZoomItems(trustee.zoomInfo, dayHistory);
   const comparisons: TrusteeChangeComparison[] = zoom
@@ -207,7 +254,7 @@ function buildDigestChangeSet(
     trusteeName: trustee.name,
     // The Zoom field routes the email to the 341 Meeting Oversight list; the digest is what renders.
     fields: [{ label: 'Zoom Info', comparisons, category: 'zoom-341', section: 'meeting' }],
-    digest: { day, zoom, publicContact: buildPublicContactItems(trustee) },
+    digest: { ...digestContext, zoom, publicContact: buildPublicContactItems(trustee) },
   };
   const frontendUrl = process.env.CAMS_FRONTEND_URL?.replace(/\/+$/, '');
   if (frontendUrl && /^https?:\/\//i.test(frontendUrl)) {
