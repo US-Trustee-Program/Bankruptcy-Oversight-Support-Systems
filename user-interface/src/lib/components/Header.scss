@@ -9,7 +9,7 @@
     padding-right: 15px;
   }
   a:hover {
-    color: colors.$gold;
+    color: colors.$gold-vivid-20;
     text-decoration: underline;
   }
 }
@@ -39,7 +39,7 @@
 
   .cams-header {
     background-color: colors.$navy;
-    border-bottom: 3px solid colors.$gold;
+    border-bottom: 3px solid colors.$gold-vivid-20;
     width: 100%;
     padding: 0 15px;
     position: relative;
@@ -156,7 +156,7 @@
         }
 
         .usa-current::after {
-          background-color: colors.$gold;
+          background-color: colors.$gold-vivid-20;
         }
 
         ul.usa-nav__primary {
@@ -239,12 +239,12 @@
               }
             }
             #user-menu:hover {
-              color: colors.$gold;
+              color: colors.$gold-vivid-20;
               span {
                 text-decoration: underline;
               }
               svg {
-                color: colors.$gold;
+                color: colors.$gold-vivid-20;
               }
             }
             #user-menu:hover::after {
@@ -293,10 +293,10 @@
       }
 
       &:hover {
-        color: colors.$gold;
+        color: colors.$gold-vivid-20;
 
         .usa-icon {
-          fill: colors.$gold;
+          fill: colors.$gold-vivid-20;
         }
       }
 
@@ -325,7 +325,7 @@ body.usa-mobile-nav-active {
 
 .cams-header {
   background-color: colors.$navy;
-  border-bottom: 3px solid colors.$gold;
+  border-bottom: 3px solid colors.$gold-vivid-20;
   width: 100%;
   padding: 0 15px;
   position: relative;
@@ -437,7 +437,7 @@ body.usa-mobile-nav-active {
       }
 
       .usa-current::after {
-        background-color: colors.$gold;
+        background-color: colors.$gold-vivid-20;
       }
 
       ul.usa-nav__primary {
@@ -488,12 +488,12 @@ body.usa-mobile-nav-active {
             }
           }
           #user-menu:hover {
-            color: colors.$gold;
+            color: colors.$gold-vivid-20;
             span {
               text-decoration: underline;
             }
             svg {
-              color: colors.$gold;
+              color: colors.$gold-vivid-20;
             }
           }
           #user-menu:hover::after {
@@ -539,10 +539,10 @@ body.usa-mobile-nav-active {
     }
 
     &:hover {
-      color: colors.$gold;
+      color: colors.$gold-vivid-20;
 
       .usa-icon {
-        fill: colors.$gold;
+        fill: colors.$gold-vivid-20;
       }
     }
 

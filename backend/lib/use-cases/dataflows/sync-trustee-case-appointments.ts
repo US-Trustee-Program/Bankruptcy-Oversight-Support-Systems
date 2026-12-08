@@ -16,7 +16,7 @@ import {
   TrusteeAppointmentRegionSyncState,
   TrusteeCaseAppointmentsRepository,
 } from '../gateways.types';
-import { parseCityStateZip, normalizeName } from './trustee-match.helpers';
+import { parseSourceCityStateZip, normalizeName } from './trustee-match.helpers';
 import { runTrusteeMatchPipeline } from './trustee-match-pipeline-orchestrator';
 import { serializeState } from './trustee-match-pipeline';
 import { deriveDisposition } from './trustee-professional-ids.types';
@@ -1515,13 +1515,18 @@ async function resolveCaseInCams(
  * Pulled out of processOneEvent as a single-purpose step alongside that function's other
  * whole-procedure extractions, removing this branch's nesting/branching cost from the measured
  * function.
+ *
+ * Uses the lenient parseSourceCityStateZip (not the stricter parseCityStateZip) so a zipless
+ * "CITY ST" address - common in ACMS - is captured here too; without it, any caller that reads
+ * this stored field directly (rather than the pipeline's own re-parse of the same string) saw a
+ * blank city/state/zip for a record the pipeline itself could recover.
  */
 function parseAndAttachCityStateZip(event: TrusteeAppointmentSyncEvent): void {
   const cityStateZipCountry = event.sourceTrustee.legacy?.cityStateZipCountry;
   if (!event.sourceTrustee.legacy || !cityStateZipCountry) {
     return;
   }
-  event.sourceTrustee.legacy.parsedCityStateZip = parseCityStateZip(cityStateZipCountry);
+  event.sourceTrustee.legacy.parsedCityStateZip = parseSourceCityStateZip(cityStateZipCountry);
 }
 
 /**

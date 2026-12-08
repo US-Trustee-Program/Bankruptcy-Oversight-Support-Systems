@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { useState } from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
@@ -263,6 +263,25 @@ describe('TrusteeAppointmentVerificationRow', () => {
     await screen.findByTestId('problem-statement');
   });
 
+  test('a same-tick double-click on the expand button starts no second fetch', () => {
+    const detailSpy = vi
+      .spyOn(Api2, 'getTrusteeAppointmentVerificationDetail')
+      .mockReturnValue(new Promise(() => {}) as never);
+    renderRow();
+
+    // Both clicks land before React commits a re-render in response to the first. The
+    // Accordion's own uncontrolled-expanded state reads the same stale (not-yet-expanded)
+    // closure for both clicks, so both call onExpand - this guards fetchDetail's own
+    // isLoadingDetail check, which is equally vulnerable to the same stale-closure race.
+    // eslint-disable-next-line testing-library/no-unnecessary-act
+    act(() => {
+      fireEvent.click(expandButton());
+      fireEvent.click(expandButton());
+    });
+
+    expect(detailSpy).toHaveBeenCalledTimes(1);
+  });
+
   test('retries after a failed load: re-expanding fetches again and can clear the error', async () => {
     const detailSpy = vi
       .spyOn(Api2, 'getTrusteeAppointmentVerificationDetail')
@@ -504,47 +523,37 @@ describe('TrusteeAppointmentVerificationRow', () => {
       expect(alertRegion()).toBeEmptyDOMElement();
     });
 
-    test('while refreshing, the progress region announces the progress and the spinner is hidden from screen readers', async () => {
-      vi.spyOn(Api2, 'refreshTrusteeAppointmentVerification').mockReturnValue(
-        new Promise(() => {}) as never,
-      );
-      await expandAndLoad();
-
-      fireEvent.click(refreshButton());
-
-      await waitFor(() =>
-        expect(statusRegion()).toHaveTextContent('Refreshing trustee appointments...'),
-      );
-      expect(screen.getByTestId(`refresh-progress-${task.id}`)).toHaveAttribute(
-        'aria-hidden',
-        'true',
-      );
-    });
-
-    test('refreshes the task within its trustee, and marks the button aria-disabled rather than disabled while it runs', async () => {
-      let finish: (value: unknown) => void = () => {};
-      const refreshSpy = vi
-        .spyOn(Api2, 'refreshTrusteeAppointmentVerification')
-        .mockReturnValue(new Promise((r) => (finish = r)) as never);
-      await expandAndLoad();
-
-      fireEvent.click(refreshButton());
-
-      expect(refreshSpy).toHaveBeenCalledWith('task-1', 'trustee-1');
-      expect(refreshButton()).toHaveAttribute('aria-disabled', 'true');
-      expect(refreshButton()).toBeEnabled();
-      finish({ data: stillUncovered });
-    });
-
-    test('a second press while a refresh runs starts no second refresh', async () => {
-      const user = userEvent.setup({ delay: null });
+    test('while refreshing, the guidance is replaced by the progress message and focus moves there', async () => {
       const refreshSpy = vi
         .spyOn(Api2, 'refreshTrusteeAppointmentVerification')
         .mockReturnValue(new Promise(() => {}) as never);
       await expandAndLoad();
 
-      await user.click(refreshButton());
-      await user.click(refreshButton());
+      fireEvent.click(refreshButton());
+
+      expect(refreshSpy).toHaveBeenCalledWith('task-1', 'trustee-1');
+      await waitFor(() => expect(screen.queryByTestId('refresh-guidance')).not.toBeInTheDocument());
+      expect(statusRegion()).toHaveTextContent('Refreshing trustee appointments...');
+      expect(screen.getByTestId(`refresh-progress-${task.id}`)).toHaveAttribute(
+        'aria-hidden',
+        'true',
+      );
+      expect(statusRegion()).toHaveFocus();
+    });
+
+    test('a second rapid click while the first refresh is starting starts no second refresh call', async () => {
+      const refreshSpy = vi
+        .spyOn(Api2, 'refreshTrusteeAppointmentVerification')
+        .mockReturnValue(new Promise(() => {}) as never);
+      await expandAndLoad();
+
+      // Both clicks land before React re-renders in response to the first (the button unmounts
+      // once isRefreshing is true, so a real double-click can only race the guard this way).
+      // eslint-disable-next-line testing-library/no-unnecessary-act
+      act(() => {
+        fireEvent.click(refreshButton());
+        fireEvent.click(refreshButton());
+      });
 
       expect(refreshSpy).toHaveBeenCalledTimes(1);
     });
@@ -564,7 +573,7 @@ describe('TrusteeAppointmentVerificationRow', () => {
       await waitFor(() => expect(alertMessage()).toHaveTextContent(uncoveredMessage));
       expect(detailSpy).toHaveBeenCalledTimes(2);
       expect(statusRegion()).toBeEmptyDOMElement();
-      expect(refreshButton()).toHaveAttribute('aria-disabled', 'false');
+      expect(screen.getByTestId('refresh-guidance')).toBeInTheDocument();
       expect(refreshButton()).toBeEnabled();
       finishReload({ data: detail });
     });
@@ -618,6 +627,25 @@ describe('TrusteeAppointmentVerificationRow', () => {
       await waitFor(() => expect(refreshButton()).toBeEnabled());
     });
 
+    test('does not steal focus back to the refresh button when the user has moved focus elsewhere before the refresh settles', async () => {
+      let finishRefresh: (value: unknown) => void = () => {};
+      vi.spyOn(Api2, 'refreshTrusteeAppointmentVerification').mockReturnValue(
+        new Promise((resolve) => (finishRefresh = resolve)) as never,
+      );
+      await expandAndLoad();
+
+      fireEvent.click(refreshButton());
+      await waitFor(() => expect(statusRegion()).toHaveFocus());
+
+      expandButton().focus();
+
+      finishRefresh({ data: stillUncovered });
+
+      await waitFor(() => expect(alertMessage()).toHaveTextContent(uncoveredMessage));
+      expect(refreshButton()).not.toHaveFocus();
+      expect(expandButton()).toHaveFocus();
+    });
+
     test('keeps the warning and the appointments already shown when the reload after a still-uncovered refresh fails', async () => {
       detailSpy
         .mockResolvedValueOnce({ data: detail } as never)
@@ -666,18 +694,6 @@ describe('TrusteeAppointmentVerificationRow', () => {
       fireEvent.click(refreshButton());
 
       await waitFor(() => expect(alertRegion()).toBeEmptyDOMElement());
-    });
-
-    test('while a refresh runs, focus stays on the refresh button', async () => {
-      const user = userEvent.setup({ delay: null });
-      vi.spyOn(Api2, 'refreshTrusteeAppointmentVerification').mockReturnValue(
-        new Promise(() => {}) as never,
-      );
-      await expandAndLoad();
-
-      await user.click(refreshButton());
-
-      expect(refreshButton()).toHaveFocus();
     });
 
     test('after a refresh resolves the task, focus moves to a resolved statement saying the appointment is verified', async () => {

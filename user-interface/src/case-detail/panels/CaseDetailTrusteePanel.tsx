@@ -15,6 +15,7 @@ import { CamsTableHeaderCell } from '@/lib/components/cams/CamsTable/CamsTableHe
 import { CamsTableBody } from '@/lib/components/cams/CamsTable/CamsTableBody';
 import { CamsTableRow } from '@/lib/components/cams/CamsTable/CamsTableRow';
 import { CamsTableCell } from '@/lib/components/cams/CamsTable/CamsTableCell';
+import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 
 const appointedDateFormatter = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',
@@ -107,7 +108,10 @@ export default function CaseDetailTrusteePanel({
   if (appointmentLoading || trusteeLoading) {
     return (
       <div data-testid="case-detail-trustee-panel" className={'case-detail-trustee-panel'}>
-        <div data-testid="case-detail-trustee-panel-loading">Loading trustee information...</div>
+        <LoadingSpinner
+          id="case-detail-trustee-panel-loading"
+          caption="Loading trustee information..."
+        />
       </div>
     );
   }
