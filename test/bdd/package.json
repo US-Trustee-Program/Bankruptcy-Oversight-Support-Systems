@@ -31,7 +31,7 @@
     "eslint": "10.15.0",
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-prettier": "5.5.7",
-    "jsdom": "31.0.0",
+    "jsdom": "31.0.1",
     "jsonwebtoken": "9.0.3",
     "prettier": "3.10.1",
     "sass-embedded": "1.108.2",
