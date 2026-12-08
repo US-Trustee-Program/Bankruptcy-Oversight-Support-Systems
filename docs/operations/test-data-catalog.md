@@ -143,6 +143,23 @@ Attorney modal on any Manhattan (division 081) case.
 
 Real users granted Trial Attorney on the Permissions screen are offered alongside these.
 
+### Trustee Oversight Staff (CAMS-980)
+
+Not seeded. With `cams-role-assignments` on, the staff offered when assigning oversight staff to a
+trustee are the users holding Oversight Attorney, Oversight Auditor or Oversight Paralegal at any
+scope. Assigning looks the user up in Okta, so test with real dev users:
+
+1. As a Super User, open **Permissions** and grant a few real dev users Trial Attorney, Auditor or
+   Paralegal (any region or office). The oversight roles are the same values as these roles.
+2. Open a trustee's staff assignment and choose a role. Each list shows that role's holders, sorted
+   by name.
+3. Remove one of those permissions; reopen the list and that user is gone. A trustee they were
+   already assigned to keeps them.
+
+The Trial Attorney Permissions seed users also appear in the Oversight Attorney list, but assigning
+one to a trustee fails because they are not in Okta. Branch deployments share the dev Cosmos
+database, so grants made there are visible in dev.
+
 ### Administrative Data
 
 | Scenario                  | Source Script                                    | What It Tests                                                                                                 |
