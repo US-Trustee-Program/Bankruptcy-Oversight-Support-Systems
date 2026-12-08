@@ -1295,32 +1295,30 @@ describe('Export and Load Case Tests', () => {
       expect(thirdAttempt.error).toBeUndefined();
     });
 
-    test('should still report a stale appointment patch after an earlier attempt fails transiently', async () => {
+    test('should report a stale appointment patch for a flagged event with no field difference', async () => {
       const { updatedCase } = buildFieldChangeCases();
       const event = mockCaseSyncEvent({ caseId: '081-24-12345', appointmentPatchFailed: true });
 
-      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail')
-        .mockRejectedValueOnce(new TooManyRequestsError('TEST'))
-        .mockResolvedValue(updatedCase as unknown as CaseDetail);
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockResolvedValue(
+        updatedCase as unknown as CaseDetail,
+      );
       vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(updatedCase);
       vi.spyOn(MockMongoRepository.prototype, 'findSyncedCaseByDxtrId').mockResolvedValue(null);
       vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
+      const warnSpy = vi.spyOn(context.logger, 'warn');
 
-      await expect(ExportAndLoadCase.exportAndLoad(context, [event])).rejects.toThrow(
-        TooManyRequestsError,
-      );
+      const [result] = await ExportAndLoadCase.exportAndLoad(context, [event]);
 
-      const [retry] = await ExportAndLoadCase.exportAndLoad(
-        context,
-        JSON.parse(JSON.stringify([event])),
-      );
-
-      expect(retry.error).toEqual(
+      expect(result.error).toEqual(
         expect.objectContaining({
           message: expect.stringMatching(
             /was synced, but its appointment case fields were not updated/,
           ),
         }),
+      );
+      expect(warnSpy).toHaveBeenCalledWith(
+        'EXPORT-AND-LOAD',
+        expect.stringContaining('081-24-12345'),
       );
     });
 
@@ -1362,6 +1360,45 @@ describe('Export and Load Case Tests', () => {
       const [result] = await ExportAndLoadCase.exportAndLoad(context, [event]);
 
       expect(result.error).toBeUndefined();
+    });
+
+    describe('when detection throws on an unrecognized DXTR chapter', () => {
+      async function syncWithInvalidChapter(event: CaseSyncEvent): Promise<CaseSyncEvent> {
+        const { originalCase, updatedCase } = buildFieldChangeCases();
+
+        vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockResolvedValue({
+          ...updatedCase,
+          chapter: 'AC',
+        } as unknown as CaseDetail);
+        vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(originalCase);
+        vi.spyOn(MockMongoRepository.prototype, 'updateCaseFields').mockResolvedValue();
+        vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
+
+        const [result] = await ExportAndLoadCase.exportAndLoad(context, [event]);
+        return result;
+      }
+
+      test('should keep the chapter error and flag the appointment patch as failed', async () => {
+        const warnSpy = vi.spyOn(context.logger, 'warn');
+        const result = await syncWithInvalidChapter(mockCaseSyncEvent({ caseId: '081-24-12345' }));
+
+        expect(warnSpy).not.toHaveBeenCalledWith(
+          'EXPORT-AND-LOAD',
+          expect.stringMatching(/earlier attempt/),
+        );
+        expect(result.appointmentPatchFailed).toBe(true);
+        expect((result.error as CamsError).message).toContain('Invalid DXTR chapter value');
+        expect((result.error as CamsError).status).toBe(HttpStatusCodes.BAD_REQUEST);
+      });
+
+      test('should keep the chapter error when the event already carries a patch failure', async () => {
+        const result = await syncWithInvalidChapter(
+          mockCaseSyncEvent({ caseId: '081-24-12345', appointmentPatchFailed: true }),
+        );
+
+        expect((result.error as CamsError).message).toContain('Invalid DXTR chapter value');
+        expect((result.error as CamsError).status).toBe(HttpStatusCodes.BAD_REQUEST);
+      });
     });
   });
 });
