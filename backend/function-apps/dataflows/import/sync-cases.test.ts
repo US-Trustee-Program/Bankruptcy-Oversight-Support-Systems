@@ -701,7 +701,10 @@ describe('sync-cases handlePagePoison', () => {
 
     await handlePagePoison(message as Record<string, unknown>, invocationContext);
 
-    expect(logSpy).toHaveBeenCalledWith('SYNC-CASES', expect.stringContaining('Poison message'));
+    expect(logSpy).toHaveBeenCalledWith(
+      'SYNC-CASES',
+      'Poison message on page queue, case IDs: ["001-25-00001"]',
+    );
 
     expect(dlqRecordsOf(invocationContext)[0]).toHaveProperty('type', 'QUEUE_ERROR');
 
