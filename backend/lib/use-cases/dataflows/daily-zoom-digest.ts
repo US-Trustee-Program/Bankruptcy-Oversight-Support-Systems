@@ -145,8 +145,10 @@ export class DailyZoomDigestUseCase {
         chapters,
       });
       const result = await notifier.notify(context, changeSet);
-      // 'skipped' means no mailing list resolved; retrying cannot fix that, so it does not hold the day.
-      const sendFailures = result.failures.filter((failure) => failure.reason !== 'skipped');
+      // Only a connection failure can succeed on retry. 'skipped' (no mailing list) and 'send'
+      // (the email service rejected the recipient, already forwarded to the admin) cannot, and
+      // retrying them would resend to every recipient who already got the email.
+      const sendFailures = result.failures.filter((failure) => failure.reason === 'connection');
       if (sendFailures.length > 0) {
         failed++;
         context.logger.error(

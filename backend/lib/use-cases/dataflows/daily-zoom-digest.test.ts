@@ -344,7 +344,7 @@ describe('DailyZoomDigestUseCase', () => {
         ? {
             attempted: 1,
             failed: 1,
-            failures: [{ address: 'x@example.test', reason: 'send', message: 'ACS down' }],
+            failures: [{ address: 'x@example.test', reason: 'connection', message: 'ACS down' }],
           }
         : OK,
     );
@@ -383,6 +383,22 @@ describe('DailyZoomDigestUseCase', () => {
     expect(state?.lastProcessedDay).toBe('2026-12-07');
   });
 
+  test('a recipient the email service rejects does not hold the day open or resend to the others', async () => {
+    trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA })];
+    historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA)];
+    notifySpy.mockResolvedValue({
+      attempted: 2,
+      failed: 1,
+      failures: [{ address: 'x@example.test', reason: 'send', message: 'suppressed recipient' }],
+    });
+
+    await run();
+    await run();
+
+    expect(notifySpy).toHaveBeenCalledTimes(1);
+    expect(state?.lastProcessedDay).toBe('2026-12-07');
+  });
+
   test('missed days are processed oldest first, one email per trustee per day', async () => {
     state = { documentType: 'DAILY_ZOOM_DIGEST_STATE', lastProcessedDay: '2026-12-05' };
     const changed = { ...zoomA, meetingId: '222222222' };
@@ -407,7 +423,7 @@ describe('DailyZoomDigestUseCase', () => {
     notifySpy.mockResolvedValue({
       attempted: 1,
       failed: 1,
-      failures: [{ address: 'x@example.test', reason: 'send', message: 'ACS down' }],
+      failures: [{ address: 'x@example.test', reason: 'connection', message: 'ACS down' }],
     });
 
     await run();
