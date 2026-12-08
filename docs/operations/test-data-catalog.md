@@ -160,6 +160,21 @@ The Trial Attorney Permissions seed users also appear in the Oversight Attorney 
 one to a trustee fails because they are not in Okta. Branch deployments share the dev Cosmos
 database, so grants made there are visible in dev.
 
+### Privileged Identity Testers in Staff Lists (CAMS-980)
+
+Not seeded. With `cams-role-assignments` and `privileged-identity-management` on, a tester with an
+unexpired elevation appears in the staff lists for each elevated role in each elevated office. Their
+own permissions list them separately, and the two are never combined. Test with a real dev user who
+is in the Privileged Identity AD group:
+
+1. As a Super User, open the **Privileged Identity** admin screen and elevate the tester to Trial
+   Attorney for Manhattan, with an expiry later today.
+2. Open **Assigned Staff → Edit** on a Manhattan case (division 081). The tester is offered and can
+   be assigned. They are not offered on a Buffalo case.
+3. Elevate the tester to Auditor for any office, then open a trustee's staff assignment: they are
+   offered as Oversight Auditor.
+4. Delete the elevation, or let it expire. The tester is no longer offered for the elevated pairs.
+
 ### Administrative Data
 
 | Scenario                  | Source Script                                    | What It Tests                                                                                                 |

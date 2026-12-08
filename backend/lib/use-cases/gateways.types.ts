@@ -653,6 +653,8 @@ export interface BankruptcySoftwareRepository extends Releasable {
 
 export interface UsersRepository extends Releasable {
   getPrivilegedIdentityUser(id: string, includeExpired?: boolean): Promise<PrivilegedIdentityUser>;
+  /** Every elevation that expires after `asOf` (an ISO date-time), across all users. */
+  findActivePrivilegedIdentityUsers(asOf: string): Promise<PrivilegedIdentityUser[]>;
   putPrivilegedIdentityUser(
     privilegedIdentityUser: PrivilegedIdentityUser,
     updatedBy: CamsUserReference,

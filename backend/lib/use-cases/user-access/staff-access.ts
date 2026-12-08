@@ -1,21 +1,28 @@
 import { CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
-import { CamsUserReference, Staff } from '@common/cams/users';
+import { CamsUserReference, PrivilegedIdentityUser, Staff } from '@common/cams/users';
 import { PermissionHolding, scopeContains } from '@common/cams/user-access';
 import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import { resolveOverlaps } from './session-access';
+import UsersGroupManagement from '../users/usersGroupManagement';
 
 /**
  * The users who hold `role` for `office`: for that office, its region, or every region. A permission
  * that a narrower one for the same user and role replaced does not count, as at sign-in. Each user
  * appears once, named as on their permission. `permissions` may hold other roles; they are ignored,
  * so a narrower permission for another role never hides this one.
+ *
+ * `elevations` (from elevationHoldings) add Privileged Identity testers for their elevated roles and
+ * offices. They are matched on their own, never overlap-resolved with permissions, so an
+ * office-level elevation cannot hide the tester's own broader permission. A user in both appears
+ * once, named as on their permission.
  */
 export function holdersOfRole(
   role: CamsRoleType,
   office: UstpOfficeDetails,
   permissions: PermissionHolding[],
+  elevations: PermissionHolding[] = [],
 ): CamsUserReference[] {
   const byUser = new Map<string, PermissionHolding[]>();
   for (const permission of permissions) {
@@ -23,14 +30,45 @@ export function holdersOfRole(
     byUser.set(permission.userId, [...(byUser.get(permission.userId) ?? []), permission]);
   }
 
-  const holders: CamsUserReference[] = [];
+  const holders = new Map<string, CamsUserReference>();
+  const add = (h: PermissionHolding) => {
+    if (!holders.has(h.userId)) {
+      holders.set(h.userId, { id: h.userId, name: h.userName, email: h.email });
+    }
+  };
   for (const userPermissions of byUser.values()) {
     const covering = resolveOverlaps(userPermissions).find((p) => scopeContains(p, office));
-    if (covering) {
-      holders.push({ id: covering.userId, name: covering.userName, email: covering.email });
-    }
+    if (covering) add(covering);
   }
-  return holders;
+  elevations.filter((e) => e.role === role && scopeContains(e, office)).forEach(add);
+  return [...holders.values()];
+}
+
+/**
+ * A Privileged Identity elevation as holdings: one per elevated role x elevated office. Elevations
+ * still store AD group NAMES (claims.groups); they are translated with CAMS configuration only (the
+ * role mapping and each office's idpGroupName), never AD or Okta. #3114 replaces this when
+ * elevations move to CAMS roles and scopes.
+ */
+export function elevationHoldings(
+  elevations: PrivilegedIdentityUser[],
+  offices: UstpOfficeDetails[],
+): PermissionHolding[] {
+  return elevations.flatMap((elevation) => {
+    const groups = elevation.claims.groups;
+    const roles = UsersGroupManagement.getRolesFromGroupNames(groups);
+    const elevatedOffices = offices.filter((office) => groups.includes(office.idpGroupName));
+    return roles.flatMap((role) =>
+      elevatedOffices.map((office) => ({
+        userId: elevation.id,
+        userName: elevation.name,
+        email: elevation.email,
+        role,
+        regionId: office.regionId,
+        officeCode: office.officeCode,
+      })),
+    );
+  });
 }
 
 /**
@@ -42,25 +80,44 @@ export async function readHoldersOfRole(
   role: CamsRoleType,
   officeCode: string,
 ): Promise<CamsUserReference[]> {
-  const [permissions, offices] = await Promise.all([
+  const [permissions, offices, elevations] = await Promise.all([
     factory.getUserRoleAssignmentRepository(context).findActiveByRoles([role]),
     factory.getOfficesGateway(context).getOffices(context),
+    readActiveElevations(context),
   ]);
   const office = offices.find((o) => o.officeCode === officeCode);
-  return office ? holdersOfRole(role, office, permissions) : [];
+  return office
+    ? holdersOfRole(role, office, permissions, elevationHoldings(elevations, offices))
+    : [];
+}
+
+/**
+ * Every unexpired Privileged Identity elevation, or none when privileged-identity-management is off.
+ * A failed read fails the caller, so an outage never looks like a shorter staff list.
+ */
+export async function readActiveElevations(
+  context: ApplicationContext,
+): Promise<PrivilegedIdentityUser[]> {
+  if (!context.featureFlags['privileged-identity-management']) return [];
+  return factory
+    .getUsersRepository(context)
+    .findActivePrivilegedIdentityUsers(new Date().toISOString());
 }
 
 /**
  * For each of `roles`, the users holding it at any scope, as staff with that one role: each user
  * once per role, sorted by name. A role nobody holds maps to []. A narrower permission that replaced
  * a broader one still grants the role, so no overlap resolution is needed. Other roles are ignored.
+ * `elevations` (from elevationHoldings) add Privileged Identity testers for their elevated roles.
  */
 export function holdersByRole<R extends CamsRoleType>(
   roles: readonly R[],
   permissions: PermissionHolding[],
+  elevations: PermissionHolding[] = [],
 ): Record<R, Staff[]> {
   const byRole = new Map<R, Map<string, Staff>>(roles.map((role) => [role, new Map()]));
-  for (const permission of permissions) {
+  // Permissions first, so a user in both is listed as on their permission.
+  for (const permission of [...permissions, ...elevations]) {
     const holders = byRole.get(permission.role as R);
     if (!holders || holders.has(permission.userId)) continue;
     holders.set(permission.userId, {
