@@ -191,6 +191,22 @@ describe('TrusteeNotesMetricsUseCase', () => {
       expect(metrics.userEngagementPercent).toBe(0);
     });
 
+    test('should leave authors no longer in a note-writing AD group out of engagement', async () => {
+      vi.mocked(mockNotesRepo.getNotesSince).mockResolvedValue([
+        MockData.getTrusteeNote({ createdBy: { id: 'user-1', name: 'U1' } }),
+        MockData.getTrusteeNote({ createdBy: { id: 'removed-user', name: 'Removed' } }),
+      ]);
+      vi.mocked(mockUserGroupsRepo.getUserGroupsByNames).mockResolvedValue([
+        makeUserGroup('USTP CAMS Trustee Admin', ['user-1']),
+      ]);
+
+      const metrics = await new TrusteeNotesMetricsUseCase().gatherMetrics(context);
+
+      expect(metrics.uniqueNoteAuthors).toBe(2);
+      expect(metrics.usersWithNotePermission).toBe(1);
+      expect(metrics.userEngagementPercent).toBe(100);
+    });
+
     test('should deduplicate users appearing in multiple groups', async () => {
       vi.mocked(mockUserGroupsRepo.getUserGroupsByNames).mockResolvedValue([
         makeUserGroup('USTP CAMS Trustee Admin', ['user-1', 'user-2']),
@@ -291,6 +307,24 @@ describe('TrusteeNotesMetricsUseCase', () => {
 
       expect(metrics.usersWithNotePermission).toBe(3);
       expect(metrics.userEngagementPercent).toBe(33);
+    });
+
+    test('should leave authors whose permission was revoked out of engagement', async () => {
+      permissionsSpy.mockResolvedValue([
+        MockData.getUserRoleAssignment({ userId: 'user-1', role: CamsRole.TrialAttorney }),
+        MockData.getUserRoleAssignment({ userId: 'user-2', role: CamsRole.Paralegal }),
+      ]);
+      vi.mocked(mockNotesRepo.getNotesSince).mockResolvedValue([
+        MockData.getTrusteeNote({ createdBy: { id: 'user-1', name: 'U1' } }),
+        MockData.getTrusteeNote({ createdBy: { id: 'revoked-1', name: 'R1' } }),
+        MockData.getTrusteeNote({ createdBy: { id: 'revoked-2', name: 'R2' } }),
+      ]);
+
+      const metrics = await new TrusteeNotesMetricsUseCase().gatherMetrics(context);
+
+      expect(metrics.uniqueNoteAuthors).toBe(3);
+      expect(metrics.usersWithNotePermission).toBe(2);
+      expect(metrics.userEngagementPercent).toBe(50);
     });
 
     test('should read exactly the note-writing roles from permissions and not the synced AD groups', async () => {
