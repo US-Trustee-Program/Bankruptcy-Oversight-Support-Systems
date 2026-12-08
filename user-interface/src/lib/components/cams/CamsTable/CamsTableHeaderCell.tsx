@@ -4,6 +4,7 @@ type CamsTableHeaderCellProps = PropsWithChildren<{
   className?: string;
   'data-testid'?: string;
   'aria-label'?: string;
+  'aria-hidden'?: boolean;
 }>;
 
 export function CamsTableHeaderCell({

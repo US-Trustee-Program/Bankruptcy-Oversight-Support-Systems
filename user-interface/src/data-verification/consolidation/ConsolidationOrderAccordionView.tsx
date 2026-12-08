@@ -82,7 +82,7 @@ export function ConsolidationOrderAccordionView(
         data-testid={`accordion-heading-${viewModel.order.id}`}
       >
         <div
-          className="accordion-header-field grid-col-2 order-type text-no-wrap"
+          className="accordion-header-field grid-col-3 order-type text-no-wrap"
           data-cell={viewModel.accordionFieldHeaders[0]}
         >
           <span
@@ -94,7 +94,7 @@ export function ConsolidationOrderAccordionView(
           </span>
         </div>
         <div
-          className="accordion-header-field grid-col-6 text-no-wrap"
+          className="accordion-header-field grid-col-5"
           aria-label={`${viewModel.accordionFieldHeaders[1]} - ${viewModel.order.courtName}.`}
           data-cell={viewModel.accordionFieldHeaders[1]}
         >

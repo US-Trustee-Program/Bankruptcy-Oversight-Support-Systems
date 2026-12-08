@@ -265,7 +265,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
                 >
                   {buildResolvedStatement(detail.trusteeName)}
                 </p>
-                <p className="original-reason-label">Original reason</p>
+                <h3 className="original-reason-label">Original Reason</h3>
               </>
             )}
             <ReasonStatement detail={detail} />
@@ -335,7 +335,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
         data-testid={`accordion-heading-${order.id}`}
       >
         <div
-          className="accordion-header-field grid-col-2 order-type text-no-wrap"
+          className="accordion-header-field grid-col-3 order-type text-no-wrap"
           data-cell={fieldHeaders[0]}
         >
           <span className="event-type-label" aria-label={`${fieldHeaders[0]} - ${taskTypeLabel}.`}>
@@ -343,7 +343,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
           </span>
         </div>
         <div
-          className="accordion-header-field grid-col-6 text-no-wrap"
+          className="accordion-header-field grid-col-5"
           aria-label={`${fieldHeaders[1]} – ${subject}.`}
           data-cell={fieldHeaders[1]}
         >

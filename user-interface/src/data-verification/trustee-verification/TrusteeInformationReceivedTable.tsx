@@ -1,9 +1,15 @@
-import { ComparisonColumns } from './TrusteeComparisonTable';
+import { ComparisonHeader } from './TrusteeComparisonTable';
+import {
+  CamsTable,
+  CamsTableBody,
+  CamsTableCell,
+  CamsTableRow,
+} from '@/lib/components/cams/CamsTable';
 import { NOT_PROVIDED, sourceAddress, TrusteeComparison } from './trustee-comparison';
 
 export type TrusteeInformationReceivedTableProps = {
   comparison: TrusteeComparison;
-  labelledBy?: string;
+  labelledBy: string;
   /** Reserve the Potential Matches table's Action column so the two tables' columns line up. */
   reserveActionColumn?: boolean;
 };
@@ -18,26 +24,18 @@ export default function TrusteeInformationReceivedTable({
   const lines = sourceAddress(source);
   return (
     <div className="trustee-comparison-table-container">
-      <table
-        className="usa-table usa-table--borderless trustee-comparison-table"
+      <CamsTable
+        className="trustee-comparison-table"
         data-testid="trustee-information-received-table"
         aria-labelledby={labelledBy}
       >
-        <ComparisonColumns showEmail={showEmail} showAction={reserveActionColumn} />
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Address</th>
-            <th scope="col">Phone</th>
-            {showEmail && <th scope="col">Email</th>}
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <th scope="row" data-label="Name">
+        <ComparisonHeader showEmail={showEmail} action={reserveActionColumn ? 'spacer' : 'none'} />
+        <CamsTableBody>
+          <CamsTableRow>
+            <CamsTableCell className="comparison-col-name" data-cell="Name" rowHeader>
               {source.name ?? NOT_PROVIDED}
-            </th>
-            <td data-label="Address">
+            </CamsTableCell>
+            <CamsTableCell className="comparison-col-address" data-cell="Address">
               <span className="address-lines">
                 {lines.length > 0
                   ? lines.map((line) => (
@@ -47,12 +45,21 @@ export default function TrusteeInformationReceivedTable({
                     ))
                   : NOT_PROVIDED}
               </span>
-            </td>
-            <td data-label="Phone">{source.phone ?? NOT_PROVIDED}</td>
-            {showEmail && <td data-label="Email">{source.email ?? NOT_PROVIDED}</td>}
-          </tr>
-        </tbody>
-      </table>
+            </CamsTableCell>
+            <CamsTableCell className="comparison-col-phone" data-cell="Phone">
+              {source.phone ?? NOT_PROVIDED}
+            </CamsTableCell>
+            {showEmail && (
+              <CamsTableCell className="comparison-col-email" data-cell="Email">
+                {source.email ?? NOT_PROVIDED}
+              </CamsTableCell>
+            )}
+            {reserveActionColumn && (
+              <CamsTableCell className="comparison-col-action comparison-spacer" aria-hidden />
+            )}
+          </CamsTableRow>
+        </CamsTableBody>
+      </CamsTable>
     </div>
   );
 }

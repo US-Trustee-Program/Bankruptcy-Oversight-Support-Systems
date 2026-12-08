@@ -227,10 +227,13 @@ async function mockDetailAndExpand(detail: EnrichedTrusteeMatchVerification = sa
   await expandAccordion(detail.id);
 }
 
-function candidateRowHeaders() {
-  return within(screen.getByTestId('trustee-comparison-table'))
-    .queryAllByRole('rowheader', { hidden: true })
-    .map((th) => th.textContent);
+function candidateNames() {
+  return Array.from(
+    screen
+      .getByTestId('trustee-comparison-table')
+      .querySelectorAll('.cams-table__body .comparison-col-name .comparison-cell-value'),
+    (value) => value.textContent,
+  );
 }
 
 /**
@@ -346,7 +349,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       renderWithProps();
       await mockDetailAndExpand();
 
-      expect(candidateRowHeaders()).toEqual(['Jane Smith', 'Janet Smith']);
+      expect(candidateNames()).toEqual(['Jane Smith', 'Janet Smith']);
     });
 
     test('no longer shows the "Sent By Court" heading', async () => {
@@ -421,7 +424,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
         findings: findings(candidates),
       });
 
-      expect(candidateRowHeaders()).toEqual(['Jane Smith', 'Janet Smith', 'June Smith']);
+      expect(candidateNames()).toEqual(['Jane Smith', 'Janet Smith', 'June Smith']);
     });
 
     test('shows only the source record and a search link when there are no candidates', async () => {
@@ -478,7 +481,12 @@ describe('TrusteeMatchVerificationAccordion', () => {
       await mockDetailAndExpand();
 
       const colClasses = (testId: string) =>
-        Array.from(screen.getByTestId(testId).querySelectorAll('col')).map((col) => col.className);
+        Array.from(
+          screen
+            .getByTestId(testId)
+            .querySelectorAll('.cams-table__header-row > [class*="comparison-col-"]'),
+          (header) => header.className.split(' ').find((c) => c.startsWith('comparison-col-')),
+        );
       expect(colClasses('trustee-information-received-table')).toEqual(
         colClasses('trustee-comparison-table'),
       );
@@ -500,7 +508,7 @@ describe('TrusteeMatchVerificationAccordion', () => {
       renderWithProps({ order: { ...sampleOrder, status: 'rejected' as const } });
       await mockDetailAndExpand({ ...sampleOrderDetail, status: 'rejected' });
 
-      expect(candidateRowHeaders()).toEqual(['Jane Smith', 'Janet Smith']);
+      expect(candidateNames()).toEqual(['Jane Smith', 'Janet Smith']);
       expect(
         screen
           .getByTestId('trustee-information-received-table')

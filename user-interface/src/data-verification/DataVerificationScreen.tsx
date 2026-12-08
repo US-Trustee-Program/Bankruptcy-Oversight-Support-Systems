@@ -506,8 +506,8 @@ export default function DataVerificationScreen() {
                   <>
                     <div className="data-verification-accordion-header" data-testid="orders-header">
                       <div className="grid-row grid-gap-lg">
-                        <h3 className="grid-col-2 text-no-wrap">{accordionFieldHeaders[0]}</h3>
-                        <div className="grid-col-6 text-no-wrap">
+                        <h3 className="grid-col-3 text-no-wrap">{accordionFieldHeaders[0]}</h3>
+                        <div className="grid-col-5 text-no-wrap">
                           <h3>{accordionFieldHeaders[1]}</h3>
                         </div>
                         <h3 className="grid-col-2 text-no-wrap">{accordionFieldHeaders[2]}</h3>

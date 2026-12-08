@@ -1,6 +1,6 @@
 import { render, screen, within, fireEvent } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
-import TrusteeComparisonTable, { ComparisonColumns } from './TrusteeComparisonTable';
+import TrusteeComparisonTable from './TrusteeComparisonTable';
 import { ComparisonCandidate, ComparisonCell, TrusteeComparison } from './trustee-comparison';
 
 function cells(
@@ -65,14 +65,27 @@ const comparison: TrusteeComparison = {
 function renderTable(props: Partial<Parameters<typeof TrusteeComparisonTable>[0]> = {}) {
   return render(
     <BrowserRouter>
-      <TrusteeComparisonTable comparison={comparison} {...props} />
+      <TrusteeComparisonTable comparison={comparison} labelledBy="table-heading" {...props} />
     </BrowserRouter>,
   );
 }
 
-function candidateRow(trusteeName: string) {
-  const header = screen.getByRole('rowheader', { name: new RegExp(trusteeName) });
-  return header.closest('tr')!;
+function candidateRow(trusteeName: string): HTMLElement {
+  const name = screen.getByRole('link', { name: new RegExp(trusteeName) });
+  return name.closest<HTMLElement>('.cams-table__row')!;
+}
+
+function candidateNameCells(): string[] {
+  return Array.from(
+    screen
+      .getByTestId('trustee-comparison-table')
+      .querySelectorAll('.cams-table__body .comparison-col-name .comparison-cell-value'),
+    (value) => value.textContent ?? '',
+  );
+}
+
+function cellIn(row: HTMLElement, column: 'Address' | 'Phone' | 'Email'): HTMLElement {
+  return row.querySelector<HTMLElement>(`[data-cell="${column}"]`)!;
 }
 
 describe('TrusteeComparisonTable', () => {
@@ -81,9 +94,6 @@ describe('TrusteeComparisonTable', () => {
 
     const headers = screen.getAllByRole('columnheader').map((th) => th.textContent);
     expect(headers).toEqual(['Name', 'Address', 'Phone', 'Email', 'Action']);
-    for (const th of screen.getAllByRole('columnheader')) {
-      expect(th).toHaveAttribute('scope', 'col');
-    }
   });
 
   test('omits the Email column when the comparison has no email row', () => {
@@ -112,13 +122,12 @@ describe('TrusteeComparisonTable', () => {
   test('renders one row per candidate, in the given order', () => {
     renderTable();
 
-    const rowHeaders = screen.getAllByRole('rowheader');
-    expect(rowHeaders).toHaveLength(2);
-    expect(rowHeaders[0]).toHaveTextContent('Jane Doe');
-    expect(rowHeaders[1]).toHaveTextContent('Janet Doe');
-    for (const th of rowHeaders) {
-      expect(th).toHaveAttribute('scope', 'row');
-    }
+    expect(candidateNameCells()).toEqual(['Jane Doe', 'Janet Doe']);
+    expect(
+      screen
+        .getAllByRole('rowheader')
+        .map((th) => th.querySelector('.comparison-cell-value')?.textContent),
+    ).toEqual(['Jane Doe', 'Janet Doe']);
   });
 
   test('links each candidate name to the CAMS trustee', () => {
@@ -130,15 +139,15 @@ describe('TrusteeComparisonTable', () => {
   test('shows each candidate value in its row', () => {
     renderTable();
 
-    const row = within(candidateRow('Jane Doe'));
-    expect(row.getAllByRole('cell')[1]).toHaveTextContent('518-555-0199');
+    const row = candidateRow('Jane Doe');
+    expect(cellIn(row, 'Phone')).toHaveTextContent('518-555-0199');
   });
 
   test('combines street, city, state and zip into one Address cell', () => {
     renderTable();
 
-    const row = within(candidateRow('Janet Doe'));
-    const addressCell = row.getAllByRole('cell')[0];
+    const row = candidateRow('Janet Doe');
+    const addressCell = cellIn(row, 'Address');
     expect(addressCell).toHaveTextContent('1 Main St');
     expect(addressCell).toHaveTextContent('Albany, NY 12207');
   });
@@ -146,8 +155,8 @@ describe('TrusteeComparisonTable', () => {
   test('marks a differing field with a warning icon placed before its value', () => {
     renderTable();
 
-    const row = within(candidateRow('Jane Doe'));
-    const phoneCell = row.getAllByRole('cell')[1];
+    const row = candidateRow('Jane Doe');
+    const phoneCell = cellIn(row, 'Phone');
     const icon = within(phoneCell).getByRole('img', {
       name: 'Phone differs from the source record',
     });
@@ -173,8 +182,8 @@ describe('TrusteeComparisonTable', () => {
     };
     renderTable({ comparison: withAddressDiff });
 
-    const row = within(candidateRow('Jane Doe'));
-    const addressCell = row.getAllByRole('cell')[0];
+    const row = candidateRow('Jane Doe');
+    const addressCell = cellIn(row, 'Address');
     expect(
       within(addressCell).getByLabelText('Address differs from the source record'),
     ).toBeInTheDocument();
@@ -187,8 +196,8 @@ describe('TrusteeComparisonTable', () => {
     };
     renderTable({ comparison: withNoDiffs });
 
-    const row = within(candidateRow('Jane Q. Doe'));
-    expect(row.queryByLabelText(/differs/)).not.toBeInTheDocument();
+    const row = candidateRow('Jane Q. Doe');
+    expect(within(row).queryByLabelText(/differs/)).not.toBeInTheDocument();
   });
 
   // Not reachable today - every backend scorer only sets differs: true when both sides have a
@@ -202,8 +211,8 @@ describe('TrusteeComparisonTable', () => {
     };
     renderTable({ comparison: withDiffNoValue });
 
-    const row = within(candidateRow('Jane Doe'));
-    const phoneCell = row.getAllByRole('cell')[1];
+    const row = candidateRow('Jane Doe');
+    const phoneCell = cellIn(row, 'Phone');
     expect(phoneCell).toHaveTextContent('Not provided');
     expect(within(phoneCell).queryByRole('img')).not.toBeInTheDocument();
   });
@@ -222,8 +231,8 @@ describe('TrusteeComparisonTable', () => {
     };
     renderTable({ comparison: withDiffNoAddress });
 
-    const row = within(candidateRow('Jane Doe'));
-    const addressCell = row.getAllByRole('cell')[0];
+    const row = candidateRow('Jane Doe');
+    const addressCell = cellIn(row, 'Address');
     expect(addressCell).toHaveTextContent('Not provided');
     expect(within(addressCell).queryByRole('img')).not.toBeInTheDocument();
   });
@@ -241,8 +250,8 @@ describe('TrusteeComparisonTable', () => {
   test('shows "Not provided" without a marker for a missing value', () => {
     renderTable();
 
-    const row = within(candidateRow('Janet Doe'));
-    const emailCell = row.getAllByRole('cell')[2];
+    const row = candidateRow('Janet Doe');
+    const emailCell = cellIn(row, 'Email');
     expect(emailCell).toHaveTextContent('Not provided');
     expect(emailCell.querySelector('svg')).toBeNull();
   });
@@ -261,8 +270,8 @@ describe('TrusteeComparisonTable', () => {
     };
     renderTable({ comparison: withNoAddress });
 
-    const row = within(candidateRow('Jane Doe'));
-    const addressCell = row.getAllByRole('cell')[0];
+    const row = candidateRow('Jane Doe');
+    const addressCell = cellIn(row, 'Address');
     expect(addressCell).toHaveTextContent('Not provided');
     expect(addressCell.querySelector('svg')).toBeNull();
   });
@@ -310,51 +319,12 @@ describe('TrusteeComparisonTable', () => {
   test('renders no candidate rows when there are no candidates', () => {
     renderTable({ comparison: { ...comparison, candidates: [] } });
 
-    expect(screen.queryAllByRole('rowheader')).toHaveLength(0);
+    expect(candidateNameCells()).toHaveLength(0);
   });
 
-  describe('shared column widths', () => {
-    test.each([
-      { showEmail: false, showAction: false },
-      { showEmail: true, showAction: false },
-      { showEmail: false, showAction: true },
-      { showEmail: true, showAction: true },
-    ])(
-      'renders one col per optional column for showEmail=$showEmail, showAction=$showAction',
-      ({ showEmail, showAction }) => {
-        render(
-          <table>
-            <ComparisonColumns showEmail={showEmail} showAction={showAction} />
-          </table>,
-        );
-
-        const classNames = Array.from(screen.getByRole('table').querySelectorAll('col')).map(
-          (col) => col.className,
-        );
-        expect(classNames).toEqual([
-          'comparison-col-name',
-          'comparison-col-address',
-          'comparison-col-phone',
-          ...(showEmail ? ['comparison-col-email'] : []),
-          ...(showAction ? ['comparison-col-action'] : []),
-        ]);
-      },
-    );
-
-    test('has one col for each column header when approval is offered', () => {
-      renderTable({ onApprove: vi.fn() });
-
-      const headerCount = screen.getAllByRole('columnheader').length;
-      expect(headerCount).toBe(5);
-      expect(
-        screen.getByTestId('trustee-comparison-table').querySelectorAll('colgroup col'),
-      ).toHaveLength(headerCount);
-    });
-  });
-
-  describe('mobile data-label attributes', () => {
+  describe('mobile cell labels', () => {
     function firstBodyRowCells(): HTMLElement[] {
-      const row = document.querySelector('tbody tr');
+      const row = document.querySelector<HTMLElement>('.cams-table__body .cams-table__row');
       return Array.from(row!.children) as HTMLElement[];
     }
 
@@ -363,7 +333,7 @@ describe('TrusteeComparisonTable', () => {
 
       const headers = screen.getAllByRole('columnheader');
       const cells = firstBodyRowCells();
-      expect(cells.map((cell) => cell.getAttribute('data-label'))).toEqual([
+      expect(cells.map((cell) => cell.getAttribute('data-cell'))).toEqual([
         'Name',
         'Address',
         'Phone',
@@ -371,14 +341,14 @@ describe('TrusteeComparisonTable', () => {
         'Action',
       ]);
       cells.forEach((cell, i) => {
-        expect(cell.getAttribute('data-label')).toBe(headers[i].textContent);
+        expect(cell.getAttribute('data-cell')).toBe(headers[i].textContent);
       });
     });
 
     test('omits the Action label when approval is not offered', () => {
       renderTable();
 
-      expect(firstBodyRowCells().map((cell) => cell.getAttribute('data-label'))).toEqual([
+      expect(firstBodyRowCells().map((cell) => cell.getAttribute('data-cell'))).toEqual([
         'Name',
         'Address',
         'Phone',
@@ -402,7 +372,7 @@ describe('TrusteeComparisonTable', () => {
     test('shows only the first 5 candidates, in order, when there are more than 5', () => {
       renderTable({ comparison: manyComparison });
 
-      expect(screen.getAllByRole('rowheader').map((th) => th.textContent)).toEqual([
+      expect(candidateNameCells()).toEqual([
         'Candidate 1',
         'Candidate 2',
         'Candidate 3',
@@ -416,33 +386,27 @@ describe('TrusteeComparisonTable', () => {
 
       fireEvent.click(screen.getByTestId('pagination-button-page-2-results'));
 
-      expect(screen.getAllByRole('rowheader').map((th) => th.textContent)).toEqual([
-        'Candidate 6',
-        'Candidate 7',
-      ]);
+      expect(candidateNameCells()).toEqual(['Candidate 6', 'Candidate 7']);
     });
 
     test('resets to page 1 when the candidate list changes', () => {
       const { rerender } = renderTable({ comparison: manyComparison });
       fireEvent.click(screen.getByTestId('pagination-button-page-2-results'));
-      expect(screen.getAllByRole('rowheader')).toHaveLength(2);
+      expect(candidateNameCells()).toHaveLength(2);
 
       const otherCandidates = Array.from({ length: 7 }, (_, i) =>
         candidate(`u${i + 1}`, `Other ${i + 1}`),
       );
       rerender(
         <BrowserRouter>
-          <TrusteeComparisonTable comparison={{ ...comparison, candidates: otherCandidates }} />
+          <TrusteeComparisonTable
+            comparison={{ ...comparison, candidates: otherCandidates }}
+            labelledBy="table-heading"
+          />
         </BrowserRouter>,
       );
 
-      expect(screen.getAllByRole('rowheader').map((th) => th.textContent)).toEqual([
-        'Other 1',
-        'Other 2',
-        'Other 3',
-        'Other 4',
-        'Other 5',
-      ]);
+      expect(candidateNameCells()).toEqual(['Other 1', 'Other 2', 'Other 3', 'Other 4', 'Other 5']);
     });
   });
 });

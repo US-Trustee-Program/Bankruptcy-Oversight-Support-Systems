@@ -1,5 +1,6 @@
 @use 'uswds-core' as *;
 @use '@/data-verification/trustee-task-detail-mixins' as shared;
+@use 'styles/abstracts/device-screens' as device-screens;
 
 .usa-accordion__content:has(.trustee-appointment-content) {
   padding-top: 0;
@@ -20,6 +21,7 @@
   }
 
   .original-reason-label {
+    font-size: 1rem;
     font-weight: bold;
     margin: 0;
 
@@ -93,20 +95,32 @@
     margin: 1rem 0 0.5rem;
   }
 
-  // Deliberately keeps USWDS's default 1rem left cell padding (unlike TrusteeComparisonTable,
-  // which zeroes it out to align with the prose above it) - the design mock shows a visible
-  // left gutter before the first column's text here.
+  // Deliberately keeps CamsTable's 1rem left cell padding (unlike TrusteeComparisonTable, which
+  // zeroes it out to align with the prose above it) - the design mock shows a visible left gutter
+  // before the first column's text here.
   .appointments-table {
-    @include shared.table-cells-top-aligned;
+    // Keeps a wrapped value's first line level with its warning icon.
+    .cams-table__row {
+      align-items: flex-start;
+    }
+
+    .cams-table__cell {
+      overflow-wrap: anywhere;
+    }
+
+    // District is a court name and Division can list several divisions, so they wrap most. Give
+    // District twice the width of each other column. Widths apply at tablet and up; below that
+    // CamsTable stacks the cells.
+    @media screen and (min-width: #{device-screens.$tablet-screen-extra-small + 1}) {
+      .cams-table__cell:first-child {
+        flex: 2 1 0;
+      }
+    }
 
     .appointment-cell-value {
       display: inline-flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 0.25rem;
     }
-
-    // Stack each row's cells, labelled by data-label, below tablet width -- same pattern as
-    // TrusteeComparisonTable.
-    @include shared.table-stacked-below-tablet;
   }
 }

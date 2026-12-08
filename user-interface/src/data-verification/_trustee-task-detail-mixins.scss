@@ -22,38 +22,3 @@
   overflow-x: auto;
   margin-bottom: 1rem;
 }
-
-// Multi-line cells (e.g. a two-line address) shouldn't push single-line values to the middle of
-// the row - every value starts on the row's first line.
-@mixin table-cells-top-aligned {
-  th,
-  td {
-    vertical-align: top;
-  }
-}
-
-// Stacks each row's cells, labelled by data-label, below tablet width. usa-table--stacked only
-// stacks below mobile-lg, which leaves these columns unreadably narrow in between. USWDS blocks
-// the cells but leaves the row a table-row, so a fixed column layout is dropped too.
-@mixin table-stacked-below-tablet($hide-colgroup: false) {
-  @include at-media-max('tablet') {
-    table-layout: auto;
-    @include table-stacked-styles;
-
-    @if $hide-colgroup {
-      colgroup {
-        display: none;
-      }
-    }
-
-    tbody,
-    tr {
-      display: block;
-    }
-
-    th,
-    td {
-      padding-left: 0;
-    }
-  }
-}

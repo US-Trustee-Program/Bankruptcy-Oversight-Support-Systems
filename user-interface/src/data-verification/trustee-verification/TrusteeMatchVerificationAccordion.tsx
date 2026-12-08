@@ -342,7 +342,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
           data-testid={`accordion-heading-${order.id}`}
         >
           <div
-            className="accordion-header-field grid-col-2 order-type text-no-wrap"
+            className="accordion-header-field grid-col-3 order-type text-no-wrap"
             data-cell={fieldHeaders[0]}
           >
             <span
@@ -353,7 +353,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
             </span>
           </div>
           <div
-            className="accordion-header-field grid-col-6 text-no-wrap"
+            className="accordion-header-field grid-col-5"
             aria-label={`${fieldHeaders[1]} – ${order.sourceTrustee.fullName}.`}
             data-cell={fieldHeaders[1]}
           >

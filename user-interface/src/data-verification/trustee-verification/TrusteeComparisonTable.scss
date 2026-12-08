@@ -1,3 +1,62 @@
+@use 'styles/abstracts/device-screens' as device-screens;
+
+// Shared by the Trustee Information Received and Potential Matches tables, which are both CamsTable
+// instances: the fixed widths keep each sent value directly above the candidate values it's compared
+// against. Address and Email take the remaining width. Widths apply at tablet and up; below that
+// CamsTable stacks each cell with its label.
+.cams-table--responsive.trustee-comparison-table {
+  .cams-table__header-row,
+  .cams-table__row {
+    // Keeps a two-line address's first line level with the single-line values beside it.
+    align-items: flex-start;
+  }
+
+  .cams-table__cell {
+    overflow-wrap: anywhere;
+  }
+
+  // A two-line name would otherwise center the external-link icon between its lines; top-align it
+  // so it sits beside the first line, like the difference icon.
+  .new-tab-link {
+    align-items: flex-start;
+  }
+
+  .comparison-cell-value {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 0.25rem;
+  }
+
+  .address-lines {
+    display: inline-flex;
+    flex-direction: column;
+  }
+
+  // The received table's placeholder for the Action column: keeps the column's width, not visible.
+  .comparison-spacer {
+    display: none;
+  }
+
+  @media screen and (min-width: #{device-screens.$tablet-screen-extra-small + 1}) {
+    .comparison-col-name {
+      flex: 0 0 22%;
+      padding-left: 0; // flush with the heading and body text above the table
+    }
+
+    .comparison-col-phone {
+      flex: 0 0 16%;
+    }
+
+    .comparison-col-action {
+      flex: 0 0 11rem;
+    }
+
+    .comparison-spacer {
+      display: block;
+    }
+  }
+}
+
 // .difference-icon/.difference-icon-symbol live in DifferenceIcon.scss, co-located with the
 // component. AppointmentsTable, TrusteeMatchModal, and TrusteeMatchVerificationAccordion's legend
 // sentence all rely on one of those files' import to bring this rule in.

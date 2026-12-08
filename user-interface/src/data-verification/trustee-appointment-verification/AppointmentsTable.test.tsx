@@ -58,11 +58,12 @@ function cell(column: Column): HTMLElement {
   return screen.getAllByRole('cell')[COLUMNS.indexOf(column)];
 }
 
-/** Matches only when a cell's full text equals exactly this value - toHaveTextContent's default
- * substring match would still pass if the real value merely contained this text, e.g. '1' would
- * wrongly match a cell that actually rendered '11'. */
+/** Matches only when a cell's text equals exactly this value, after the optional mobile label
+ * ("District: ") that CamsTable renders in front of it. toHaveTextContent's default substring
+ * match would still pass if the real value merely contained this text, e.g. '1' would wrongly
+ * match a cell that actually rendered '11'. */
 function exact(value: string): RegExp {
-  return new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+  return new RegExp(`^(?:[A-Za-z]+: )?${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
 }
 
 describe('AppointmentsTable', () => {
