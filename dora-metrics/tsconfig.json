@@ -13,8 +13,5 @@
     "resolveJsonModule": true,
     "types": ["node"]
   },
-  "ts-node": {
-    "esm": true
-  },
   "exclude": ["node_modules", "dist", "data", "eslint.config.mjs"]
 }

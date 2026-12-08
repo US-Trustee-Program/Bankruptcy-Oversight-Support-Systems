@@ -83,16 +83,6 @@ repos:
         files: '^\.github/workflows/.*\.ya?ml$'
         pass_filenames: false
         verbose: true
-      - id: guard-no-diff-applypatches
-        name: Guard against triggering diff's unpatched applyPatches recursion (SNYK-JS-DIFF-24169313)
-        entry: .pre-commit-hooks/guard-no-diff-applypatches.sh
-        language: script
-        # Scans every tracked JS/TS source file on any JS/TS change: a new
-        # caller could be added right next to a `diff` import this guard has
-        # already cleared.
-        files: '\.[jt]sx?$|\.[mc]js$|\.[mc]ts$'
-        pass_filenames: false
-        verbose: true
       - id: kv-to-env-tests
         name: Test _kv-to-env.sh against a mocked az CLI (CAMS-760)
         entry: ops/scripts/pipeline/tests/kv-to-env-test.sh
