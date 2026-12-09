@@ -49,12 +49,6 @@ const loadFailureNames = new Map<DataVerificationItemType, string>([
   ['trustee-appointment', 'trustee appointments'],
 ]);
 
-function joinWithAnd(items: string[]): string {
-  if (items.length <= 1) return items.join('');
-  if (items.length === 2) return `${items[0]} and ${items[1]}`;
-  return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
-}
-
 type FilteredOrder = { order: DataVerificationItem; isHidden: boolean };
 
 type FilterAndSortResult = {
@@ -267,9 +261,10 @@ export default function DataVerificationScreen() {
     );
   }
   const enabledTaskTypes = getTaskTypeOptions(featureFlags).map((o) => o.value);
-  const failedLoadLabels = failedLoadTypes
-    .filter((t) => enabledTaskTypes.includes(t))
+  const failedLoadLabels = [...loadFailureNames.keys()]
+    .filter((t) => enabledTaskTypes.includes(t) && failedLoadTypes.includes(t))
     .map((t) => loadFailureNames.get(t)!);
+  const failedLoadList = new Intl.ListFormat('en-US', { style: 'long', type: 'conjunction' });
   const verificationStatusParam = statusFilter.length > 0 ? statusFilter.join(',') : undefined;
 
   useEffect(() => {
@@ -518,7 +513,7 @@ export default function DataVerificationScreen() {
                   <Alert
                     id="task-load-failed"
                     type={UswdsAlertStyle.Error}
-                    message={`Unable to load ${joinWithAnd(failedLoadLabels)}. Try again later.`}
+                    message={`Unable to load ${failedLoadList.format(failedLoadLabels)}. Try again later.`}
                     show={true}
                     inline={true}
                     slim={true}

@@ -2323,7 +2323,9 @@ describe('TrusteeMatchModal', () => {
         const { onConfirm } = renderConfirm({ caseCount: 2 });
         showConfirm();
 
-        expect(await screen.findByText('Unable to load appointment tasks.')).toBeInTheDocument();
+        const alert = await screen.findByTestId(/^alert-preview-load-alert/);
+        expect(alert).toHaveAttribute('role', 'alert');
+        expect(alert).toHaveTextContent('Unable to load appointment tasks.');
         expect(consoleError).toHaveBeenCalledWith(
           expect.stringContaining('appointment task preview'),
           error,

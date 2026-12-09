@@ -1710,16 +1710,54 @@ describe('Review Orders screen', () => {
 
     test('does not show the load-failed alert when appointment tasks load', async () => {
       setupFeatureFlags({ 'trustee-verification-enabled': true });
+      const task: TrusteeAppointmentVerificationListItem = {
+        id: 'appointment-task-loaded',
+        documentType: 'TRUSTEE_APPOINTMENT_VERIFICATION',
+        taskType: 'trustee-appointment',
+        trusteeId: 'trustee-1',
+        courtId: '091',
+        divisionCode: '081',
+        chapter: '7',
+        reason: 'no-appointment',
+        status: 'pending',
+        taskDate: '2026-01-15T10:00:00.000Z',
+        caseCount: 1,
+      };
       vi.spyOn(Api2, 'getOrders').mockResolvedValue({ data: [] });
       vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockResolvedValue({ data: [] });
-      vi.spyOn(Api2, 'getTrusteeAppointmentVerifications').mockResolvedValue({ data: [] });
+      vi.spyOn(Api2, 'getTrusteeAppointmentVerifications').mockResolvedValue({ data: [task] });
+      const appointmentProps =
+        mockAccordionCapturingProps<trusteeAppointmentRowModule.TrusteeAppointmentVerificationRowProps>(
+          trusteeAppointmentRowModule,
+          'TrusteeAppointmentVerificationRow',
+        );
 
       renderScreen();
 
       await waitFor(() => {
-        expect(vi.mocked(Api2.getTrusteeAppointmentVerifications)).toHaveBeenCalled();
+        expect(appointmentProps.has(task.id)).toBe(true);
       });
       expect(screen.queryByTestId('alert-task-load-failed')).not.toBeInTheDocument();
+    });
+
+    test('clears the load-failed alert after a successful reload', async () => {
+      setupFeatureFlags({ 'trustee-verification-enabled': true });
+      vi.spyOn(Api2, 'getOrders').mockResolvedValue({ data: [] });
+      vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockResolvedValue({ data: [] });
+      vi.spyOn(Api2, 'getTrusteeAppointmentVerifications')
+        .mockRejectedValueOnce(new Error('Network error'))
+        .mockResolvedValue({ data: [] });
+
+      renderScreen();
+
+      expect(await screen.findByTestId('alert-task-load-failed')).toBeInTheDocument();
+
+      fireEvent.click(document.getElementById('task-status-filter-expand')!);
+      fireEvent.click(screen.getByTestId('task-status-filter-option-item-0'));
+
+      await waitFor(() => {
+        expect(screen.queryByTestId('alert-task-load-failed')).not.toBeInTheDocument();
+      });
     });
 
     test('shows the load-failed alert while the courts request is still pending', async () => {

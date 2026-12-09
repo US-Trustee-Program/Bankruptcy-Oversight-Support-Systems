@@ -154,6 +154,7 @@ describe('TrusteeInformationReceivedTable', () => {
       ]);
       const row = sourceRow();
       expect(within(row).getAllByRole('cell')).toHaveLength(3);
+      expect(row.querySelector('.comparison-col-action')).toBeInTheDocument();
     });
 
     test('still adds no Action header or cell when the comparison has no email row', () => {
