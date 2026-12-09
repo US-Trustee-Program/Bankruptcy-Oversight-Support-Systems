@@ -437,7 +437,7 @@ describe('assignAttorneyModalUseCase tests', () => {
     await localUseCase.fetchAttorneys();
     expect(localSetAttorneyList).toHaveBeenLastCalledWith([
       ...fetched,
-      { id: 'att-retained', name: 'Retained Attorney' },
+      { id: 'att-retained', name: 'Retained Attorney', isIneligible: true },
     ]);
   });
 
@@ -473,11 +473,11 @@ describe('assignAttorneyModalUseCase tests', () => {
     });
     await localUseCase.fetchAttorneys();
     expect(localSetAttorneyList).toHaveBeenLastCalledWith([
-      { id: 'att-retained', name: 'Retained Attorney' },
+      { id: 'att-retained', name: 'Retained Attorney', isIneligible: true },
     ]);
   });
 
-  test('fetchAttorneys should still keep current assignees when the fetch fails', async () => {
+  test('fetchAttorneys should keep current assignees without marking them ineligible when the fetch fails', async () => {
     vi.spyOn(Api2, 'getOfficeAttorneys').mockRejectedValue(new Error('Network error'));
     const localSetAttorneyList = vi.fn();
     const localUseCase = buildLocalUseCase({

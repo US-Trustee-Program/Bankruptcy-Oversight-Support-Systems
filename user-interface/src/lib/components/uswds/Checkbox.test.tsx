@@ -162,6 +162,11 @@ describe('Test Checkbox component', async () => {
     expect(span).toHaveAttribute('tabindex', '-1');
   });
 
+  test('should include the label suffix in the accessible name', () => {
+    renderWithProps({ id: 'test', label: 'Jane Doe', labelSuffix: <span>Not eligible</span> });
+    expect(screen.getByRole('checkbox', { name: 'Jane Doe Not eligible' })).toBeInTheDocument();
+  });
+
   test('should not toggle when disabled', async () => {
     const checkboxOnClick = vi.fn();
     renderWithProps({ onChange: checkboxOnClick, disabled: true });

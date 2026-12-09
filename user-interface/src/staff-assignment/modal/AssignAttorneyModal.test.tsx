@@ -435,6 +435,23 @@ describe('Test Assign Attorney Modal Component', () => {
       expect(screen.getByTestId(`checkbox-attorney-${retired.id}-checkbox`)).toBeChecked();
     });
 
+    test('should mark a retained assignee as not eligible', async () => {
+      await openModalWithAssignments([retiredAssignment]);
+
+      expect(screen.getByTestId(`tag-attorney-${retired.id}-ineligible-tag`)).toHaveTextContent(
+        'Not eligible',
+      );
+    });
+
+    test('should not mark an eligible assignee as not eligible', async () => {
+      const keptAssignment = MockData.getAttorneyAssignment({ userId: susan.id, name: susan.name });
+      await openModalWithAssignments([retiredAssignment, keptAssignment]);
+
+      expect(
+        screen.queryByTestId(`tag-attorney-${susan.id}-ineligible-tag`),
+      ).not.toBeInTheDocument();
+    });
+
     test('should keep a retained assignee selectable as lead trial attorney', async () => {
       const postSpy = await openModalWithAssignments([retiredAssignment]);
 
@@ -464,6 +481,9 @@ describe('Test Assign Attorney Modal Component', () => {
         ),
       );
       expect(screen.getByTestId(`checkbox-attorney-${retired.id}-checkbox`)).toBeChecked();
+      expect(
+        screen.queryByTestId(`tag-attorney-${retired.id}-ineligible-tag`),
+      ).not.toBeInTheDocument();
     });
 
     test('should remove a retained assignee from the posted list when unchecked', async () => {
