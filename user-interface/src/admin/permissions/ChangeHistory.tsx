@@ -230,7 +230,7 @@ export function ChangeHistory() {
             aria-hidden="true"
           />
         )}
-        {/* No Try Again, as no other CAMS error alert has a button: changing a filter loads again. */}
+        {/* No Try Again, as CAMS Users' and TrusteesList's load errors: changing a filter loads again. */}
         {loadFailed && (
           <Alert
             id="change-history-load-error"

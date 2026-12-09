@@ -40,7 +40,7 @@ const ROLE_LABELS_IN_ORDER = [
 ];
 const TRIAL_ATTORNEY_INDEX = ROLE_LABELS_IN_ORDER.indexOf('Trial Attorney');
 const SUPER_USER_INDEX = ROLE_LABELS_IN_ORDER.indexOf('Super User');
-// Ends with a period, as every other CAMS "try again" message does.
+// Ends with a period, as the other "try again" messages do (e.g. AddSoftwareModal's).
 const SAVE_FAILED = 'Unable to save permission. Please try again.';
 const GRANTED: { data: RoleAssignmentGrantResult } = {
   data: {
@@ -215,7 +215,7 @@ describe('AddPermissionModal', () => {
     expect(onSuccess).not.toHaveBeenCalled();
   });
 
-  // Kelly Diabagate, 2026-12-09: as other CAMS modals' alerts, announced (role="alert") without
+  // Kelly Diabagate, 2026-12-09: as CaseNoteFormModal's alert, announced (role="alert") without
   // taking focus; and, per Figma ("Add Permission - Error"), a full-size alert, not a slim one.
   test('should announce a failed save without moving focus to it, as a full-size alert', async () => {
     vi.spyOn(Api2, 'grantPermission').mockRejectedValue(new Error('500'));
@@ -227,8 +227,13 @@ describe('AddPermissionModal', () => {
     const alert = (await screen.findByText(SAVE_FAILED)).closest('.usa-alert')!;
     expect(alert).toHaveAttribute('role', 'alert');
     expect(alert).not.toHaveClass('usa-alert--slim');
-    expect(document.querySelector(`#${MODAL_ID}-error-container`)).not.toBeInTheDocument();
-    expect(alert.contains(document.activeElement)).toBe(false);
+    // Neither the alert, anything in it, nor any wrapper around it inside the modal has focus.
+    const focused = document.activeElement;
+    expect(alert.contains(focused)).toBe(false);
+    const modal = alert.closest('.usa-modal')!;
+    for (let el = alert.parentElement; el && el !== modal; el = el.parentElement) {
+      expect(el).not.toBe(focused);
+    }
   });
 
   // Kelly Diabagate, 2026-12-09, per Figma: the error sits below the fields, above Save and Cancel.

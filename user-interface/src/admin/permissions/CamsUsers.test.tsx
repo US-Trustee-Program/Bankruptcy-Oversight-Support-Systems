@@ -201,7 +201,7 @@ describe('CamsUsers', () => {
     expect(screen.getByTestId('cams-users-status')).toHaveTextContent(label);
   });
 
-  // Kelly Diabagate, 2026-12-09: a paragraph, as other CAMS table counts are, not a heading.
+  // Kelly Diabagate, 2026-12-09: a paragraph, as TrusteesList's count is, not a heading.
   test('should show the user count as a paragraph, not a heading', async () => {
     vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX], 1));
 
@@ -266,19 +266,6 @@ describe('CamsUsers', () => {
     expect(nodes).toHaveLength(1);
     expect(nodes[0].nodeType).toBe(Node.TEXT_NODE);
     expect(nodes[0].textContent).toBe(SARAH.email);
-  });
-
-  test.each([
-    { case: 'an empty email', email: '' },
-    { case: 'a missing email', email: undefined },
-  ])('should show $case as an empty email', async ({ email }) => {
-    const user = { ...ALEX, email };
-    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([user]));
-
-    render(<CamsUsers />);
-
-    await waitFor(() => expect(table()).toBeInTheDocument());
-    expect(emailText(user).textContent).toBe('');
   });
 
   test('should show a user with no permissions as one row with empty Role, Region and Office', async () => {

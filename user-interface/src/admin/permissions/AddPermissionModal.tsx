@@ -206,14 +206,13 @@ export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissio
               />
             )}
             {/* Figma "Add Permission - Error": below the fields, above Save and Cancel, full size.
-                Announced, not focused, as in other CAMS modals. */}
+                Announced (an error Alert's role is alert), not focused, as CaseNoteFormModal's. */}
             {saveFailed && (
               <Alert
                 id={`${modalId}-error`}
                 className="add-permission-modal__error"
                 message={SAVE_FAILED_MESSAGE}
                 type={UswdsAlertStyle.Error}
-                role="alert"
                 show={true}
                 inline={true}
               />

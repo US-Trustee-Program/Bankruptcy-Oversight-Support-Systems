@@ -33,7 +33,7 @@ function renderAt(path: string) {
 }
 
 describe('Permissions', () => {
-  // Gap report row 1 (2026-12-09): the Figma's Permissions heading, above the tabs on both tabs.
+  // Figma: a Permissions heading above the tabs, on both tabs.
   test.each(['/admin/permissions/cams-users', '/admin/permissions/change-history'])(
     'should show a Permissions h2 above the tabs at %s',
     (path) => {

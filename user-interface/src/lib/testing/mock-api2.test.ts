@@ -211,4 +211,16 @@ describe('MockApi2 permissions load-failure trigger', () => {
       MockApi2.getPermissionChanges({ name: 'fail', limit: 20, offset: 0 }),
     ).rejects.toThrow();
   });
+
+  // Exact match, unlike the real name filter: a name that only contains 'fail', in any case,
+  // still searches, so a real search is never mistaken for the trigger.
+  test.each(['FAIL', 'Fail', 'failure'])(
+    'should still search when the name filter is %s',
+    async (name) => {
+      await expect(MockApi2.getCamsUsers({ name, limit: 20, offset: 0 })).resolves.toBeDefined();
+      await expect(
+        MockApi2.getPermissionChanges({ name, limit: 20, offset: 0 }),
+      ).resolves.toBeDefined();
+    },
+  );
 });

@@ -3515,6 +3515,7 @@ for (const [userId, role, regionId, officeCode] of SEEDED_PERMISSIONS) {
 // Dedicated a11y-test trigger, as for grants: the name filter 'fail' makes CAMS Users and Change
 // History fail to load, so their load-error alerts show without going offline (which also blocks
 // the alert's icon).
+// An exact match on purpose, unlike the name filter: a real search such as 'Fail' still searches.
 const LOAD_FAILURE_NAME = 'fail';
 
 // The backend's matching (the shared includesIgnoringCase), on name and email, combined with AND.

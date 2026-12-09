@@ -18,9 +18,9 @@ $change-history-columns-min-width: 2 * $col-name-floor + 2 * $col-permission-flo
   $col-date-width + 4 * $column-gap + $columns-headroom;
 
 .change-history {
-  // Focus moves here on a page change or a failed load, as the table unmounts. Tab never reaches
-  // it, so no outline: a screen reader still reads its name (Kelly Diabagate, 2026-12-09).
-  .change-history__results:focus {
+  // Focus moves here on a page change or a failed load, as the table unmounts. Outline it only for
+  // keyboard users (:focus-visible); after a mouse click it reads as a stray highlight.
+  .change-history__results:focus:not(:focus-visible) {
     outline: none;
   }
 

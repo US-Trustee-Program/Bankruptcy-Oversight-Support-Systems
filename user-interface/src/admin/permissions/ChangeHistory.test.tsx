@@ -127,8 +127,8 @@ describe('ChangeHistory', () => {
     expect(document.activeElement).toBe(focusedBefore);
   });
 
-  // Gap report row 2 (2026-12-09): the Permissions heading above the tabs names the page; no
-  // Change History heading of its own, as CAMS Users has none.
+  // The Permissions heading above the tabs names the page; no Change History heading of its own,
+  // as CAMS Users has none.
   test('should not show a Change History heading', async () => {
     await showChanges(SCENARIO);
 
@@ -314,8 +314,7 @@ describe('ChangeHistory', () => {
     expect(status()).toHaveTextContent('');
   });
 
-  // Kelly Diabagate, 2026-12-09: no Try Again, as no other CAMS error alert has a button (gap
-  // report row 11).
+  // Kelly Diabagate, 2026-12-09: no Try Again, as CAMS Users' and TrusteesList's load errors.
   test('should show the load error without a button', async () => {
     const spy = await showChanges(SCENARIO, 45);
     spy.mockRejectedValueOnce(new Error('500'));
