@@ -191,6 +191,20 @@ describe('compareTrusteeProfile', () => {
     expect(compareTrusteeProfile(migratedTrustee(tod, ['101']), [tod])).toEqual([]);
   });
 
+  test('should report nothing when only the CAMS phone carries a leading country-code digit', () => {
+    // Unlike the TOD side above (cleaned by transformTrusteeRecord before comparison), nothing
+    // upstream normalizes the CAMS side's own stored phone number - normalizeForComparison must
+    // do that truncation itself, the same way normalizePhoneDigits does for trustee-match.
+    const tod = todRecord();
+    const base = migratedTrustee(tod, ['101']);
+    const cams: Trustee = {
+      ...base,
+      public: { ...base.public, phone: { number: '1-555-010-0100' } },
+    };
+
+    expect(compareTrusteeProfile(cams, [tod])).toEqual([]);
+  });
+
   test('should treat empty, null and undefined as equal', () => {
     const tod = todRecord({
       COMPANY: undefined,
@@ -234,9 +248,15 @@ describe('normalizeForComparison', () => {
   test.each([
     ['name', '  Pat   Q  Example ', 'pat q example'],
     ['phone', '(555) 010-0100', '5550100100'],
+    ['phone', '555-1234', '5551234'],
+    ['phone', '555-9999', '5559999'],
     ['email', ' PAT@Example.COM ', 'pat@example.com'],
     ['name', null, ''],
     ['email', undefined, ''],
+    // Shares its last-10-digit truncation with the trustee-match pipeline's own
+    // normalizePhoneDigits (@common/cams/trustee-identity-normalization), so a CAMS phone number
+    // stored with a leading country-code digit normalizes the same way here as it would there.
+    ['phone', '1-555-010-0100', '5550100100'],
   ] as const)('should normalize %s %j to %j', (field, value, expected) => {
     expect(normalizeForComparison(field, value)).toBe(expected);
   });

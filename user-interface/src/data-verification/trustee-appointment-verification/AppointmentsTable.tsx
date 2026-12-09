@@ -8,7 +8,7 @@ import { formatAppointmentStatus } from '@common/cams/trustee-appointments';
 import { formatAppointmentType, formatChapterType } from '@common/cams/trustees';
 import useCourts from '@/lib/hooks/UseCourts';
 import { buildDivisionsDisplay } from '@/lib/utils/court-utils';
-import { DifferenceIcon } from '../trustee-verification/TrusteeComparisonTable';
+import { DifferenceIcon } from '../trustee-verification/DifferenceIcon';
 
 const APPOINTMENTS_PAGE_SIZE = 5;
 
@@ -68,12 +68,10 @@ function AppointmentRow({
   );
 }
 
-/**
- * The trustee's appointments, already ordered by agreement with the task's tuple (closest first)
- * by the backend -- this component paginates and renders only, it never re-sorts. A cell whose
- * field differs from the task's cases (court, division, chapter or active status) shows a
- * warning icon (CAMS-956 Slice 2).
- */
+// The trustee's appointments, already ordered by agreement with the task's tuple (closest first)
+// by the backend -- this component paginates and renders only, it never re-sorts. A cell whose
+// field differs from the task's cases (court, division, chapter or active status) shows a
+// warning icon.
 export function AppointmentsTable({ appointments }: Readonly<AppointmentsTableProps>) {
   const [offset, setOffset] = useState(0);
   // Shared/cached across the app (see useCourts), so this never triggers its own fetch when

@@ -1,6 +1,7 @@
+@use '@/styles/abstracts/colors' as colors;
 @use '@/styles/abstracts/device-screens' as device-screens;
 
-.confirm-trustee-match-modal {
+.trustee-match-modal {
   width: 40rem;
   max-width: 100%;
 
@@ -10,9 +11,10 @@
     font-size: 1rem;
   }
 
-  .confirm-match-comparison {
+  .trustee-match-comparison {
     display: flex;
     gap: 1rem;
+    margin-top: 1rem;
   }
 
   .confirm-match-column {
@@ -28,19 +30,36 @@
     }
   }
 
+  // flex-start (not center) keeps a difference icon on the first line of a multi-line value.
   .confirm-match-field {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.25rem;
+
+    .difference-slot {
+      display: inline-flex;
+      flex: 0 0 1.1rem;
+      width: 1.1rem;
+    }
   }
 
-  // .difference-icon / .difference-icon-symbol come from TrusteeComparisonTable.scss, loaded
+  // .difference-icon / .difference-icon-symbol come from DifferenceIcon.scss, loaded
   // automatically via the DifferenceIcon import above - no need to redeclare them here.
+
+  .usa-modal__footer {
+    margin-top: 2rem;
+  }
+
+  [id^='trustee-search-combobox-']:not(:has(.clear-all-button)) {
+    .selection-label {
+      color: colors.$gray-50;
+    }
+  }
 }
 
 @media screen and (max-width: #{device-screens.$phone-screen-large}) {
-  .confirm-trustee-match-modal {
-    .confirm-match-comparison {
+  .trustee-match-modal {
+    .trustee-match-comparison {
       flex-direction: column;
     }
   }

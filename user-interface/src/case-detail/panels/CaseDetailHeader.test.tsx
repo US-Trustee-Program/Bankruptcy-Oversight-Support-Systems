@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import CaseDetailHeader from './CaseDetailHeader';
-import CaseDetailScreen from '../CaseDetailScreen';
 import MockData from '@common/cams/test-utilities/mock-data';
 import { ResourceActions } from '@common/cams/actions';
 import { CaseDetail } from '@common/cams/cases';
@@ -22,19 +21,20 @@ const testCaseDetail = MockData.getCaseDetail({
 });
 
 describe('Case Detail Header tests', () => {
-  afterEach(() => {
+  beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  test('should render loading info when isLoading is true', () => {
+  test('renders no heading text while loading, leaving the page-level spinner as the only loading indicator', () => {
     basicRender(testCaseDetail, true);
 
-    const isLoadingH1 = screen.getByTestId('case-detail-heading');
-
-    expect(isLoadingH1).toContainHTML('Loading Case Details...');
+    expect(screen.queryByTestId('case-detail-heading')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Loading/)).not.toBeInTheDocument();
   });
 
   test('should fix header in place when screen is scrolled and header hits the top of the screen', async () => {
+    const rectSpy = vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect');
+
     render(
       <BrowserRouter>
         <div className="App" data-testid="app-component-test-id">
@@ -43,7 +43,11 @@ describe('Case Detail Header tests', () => {
             style={{ minHeight: '100px', height: '100px' }}
             data-testid="cams-header-test-id"
           ></header>
-          <CaseDetailScreen caseDetail={testCaseDetail} />
+          <CaseDetailHeader
+            caseDetail={testCaseDetail}
+            isLoading={false}
+            caseId={testCaseDetail.caseId}
+          />
           <div style={{ minHeight: '2000px', height: '2000px' }}></div>
         </div>
       </BrowserRouter>,
@@ -56,19 +60,13 @@ describe('Case Detail Header tests', () => {
     let normalHeader = await screen.findByTestId('case-detail-header');
     expect(normalHeader).toBeInTheDocument();
 
-    window.HTMLElement.prototype.getBoundingClientRect = () =>
-      ({
-        top: 2,
-      }) as DOMRect;
+    rectSpy.mockReturnValue({ top: 2 } as DOMRect);
     fireEvent.scroll(app as Element, { target: { scrollTop: 98 } });
 
     expect(normalHeader).toBeInTheDocument();
     expect(normalHeader).not.toHaveClass('fixed');
 
-    window.HTMLElement.prototype.getBoundingClientRect = () =>
-      ({
-        top: -175,
-      }) as DOMRect;
+    rectSpy.mockReturnValue({ top: -175 } as DOMRect);
     fireEvent.scroll(app as Element, { target: { scrollTop: 275 } });
 
     const fixedHeader = await screen.findByTestId('case-detail-fixed-header');
@@ -76,10 +74,7 @@ describe('Case Detail Header tests', () => {
     expect(fixedHeader).toBeInTheDocument();
 
     const camsHeader = await screen.findByTestId('cams-header-test-id');
-    window.HTMLElement.prototype.getBoundingClientRect = () =>
-      ({
-        top: 100,
-      }) as DOMRect;
+    rectSpy.mockReturnValue({ top: 100 } as DOMRect);
     camsHeader.getBoundingClientRect = vi.fn().mockReturnValue({
       bottom: 150,
     } as DOMRect);
@@ -119,6 +114,8 @@ describe('Case Detail Header tests', () => {
     const isLoadingH2 = screen.getByTestId('case-detail-heading-title');
     const isFinishedH2 = screen.getByTestId('h2-with-case-info');
     const caseChapter = screen.getByTestId('tag-case-chapter');
+    const courtNameAndDistrict = screen.getByTestId('tag-court-name-and-district');
+    const judgeTag = screen.getByTestId('tag-case-judge');
 
     expect(isLoadingH1).toHaveClass('case-number');
     expect(isLoadingH1).toHaveTextContent(testCaseDetail.caseId);
@@ -128,7 +125,37 @@ describe('Case Detail Header tests', () => {
     expect(caseChapter.innerHTML).toEqual(
       `${testCaseDetail.petitionLabel} Chapter ${testCaseDetail.chapter}`,
     );
+    expect(courtNameAndDistrict).toHaveTextContent(
+      `${testCaseDetail.courtName} (${testCaseDetail.courtDivisionName})`,
+    );
+    expect(judgeTag).toHaveTextContent(testCaseDetail.judgeName!);
   });
+
+  test('does not render a judge tag when the case has no judge assigned', () => {
+    const noJudgeCaseDetail = MockData.getCaseDetail({
+      override: { petitionLabel: 'Voluntary', judgeName: undefined },
+    });
+
+    basicRender(noJudgeCaseDetail, false);
+
+    expect(screen.queryByTestId('tag-case-judge')).not.toBeInTheDocument();
+    expect(screen.getByTestId('tag-court-name-and-district')).toBeInTheDocument();
+  });
+
+  test.each([
+    ['neither petitionLabel nor chapter', undefined, undefined, ''],
+    ['only petitionLabel', 'Voluntary', undefined, 'Voluntary'],
+    ['only chapter', undefined, '11', 'Chapter 11'],
+  ])(
+    'renders only the parts of chapter info that are present: %s',
+    (_label, petitionLabel, chapter, expected) => {
+      const caseDetail = MockData.getCaseDetail({ override: { petitionLabel, chapter } });
+
+      basicRender(caseDetail, false);
+
+      expect(screen.getByTestId('tag-case-chapter').innerHTML).toEqual(expected);
+    },
+  );
 
   test('should display tooltip for lead case icon with consolidation type', () => {
     const leadCaseDetail = MockData.getCaseDetail({

@@ -330,7 +330,18 @@ export type CamsState = {
   variations?: { last: string; trustee: string }[];
   /** A pending identity task for the fingerprint of the source event whose trustee matches this key. */
   pendingTasks?: { last: string }[];
-  existing?: { caseId: string; trustee: string; assignedOn: string; unassignedOn?: string }[];
+  existing?: {
+    caseId: string;
+    trustee: string;
+    assignedOn: string;
+    unassignedOn?: string;
+    /**
+     * Seeds the divergence left when a close wrote case-trustee-appointments but failed before
+     * trustee-case-appointments: the trustee-partition copy stays open although unassignedOn
+     * closes the case-partition copy. Requires unassignedOn.
+     */
+    strandedInTrusteePartition?: boolean;
+  }[];
 };
 
 export type Scenario = {
@@ -823,6 +834,60 @@ function add(s: Scenario): void {
               { trustee: 'T-2', assignedOn: '2026-08-10' },
             ],
           },
+        },
+      },
+    ],
+  });
+}
+
+{
+  const c = nextCase();
+  const t2 = person('Larkspur');
+  const t3 = person('Mallow');
+  add({
+    key: 'stranded-old-trustee-row-repaired-on-reassignment',
+    title:
+      'A prior close that failed on the trustee partition is repaired when the case is reassigned',
+    basis: 'code',
+    note:
+      "updateCaseAppointment closes the old trustee's row in the case partition, then the trustee " +
+      'partition. If the second write failed, a retry finds no active appointment (it reads the case ' +
+      "partition) and findStrandedActiveInTrusteePartition must locate the old trustee's still-open " +
+      'trustee-partition row so it is closed too. The lookup was a caseId-only fan-out that timed ' +
+      'out on Cosmos; it is now a point lookup by trusteeId (shard key). Local Mongo proves the ' +
+      'result is correct, not that the Cosmos timeout is gone.',
+    lanes: ['ACMS', 'DXTR'],
+    cases: [{ caseId: c }],
+    cams: {
+      trustees: [tr('T-2', t2), tr('T-3', t3)],
+      links: [
+        { acms: 'NY-00071', trustee: 'T-2' },
+        { acms: 'NY-00072', trustee: 'T-3' },
+      ],
+      existing: [
+        {
+          caseId: c,
+          trustee: 'T-2',
+          assignedOn: '2026-05-01',
+          unassignedOn: '2026-06-30',
+          strandedInTrusteePartition: true,
+        },
+      ],
+    },
+    passes: [
+      {
+        rows: [{ caseId: c, prof: nyProf(72, t3), apptDate: '2026-07-15' }],
+        changeDate: '2026-08-11',
+        expect: {
+          // The harness also asserts both partitions agree, which fails unless the stranded
+          // trustee-partition row was closed.
+          appointments: {
+            [c]: [
+              { trustee: 'T-2', assignedOn: '2026-05-01', unassignedOn: '2026-06-30' },
+              { trustee: 'T-3', assignedOn: '2026-07-15' },
+            ],
+          },
+          dlq: 0,
         },
       },
     ],

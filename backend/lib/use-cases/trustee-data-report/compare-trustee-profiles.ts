@@ -1,5 +1,6 @@
 import { Address } from '@common/cams/contact';
 import { Trustee, TrusteeInput } from '@common/cams/trustees';
+import { normalizePhoneDigits } from '@common/cams/trustee-identity-normalization';
 import {
   TRUSTEE_APPOINTMENT_FIELDS,
   TRUSTEE_DATA_EMAIL_OUTCOME_VALUES,
@@ -56,7 +57,17 @@ export function normalizeForComparison(
   value: string | null | undefined,
 ): string {
   if (value === null || value === undefined) return '';
-  if (field === 'phone') return value.replace(/\D/g, '');
+  // Shares its last-10-digit truncation with the trustee-match pipeline's own phone
+  // normalization (@common/cams/trustee-identity-normalization), so a value carrying a leading
+  // country-code digit normalizes identically in both places - previously only the match
+  // pipeline truncated it, so this report could flag two equal phone numbers as a difference.
+  // name/companyName/address stay on the lighter generic rule below rather than reusing that
+  // module's identity-matching normalizers (which strip semantic content like trustee-role
+  // suffixes and annotations): this report's purpose is to surface real content differences
+  // between CAMS and the legacy TOD record, which those heavier normalizers would mask.
+  // normalizePhoneDigits drops numbers shorter than 10 digits; keep their digits so two different
+  // short numbers still compare as different.
+  if (field === 'phone') return normalizePhoneDigits(value) || value.replace(/\D/g, '');
   return value.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 

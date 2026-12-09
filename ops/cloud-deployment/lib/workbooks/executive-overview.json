@@ -319,10 +319,7 @@
         "title": "Active people by role",
         "queryType": 0,
         "resourceType": "microsoft.insights/components",
-        "visualization": "barchart",
-        "chartSettings": {
-          "xAxis": "Role"
-        },
+        "visualization": "table",
         "timeContext": {
           "durationMs": 63072000000
         },
@@ -449,7 +446,7 @@
             "type": 3,
             "content": {
               "version": "KqlItem/1.0",
-              "query": "union pageViews, customEvents\n| where timestamp {TimeRange}\n| summarize ActiveDays = dcount(startofday(timestamp)) by user_Id\n| extend Segment = iif(ActiveDays >= 8, \"Engaged (8+ active days)\", \"Occasional (1-7 active days)\")\n| summarize Users = count() by Segment",
+              "query": "let RangeStart = {TimeRange:start};\nlet RangeEnd = {TimeRange:end};\nunion pageViews, customEvents\n| where timestamp >= RangeStart and timestamp < RangeEnd\n| where isnotempty(user_Id)\n| summarize ActiveDays = dcount(startofday(timestamp)) by user_Id\n| extend Segment = iif(ActiveDays >= 8, \"Engaged (8+ active days)\", \"Occasional (1-7 active days)\")\n| summarize Users = count() by Segment\n| order by Segment asc",
               "size": 0,
               "title": "Engaged vs. Occasional Users (browsers)",
               "timeContextFromParameter": "TimeRange",
