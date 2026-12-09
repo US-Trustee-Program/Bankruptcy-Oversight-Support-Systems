@@ -498,6 +498,7 @@ describe('migrate-cases handleError', () => {
       type: 'MIGRATION',
       caseId: '001-25-00001',
       error: new CamsError('TEST', { message: 'transient failure' }),
+      appointmentPatchFailed: true,
     };
     const invocationContext = makeInvocationContext();
     const mockContext = await createMockApplicationContext();
@@ -513,6 +514,7 @@ describe('migrate-cases handleError', () => {
     const [retryEvent] = retryCall?.[1] as CaseSyncEvent[];
     expect(retryEvent.caseId).toBe(event.caseId);
     expect(retryEvent.error).toBeUndefined();
+    expect(retryEvent.appointmentPatchFailed).toBe(true);
   });
 });
 
