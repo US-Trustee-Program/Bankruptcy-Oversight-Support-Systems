@@ -1,3 +1,4 @@
+import { PrivilegedIdentityUser } from '@common/cams/users';
 import {
   activeKeyFor,
   inactiveKeyFor,
@@ -538,6 +539,10 @@ export class MockMongoRepository
 
   putPrivilegedIdentityUser(..._ignore): Promise<any> {
     throw new Error('Method not implemented.');
+  }
+
+  findActivePrivilegedIdentityUsers(..._ignore): Promise<PrivilegedIdentityUser[]> {
+    return Promise.resolve([]);
   }
 
   getPrivilegedIdentityUser(..._ignore): Promise<any> {

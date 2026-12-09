@@ -807,6 +807,71 @@ describe('Case assignment tests', () => {
         );
       });
 
+      test("should accept a tester whose active elevation is Trial Attorney for the case's office", async () => {
+        applicationContext.featureFlags['privileged-identity-management'] = true;
+        const tester = { id: 'user-tester', name: 'Pat Tester' };
+        vi.spyOn(
+          MockMongoRepository.prototype,
+          'findActivePrivilegedIdentityUsers',
+        ).mockResolvedValue([
+          MockData.getPrivilegedIdentityUser({
+            ...tester,
+            claims: { groups: ['USTP CAMS Trial Attorney', 'USTP CAMS Region 2 Office Manhattan'] },
+          }),
+        ]);
+
+        await assign([tester]);
+
+        expect(createAssignment).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: tester.id, name: tester.name }),
+        );
+      });
+
+      test('should reject a tester with an active Trial Attorney elevation when privileged-identity-management is off', async () => {
+        applicationContext.featureFlags['privileged-identity-management'] = false;
+        const tester = { id: 'user-tester', name: 'Pat Tester' };
+        vi.spyOn(
+          MockMongoRepository.prototype,
+          'findActivePrivilegedIdentityUsers',
+        ).mockResolvedValue([
+          MockData.getPrivilegedIdentityUser({
+            ...tester,
+            claims: { groups: ['USTP CAMS Trial Attorney', 'USTP CAMS Region 2 Office Manhattan'] },
+          }),
+        ]);
+
+        await expect(assign([tester])).rejects.toThrow('Invalid assignments found.');
+        expect(createAssignment).not.toHaveBeenCalled();
+      });
+
+      test('should fail with the read error, not as invalid assignments, when elevations cannot be read', async () => {
+        applicationContext.featureFlags['privileged-identity-management'] = true;
+        vi.spyOn(
+          MockMongoRepository.prototype,
+          'findActivePrivilegedIdentityUsers',
+        ).mockRejectedValue(new Error('users unavailable'));
+
+        await expect(assign([attorneyJaneSmith])).rejects.toThrow('users unavailable');
+        expect(createAssignment).not.toHaveBeenCalled();
+      });
+
+      test('should reject a tester whose elevation is for another office', async () => {
+        applicationContext.featureFlags['privileged-identity-management'] = true;
+        const tester = { id: 'user-tester', name: 'Pat Tester' };
+        vi.spyOn(
+          MockMongoRepository.prototype,
+          'findActivePrivilegedIdentityUsers',
+        ).mockResolvedValue([
+          MockData.getPrivilegedIdentityUser({
+            ...tester,
+            claims: { groups: ['USTP CAMS Trial Attorney', 'USTP CAMS Region 2 Office Buffalo'] },
+          }),
+        ]);
+
+        await expect(assign([tester])).rejects.toThrow('Invalid assignments found.');
+        expect(createAssignment).not.toHaveBeenCalled();
+      });
+
       test('should fail with the read error, not as invalid assignments, when permissions cannot be read', async () => {
         permissionsSpy.mockRejectedValue(new Error('cosmos unavailable'));
 

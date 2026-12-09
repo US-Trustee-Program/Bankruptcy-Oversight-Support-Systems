@@ -74,6 +74,11 @@ function getRolesFromGroupNames(idpGroups: string[]): CamsRoleType[] {
   return idpGroups.filter((group) => rolesMap.has(group)).map((group) => rolesMap.get(group));
 }
 
+/** The offices whose IdP group is among `idpGroups`. The one rule for matching groups to offices. */
+function officesInGroups(offices: UstpOfficeDetails[], idpGroups: string[]): UstpOfficeDetails[] {
+  return offices.filter((office) => idpGroups.includes(office.idpGroupName));
+}
+
 async function getOfficesFromGroupNames(
   context: ApplicationContext,
   idpGroups: string[],
@@ -81,7 +86,7 @@ async function getOfficesFromGroupNames(
   const officesGateway = factory.getOfficesGateway(context);
   const ustpOffices = await officesGateway.getOffices(context);
 
-  const matchedOffices = ustpOffices.filter((office) => idpGroups.includes(office.idpGroupName));
+  const matchedOffices = officesInGroups(ustpOffices, idpGroups);
 
   context.logger.debug(
     MODULE_NAME,
@@ -100,6 +105,7 @@ const UsersGroupManagement = {
   getPrivilegedIdentityUser,
   getRolesFromGroupNames,
   getOfficesFromGroupNames,
+  officesInGroups,
 };
 
 export default UsersGroupManagement;

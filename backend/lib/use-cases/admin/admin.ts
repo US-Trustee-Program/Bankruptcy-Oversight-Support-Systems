@@ -14,6 +14,18 @@ type RoleAndOfficeGroupNames = {
   roles: string[];
   offices: string[];
 };
+/**
+ * A date (YYYY-MM-DD, what the admin screen sends) or a UTC date-time ending in Z. Staff lists find
+ * active elevations by comparing the stored text with an ISO timestamp (CAMS-980), so only formats
+ * whose text order is time order are accepted; an offset like +05:00, or a value that does not
+ * parse, would make an elevation show as active when it is not, or the reverse.
+ */
+const COMPARABLE_EXPIRY = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z)?$/;
+
+function isComparableExpiry(expires: string | undefined): boolean {
+  return !!expires && COMPARABLE_EXPIRY.test(expires) && !Number.isNaN(Date.parse(expires));
+}
+
 export class AdminUseCase {
   private roleAndOfficeGroupNames: RoleAndOfficeGroupNames;
 
@@ -87,7 +99,7 @@ export class AdminUseCase {
       message: 'User does not have privileged identity permission.',
     });
 
-    if (!options.expires || new Date() > new Date(options.expires)) {
+    if (!isComparableExpiry(options.expires) || new Date() > new Date(options.expires)) {
       throw new BadRequestError(
         'User privilege elevation must have an expiration date in the future.',
       );

@@ -7,6 +7,8 @@ import MockData from '@common/cams/test-utilities/mock-data';
 import { NotFoundError } from '../../../common-errors/not-found-error';
 import { closeDeferred } from '../../../deferrable/defer-close';
 import DateHelper from '@common/date-helper';
+import QueryBuilder from '../../../query/query-builder';
+import { PrivilegedIdentityUser } from '@common/cams/users';
 
 describe('User repository tests', () => {
   let context: ApplicationContext;
@@ -15,13 +17,13 @@ describe('User repository tests', () => {
   const adminUser = MockData.getCamsUserReference();
 
   beforeEach(async () => {
+    vi.restoreAllMocks();
     context = await createMockApplicationContext();
     repo = UsersMongoRepository.getInstance(context);
   });
 
   afterEach(async () => {
     await closeDeferred(context);
-    vi.restoreAllMocks();
     repo.release();
   });
 
@@ -159,6 +161,47 @@ describe('User repository tests', () => {
     await expect(repo.getPrivilegedIdentityUser('test-user', false)).rejects.toThrow(
       'Expired elevation found.',
     );
+  });
+
+  describe('findActivePrivilegedIdentityUsers', () => {
+    test('should query the elevations that expire after the given time', async () => {
+      const elevation = MockData.getPrivilegedIdentityUser();
+      const find = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'find')
+        .mockResolvedValue([elevation]);
+      const asOf = '2026-12-08T12:00:00.000Z';
+
+      const result = await repo.findActivePrivilegedIdentityUsers(asOf);
+
+      const doc = QueryBuilder.using<PrivilegedIdentityUser>();
+      expect(result).toEqual([elevation]);
+      expect(find).toHaveBeenCalledWith(
+        QueryBuilder.and(
+          doc('documentType').equals('PRIVILEGED_IDENTITY_USER'),
+          doc('expires').greaterThan(asOf),
+        ),
+      );
+    });
+
+    test('should return no elevations, not NotFound, when none are active', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
+
+      expect(await repo.findActivePrivilegedIdentityUsers('2026-12-08T12:00:00.000Z')).toEqual([]);
+    });
+
+    test('should throw a CamsError when the query fails', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(new Error('down'));
+
+      await expect(
+        repo.findActivePrivilegedIdentityUsers('2026-12-08T12:00:00.000Z'),
+      ).rejects.toThrow(
+        expect.objectContaining({
+          message: 'Unable to retrieve privileged identity users.',
+          module: 'USERS-MONGO-REPOSITORY',
+          status: 500,
+        }),
+      );
+    });
   });
 });
 

@@ -9,7 +9,11 @@ import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { AssignmentError } from './assignment.exception';
 import { createAuditRecord } from '@common/cams/auditable';
 import { mapDivisionCodeToUstpOffice, UstpOfficeDetails } from '@common/cams/offices';
-import { holdersOfRole } from '../user-access/staff-access';
+import {
+  elevationHoldings,
+  holdersOfRole,
+  readActiveElevations,
+} from '../user-access/staff-access';
 import { getCamsErrorWithStack } from '../../common-errors/error-utilities';
 
 const MODULE_NAME = 'CASE-ASSIGNMENT';
@@ -123,11 +127,18 @@ export class CaseAssignmentUseCase {
     newAssignees: CamsUserReference[],
     assignableRole: CamsRoleType,
     office: UstpOfficeDetails,
+    offices: UstpOfficeDetails[],
   ): Promise<CamsUserReference[]> {
-    const permissions = await factory
-      .getUserRoleAssignmentRepository(context)
-      .findActiveByRoles([assignableRole]);
-    const holders = holdersOfRole(assignableRole, office, permissions);
+    const [permissions, elevations] = await Promise.all([
+      factory.getUserRoleAssignmentRepository(context).findActiveByRoles([assignableRole]),
+      readActiveElevations(context),
+    ]);
+    const holders = holdersOfRole(
+      assignableRole,
+      office,
+      permissions,
+      elevationHoldings(elevations, offices),
+    );
     return newAssignees
       .map((assignee) => holders.find((h) => h.id === assignee.id))
       .filter((holder) => holder !== undefined)
@@ -156,6 +167,7 @@ export class CaseAssignmentUseCase {
           newAssignees,
           assignableRole as CamsRoleType,
           office,
+          offices,
         )
       : await this.validateAssigneesFromOfficeStaff(
           context,

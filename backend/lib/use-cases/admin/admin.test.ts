@@ -61,10 +61,39 @@ describe('Admin Use Case', () => {
     expect(officeSpy).toHaveBeenCalled();
   });
 
+  test.each([
+    ['a date', '2999-01-01'],
+    ['a UTC date and time', '2999-01-01T12:30:00.000Z'],
+  ])('should accept and store %s expiration unchanged', async (_caseName, expires) => {
+    const users = MockData.buildArray(MockData.getCamsUser, 1);
+    vi.spyOn(MockUserGroupGateway.prototype, 'getUserGroupWithUsers').mockResolvedValue({
+      id: randomUUID(),
+      name: 'Test User Group',
+      users,
+    });
+    const repoSpy = vi
+      .spyOn(MockMongoRepository.prototype, 'putPrivilegedIdentityUser')
+      .mockResolvedValue({ id: users[0].id, modifiedCount: 0, upsertedCount: 1 });
+    vi.spyOn(MockMongoRepository.prototype, 'putOrExtendOfficeStaff').mockResolvedValue();
+
+    await useCase.elevatePrivilegedUser(context, users[0].id, SYSTEM_USER_REFERENCE, {
+      groups: ['USTP CAMS Trial Attorney'],
+      expires,
+    });
+
+    expect(repoSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ expires }),
+      SYSTEM_USER_REFERENCE,
+    );
+  });
+
   const privilegedIdentityUserFailureCases = [
     ['no expiration', undefined],
     ['today expiration', currentDay],
     ['past expiration', pastDate],
+    ['an unparseable expiration', 'abc'],
+    // Stored expirations are compared as text, so only formats whose text order is time order pass.
+    ['an expiration with a time zone offset', '2999-01-01T00:00:00+05:00'],
   ];
   test.each(privilegedIdentityUserFailureCases)(
     'should throw bad request with %s',
