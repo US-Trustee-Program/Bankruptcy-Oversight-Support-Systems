@@ -95,9 +95,6 @@
       overflow-wrap: anywhere;
     }
 
-    // District is a court name and Division can list several divisions, so they wrap most. Give
-    // District twice the width of each other column. Widths apply at tablet and up; below that
-    // CamsTable stacks the cells.
     @media screen and (min-width: #{device-screens.$tablet-screen-extra-small + 1}) {
       .cams-table__cell:first-child {
         flex: 2 1 0;
