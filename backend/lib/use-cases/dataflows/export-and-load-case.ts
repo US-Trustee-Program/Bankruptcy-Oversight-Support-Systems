@@ -11,6 +11,7 @@ import { ApplicationContext } from '../../adapters/types/basic';
 import { CamsError } from '../../common-errors/cams-error';
 import { getCamsError, getCamsErrorWithStack } from '../../common-errors/error-utilities';
 import { isNotFoundError } from '../../common-errors/not-found-error';
+import { UnknownError } from '../../common-errors/unknown-error';
 import { isTransientInfraError } from '../../common-errors/transient-infra-error';
 import { BadRequestError } from '../../common-errors/bad-request';
 import factory from '../../factory';
@@ -115,6 +116,16 @@ async function updateAppointmentFieldsWithRetry(
   }
 }
 
+function recordAppointmentPatchFailure(event: CaseSyncEvent, originalError?: Error) {
+  event.appointmentPatchFailed = true;
+  // Not getCamsError: it returns a CamsError input (such as NotFoundError) unchanged, which would
+  // drop this message.
+  event.error ??= new UnknownError(MODULE_NAME, {
+    message: `Case ${event.caseId} was synced, but its appointment case fields were not updated.`,
+    originalError,
+  });
+}
+
 async function exportAndLoad(
   context: ApplicationContext,
   events: CaseSyncEvent[],
@@ -124,6 +135,8 @@ async function exportAndLoad(
   const appointmentsRepo = factory.getTrusteeCaseAppointmentsRepository(context);
 
   for (const event of events) {
+    const appointmentPatchFailedEarlier = event.appointmentPatchFailed === true;
+    delete event.error;
     try {
       const caseDetail = await casesGateway.getCaseDetail(context, event.caseId);
       const caseWithPhoneticTokens = addPhoneticTokens(caseDetail);
@@ -164,7 +177,9 @@ async function exportAndLoad(
       // pre-sync diff: existingCase reflects pre-sync state until syncDxtrCase actually succeeds.
       // This detection is synchronous and has no I/O, so its own catch cannot see a transient
       // infra error — only a non-transient failure (e.g. an unrecognized DXTR chapter), which
-      // should skip the patch rather than aborting the sync itself.
+      // should skip the patch rather than aborting the sync itself. The skipped patch leaves the
+      // appointment fields stale, so the event is flagged as a failed patch; otherwise a retry
+      // would report success while those fields are still wrong.
       let fieldsToUpdate: CaseDenormalizedFields | null = null;
       try {
         fieldsToUpdate = detectDenormalizedFieldChanges(existingCase, caseDetail);
@@ -174,6 +189,7 @@ async function exportAndLoad(
           MODULE_NAME,
           `Failed to detect denormalized field changes for case ${event.caseId}.`,
         );
+        event.appointmentPatchFailed = true;
       }
       if (fieldsToUpdate) {
         try {
@@ -183,16 +199,26 @@ async function exportAndLoad(
             event.caseId,
             fieldsToUpdate,
           );
+          delete event.appointmentPatchFailed;
         } catch (apptError) {
           if (isTransientInfraError(apptError)) {
             throw apptError;
           }
-          context.logger.warn(
+          context.logger.error(
             MODULE_NAME,
-            `Appointment field patch failed for ${event.caseId}; continuing with case sync.`,
+            `Failed to update appointment case fields for case ${event.caseId}.`,
             { error: apptError },
           );
+          recordAppointmentPatchFailure(event, apptError);
         }
+      } else if (appointmentPatchFailedEarlier) {
+        // An earlier attempt synced the case after its patch failed, so this attempt sees no
+        // field difference and the appointments are still stale.
+        context.logger.warn(
+          MODULE_NAME,
+          `Appointment case fields from an earlier attempt are still not updated for case ${event.caseId}.`,
+        );
+        recordAppointmentPatchFailure(event);
       }
 
       await casesRepo.syncDxtrCase(createAuditRecord<SyncedCase>(syncedCase));

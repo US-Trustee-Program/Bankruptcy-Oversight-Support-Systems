@@ -86,15 +86,6 @@ async function handleStart(
       startMessage.lastSyncDate,
     );
 
-    if (!events.length) {
-      completeDataflowTrace(observability, trace, MODULE_NAME, 'handleStart', logger, {
-        documentsWritten: 0,
-        documentsFailed: 0,
-        success: true,
-      });
-      return;
-    }
-
     let start = 0;
     let end = 0;
 
@@ -157,16 +148,16 @@ async function handleStart(
       }
     }
 
+    const message = originalError instanceof Error ? originalError.message : String(originalError);
+    const camsError = getCamsError(originalError as Error, MODULE_NAME, message);
+    logger.camsError(camsError);
     completeDataflowTrace(observability, trace, MODULE_NAME, 'handleStart', logger, {
       documentsWritten: 0,
       documentsFailed: 0,
       success: false,
-      error: originalError instanceof Error ? originalError.message : String(originalError),
+      error: camsError.message,
     });
-    invocationContext.extraOutputs.set(
-      DLQ,
-      buildQueueError(originalError, MODULE_NAME, HANDLE_START),
-    );
+    invocationContext.extraOutputs.set(DLQ, buildQueueError(camsError, MODULE_NAME, HANDLE_START));
   }
 }
 
@@ -255,7 +246,7 @@ async function handlePage(message: SyncCasesPageMessage, invocationContext: Invo
         appContext.logger,
         {
           documentsWritten: 0,
-          documentsFailed: 1,
+          documentsFailed: events.length,
           success: false,
           error: 'rate-limit-retry-exhausted',
         },
@@ -275,17 +266,22 @@ async function handlePagePoison(
   const { logger } = context;
   const trace = context.observability.startTrace(invocationContext.invocationId);
 
-  logger.error(MODULE_NAME, `Poison message on page queue: ${JSON.stringify(message)}`);
+  const events = (message as Partial<SyncCasesPageMessage> | null)?.events;
+  const caseIds = (Array.isArray(events) ? events : []).map((event) => event?.caseId);
+  logger.error(MODULE_NAME, `Poison message on page queue, case IDs: ${JSON.stringify(caseIds)}`);
   invocationContext.extraOutputs.set(DLQ, [
-    buildQueueError(
-      getCamsError(new Error('poison-message'), MODULE_NAME, 'handlePagePoison'),
-      MODULE_NAME,
-      'handlePagePoison',
-    ),
+    {
+      ...buildQueueError(
+        getCamsError(new Error('poison-message'), MODULE_NAME, 'handlePagePoison'),
+        MODULE_NAME,
+        'handlePagePoison',
+      ),
+      caseIds,
+    },
   ]);
   completeDataflowTrace(context.observability, trace, MODULE_NAME, 'handlePagePoison', logger, {
     documentsWritten: 0,
-    documentsFailed: 1,
+    documentsFailed: caseIds.length || 1,
     success: false,
     error: 'poison-message',
   });

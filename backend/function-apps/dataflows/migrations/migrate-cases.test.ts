@@ -498,6 +498,7 @@ describe('migrate-cases handleError', () => {
       type: 'MIGRATION',
       caseId: '001-25-00001',
       error: new CamsError('TEST', { message: 'transient failure' }),
+      appointmentPatchFailed: true,
     };
     const invocationContext = makeInvocationContext();
     const mockContext = await createMockApplicationContext();
@@ -513,13 +514,24 @@ describe('migrate-cases handleError', () => {
     const [retryEvent] = retryCall?.[1] as CaseSyncEvent[];
     expect(retryEvent.caseId).toBe(event.caseId);
     expect(retryEvent.error).toBeUndefined();
+    expect(retryEvent.appointmentPatchFailed).toBe(true);
   });
 });
 
 describe('migrate-cases handleRetry', () => {
+  const queuedTo = (extraOutputsSetSpy: { mock: { calls: unknown[][] } }, queue: string) =>
+    extraOutputsSetSpy.mock.calls
+      .filter(([key]) => (key as { queueName?: string }).queueName?.includes(queue))
+      .flatMap(([, events]) => events as CaseSyncEvent[]);
+
   test('routes to HARD_STOP without calling exportCase once the retry limit is exceeded', async () => {
     const { handleRetry } = await import('./migrate-cases');
-    const event: CaseSyncEvent = { type: 'MIGRATION', caseId: '001-25-00001', retryCount: 3 };
+    const event: CaseSyncEvent = {
+      type: 'MIGRATION',
+      caseId: '001-25-00001',
+      retryCount: 3,
+      appointmentPatchFailed: true,
+    };
     const invocationContext = makeInvocationContext();
     const exportCaseSpy = vi.spyOn(ExportAndLoadCaseModule.default, 'exportCase');
     const mockContext = await createMockApplicationContext();
@@ -535,6 +547,9 @@ describe('migrate-cases handleRetry', () => {
     expect(hardStopCall).toBeDefined();
     const [hardStopEvent] = hardStopCall?.[1] as CaseSyncEvent[];
     expect(hardStopEvent.retryCount).toBe(4);
+    expect(hardStopEvent).toEqual(
+      expect.objectContaining({ retryCount: 4, appointmentPatchFailed: true }),
+    );
   });
 
   test('routes to DLQ with an export-failed disposition when exportCase returns an error', async () => {
@@ -600,6 +615,71 @@ describe('migrate-cases handleRetry', () => {
     await handleRetry(event, invocationContext);
 
     expect(extraOutputsSetSpy).not.toHaveBeenCalled();
+  });
+
+  test('routes a flagged event to HARD_STOP when its load succeeds', async () => {
+    const { handleRetry } = await import('./migrate-cases');
+    const event: CaseSyncEvent = {
+      type: 'MIGRATION',
+      caseId: '001-25-00001',
+      appointmentPatchFailed: true,
+    };
+    const invocationContext = makeInvocationContext();
+    const traceSpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+
+    vi.spyOn(ExportAndLoadCaseModule.default, 'exportCase').mockResolvedValue({
+      caseDetail: MockData.getDxtrCase(),
+    });
+    vi.spyOn(ExportAndLoadCaseModule.default, 'loadCase').mockResolvedValue({});
+    const mockContext = await createMockApplicationContext();
+    const extraOutputsSetSpy = vi.spyOn(mockContext.extraOutputs, 'set');
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(mockContext);
+
+    await handleRetry(event, invocationContext);
+
+    expect(queuedTo(extraOutputsSetSpy, 'dlq')).toEqual([]);
+    expect(queuedTo(extraOutputsSetSpy, 'hard-stop')).toEqual([
+      expect.objectContaining({ caseId: '001-25-00001', appointmentPatchFailed: true }),
+    ]);
+    expect(traceSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'MIGRATE-CASES',
+      'handleRetry',
+      expect.anything(),
+      expect.objectContaining({
+        success: true,
+        documentsWritten: 1,
+        documentsFailed: 1,
+        details: expect.objectContaining({ disposition: 'appointment-patch-failed' }),
+      }),
+    );
+  });
+
+  test('routes a flagged event to DLQ when its load fails', async () => {
+    const { handleRetry } = await import('./migrate-cases');
+    const event: CaseSyncEvent = {
+      type: 'MIGRATION',
+      caseId: '001-25-00001',
+      appointmentPatchFailed: true,
+    };
+    const invocationContext = makeInvocationContext();
+    const loadError = new CamsError('TEST', { message: 'load failed' });
+
+    vi.spyOn(ExportAndLoadCaseModule.default, 'exportCase').mockResolvedValue({
+      caseDetail: MockData.getDxtrCase(),
+    });
+    vi.spyOn(ExportAndLoadCaseModule.default, 'loadCase').mockResolvedValue({ error: loadError });
+    const mockContext = await createMockApplicationContext();
+    const extraOutputsSetSpy = vi.spyOn(mockContext.extraOutputs, 'set');
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(mockContext);
+
+    await handleRetry(event, invocationContext);
+
+    expect(queuedTo(extraOutputsSetSpy, 'hard-stop')).toEqual([]);
+    expect(queuedTo(extraOutputsSetSpy, 'dlq')).toEqual([
+      expect.objectContaining({ caseId: '001-25-00001', error: loadError }),
+    ]);
   });
 
   test('loads the case that exportCase fetched, as a SYNCED_CASE, and writes nothing on success', async () => {

@@ -1,12 +1,7 @@
 import { ApplicationContext } from '../../adapters/types/basic';
 import { CaseSyncEvent } from '@common/cams/dataflow-events';
 import factory from '../../factory';
-import { getCamsError } from '../../common-errors/error-utilities';
-import { isTransientInfraError } from '../../common-errors/transient-infra-error';
 import { CasesSyncState, LegacyCasesSyncState } from '../gateways.types';
-import { randomUUID } from 'node:crypto';
-
-const MODULE_NAME = 'SYNC-CASES-USE-CASE';
 
 function isLegacySyncState(
   state: CasesSyncState | LegacyCasesSyncState,
@@ -14,67 +9,65 @@ function isLegacySyncState(
   return 'lastSyncDate' in state && !('lastCasesSyncDate' in state);
 }
 
+const MS_PER_HOUR = 60 * 60 * 1000;
+
+// DXTR court loads still committing during a run can add rows stamped before the newest row read.
+const REREAD_MARGIN_MS = 3 * MS_PER_HOUR;
+
+function shiftBack(isoDate: string, marginMs: number): string {
+  return new Date(Date.parse(isoDate) - marginMs).toISOString();
+}
+
+function laterOf(storedDate: string, gatewayDate: string): string {
+  return Date.parse(gatewayDate) > Date.parse(storedDate) ? gatewayDate : storedDate;
+}
+
 async function getCaseIds(context: ApplicationContext, lastSyncDate?: string) {
-  try {
-    let syncState: CasesSyncState;
-    if (lastSyncDate) {
-      syncState = {
-        id: randomUUID(),
-        documentType: 'CASES_SYNC_STATE',
-        lastCasesSyncDate: lastSyncDate,
-        lastTransactionsSyncDate: lastSyncDate,
-      };
-    } else {
-      const runtimeStateRepo = factory.getCasesSyncStateRepo(context);
-      const rawState = await runtimeStateRepo.read('CASES_SYNC_STATE');
+  const casesGateway = factory.getCasesGateway(context);
 
-      // Self-healing: Handle legacy single-date documents
-      if (isLegacySyncState(rawState)) {
-        syncState = {
-          id: rawState.id,
-          documentType: rawState.documentType,
-          lastCasesSyncDate: rawState.lastSyncDate,
-          lastTransactionsSyncDate: rawState.lastSyncDate,
-        };
-      } else {
-        syncState = rawState;
-      }
-    }
-
-    const casesGateway = factory.getCasesGateway(context);
+  if (lastSyncDate) {
     const { caseIds, latestCasesSyncDate, latestTransactionsSyncDate } =
-      await casesGateway.getUpdatedCaseIds(
-        context,
-        syncState.lastCasesSyncDate,
-        syncState.lastTransactionsSyncDate,
-      );
-
-    const events: CaseSyncEvent[] = caseIds.map((caseId) => {
-      return { type: 'CASE_CHANGED', caseId };
-    });
-
+      await casesGateway.getUpdatedCaseIds(context, lastSyncDate, lastSyncDate);
     return {
-      events,
+      events: toCaseChangedEvents(caseIds),
       lastCasesSyncDate: latestCasesSyncDate,
       lastTransactionsSyncDate: latestTransactionsSyncDate,
     };
-  } catch (originalError) {
-    if (isTransientInfraError(originalError)) {
-      throw originalError;
-    }
-    const error = getCamsError(originalError, MODULE_NAME);
-    context.logger.camsError(error);
-    return { events: [] };
   }
+
+  const runtimeStateRepo = factory.getCasesSyncStateRepo(context);
+  const rawState = await runtimeStateRepo.read('CASES_SYNC_STATE');
+
+  const storedState = isLegacySyncState(rawState)
+    ? {
+        lastCasesSyncDate: rawState.lastSyncDate,
+        lastTransactionsSyncDate: rawState.lastSyncDate,
+      }
+    : rawState;
+
+  const { caseIds, latestCasesSyncDate, latestTransactionsSyncDate } =
+    await casesGateway.getUpdatedCaseIds(
+      context,
+      shiftBack(storedState.lastCasesSyncDate, REREAD_MARGIN_MS),
+      shiftBack(storedState.lastTransactionsSyncDate, REREAD_MARGIN_MS),
+    );
+
+  return {
+    events: toCaseChangedEvents(caseIds),
+    lastCasesSyncDate: laterOf(storedState.lastCasesSyncDate, latestCasesSyncDate),
+    lastTransactionsSyncDate: laterOf(
+      storedState.lastTransactionsSyncDate,
+      latestTransactionsSyncDate,
+    ),
+  };
 }
 
-/**
- * Reads the cases changed after fromDate, up to and including endDate.
- *
- * Unlike getCaseIds, every failure propagates. A caller that walks a range of windows has to stop
- * on an error; an empty result would be taken for a window with no changes and that window's
- * cases would never be synced.
- */
+function toCaseChangedEvents(caseIds: string[]): CaseSyncEvent[] {
+  return caseIds.map((caseId) => {
+    return { type: 'CASE_CHANGED', caseId };
+  });
+}
+
 async function getCaseIdsInWindow(
   context: ApplicationContext,
   fromDate: string,

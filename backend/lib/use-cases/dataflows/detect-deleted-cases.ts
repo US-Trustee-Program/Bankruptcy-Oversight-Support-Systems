@@ -1,6 +1,7 @@
 import { ApplicationContext } from '../../adapters/types/basic';
 import { DeletedCasesSyncState } from '../gateways.types';
 import factory from '../../factory';
+import { isNotFoundError } from '../../common-errors/not-found-error';
 
 const MODULE_NAME = 'DETECT-DELETED-CASES';
 
@@ -10,14 +11,18 @@ export type CaseDeletedEvent = {
   deletedDate: string;
 };
 
-async function getDeletedCaseEvents(context: ApplicationContext): Promise<CaseDeletedEvent[]> {
+async function getDeletedCaseEvents(
+  context: ApplicationContext,
+): Promise<{ events: CaseDeletedEvent[]; latestDeletedCaseDate: string }> {
   const runtimeStateRepo = factory.getRuntimeStateRepository<DeletedCasesSyncState>(context);
   let syncState: DeletedCasesSyncState | null = null;
 
   try {
     syncState = await runtimeStateRepo.read('DELETED_CASES_SYNC_STATE');
-  } catch (_error) {
-    syncState = null;
+  } catch (originalError) {
+    if (!isNotFoundError(originalError)) {
+      throw originalError;
+    }
   }
 
   const lastChangeDate = syncState?.lastChangeDate ?? '2018-01-01';
@@ -44,23 +49,28 @@ async function getDeletedCaseEvents(context: ApplicationContext): Promise<CaseDe
     deletedDate: latestDeletedCaseDate,
   }));
 
-  const updatedSyncState: DeletedCasesSyncState = {
-    id: syncState?.id ?? 'DELETED_CASES_SYNC_STATE',
+  return { events, latestDeletedCaseDate };
+}
+
+async function storeDeletedCasesSyncState(
+  context: ApplicationContext,
+  latestDeletedCaseDate: string,
+): Promise<void> {
+  const runtimeStateRepo = factory.getRuntimeStateRepository<DeletedCasesSyncState>(context);
+  await runtimeStateRepo.upsert({
     documentType: 'DELETED_CASES_SYNC_STATE',
     lastChangeDate: latestDeletedCaseDate,
-  };
-  await runtimeStateRepo.upsert(updatedSyncState);
+  });
 
   context.logger.debug(
     MODULE_NAME,
     `Updated sync state with latest change date: ${latestDeletedCaseDate}`,
   );
-
-  return events;
 }
 
 const DetectDeletedCases = {
   getDeletedCaseEvents,
+  storeDeletedCasesSyncState,
 };
 
 export default DetectDeletedCases;
