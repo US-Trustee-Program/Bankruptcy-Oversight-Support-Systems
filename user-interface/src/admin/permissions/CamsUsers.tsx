@@ -52,19 +52,6 @@ function effectiveFilter(text: string): string | undefined {
   return trimmed.length >= MIN_FILTER_LENGTH ? trimmed : undefined;
 }
 
-// Email is the widest column; a break point after the @ lets it wrap there instead of mid-word.
-function EmailText({ email }: Readonly<{ email?: string }>) {
-  if (!email?.includes('@')) return <span data-testid="cams-user-email">{email}</span>;
-  const at = email.indexOf('@');
-  return (
-    <span data-testid="cams-user-email">
-      {email.slice(0, at + 1)}
-      <wbr />
-      {email.slice(at + 1)}
-    </span>
-  );
-}
-
 function countLabel(totalCount: number) {
   return `${totalCount} ${totalCount === 1 ? 'CAMS User' : 'CAMS Users'}`;
 }
@@ -85,7 +72,7 @@ export function CamsUsers() {
   const [officesFailed, setOfficesFailed] = useState(false);
   const [nameText, setNameText] = useState('');
   const [emailText, setEmailText] = useState('');
-  const headingRef = useRef<HTMLHeadingElement>(null);
+  const countRef = useRef<HTMLParagraphElement>(null);
   const modalRef = useRef<AddPermissionModalRef>(null);
   const removeModalRef = useRef<RemovePermissionModalRef>(null);
   // The filters the current rows were loaded with; paging and reloads reuse them.
@@ -95,12 +82,12 @@ export function CamsUsers() {
   const debounce = useDebounce();
 
   /** Loads a page of users; resolves true only when that page is now shown. */
-  const loadPage = useCallback(async (pageOffset: number, focusHeading = false) => {
+  const loadPage = useCallback(async (pageOffset: number, focusCount = false) => {
     const ticket = ++loadTicketRef.current;
     const filters = filtersRef.current;
     // The table and its pagination unmount while a page loads, so a page change moves focus to the
-    // heading now rather than leaving it on a button that is going away.
-    if (focusHeading) headingRef.current?.focus();
+    // count now rather than leaving it on a button that is going away.
+    if (focusCount) countRef.current?.focus();
     setIsLoading(true);
     setLoadFailed(false);
     try {
@@ -121,9 +108,9 @@ export function CamsUsers() {
     } catch {
       if (ticket === loadTicketRef.current) {
         // The table, pagination and row buttons stay unmounted on failure, so nothing in them can
-        // hold focus. The heading stays mounted, so it's always a safe place to land focus.
+        // hold focus. The count stays mounted, so it's always a safe place to land focus.
         setLoadFailed(true);
-        headingRef.current?.focus();
+        countRef.current?.focus();
       }
       return false;
     } finally {
@@ -181,7 +168,7 @@ export function CamsUsers() {
 
   async function afterChange(userId: string) {
     // Only when this reload's page is the one shown. If it failed, loadPage has already moved focus
-    // to the heading; if a newer load replaced it, that load decides where focus goes.
+    // to the count; if a newer load replaced it, that load decides where focus goes.
     if (await loadPage(offset)) setFocusAfterChange({ userId });
   }
 
@@ -193,7 +180,7 @@ export function CamsUsers() {
     // belongs to that modal (Modal checks the same way before returning focus).
     if (document.querySelector('.usa-modal-wrapper.is-visible')) return;
     const { userId } = focusAfterChange;
-    // Focus the user's Add Permission shown in this layout, or the heading when adding is
+    // Focus the user's Add Permission shown in this layout, or the count when adding is
     // unavailable. The other layout's button is
     // `display: none`, so it has no boxes (getClientRects, unlike checkVisibility, works in every
     // supported browser).
@@ -201,7 +188,7 @@ export function CamsUsers() {
       .map((id) => document.getElementById(id) as HTMLButtonElement | null)
       .find((button) => !!button && button.getClientRects().length > 0);
     if (add && !add.disabled) add.focus();
-    else headingRef.current?.focus();
+    else countRef.current?.focus();
   }, [focusAfterChange]);
 
   // Add Permission sits on a user's first row in columns (Figma) and after their last permission
@@ -229,13 +216,13 @@ export function CamsUsers() {
   }
 
   const isReady = officesLoaded && page !== null;
-  const heading = isReady ? countLabel(page.pagination.totalCount ?? 0) : 'CAMS Users';
+  const countText = isReady ? countLabel(page.pagination.totalCount ?? 0) : 'CAMS Users';
   const isWorking = isLoading || !officesLoaded;
   // Only the spinner while a page loads: the old rows would read as results for the new request.
   const showResults = isReady && !isLoading && !loadFailed;
   let status = '';
   if (isWorking) status = 'Loading CAMS users...';
-  else if (isReady && !loadFailed) status = heading;
+  else if (isReady && !loadFailed) status = countText;
 
   return (
     <div className="cams-users" data-testid="cams-users-panel">
@@ -255,9 +242,9 @@ export function CamsUsers() {
           onChange={setEmailText}
         />
       </div>
-      <h2 id="cams-users-count" className="cams-users__count" ref={headingRef} tabIndex={-1}>
-        {heading}
-      </h2>
+      <p id="cams-users-count" className="cams-users__count" ref={countRef} tabIndex={-1}>
+        {countText}
+      </p>
       <div className="usa-sr-only" role="status" data-testid="cams-users-status">
         {status}
       </div>
@@ -337,7 +324,7 @@ export function CamsUsers() {
                             {user.name}
                           </CamsTableCell>
                           <CamsTableCell className="col-email" data-cell="Email">
-                            <EmailText email={user.email} />
+                            <span data-testid="cams-user-email">{user.email}</span>
                           </CamsTableCell>
                         </>
                       ) : (

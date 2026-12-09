@@ -2,7 +2,7 @@
 
 // Column widths, each including the 1rem cell padding. Measured in the browser 2026-11-27
 // (CAMS-941) at 16px. A permission wraps only after its comma or a dash, so Previous and New never go
-// below the widest piece: "Case Assignment Manager," 11.109rem. User and Changed By wrap between
+// below the widest piece: "Case Assignment Manager," 11.109rem. User and Changed by wrap between
 // words, never inside one, so their floor fits a long first or last name ("Christopher" 4.915rem) and
 // keeps "Changed" whole. Date never wraps ("11/25/2026" 4.677rem).
 $cell-side-padding: 0.5rem;
@@ -18,26 +18,13 @@ $change-history-columns-min-width: 2 * $col-name-floor + 2 * $col-permission-flo
   $col-date-width + 4 * $column-gap + $columns-headroom;
 
 .change-history {
-  // Figma "Complete Permissions Flow" > "Change History": the H3 style, 22px bold, line height 100%.
-  // It stays an h2 element, the level after the page's h1.
-  .change-history__heading {
-    font-size: 1.375rem;
-    font-weight: 700;
-    line-height: 1;
-
-    // Focus moves here on a page change, as the table unmounts while the page loads. Outline it
-    // only for keyboard users (:focus-visible); after a mouse click it reads as a stray highlight.
-    &:focus:not(:focus-visible) {
-      outline: none;
-    }
-  }
-
-  .change-history__part {
-    white-space: nowrap;
+  // Focus moves here on a page change, as the table unmounts while the page loads. Outline it only
+  // for keyboard users (:focus-visible); after a mouse click it reads as a stray highlight.
+  .change-history__results:focus:not(:focus-visible) {
+    outline: none;
   }
 
   // Laid out as .cams-users__filters, so Slice 5's Region and Offices filters sit beside the name.
-  // Margin on the filters, not the heading: the Admin page sets its h2 margins to 0.
   .change-history__filters {
     display: flex;
     flex-wrap: wrap;
@@ -56,8 +43,7 @@ $change-history-columns-min-width: 2 * $col-name-floor + 2 * $col-permission-flo
 // queries its own width instead of the viewport's.
 .change-history-table.cams-table--responsive {
   container: change-history-table / inline-size;
-  // 22px from the heading to the column labels, with the header cells' 8px top padding. On the
-  // table, not the heading: the Admin page sets its h2 margins to 0 (.main-content-area h2).
+  // 22px from the filters to the column labels, with the header cells' 8px top padding.
   margin-top: 0.875rem;
 
   @include cams-table.cams-table-stacked;

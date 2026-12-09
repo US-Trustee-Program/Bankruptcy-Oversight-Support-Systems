@@ -72,7 +72,8 @@ function pending<T>() {
 }
 
 const table = () => screen.queryByRole('table', { name: 'Change History' });
-const heading = () => screen.getByRole('heading', { name: 'Change History' });
+// Focus lands here on a page change or a failed load: it stays mounted while the table comes and goes.
+const results = () => screen.getByRole('region', { name: 'Change History results' });
 const spinner = () => screen.queryByTestId('change-history-loading');
 const loadError = () => document.querySelector('#change-history-load-error');
 const nextPage = () => screen.getByTestId('pagination-button-next-results');
@@ -92,7 +93,8 @@ function rowTexts() {
         .map((cell) => {
           const copy = cell.cloneNode(true) as Element;
           copy.querySelector('.cams-table__cell-label')?.remove();
-          return copy.textContent;
+          // A permission keeps its pieces whole with non-breaking spaces; compare the words.
+          return copy.textContent?.replace(/\u00A0/g, ' ');
         }),
     );
 }
@@ -121,10 +123,18 @@ describe('ChangeHistory', () => {
   test('should leave focus where it is after the first load', async () => {
     await showChanges(SCENARIO);
 
-    expect(heading()).not.toHaveFocus();
+    expect(results()).not.toHaveFocus();
   });
 
-  test('should show a Change History table with the columns User, Previous, New, Changed By and Date', async () => {
+  // Gap report row 2 (2026-12-09): the Permissions heading above the tabs names the page; no
+  // Change History heading of its own, as CAMS Users has none.
+  test('should not show a Change History heading', async () => {
+    await showChanges(SCENARIO);
+
+    expect(screen.queryByRole('heading', { name: 'Change History' })).not.toBeInTheDocument();
+  });
+
+  test('should show a Change History table with the columns User, Previous, New, Changed by and Date', async () => {
     await showChanges(SCENARIO);
 
     const headers = within(table()!).getAllByRole('columnheader');
@@ -132,7 +142,7 @@ describe('ChangeHistory', () => {
       'User',
       'Previous',
       'New',
-      'Changed By',
+      'Changed by',
       'Date',
     ]);
   });
@@ -150,16 +160,25 @@ describe('ChangeHistory', () => {
     ]);
   });
 
-  // Kelly Diabagate, 2026-11-27: a permission wraps only after a comma or a dash.
-  test('should let a permission wrap only after its comma and its dash', async () => {
+  // Kelly Diabagate, 2026-11-27: a permission wraps only after a comma or a dash. 2026-12-09: as one
+  // run of text, so a screen reader reads it as one line rather than stopping at each piece.
+  test('should let a permission wrap only after its comma and its dash, as one run of text', async () => {
     await showChanges([change('granted', null, MANHATTAN_ATTORNEY, '2026-11-25T15:00:00.000Z')]);
 
-    const parts = (column: string) =>
-      Array.from(document.querySelectorAll(`.col-${column} .change-history__part`)).map(
-        (part) => part.textContent,
+    const cell = (column: string) => document.querySelector(`.cams-table__row .col-${column}`)!;
+    const valueNodes = (column: string) =>
+      Array.from(cell(column).childNodes).filter(
+        (node) => !(node instanceof Element && node.classList.contains('cams-table__cell-label')),
       );
-    expect(parts('new')).toEqual(['Trial Attorney,', 'Region 2 -', 'Manhattan']);
-    expect(parts('previous')).toEqual(['(none)']);
+    expect(valueNodes('new')).toHaveLength(1);
+    expect(valueNodes('new')[0].nodeType).toBe(Node.TEXT_NODE);
+    // Normal spaces only after the comma and the dash: the line may break there and nowhere else.
+    expect(valueNodes('new')[0].textContent!.split(' ')).toEqual([
+      'Trial\u00A0Attorney,',
+      'Region\u00A02\u00A0-',
+      'Manhattan',
+    ]);
+    expect(valueNodes('previous')[0].textContent).toBe('(none)');
   });
 
   test('should show a Super User permission without a scope', async () => {
@@ -221,7 +240,7 @@ describe('ChangeHistory', () => {
     expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument();
   });
 
-  test('should load the next 20 changes from the pagination and focus the heading', async () => {
+  test('should load the next 20 changes from the pagination and focus the results', async () => {
     const spy = await showChanges(SCENARIO, 45);
     spy.mockResolvedValue(changesResponse(SCENARIO.slice(0, 1), 45, 20));
 
@@ -229,7 +248,7 @@ describe('ChangeHistory', () => {
 
     await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 }));
     await waitFor(() => expect(rowTexts()).toHaveLength(1));
-    expect(heading()).toHaveFocus();
+    expect(results()).toHaveFocus();
   });
 
   test('should show loading while the next page loads', async () => {
@@ -243,8 +262,8 @@ describe('ChangeHistory', () => {
     expect(spinner()).toBeInTheDocument();
     expect(table()).not.toBeInTheDocument();
     expect(status()).toHaveTextContent('Loading change history...');
-    // The Next button unmounted, so focus has already moved to the heading.
-    expect(heading()).toHaveFocus();
+    // The Next button unmounted, so focus has already moved to the results.
+    expect(results()).toHaveFocus();
     await act(async () => next.resolve(changesResponse(SCENARIO.slice(0, 1), 45, 20)));
     expect(spinner()).not.toBeInTheDocument();
     expect(rowTexts()).toHaveLength(1);
@@ -264,7 +283,7 @@ describe('ChangeHistory', () => {
     await showPage(screen.getByTestId('pagination-button-previous-results'), 20, 1);
   });
 
-  test('should move focus to the heading when a page change fails', async () => {
+  test('should move focus to the results when a page change fails', async () => {
     const spy = await showChanges(SCENARIO, 45);
     spy.mockRejectedValueOnce(new Error('500'));
 
@@ -272,7 +291,7 @@ describe('ChangeHistory', () => {
 
     await waitFor(() => expect(loadError()).toBeInTheDocument());
     expect(table()).not.toBeInTheDocument();
-    expect(heading()).toHaveFocus();
+    expect(results()).toHaveFocus();
     expect(status()).toHaveTextContent('');
   });
 
@@ -289,7 +308,7 @@ describe('ChangeHistory', () => {
     expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 });
     expect(loadError()).not.toBeInTheDocument();
     expect(tryAgain()).not.toBeInTheDocument();
-    expect(heading()).toHaveFocus();
+    expect(results()).toHaveFocus();
   });
 
   // The pagination is hidden while a page loads, but the filters are not: a selection made while a
@@ -367,7 +386,7 @@ describe('ChangeHistory', () => {
     expect(emptyState()).not.toBeInTheDocument();
     expect(spinner()).not.toBeInTheDocument();
     expect(status()).toHaveTextContent('');
-    expect(heading()).toHaveFocus();
+    expect(results()).toHaveFocus();
   });
 
   test('should load the changes again when the first load failed and the user tries again', async () => {
@@ -558,15 +577,15 @@ describe('ChangeHistory', () => {
       expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20, name: 'sarah' });
     });
 
-    test('should move focus to the heading when a name search fails, and keep the name on Try Again', async () => {
+    test('should move focus to the results when a name search fails, and keep the name on Try Again', async () => {
       const spy = await showFilterable();
       spy.mockRejectedValueOnce(new Error('500'));
       nameFilter().focus();
       typeInto(nameFilter(), 'sarah');
       await settle();
       expect(loadError()).toBeInTheDocument();
-      // The table unmounts; the heading sits just above the error and Try Again.
-      expect(heading()).toHaveFocus();
+      // The table unmounts; the error and Try Again sit inside the results.
+      expect(results()).toHaveFocus();
       const callsBeforeTryAgain = spy.mock.calls.length;
 
       fireEvent.click(tryAgain()!);

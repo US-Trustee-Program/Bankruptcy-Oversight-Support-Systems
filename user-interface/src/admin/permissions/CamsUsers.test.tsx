@@ -122,7 +122,7 @@ const lines = (user: CamsUserWithPermissions, column: 'Role' | 'Region' | 'Offic
     .map((r) => cellValue(r.querySelector(`.col-${column.toLowerCase()}`)))
     .filter((value) => value !== '');
 const table = () => document.querySelector('#cams-users-table');
-const heading = () => document.querySelector('#cams-users-count');
+const count = () => document.querySelector('#cams-users-count');
 const spinner = () => screen.queryByTestId('cams-users-loading');
 // The spinner is hidden from screen readers; this status is what they hear.
 const status = () => screen.getByTestId('cams-users-status');
@@ -167,7 +167,7 @@ describe('CamsUsers', () => {
 
     expect(spinner()).toBeInTheDocument();
     expect(table()).not.toBeInTheDocument();
-    expect(heading()).toHaveTextContent('CAMS Users');
+    expect(count()).toHaveTextContent('CAMS Users');
     expect(screen.getByTestId('cams-users-status')).toHaveTextContent('Loading CAMS users...');
     await act(async () => users.resolve(usersResponse([ALEX])));
     expect(table()).toBeInTheDocument();
@@ -197,8 +197,19 @@ describe('CamsUsers', () => {
 
     render(<CamsUsers />);
 
-    await waitFor(() => expect(heading()).toHaveTextContent(label));
+    await waitFor(() => expect(count()).toHaveTextContent(label));
     expect(screen.getByTestId('cams-users-status')).toHaveTextContent(label);
+  });
+
+  // Kelly Diabagate, 2026-12-09: a paragraph, as other CAMS table counts are, not a heading.
+  test('should show the user count as a paragraph, not a heading', async () => {
+    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([ALEX], 1));
+
+    render(<CamsUsers />);
+
+    await waitFor(() => expect(count()).toHaveTextContent('1 CAMS User'));
+    expect(count()!.tagName).toBe('P');
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
   });
 
   test('should show one row per permission, with the name and email on the first row only', async () => {
@@ -242,57 +253,37 @@ describe('CamsUsers', () => {
 
   const emailText = (user: CamsUserWithPermissions) =>
     within(row(user)).getByTestId('cams-user-email');
-  // The text on each side of a break point, however EmailText nests it.
-  const textAround = (container: HTMLElement, breakPoint: Element) => {
-    const before = document.createRange();
-    before.setStart(container, 0);
-    before.setEndBefore(breakPoint);
-    const after = document.createRange();
-    after.setStartAfter(breakPoint);
-    after.setEnd(container, container.childNodes.length);
-    return [before.toString(), after.toString()];
-  };
 
+  // Kelly Diabagate, 2026-12-09: one run of text, so a screen reader reads the email as one line
+  // rather than stopping at the @, and a copied email has no hidden characters. CSS wraps a long one.
   test.each([
-    {
-      case: 'an email',
-      email: 'sarah.williams@example.com',
-      parts: ['sarah.williams@', 'example.com'],
-    },
-    {
-      case: 'an email with more than one @',
-      email: 'a@b@example.com',
-      parts: ['a@', 'b@example.com'],
-    },
-  ])(
-    'should let $case wrap only after its first @, keeping its text unchanged',
-    async ({ email, parts }) => {
-      const user = { ...SARAH, email };
-      vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([user]));
-
-      render(<CamsUsers />);
-
-      await waitFor(() => expect(table()).toBeInTheDocument());
-      const breakPoints = emailText(user).querySelectorAll('wbr');
-      expect(breakPoints).toHaveLength(1);
-      expect(textAround(emailText(user), breakPoints[0])).toEqual(parts);
-      expect(emailText(user).textContent).toBe(email);
-    },
-  );
-
-  test.each([
+    { case: 'an email', email: 'sarah.williams@example.com' },
+    { case: 'an email with more than one @', email: 'a@b@example.com' },
     { case: 'an email without an @', email: 'not-an-email' },
+  ])('should show $case as one run of text, unchanged', async ({ email }) => {
+    const user = { ...SARAH, email };
+    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([user]));
+
+    render(<CamsUsers />);
+
+    await waitFor(() => expect(table()).toBeInTheDocument());
+    const nodes = Array.from(emailText(user).childNodes);
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0].nodeType).toBe(Node.TEXT_NODE);
+    expect(nodes[0].textContent).toBe(email);
+  });
+
+  test.each([
     { case: 'an empty email', email: '' },
     { case: 'a missing email', email: undefined },
-  ])('should show $case as it is, without a break point', async ({ email }) => {
+  ])('should show $case as an empty email', async ({ email }) => {
     const user = { ...ALEX, email };
     vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([user]));
 
     render(<CamsUsers />);
 
     await waitFor(() => expect(table()).toBeInTheDocument());
-    expect(emailText(user).querySelector('wbr')).toBeNull();
-    expect(emailText(user).textContent).toBe(email ?? '');
+    expect(emailText(user).textContent).toBe('');
   });
 
   test('should show a user with no permissions as one row with empty Role, Region and Office', async () => {
@@ -482,7 +473,7 @@ describe('CamsUsers', () => {
       usersResponse([ALEX, { ...SARAH, permissions: SARAH.permissions.slice(1) }]),
     );
     await act(async () => removeModalProps!.onSuccess(SARAH.id));
-    (heading() as HTMLElement).focus();
+    (count() as HTMLElement).focus();
 
     spy.mockResolvedValueOnce(
       usersResponse([ALEX, { ...SARAH, permissions: SARAH.permissions.slice(2) }]),
@@ -516,7 +507,7 @@ describe('CamsUsers', () => {
     },
   );
 
-  test('should move focus to the heading after a removal when adding permissions is unavailable', async () => {
+  test('should move focus to the count after a removal when adding permissions is unavailable', async () => {
     vi.spyOn(Api2, 'getOffices').mockRejectedValue(new Error('500'));
     vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([SARAH]));
     render(<CamsUsers />);
@@ -526,7 +517,7 @@ describe('CamsUsers', () => {
 
     await act(async () => removeModalProps!.onSuccess(SARAH.id));
 
-    expect(heading()).toHaveFocus();
+    expect(count()).toHaveFocus();
   });
 
   test('should page 20 at a time and reload the current page after a grant', async () => {
@@ -611,7 +602,7 @@ describe('CamsUsers', () => {
     },
   );
 
-  test('should show only the spinner while another page loads, with focus on the heading', async () => {
+  test('should show only the spinner while another page loads, with focus on the count', async () => {
     const pageOne = Array.from({ length: 20 }, (_, i) => ({ ...ALEX, id: `p1-${i}` }));
     const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse(pageOne, 21));
     render(<CamsUsers />);
@@ -625,7 +616,7 @@ describe('CamsUsers', () => {
     expect(spinner()).toHaveAttribute('aria-hidden', 'true');
     expect(status()).toHaveTextContent('Loading CAMS users...');
     expect(table()).not.toBeInTheDocument();
-    expect(heading()).toHaveFocus();
+    expect(count()).toHaveFocus();
     await act(async () => nextPage.resolve(usersResponse([ALEX], 21, 20)));
     expect(table()).toBeInTheDocument();
     expect(status()).toHaveTextContent('21 CAMS Users');
@@ -634,7 +625,7 @@ describe('CamsUsers', () => {
   test.each([
     { change: 'a grant', reload: () => modalProps!.onSuccess(SARAH.id) },
     { change: 'a removal', reload: () => removeModalProps!.onSuccess(SARAH.id) },
-  ])('should move focus to the heading when the reload after $change fails', async ({ reload }) => {
+  ])('should move focus to the count when the reload after $change fails', async ({ reload }) => {
     const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([SARAH]));
     render(<CamsUsers />);
     await waitFor(() => expect(table()).toBeInTheDocument());
@@ -648,10 +639,10 @@ describe('CamsUsers', () => {
     expect(document.querySelector('#cams-users-load-error')).toBeInTheDocument();
     expect(table()).not.toBeInTheDocument();
     expect(button).not.toBeInTheDocument();
-    expect(heading()).toHaveFocus();
+    expect(count()).toHaveFocus();
   });
 
-  test('should move focus to the heading when a page change fails', async () => {
+  test('should move focus to the count when a page change fails', async () => {
     const pageOne = Array.from({ length: 20 }, (_, i) => ({ ...ALEX, id: `p1-${i}` }));
     vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse(pageOne, 21));
     render(<CamsUsers />);
@@ -664,7 +655,7 @@ describe('CamsUsers', () => {
       expect(document.querySelector('#cams-users-load-error')).toBeInTheDocument(),
     );
     expect(table()).not.toBeInTheDocument();
-    expect(heading()).toHaveFocus();
+    expect(count()).toHaveFocus();
   });
 
   test('should not show pagination when everyone fits on one page', async () => {
@@ -757,7 +748,7 @@ describe('CamsUsers', () => {
       const spy = await showUsers();
       spy.mockRejectedValueOnce(new Error('500'));
       await act(async () => removeModalProps!.onSuccess(SARAH.id));
-      expect(heading()).toHaveFocus();
+      expect(count()).toHaveFocus();
       spy.mockResolvedValue(usersResponse([SARAH]));
       nameFilter().focus();
 
@@ -823,7 +814,7 @@ describe('CamsUsers', () => {
 
       expect(spy).toHaveBeenCalledTimes(2);
       expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, name: 'Sarah' });
-      expect(heading()).toHaveTextContent('1 CAMS User');
+      expect(count()).toHaveTextContent('1 CAMS User');
       expect(screen.getByTestId('cams-users-status')).toHaveTextContent('1 CAMS User');
       expect(row(SARAH)).toBeInTheDocument();
     });
@@ -905,7 +896,7 @@ describe('CamsUsers', () => {
       await act(async () => newer.resolve(usersResponse([SARAH])));
       await act(async () => older.resolve(usersResponse([SARAH, MIA])));
 
-      expect(heading()).toHaveTextContent('1 CAMS User');
+      expect(count()).toHaveTextContent('1 CAMS User');
       expect(screen.queryByTestId(`cams-user-row-${MIA.id}`)).not.toBeInTheDocument();
     });
 
