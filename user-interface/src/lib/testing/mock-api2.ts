@@ -85,6 +85,7 @@ import {
 } from '@common/cams/user-access';
 import {
   TRUSTEE_PROFILE_FIELDS,
+  TRUSTEE_DATA_EMAIL_OUTCOMES,
   TrusteeDataCause,
   TrusteeDataDifference,
   TrusteeDataDifferenceCategory,
@@ -3801,6 +3802,15 @@ const MOCK_TRUSTEE_DATA_REPORT_SUMMARY: TrusteeDataReportSummary = {
   todAppointmentsNotTranslated: 4,
   changedOrCreatedInCams: 13,
   differedSinceLoad: 47,
+  emailOutcomes: {
+    sent: 5,
+    failed: 1,
+    'no-record': 2,
+    'before-emails': 1,
+    'older-than-records': 1,
+    'no-email-for-new-trustees': 2,
+    'no-email-for-internal-contact-changes': 1,
+  },
 };
 
 let mockTrusteeDataReport: TrusteeDataReportStatus = {
@@ -3812,6 +3822,7 @@ let mockTrusteeDataReport: TrusteeDataReportStatus = {
     startedAt: '2026-11-16T14:00:05.000Z',
     finishedAt: '2026-11-16T14:03:40.000Z',
     summary: MOCK_TRUSTEE_DATA_REPORT_SUMMARY,
+    emailRecords: { available: true, from: '2026-09-07T00:00:00.000Z' },
   },
 };
 
@@ -3829,6 +3840,7 @@ async function getTrusteeDataReport(): Promise<ResponseBody<TrusteeDataReportSta
         status: 'completed',
         finishedAt: new Date().toISOString(),
         summary: MOCK_TRUSTEE_DATA_REPORT_SUMMARY,
+        emailRecords: { available: true, from: '2026-09-07T00:00:00.000Z' },
       },
     };
   }
@@ -3872,6 +3884,19 @@ function mockCause(n: number): TrusteeDataCause {
     type: n % 5 === 0 ? 'created-in-cams' : 'changed-in-cams',
     updatedBy: 'Mock Admin',
     updatedOn: '2026-10-14T15:00:00.000Z',
+  };
+}
+
+/** A made-up email outcome for a row a CAMS user caused, cycling through the outcomes. */
+function withMockEmailOutcome(row: TrusteeDataDifference, n: number): TrusteeDataDifference {
+  if (row.cause?.type !== 'changed-in-cams' && row.cause?.type !== 'created-in-cams') return row;
+  if (row.kind === 'cams-only') return { ...row, emailOutcome: 'no-email-for-new-trustees' };
+  if (row.field === 'internalAddress') {
+    return { ...row, emailOutcome: 'no-email-for-internal-contact-changes' };
+  }
+  return {
+    ...row,
+    emailOutcome: TRUSTEE_DATA_EMAIL_OUTCOMES[n % TRUSTEE_DATA_EMAIL_OUTCOMES.length],
   };
 }
 
@@ -3954,7 +3979,7 @@ async function getTrusteeDataReportDifferences(
     ? mockDifferencesCount(MOCK_TRUSTEE_DATA_REPORT_SUMMARY, category)
     : 0;
   const rows = Array.from({ length: Math.max(0, Math.min(limit, totalCount - offset)) }, (_, i) =>
-    mockDifferenceRow(category, offset + i),
+    withMockEmailOutcome(mockDifferenceRow(category, offset + i), offset + i),
   );
   return {
     data: { runId: run?.runId, finishedAt: run?.finishedAt, rows },

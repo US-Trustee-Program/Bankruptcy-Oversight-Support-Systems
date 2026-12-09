@@ -63,6 +63,9 @@ const cellsOf = (row: HTMLElement) =>
     .getAllByRole('cell')
     .map((cell) => cell.textContent);
 const dataRows = () => screen.getAllByRole('row').slice(1);
+/** The first row's cell under the column with this header, so adding a column moves nothing. */
+const firstRowCell = (header: string) => cellsOf(dataRows()[0])[columnHeaders().indexOf(header)];
+const EMAIL_HEADER = 'Email to Office of Oversight';
 
 describe('TrusteeDataReportDifferences', () => {
   beforeEach(() => {
@@ -90,6 +93,7 @@ describe('TrusteeDataReportDifferences', () => {
       'CAMS value',
       'TOD value',
       'Cause',
+      'Email to Office of Oversight',
     ]);
     expect(cellsOf(dataRows()[0])).toEqual([
       'Ann Able',
@@ -98,6 +102,7 @@ describe('TrusteeDataReportDifferences', () => {
       '555-010-0101',
       '555-010-0199',
       'Not recorded',
+      '',
     ]);
     // The profile opens in a new tab, so the list stays where the administrator left it.
     const profile = screen.getByRole('link', { name: 'Ann Able opens in a new tab' });
@@ -137,8 +142,8 @@ describe('TrusteeDataReportDifferences', () => {
         trusteeName: 'Cam Only',
         todIds: [],
       },
-      headers: ['Trustee', 'TOD ID', 'Cause'],
-      cells: ['Cam Only', '', 'Not recorded'],
+      headers: ['Trustee', 'TOD ID', 'Cause', 'Email to Office of Oversight'],
+      cells: ['Cam Only', '', 'Not recorded', ''],
     },
     {
       search: 'kind=appointment-tod-only',
@@ -161,8 +166,16 @@ describe('TrusteeDataReportDifferences', () => {
         todIds: ['107'],
         appointment: APPOINTMENT,
       },
-      headers: ['Trustee', 'TOD ID', 'District', 'Chapter', 'Appointment type', 'Cause'],
-      cells: ['Abe Appt', '107', 'Southern District of New York', '7', 'Panel', 'Not recorded'],
+      headers: [
+        'Trustee',
+        'TOD ID',
+        'District',
+        'Chapter',
+        'Appointment type',
+        'Cause',
+        'Email to Office of Oversight',
+      ],
+      cells: ['Abe Appt', '107', 'Southern District of New York', '7', 'Panel', 'Not recorded', ''],
     },
   ])('should show the columns for $search', async ({ search, row, headers, cells }) => {
     mockRows([row]);
@@ -207,6 +220,7 @@ describe('TrusteeDataReportDifferences', () => {
       'CAMS value',
       'TOD value',
       'Cause',
+      'Email to Office of Oversight',
     ]);
     expect(cellsOf(dataRows()[0])).toEqual([
       'Bea Baker',
@@ -218,6 +232,7 @@ describe('TrusteeDataReportDifferences', () => {
       'active',
       'resigned',
       'Not recorded',
+      '',
     ]);
   });
 
@@ -245,6 +260,7 @@ describe('TrusteeDataReportDifferences', () => {
       'Divisions in CAMS',
       'Divisions in TOD',
       'Cause',
+      'Email to Office of Oversight',
     ]);
     // Without a court name, the court ID stands in for the district.
     expect(cellsOf(dataRows()[0])).toEqual([
@@ -256,6 +272,7 @@ describe('TrusteeDataReportDifferences', () => {
       '081',
       '081, 087',
       'Not recorded',
+      '',
     ]);
   });
 
@@ -284,7 +301,75 @@ describe('TrusteeDataReportDifferences', () => {
 
     await renderAt('kind=field&field=phone');
 
-    expect(cellsOf(dataRows()[0]).at(-1)).toBe(text);
+    expect(firstRowCell('Cause')).toBe(text);
+  });
+
+  const CHANGED = {
+    type: 'changed-in-cams' as const,
+    updatedBy: 'Alex Admin',
+    updatedOn: '2026-11-25T15:00:00.000Z',
+  };
+
+  test.each([
+    ['sent', 'Sent'],
+    ['failed', 'Failed'],
+    ['no-record', 'No record'],
+    ['before-emails', 'Before emails existed'],
+    ['older-than-records', 'Older than records'],
+  ] as const)('should show the email outcome %s in plain words', async (emailOutcome, text) => {
+    mockRows([{ ...PHONE_ROW, cause: CHANGED, emailOutcome }]);
+
+    await renderAt('kind=field&field=phone');
+
+    expect(firstRowCell(EMAIL_HEADER)).toBe(text);
+  });
+
+  test('should say no email is sent for an internal contact change', async () => {
+    mockRows([
+      {
+        ...PHONE_ROW,
+        field: 'internalAddress',
+        cause: CHANGED,
+        emailOutcome: 'no-email-for-internal-contact-changes',
+      },
+    ]);
+
+    await renderAt('kind=field&field=internalAddress');
+
+    expect(firstRowCell(EMAIL_HEADER)).toBe('No email is sent for internal contact changes');
+  });
+
+  test('should say no email is sent for a trustee created in CAMS', async () => {
+    mockRows([
+      {
+        kind: 'cams-only',
+        camsTrusteeId: 't-5',
+        trusteeName: 'Cam Only',
+        todIds: [],
+        cause: { ...CHANGED, type: 'created-in-cams' },
+        emailOutcome: 'no-email-for-new-trustees',
+      },
+    ]);
+
+    await renderAt('kind=cams-only');
+
+    expect(firstRowCell(EMAIL_HEADER)).toBe('No email is sent for new trustees');
+  });
+
+  test.each([
+    ['a CAMS change with no outcome', CHANGED, 'Email outcome not available'],
+    [
+      'a CAMS creation with no outcome',
+      { ...CHANGED, type: 'created-in-cams' as const },
+      'Email outcome not available',
+    ],
+    ['a difference since load', { type: 'since-load' as const }, ''],
+  ])('should show the email outcome of %s', async (_, cause, text) => {
+    mockRows([{ ...PHONE_ROW, cause }]);
+
+    await renderAt('kind=field&field=phone');
+
+    expect(firstRowCell(EMAIL_HEADER)).toBe(text);
   });
 
   test('should show no Cause column for rows only TOD has', async () => {

@@ -104,21 +104,38 @@ and 087 for 0208, the seeded full-district appointments are also noted as narrow
 
 **Causes.** The original load wrote no trustee history, so a difference has a CAMS cause only where
 the scenario seeds history (`AUDIT_*` documents in `trustees`, all by the seeded editor **Casey
-Clerk** on 2026-11-25). Every other row with a cause reads "Differed since load".
+Clerk**, on 2026-11-25 unless noted). Every other row with a cause reads "Differed since load".
 
-| Trustee                  | Seeded history                                  | Cause shown                                                                      |
-| ------------------------ | ----------------------------------------------- | -------------------------------------------------------------------------------- |
-| **Morgan Caller**        | Casey Clerk changed the phone                   | Phone difference: "Changed in CAMS by Casey Clerk on 11/25/2026"                 |
-| **Kai Mover**            | Casey Clerk changed only the email              | Address difference: "Differed since load" (the email edit is not blamed)         |
-| **Noel Mailer**          | The system changed the email                    | Email difference: "Differed since load" (system edits are not CAMS user changes) |
-| **Lane Backoffice**      | Casey Clerk changed the Ch 7 appointment status | Status difference: "Changed in CAMS by Casey Clerk on 11/25/2026"                |
-| **Xen Native**           | Casey Clerk created the trustee                 | In CAMS only: "Created in CAMS by Casey Clerk on 11/25/2026"                     |
-| Everyone else            | None                                            | "Differed since load"                                                            |
-| TOD only, not translated | None                                            | No cause (nothing in CAMS to attribute them to)                                  |
+| Trustee                  | Seeded history                                     | Cause shown                                                                      |
+| ------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------- |
+| **Morgan Caller**        | Casey Clerk changed the phone                      | Phone difference: "Changed in CAMS by Casey Clerk on 11/25/2026"                 |
+| **Kai Mover**            | Casey Clerk changed only the email                 | Address difference: "Differed since load" (the email edit is not blamed)         |
+| **Noel Mailer**          | The system changed the email                       | Email difference: "Differed since load" (system edits are not CAMS user changes) |
+| **Lane Backoffice**      | Casey Clerk changed the Ch 7 appointment status    | Status difference: "Changed in CAMS by Casey Clerk on 11/25/2026"                |
+| **Xen Native**           | Casey Clerk created the trustee                    | In CAMS only: "Created in CAMS by Casey Clerk on 11/25/2026"                     |
+| **Jamie Firm**           | Casey Clerk changed the company name on 2026-05-15 | Company name difference: "Changed in CAMS by Casey Clerk on 05/15/2026"          |
+| Everyone else            | None                                               | "Differed since load"                                                            |
+| TOD only, not translated | None                                               | No cause (nothing in CAMS to attribute them to)                                  |
 
-Cause totals from these trustees: 3 changed or created in CAMS (Morgan's phone, Lane's status, Xen)
-and 10 differed since load (5 other field differences, 2 appointments in CAMS only, 2 other
-appointment field differences, 1 divisions narrowed).
+Cause totals from these trustees: 4 changed or created in CAMS (Morgan's phone, Lane's status,
+Jamie's company name, Xen) and 9 differed since load (4 other field differences, 2 appointments in
+CAMS only, 2 other appointment field differences, 1 divisions narrowed).
+
+**Notification email outcomes.** Each row changed or created in CAMS shows whether the trustee
+change notification email to the Office of Oversight was sent. Most outcomes are read from the
+dataflows app's logs in Log Analytics (`ANALYTICS_WORKSPACE_CUSTOMER_ID`). Locally, and in Flexion
+dev, whose workspace holds no app logs, the run cannot read them: it records that email records were
+not available and still completes.
+
+| Row                                                          | Email outcome shown                                                                 |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| **Jamie Firm**'s company name                                | "Before emails existed" (changed 2026-05-15; CAMS began sending them on 2026-07-08) |
+| **Xen Native**, in CAMS only                                 | "No email is sent for new trustees"                                                 |
+| **Morgan Caller**'s phone, **Lane Backoffice**'s Ch 7 status | Read from the logs. With no email records: "Email outcome not available"            |
+| Rows that differed since load, TOD only                      | None                                                                                |
+
+Email outcome totals from these trustees with no email records: 1 before emails existed, 1 no email
+is sent for new trustees and 2 email outcome not available.
 
 ### Trial Attorney Permissions (CAMS-980)
 

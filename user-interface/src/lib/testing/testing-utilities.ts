@@ -6,7 +6,7 @@ import { GlobalAlertRef } from '../components/cams/GlobalAlert/GlobalAlert';
 import * as globalAlertHook from '@/lib/hooks/UseGlobalAlert';
 import { CamsUser } from '@common/cams/users';
 import * as UseStateModule from '@/lib/hooks/UseState';
-import { waitFor, fireEvent, screen } from '@testing-library/react';
+import { act, waitFor, fireEvent, screen } from '@testing-library/react';
 import userEvent, { UserEvent } from '@testing-library/user-event';
 import { delay } from '@common/delay';
 
@@ -93,9 +93,9 @@ function spyOnUseState() {
 }
 
 async function selectCheckbox(id: string) {
-  const checkbox = document.querySelector(`#checkbox-${id}`);
+  const checkbox = document.getElementById(`checkbox-${id}`);
   if (checkbox) {
-    const checkboxLabelButton = document.querySelector(`#checkbox-${id}-click-target`);
+    const checkboxLabelButton = document.getElementById(`checkbox-${id}-click-target`);
     if (checkboxLabelButton) {
       await userEvent.click(checkboxLabelButton);
     }
@@ -104,9 +104,9 @@ async function selectCheckbox(id: string) {
 }
 
 function selectRadio(id: string) {
-  const radio = document.querySelector(`#radio-${id}`);
+  const radio = document.getElementById(`radio-${id}`);
   if (radio) {
-    const radioLabelButton = document.querySelector(`#radio-${id}-click-target`);
+    const radioLabelButton = document.getElementById(`radio-${id}-click-target`);
     if (radioLabelButton) {
       fireEvent.click(radioLabelButton);
     }
@@ -115,7 +115,7 @@ function selectRadio(id: string) {
 }
 
 async function clearComboBoxSelection(id: string) {
-  const clearButton = document.querySelector(`#${id}-clear-all`);
+  const clearButton = document.getElementById(`${id}-clear-all`);
   if (clearButton) {
     await userEvent.click(clearButton);
   } else {
@@ -126,13 +126,13 @@ async function clearComboBoxSelection(id: string) {
 async function toggleComboBoxItemSelection(id: string, itemIndex: number = 0, selected = true) {
   // Wait for the ComboBox container to be available
   await vi.waitFor(() => {
-    const itemListContainer = document.querySelector(`#${id}-item-list-container`);
+    const itemListContainer = document.getElementById(`${id}-item-list-container`);
     expect(itemListContainer).not.toBeNull();
   });
 
-  const itemListContainer = document.querySelector(`#${id}-item-list-container`);
+  const itemListContainer = document.getElementById(`${id}-item-list-container`);
   if (!itemListContainer!.classList.contains('expanded')) {
-    const expandButton = document.querySelector(`#${id}-expand`);
+    const expandButton = document.getElementById(`${id}-expand`);
     if (!expandButton) {
       throw new Error(`Expand button not found for ComboBox with id: ${id}`);
     }
@@ -158,7 +158,7 @@ async function toggleComboBoxItemSelection(id: string, itemIndex: number = 0, se
   // runners: it could observe a single-select ComboBox mid-update, assume multi-select,
   // and spin until timeout asserting a 'selected' class that single-select never sets.
   await waitFor(() => {
-    const input = document.querySelector(`#${id}-combo-box-input`) as HTMLInputElement | null;
+    const input = document.getElementById(`${id}-combo-box-input`) as HTMLInputElement | null;
     const singleSelectDone = selected ? input?.value === itemLabel : input?.value === '';
 
     const currentItem = document.querySelector(`[data-testid="${testId}"]`);
@@ -170,6 +170,9 @@ async function toggleComboBoxItemSelection(id: string, itemIndex: number = 0, se
 
     expect(singleSelectDone || multiSelectDone).toBe(true);
   });
+  // A single-select pick refocuses the ComboBox input in a requestAnimationFrame. Let that
+  // frame run before returning, or it can steal focus from whatever the caller types next.
+  await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 }
 
 async function waitForDocumentBody() {

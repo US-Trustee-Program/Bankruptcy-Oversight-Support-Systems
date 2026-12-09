@@ -76,7 +76,6 @@
     "@azure/keyvault-secrets",
     "@uswds/uswds",
     "buffer",
-    "ts-node",
     "@eslint-react/eslint-plugin",
     "@eslint/js",
     "@typescript-eslint/parser",

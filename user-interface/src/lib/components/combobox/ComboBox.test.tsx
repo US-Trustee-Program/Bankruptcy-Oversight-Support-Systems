@@ -133,6 +133,28 @@ describe('ComboBox', () => {
       });
     });
 
+    test('should position the dropdown above the input from the arrow button when the id is not a valid CSS identifier', async () => {
+      const idWithSelectorCharacters = 'case-001:john doe';
+      const inputHeight = 40;
+      renderWithProps({ id: idWithSelectorCharacters });
+
+      const inputContainer = document.querySelector('.input-container') as HTMLElement;
+      const top = window.innerHeight * 0.9;
+      vi.spyOn(inputContainer, 'getBoundingClientRect').mockReturnValue({
+        top,
+        bottom: top + inputHeight,
+      } as DOMRect);
+
+      await userEvent.click(screen.getByTestId(`button-${idWithSelectorCharacters}-expand`));
+
+      await waitFor(() => {
+        expect(isDropdownOpen()).toBeTruthy();
+      });
+      expect(document.querySelector('.item-list-container')).toHaveStyle({
+        bottom: `${inputHeight}px`,
+      });
+    });
+
     test('should close dropdown when clicking arrow button while open', async () => {
       renderWithProps();
 

@@ -10,6 +10,10 @@ import { TrusteeChangeNotificationUseCase } from './trustee-change-notification'
 import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
 import { MockNotificationGateway } from '../../testing/mock-gateways/mock-notification.gateway';
 import { CamsError } from '../../common-errors/cams-error';
+import {
+  notificationCompleteMessage,
+  notificationNoRecipientsMessage,
+} from './trustee-change-notification-log';
 
 function buildField(overrides: Partial<TrusteeChangeField> = {}): TrusteeChangeField {
   return {
@@ -105,7 +109,7 @@ describe('TrusteeChangeNotificationUseCase', () => {
 
     expect(infoSpy).toHaveBeenCalledWith(
       expect.any(String),
-      expect.stringContaining("trusteeId 'trustee-1'"),
+      notificationCompleteMessage('trustee-1', 1, 0),
     );
   });
 
@@ -413,10 +417,16 @@ describe('TrusteeChangeNotificationUseCase', () => {
   test('drops the dispatch with an error log when no record or env var fallback exists', async () => {
     seedRouting([]);
     const errorSpy = vi.spyOn(context.logger, 'error');
+    const infoSpy = vi.spyOn(context.logger, 'info');
 
     const summary = await useCase.notify(context, buildChangeSet([buildField()]));
 
     expect(mockGateway.getRecorded()).toEqual([]);
+    // The trustee data report reads this line as a failed notification.
+    expect(infoSpy).toHaveBeenCalledWith(
+      expect.any(String),
+      notificationNoRecipientsMessage('trustee-1'),
+    );
     expect(errorSpy).toHaveBeenCalled();
     expect(errorSpy.mock.calls[0][1]).toContain('No mailing list is configured');
     expect(summary).toEqual({
@@ -649,9 +659,15 @@ describe('TrusteeChangeNotificationUseCase', () => {
       }
       return originalSend(notification);
     });
+    const infoSpy = vi.spyOn(context.logger, 'info');
 
     const summary = await useCase.notify(context, buildChangeSet([buildField()]));
 
+    // The trustee data report reads this line for the email outcome.
+    expect(infoSpy).toHaveBeenCalledWith(
+      expect.any(String),
+      notificationCompleteMessage('trustee-1', 2, 1),
+    );
     expect(summary).toEqual({
       attempted: 2,
       failed: 1,

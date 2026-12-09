@@ -99,6 +99,7 @@ import {
   BankruptcySoftwareRepository,
   DomainVerificationGateway,
   EmailBounceQueryGateway,
+  TrusteeNotificationLogGateway,
   EmailNotificationArchiveRepository,
   NotificationGateway,
   TrusteeDataReportRepository,
@@ -118,6 +119,8 @@ import { MockNotificationGateway } from './testing/mock-gateways/mock-notificati
 import { AcsNotificationGateway } from './adapters/gateways/notifications/acs-notification.gateway';
 import { DnsDomainVerificationGateway } from './adapters/gateways/dns/dns-domain-verification.gateway';
 import { AcsBounceQueryGateway } from './adapters/gateways/monitor/acs-bounce-query.gateway';
+import { AppTracesTrusteeNotificationLogGateway } from './adapters/gateways/monitor/trustee-notification-log.gateway';
+import { MockTrusteeNotificationLogGateway } from './testing/mock-gateways/mock-trustee-notification-log.gateway';
 import { EmailClient } from '@azure/communication-email';
 import { AppInsightsObservability, NoOpObservability } from './adapters/services/observability';
 import { LoggerImpl } from './adapters/services/logger.service';
@@ -573,6 +576,16 @@ const getEmailBounceQueryGateway = (context: ApplicationContext): EmailBounceQue
   return new AcsBounceQueryGateway(undefined, context.logger);
 };
 
+const getTrusteeNotificationLogGateway = (
+  context: ApplicationContext,
+): TrusteeNotificationLogGateway => {
+  if (context.config.get('dbMock')) {
+    return new MockTrusteeNotificationLogGateway();
+  }
+  // Do not cache, for the same reason as getEmailBounceQueryGateway.
+  return new AppTracesTrusteeNotificationLogGateway(undefined, context.logger);
+};
+
 const getEmailNotificationArchiveRepository = (
   context: ApplicationContext,
 ): EmailNotificationArchiveRepository => {
@@ -752,6 +765,7 @@ const factory = {
   getNotificationGateway,
   getDomainVerificationGateway,
   getEmailBounceQueryGateway,
+  getTrusteeNotificationLogGateway,
   getEmailNotificationArchiveRepository,
   getTrusteeDataReportRepository,
   resetNotificationGateway,

@@ -18,6 +18,10 @@ import {
 } from './templates/trustee-change-template';
 import { isCamsError } from '../../common-errors/cams-error';
 import { NOTIFICATION_SEND_FAILURE_TAG } from './notification-alert-tag';
+import {
+  notificationCompleteMessage,
+  notificationNoRecipientsMessage,
+} from './trustee-change-notification-log';
 
 const MODULE_NAME = 'TRUSTEE-CHANGE-NOTIFICATION';
 
@@ -70,10 +74,7 @@ export class TrusteeChangeNotificationUseCase {
 
     const { mailingLists, skipped } = await this.resolveMailingLists(context, changeSet);
     if (mailingLists.length === 0) {
-      context.logger.info(
-        MODULE_NAME,
-        `Trustee change notification for trusteeId '${changeSet.trusteeId}' sent to 0 recipients; no mailing list resolved.`,
-      );
+      context.logger.info(MODULE_NAME, notificationNoRecipientsMessage(changeSet.trusteeId));
       return { attempted: 0, failed: skipped.length, failures: skipped };
     }
 
@@ -93,7 +94,7 @@ export class TrusteeChangeNotificationUseCase {
     const failures = [...skipped, ...sendFailures];
     context.logger.info(
       MODULE_NAME,
-      `Trustee change notification for trusteeId '${changeSet.trusteeId}' complete: attempted ${results.length}, failed ${failures.length}.`,
+      notificationCompleteMessage(changeSet.trusteeId, results.length, failures.length),
     );
     return {
       attempted: results.length,

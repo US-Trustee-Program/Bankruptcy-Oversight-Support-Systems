@@ -373,6 +373,15 @@ describe('summarize', () => {
       todAppointmentsNotTranslated: 0,
       changedOrCreatedInCams: 0,
       differedSinceLoad: 0,
+      emailOutcomes: {
+        sent: 0,
+        failed: 0,
+        'no-record': 0,
+        'before-emails': 0,
+        'older-than-records': 0,
+        'no-email-for-new-trustees': 0,
+        'no-email-for-internal-contact-changes': 0,
+      },
     });
   });
 
@@ -440,5 +449,38 @@ describe('summarize', () => {
     expect(summarize(differences, 1)).toEqual(
       expect.objectContaining({ changedOrCreatedInCams: 2, differedSinceLoad: 1 }),
     );
+  });
+
+  test('should count rows by email outcome, and none of the rows without one', () => {
+    const cause = { type: 'changed-in-cams', updatedBy: 'Alex', updatedOn: '2026-11-01' } as const;
+    const row = (override: Partial<TrusteeDataDifference>): TrusteeDataDifference => ({
+      kind: 'field',
+      field: 'phone',
+      todIds: ['1'],
+      trusteeName: 'Pat',
+      cause,
+      ...override,
+    });
+    const differences = [
+      row({ emailOutcome: 'sent' }),
+      row({ emailOutcome: 'sent' }),
+      row({ emailOutcome: 'failed' }),
+      row({ emailOutcome: 'no-record' }),
+      row({ emailOutcome: 'before-emails' }),
+      row({ emailOutcome: 'older-than-records' }),
+      row({ kind: 'cams-only', emailOutcome: 'no-email-for-new-trustees' }),
+      row({ field: 'internalAddress', emailOutcome: 'no-email-for-internal-contact-changes' }),
+      row({}),
+    ];
+
+    expect(summarize(differences, 1).emailOutcomes).toEqual({
+      sent: 2,
+      failed: 1,
+      'no-record': 1,
+      'before-emails': 1,
+      'older-than-records': 1,
+      'no-email-for-new-trustees': 1,
+      'no-email-for-internal-contact-changes': 1,
+    });
   });
 });
