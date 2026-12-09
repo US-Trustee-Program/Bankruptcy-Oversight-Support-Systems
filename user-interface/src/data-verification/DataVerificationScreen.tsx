@@ -291,6 +291,7 @@ export default function DataVerificationScreen() {
       }
 
       if (cancelled) return;
+      setIsOrderListLoading(false);
 
       try {
         const courtsResponse = await Api2.getCourts();
@@ -300,8 +301,6 @@ export default function DataVerificationScreen() {
       } catch {
         // courts failure — orders still display, court names fall back to court IDs
       }
-
-      if (!cancelled) setIsOrderListLoading(false);
     }
 
     loadOrders();

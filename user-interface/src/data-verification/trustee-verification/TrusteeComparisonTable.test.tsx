@@ -71,7 +71,8 @@ function renderTable(props: Partial<Parameters<typeof TrusteeComparisonTable>[0]
 }
 
 function candidateRow(trusteeName: string): HTMLElement {
-  const name = screen.getByRole('link', { name: new RegExp(trusteeName) });
+  const escaped = trusteeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const name = screen.getByRole('link', { name: new RegExp(escaped) });
   return name.closest<HTMLElement>('.cams-table__row')!;
 }
 

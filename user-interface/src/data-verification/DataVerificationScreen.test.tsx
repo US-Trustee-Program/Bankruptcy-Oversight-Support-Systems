@@ -1722,6 +1722,21 @@ describe('Review Orders screen', () => {
       expect(screen.queryByTestId('alert-task-load-failed')).not.toBeInTheDocument();
     });
 
+    test('shows the load-failed alert while the courts request is still pending', async () => {
+      setupFeatureFlags({ 'trustee-verification-enabled': true });
+      vi.spyOn(Api2, 'getOrders').mockRejectedValue(new Error('Network error'));
+      vi.spyOn(Api2, 'getCourts').mockReturnValue(new Promise(() => {}) as never);
+      vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockResolvedValue({ data: [] });
+      vi.spyOn(Api2, 'getTrusteeAppointmentVerifications').mockResolvedValue({ data: [] });
+
+      renderScreen();
+
+      expect(await screen.findByTestId('alert-task-load-failed')).toHaveTextContent(
+        'Unable to load transfers and consolidations. Try again later.',
+      );
+      expect(document.querySelector('.loading-spinner')).not.toBeInTheDocument();
+    });
+
     test('names every task type that failed to load', async () => {
       setupFeatureFlags({ 'trustee-verification-enabled': true });
       vi.spyOn(Api2, 'getOrders').mockRejectedValue(new Error('Network error'));
