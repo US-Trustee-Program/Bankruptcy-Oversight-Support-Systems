@@ -241,6 +241,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
               type={UswdsAlertStyle.Error}
               role="presentation"
               message="Unable to load task details. Please try again."
+              className="flush-left"
               inline
               slim
               show
@@ -312,7 +313,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
                 <Alert
                   id={`refresh-alert-${order.id}`}
                   ref={refreshAlertRef}
-                  className="refresh-alert"
+                  className="refresh-alert flush-left"
                   type={refreshAlert?.type ?? UswdsAlertStyle.Warning}
                   role="alert"
                   message={refreshAlert?.message}

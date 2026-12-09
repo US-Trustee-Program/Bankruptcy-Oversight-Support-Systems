@@ -517,7 +517,7 @@ export default function DataVerificationScreen() {
                     show={true}
                     inline={true}
                     slim={true}
-                    className="task-load-failed-alert"
+                    className="flush-left"
                   ></Alert>
                 )}
                 {failedLoadLabels.length === 0 &&

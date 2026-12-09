@@ -50,17 +50,6 @@
     margin-top: 2rem;
   }
 
-  .preview-load-alert.inline-alert,
-  .existing-appointments-load-alert.inline-alert {
-    margin-left: 0;
-    margin-right: 0;
-
-    .usa-alert {
-      margin-left: 0;
-      margin-right: 0;
-    }
-  }
-
   [id^='trustee-search-combobox-']:not(:has(.clear-all-button)) {
     .selection-label {
       color: colors.$gray-50;

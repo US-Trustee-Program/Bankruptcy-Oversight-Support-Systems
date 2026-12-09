@@ -268,7 +268,7 @@ export function TrusteeMatchVerificationAccordion(props: TrusteeMatchVerificatio
         <Alert
           type={UswdsAlertStyle.Error}
           message="Unable to load task details. Please try again."
-          className="detail-load-alert"
+          className="detail-load-alert flush-left"
           show
           inline
         />

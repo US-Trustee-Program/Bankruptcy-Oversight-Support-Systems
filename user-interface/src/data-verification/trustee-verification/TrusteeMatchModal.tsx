@@ -550,7 +550,7 @@ function TrusteeMatchModal_(
                     id={`existing-appointments-load-alert-${id}`}
                     type={UswdsAlertStyle.Error}
                     message="Could not load existing appointments."
-                    className="existing-appointments-load-alert"
+                    className="existing-appointments-load-alert flush-left"
                     inline
                     slim
                     show
@@ -573,7 +573,7 @@ function TrusteeMatchModal_(
                 id={`preview-load-alert-${id}`}
                 type={UswdsAlertStyle.Error}
                 message="Unable to load appointment tasks."
-                className="preview-load-alert"
+                className="preview-load-alert flush-left"
                 inline
                 slim
                 show

@@ -96,7 +96,7 @@ test.describe('Trustee Identity Verification', () => {
       'Phone',
       'Email',
     ]);
-    await expect(received.locator('tbody tr')).toHaveCount(1);
+    await expect(received.getByRole('rowgroup').last().getByRole('row')).toHaveCount(1);
 
     const table = content.getByTestId('trustee-comparison-table');
     await expect(table).toBeVisible(timeoutOption);
@@ -107,7 +107,7 @@ test.describe('Trustee Identity Verification', () => {
       'Email',
       'Action',
     ]);
-    await expect(table.locator('tbody').getByRole('rowheader')).toHaveText([
+    await expect(table.getByRole('rowheader')).toHaveText([
       'Taylor Multimatch',
       'Tyler Multimatch',
     ]);
@@ -293,7 +293,7 @@ test.describe('Trustee Identity Verification', () => {
         timeoutOption,
       );
       await expect(
-        content.getByTestId('trustee-comparison-table').locator('tbody').getByRole('rowheader'),
+        content.getByTestId('trustee-comparison-table').getByRole('rowheader'),
       ).toHaveText(['Jamie Nocasematch', 'Jesse Nocasematch']);
 
       // Not the first-ranked candidate, so approving the wrong row would show Jamie instead.
@@ -339,7 +339,7 @@ test.describe('Trustee Identity Verification', () => {
         timeoutOption,
       );
       const table = content.getByTestId('trustee-comparison-table');
-      await expect(table.locator('tbody').getByRole('rowheader')).toHaveText(['Noel Acmsnomatch']);
+      await expect(table.getByRole('rowheader')).toHaveText(['Noel Acmsnomatch']);
       await expect(table.getByLabel('Name differs from the source record')).toHaveCount(0);
 
       const { submit } = await approveCandidate(

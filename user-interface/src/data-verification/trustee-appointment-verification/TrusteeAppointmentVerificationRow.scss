@@ -70,29 +70,10 @@
     border: 0;
   }
 
-  // Alert's inline-alert styling centers it (margin: 0 auto) for toast-style usage elsewhere;
-  // this one should instead stay flush left with the rest of the task's content, at the fixed
-  // width the mockup specifies rather than stretching to fill the row.
-  .refresh-alert.inline-alert {
-    margin-left: 0;
-    margin-right: 0;
-
-    .usa-alert {
-      margin-left: 0;
-      margin-right: 0;
-      width: 40.0625rem;
-      max-width: 100%;
-    }
-  }
-
-  .detail-load-alert .inline-alert {
-    margin-left: 0;
-    margin-right: 0;
-
-    .usa-alert {
-      margin-left: 0;
-      margin-right: 0;
-    }
+  // The refresh alert takes the fixed width the mockup specifies rather than the full row.
+  .refresh-alert.inline-alert .usa-alert {
+    width: 40.0625rem;
+    max-width: 100%;
   }
 
   @include shared.affected-cases-list;
