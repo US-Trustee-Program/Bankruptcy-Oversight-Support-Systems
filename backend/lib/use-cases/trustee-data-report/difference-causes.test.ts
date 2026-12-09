@@ -167,6 +167,29 @@ describe('assignCauses', () => {
       expect(causeOf(fieldRow('phone'), [created])).toEqual({ type: 'since-load' });
     });
 
+    test('should not count an edit that only moved text between address line 1 and line 2', () => {
+      const resplit = publicContactEdit(
+        {
+          address: {
+            address1: '206 West Liberty Street P.O. Box 386',
+            city: 'Dayton',
+            state: 'OH',
+            zipCode: '45402',
+          },
+        },
+        {
+          address: {
+            address1: '206 West Liberty Street',
+            address2: 'P.O. Box 386',
+            city: 'Dayton',
+            state: 'OH',
+            zipCode: '45402',
+          },
+        },
+      );
+      expect(causeOf(fieldRow('publicAddress'), [resplit])).toEqual({ type: 'since-load' });
+    });
+
     test('should blame a first internal contact edit, which has no before', () => {
       const firstEdit = {
         ...base(ALEX, '2026-06-01T10:00:00.000Z'),

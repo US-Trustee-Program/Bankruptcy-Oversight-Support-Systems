@@ -24,12 +24,24 @@ export type ScopedTodRecord = {
   statusMissing?: boolean;
 };
 
-function renderAddress(address: Partial<Address> | undefined): string {
-  if (!address) return '';
-  return [address.address1, address.address2, address.city, address.state, address.zipCode]
+const joinPresent = (parts: (string | undefined)[], separator: string) =>
+  parts
     .map((part) => part?.trim())
     .filter(Boolean)
-    .join(', ');
+    .join(separator);
+
+/**
+ * Renders an address as mailing-label lines: line 1, line 2, then "City, ST ZIP". Line 1 and
+ * line 2 are separated only by a line break, which the comparison treats as a space, so where a
+ * street is split between the two lines never shows up as a difference.
+ */
+function renderAddress(address: Partial<Address> | undefined): string {
+  if (!address) return '';
+  const cityLine = joinPresent(
+    [address.city, joinPresent([address.state, address.zipCode], ' ')],
+    ', ',
+  );
+  return joinPresent([address.address1, address.address2, cityLine], '\n');
 }
 
 export function profileValue(

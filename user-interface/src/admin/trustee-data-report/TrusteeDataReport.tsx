@@ -52,15 +52,11 @@ function CountsTable({
       <caption className="usa-sr-only">{caption}</caption>
       <tbody>
         {counts.map((reportCount) => {
-          const { key, label, parent } = reportCount;
+          const { key, label } = reportCount;
           const value = reportCount.value(summary);
           return (
             <tr key={key}>
-              <th scope="row" className={parent ? 'padding-left-4' : undefined}>
-                {parent && <span className="usa-sr-only">{parent}:</span>}
-                {parent && ' '}
-                {label}
-              </th>
+              <th scope="row">{label}</th>
               <td data-testid={`trustee-data-report-count-${key}`}>
                 {isLinked(reportCount) && value ? (
                   <Link

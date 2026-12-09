@@ -29,7 +29,18 @@ test.describe('Trustee Data Report admin page', () => {
 
   test('the rows behind a count should not have accessibility issues', async ({ page }) => {
     await page.getByTestId('trustee-data-report-count-field-differences').locator('a').click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/field differences/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/profile differences/);
+    await expect(page.getByRole('table')).toBeVisible();
+
+    await expectNoViolations(page);
+  });
+
+  test('a list narrowed by the Field filter should not have accessibility issues', async ({
+    page,
+  }) => {
+    await page.getByTestId('trustee-data-report-count-field-differences').locator('a').click();
+    await page.getByRole('combobox', { name: 'Field' }).selectOption('publicAddress');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/public address differences/);
     await expect(page.getByRole('table')).toBeVisible();
 
     await expectNoViolations(page);
