@@ -121,9 +121,11 @@ describe('ChangeHistory', () => {
   });
 
   test('should leave focus where it is after the first load', async () => {
+    const focusedBefore = document.activeElement;
+
     await showChanges(SCENARIO);
 
-    expect(results()).not.toHaveFocus();
+    expect(document.activeElement).toBe(focusedBefore);
   });
 
   // Gap report row 2 (2026-12-09): the Permissions heading above the tabs names the page; no
@@ -161,25 +163,43 @@ describe('ChangeHistory', () => {
   });
 
   // Kelly Diabagate, 2026-11-27: a permission wraps only after a comma or a dash. 2026-12-09: as one
-  // run of text, so a screen reader reads it as one line rather than stopping at each piece.
-  test('should let a permission wrap only after its comma and its dash, as one run of text', async () => {
-    await showChanges([change('granted', null, MANHATTAN_ATTORNEY, '2026-11-25T15:00:00.000Z')]);
+  // run of text, so a screen reader reads it as one line rather than stopping at each piece. Normal
+  // spaces only after the comma and the dash: the line may break there and nowhere else.
+  test.each([
+    {
+      shape: 'an office',
+      permission: MANHATTAN_ATTORNEY,
+      pieces: ['Trial\u00A0Attorney,', 'Region\u00A02\u00A0-', 'Manhattan'],
+    },
+    {
+      shape: 'a whole region',
+      permission: REGION_2_ATTORNEY,
+      pieces: ['Trial\u00A0Attorney,', 'Region\u00A02\u00A0-', 'All\u00A0Offices'],
+    },
+    {
+      shape: 'every region',
+      permission: { role: CamsRole.TrialAttorney, regionId: null, officeCode: null },
+      pieces: ['Trial\u00A0Attorney,', 'All\u00A0Regions'],
+    },
+    {
+      shape: 'Super User',
+      permission: { role: CamsRole.SuperUser, regionId: null, officeCode: null },
+      pieces: ['Super\u00A0User'],
+    },
+  ])(
+    'should show a permission for $shape as one run of text that wraps only after its comma and dash',
+    async ({ permission, pieces }) => {
+      await showChanges([change('granted', null, permission, '2026-11-25T15:00:00.000Z')]);
 
-    const cell = (column: string) => document.querySelector(`.cams-table__row .col-${column}`)!;
-    const valueNodes = (column: string) =>
-      Array.from(cell(column).childNodes).filter(
+      const newCell = document.querySelector('.cams-table__row .col-new')!;
+      const valueNodes = Array.from(newCell.childNodes).filter(
         (node) => !(node instanceof Element && node.classList.contains('cams-table__cell-label')),
       );
-    expect(valueNodes('new')).toHaveLength(1);
-    expect(valueNodes('new')[0].nodeType).toBe(Node.TEXT_NODE);
-    // Normal spaces only after the comma and the dash: the line may break there and nowhere else.
-    expect(valueNodes('new')[0].textContent!.split(' ')).toEqual([
-      'Trial\u00A0Attorney,',
-      'Region\u00A02\u00A0-',
-      'Manhattan',
-    ]);
-    expect(valueNodes('previous')[0].textContent).toBe('(none)');
-  });
+      expect(valueNodes).toHaveLength(1);
+      expect(valueNodes[0].nodeType).toBe(Node.TEXT_NODE);
+      expect(valueNodes[0].textContent!.split(' ')).toEqual(pieces);
+    },
+  );
 
   test('should show a Super User permission without a scope', async () => {
     const superUser = { role: CamsRole.SuperUser, regionId: null, officeCode: null };

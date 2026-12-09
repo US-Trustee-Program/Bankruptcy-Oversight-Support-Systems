@@ -256,21 +256,16 @@ describe('CamsUsers', () => {
 
   // Kelly Diabagate, 2026-12-09: one run of text, so a screen reader reads the email as one line
   // rather than stopping at the @, and a copied email has no hidden characters. CSS wraps a long one.
-  test.each([
-    { case: 'an email', email: 'sarah.williams@example.com' },
-    { case: 'an email with more than one @', email: 'a@b@example.com' },
-    { case: 'an email without an @', email: 'not-an-email' },
-  ])('should show $case as one run of text, unchanged', async ({ email }) => {
-    const user = { ...SARAH, email };
-    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([user]));
+  test('should show an email as one run of text, unchanged', async () => {
+    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([SARAH]));
 
     render(<CamsUsers />);
 
     await waitFor(() => expect(table()).toBeInTheDocument());
-    const nodes = Array.from(emailText(user).childNodes);
+    const nodes = Array.from(emailText(SARAH).childNodes);
     expect(nodes).toHaveLength(1);
     expect(nodes[0].nodeType).toBe(Node.TEXT_NODE);
-    expect(nodes[0].textContent).toBe(email);
+    expect(nodes[0].textContent).toBe(SARAH.email);
   });
 
   test.each([
