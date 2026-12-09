@@ -111,6 +111,30 @@ export type TrusteeChangeField = {
   stackValues?: boolean;
 };
 
+/** One line of the daily Zoom digest. */
+export type TrusteeDigestItem = {
+  label: string;
+  /**
+   * Zoom items: value at the end of the digest day. Public contact items: value when sent.
+   * Empty string when the item was removed.
+   */
+  current: string;
+  /** Value before the day's first change. Present only when the item changed that day. */
+  previous?: string;
+};
+
+/** The trustee's whole Zoom entry as of the end of the day, and current public contact entry, for the daily Zoom digest (CAMS-989). */
+export type TrusteeChangeDigest = {
+  /** YYYY-MM-DD: the Eastern calendar day the changes were made. */
+  day: string;
+  zoom: TrusteeDigestItem[];
+  publicContact: TrusteeDigestItem[];
+  /** USTP office labels ("Name (Region N)") from active appointments. Empty means office unknown. */
+  offices: string[];
+  /** Distinct chapters of active appointments. Display only; routing reads TrusteeChangeSet.chapters. */
+  chapters: AppointmentChapterType[];
+};
+
 export type TrusteeChangeSet = {
   trusteeId: string;
   trusteeName: string;
@@ -126,4 +150,9 @@ export type TrusteeChangeSet = {
   changedAt?: string;
   /** Full URL to the trustee profile page in CAMS. Omitted if frontend URL is not configured. */
   profileLink?: string;
+  /**
+   * When set, the email is the daily Zoom digest: it renders this instead of the field
+   * comparisons and always goes to the 341 Meeting Oversight list, ignoring fields and chapters.
+   */
+  digest?: TrusteeChangeDigest;
 };

@@ -10,6 +10,7 @@ import { Creatable } from '@common/cams/creatable';
 import {
   Trustee,
   TrusteeHistory,
+  TrusteeZoomInfoHistory,
   TrusteeInput,
   TrusteeOversightAssignment,
   TrusteeSummary,
@@ -481,6 +482,25 @@ export class TrusteesMongoRepository extends BaseMongoRepository implements Trus
       return await this.getAdapter<TrusteeHistory>().find(query);
     } catch (originalError) {
       const message = `Failed to get trustee history for ${trusteeIds.length} trustees.`;
+      throw getCamsErrorWithStack(originalError, MODULE_NAME, {
+        message,
+        camsStackInfo: { message, module: MODULE_NAME },
+      });
+    }
+  }
+
+  async listZoomHistoryBetween(start: string, end: string): Promise<TrusteeZoomInfoHistory[]> {
+    try {
+      const doc = using<TrusteeZoomInfoHistory>();
+      // No sort: Cosmos rejects a sort whose keys differ from an index. Callers order the results.
+      const query = and(
+        doc('documentType').equals('AUDIT_ZOOM_INFO'),
+        doc('updatedOn').greaterThanOrEqual(start),
+        doc('updatedOn').lessThan(end),
+      );
+      return await this.getAdapter<TrusteeZoomInfoHistory>().find(query);
+    } catch (originalError) {
+      const message = `Failed to get Zoom history from ${start} to ${end}.`;
       throw getCamsErrorWithStack(originalError, MODULE_NAME, {
         message,
         camsStackInfo: { message, module: MODULE_NAME },

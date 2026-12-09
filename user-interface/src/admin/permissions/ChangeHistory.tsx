@@ -1,5 +1,5 @@
 import './ChangeHistory.scss';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Api2 from '@/lib/models/api2';
 import {
   CamsTable,
@@ -10,7 +10,6 @@ import {
   CamsTableRow,
 } from '@/lib/components/cams/CamsTable';
 import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
-import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import { Pagination } from '@/lib/components/uswds/Pagination';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import PillBox, { PillBoxSelection } from '@/lib/components/PillBox';
@@ -49,6 +48,10 @@ function effectiveFilter(text: string): string | undefined {
   return trimmed.length >= MIN_FILTER_LENGTH ? trimmed : undefined;
 }
 
+function keepTogether(text: string) {
+  return text.replaceAll(' ', '\u00A0');
+}
+
 function countLabel(totalCount: number) {
   return `${totalCount} ${totalCount === 1 ? 'permission change' : 'permission changes'}`;
 }
@@ -64,22 +67,22 @@ export function ChangeHistory() {
   const [officesFailed, setOfficesFailed] = useState(false);
   const [nameText, setNameText] = useState('');
   const [scopes, setScopes] = useState<Scope[]>([]);
-  const headingRef = useRef<HTMLHeadingElement>(null);
+  const resultsRef = useRef<HTMLElement>(null);
   const scopeFilterRef = useRef<RegionOfficeFilterRef>(null);
   // Each load takes a ticket; only the latest load may update the table.
   const loadTicketRef = useRef(0);
-  // The filters the current rows were loaded with; paging and Try Again reuse them.
+  // The filters the current rows were loaded with; paging reuses them.
   const filtersRef = useRef<Filters>(NO_FILTERS);
   const debounce = useDebounce();
 
-  const loadPage = useCallback(async (pageOffset: number, focusHeading = false) => {
+  const loadPage = useCallback(async (pageOffset: number, focusResults = false) => {
     const ticket = ++loadTicketRef.current;
     const filters = filtersRef.current;
-    // The table, its pagination and Try Again unmount while a page loads, so a page change or Try
-    // Again moves focus to the heading now rather than leaving it on a button that is going away.
-    if (focusHeading) headingRef.current?.focus();
+    // The table and its pagination unmount while a page loads, so a page change moves focus to the
+    // results now rather than leaving it on a button that is going away.
+    if (focusResults) resultsRef.current?.focus();
     setIsLoading(true);
-    // The requested page, so Try Again asks for the page that failed.
+    // The requested page, which the pagination pages from.
     setOffset(pageOffset);
     setLoadFailed(false);
     try {
@@ -97,10 +100,10 @@ export function ChangeHistory() {
       });
     } catch {
       if (ticket === loadTicketRef.current) {
-        // The table and pagination unmount on failure; the heading stays, so focus lands there,
-        // even from the name field: the error and Try Again sit just below it, as on CAMS Users.
+        // The table and pagination unmount on failure; the results stay, so focus lands there,
+        // even from the name field: the error sits inside them.
         setLoadFailed(true);
-        headingRef.current?.focus();
+        resultsRef.current?.focus();
       }
     } finally {
       if (ticket === loadTicketRef.current) setIsLoading(false);
@@ -156,25 +159,21 @@ export function ChangeHistory() {
     }
   }
 
-  // 'Trial Attorney,' 'Region 2 -' 'Manhattan': the pieces a permission may wrap between, so it
-  // breaks only after its comma or a dash, never inside a role or office name. Super User has no
-  // scope.
-  function permissionParts(permission: PermissionSnapshot): string[] {
+  // 'Trial Attorney, Region 2 - Manhattan' may wrap only after its comma or a dash, never inside a
+  // role or office name: non-breaking spaces hold each piece together. One run of text, not a span
+  // per piece, so a screen reader reads it as one line. Super User has no scope.
+  function permissionText(permission: PermissionSnapshot): string {
     const role = CamsRoleLabels[permission.role];
-    if (isUnscopedRole(permission.role)) return [role];
+    if (isUnscopedRole(permission.role)) return keepTogether(role);
     const office = permission.officeCode ? officeNames.get(permission.officeCode) : undefined;
-    return [`${role},`, ...scopeLabel(permission, office).split(/(?<= -) /)];
+    return [`${role},`, ...scopeLabel(permission, office).split(/(?<= -) /)]
+      .map(keepTogether)
+      .join(' ');
   }
 
   // A missing side - a grant's Previous, a removal's New - reads '(none)'.
   function sideText(permission: PermissionSnapshot | null) {
-    const parts = permission ? permissionParts(permission) : ['(none)'];
-    return parts.map((part, index) => (
-      <Fragment key={part}>
-        {index > 0 && ' '}
-        <span className="change-history__part">{part}</span>
-      </Fragment>
-    ));
+    return permission ? permissionText(permission) : '(none)';
   }
 
   const isReady = officesLoaded && page !== null;
@@ -187,14 +186,6 @@ export function ChangeHistory() {
 
   return (
     <div className="change-history" data-testid="change-history-panel">
-      <h2
-        id="change-history-heading"
-        className="change-history__heading"
-        ref={headingRef}
-        tabIndex={-1}
-      >
-        Change History
-      </h2>
       <div className="change-history__filters">
         <PermissionsTextFilter
           id="change-history-name-filter"
@@ -224,16 +215,23 @@ export function ChangeHistory() {
       <div className="usa-sr-only" role="status" data-testid="change-history-status">
         {status}
       </div>
-      {isWorking && (
-        <LoadingSpinner
-          id="change-history-loading"
-          data-testid="change-history-loading"
-          caption="Loading..."
-          aria-hidden="true"
-        />
-      )}
-      {loadFailed && (
-        <>
+      <section
+        id="change-history-results"
+        className="change-history__results"
+        aria-label="Change History results"
+        ref={resultsRef}
+        tabIndex={-1}
+      >
+        {isWorking && (
+          <LoadingSpinner
+            id="change-history-loading"
+            data-testid="change-history-loading"
+            caption="Loading..."
+            aria-hidden="true"
+          />
+        )}
+        {/* No Try Again, as CAMS Users' and TrusteesList's load errors: changing a filter loads again. */}
+        {loadFailed && (
           <Alert
             id="change-history-load-error"
             message="Unable to load change history. Please try again."
@@ -241,76 +239,69 @@ export function ChangeHistory() {
             show={true}
             inline={true}
           />
-          <Button
-            id="change-history-try-again"
-            uswdsStyle={UswdsButtonStyle.Outline}
-            onClick={() => loadPage(offset, true)}
-          >
-            Try Again
-          </Button>
-        </>
-      )}
-      {officesFailed && (
-        <Alert
-          id="change-history-offices-error"
-          message="Unable to load office names. Offices are shown by code."
-          type={UswdsAlertStyle.Warning}
-          show={true}
-          inline={true}
-        />
-      )}
-      {showResults && page.data.length === 0 && (
-        <p id="change-history-empty">
-          {page.filters.name || page.filters.scopes
-            ? 'No CAMS users match your search criteria.'
-            : 'No permission changes yet.'}
-        </p>
-      )}
-      {showResults && page.data.length > 0 && (
-        <>
-          <CamsTable
-            id="change-history-table"
-            className="change-history-table"
-            aria-label="Change History"
-          >
-            <CamsTableHeader>
-              <CamsTableHeaderCell className="col-user">User</CamsTableHeaderCell>
-              <CamsTableHeaderCell className="col-previous">Previous</CamsTableHeaderCell>
-              <CamsTableHeaderCell className="col-new">New</CamsTableHeaderCell>
-              <CamsTableHeaderCell className="col-changed-by">Changed By</CamsTableHeaderCell>
-              <CamsTableHeaderCell className="col-date">Date</CamsTableHeaderCell>
-            </CamsTableHeader>
-            <CamsTableBody>
-              {page.data.map((change) => (
-                <CamsTableRow key={change.auditId} data-testid={`change-row-${change.auditId}`}>
-                  <CamsTableCell className="col-user" data-cell="User">
-                    {change.userName}
-                  </CamsTableCell>
-                  <CamsTableCell className="col-previous" data-cell="Previous">
-                    {sideText(change.previous)}
-                  </CamsTableCell>
-                  <CamsTableCell className="col-new" data-cell="New">
-                    {sideText(change.next)}
-                  </CamsTableCell>
-                  <CamsTableCell className="col-changed-by" data-cell="Changed By">
-                    {change.performedByName}
-                  </CamsTableCell>
-                  <CamsTableCell className="col-date" data-cell="Date">
-                    {formatDate(change.performedAt)}
-                  </CamsTableCell>
-                </CamsTableRow>
-              ))}
-            </CamsTableBody>
-          </CamsTable>
-          {page.pagination.totalPages > 1 && (
-            <Pagination<PagePredicate>
-              paginationValues={page.pagination}
-              searchPredicate={{ limit: PERMISSIONS_PAGE_SIZE, offset }}
-              retrievePage={(predicate) => loadPage(predicate.offset, true)}
-            />
-          )}
-        </>
-      )}
+        )}
+        {officesFailed && (
+          <Alert
+            id="change-history-offices-error"
+            message="Unable to load office names. Offices are shown by code."
+            type={UswdsAlertStyle.Warning}
+            show={true}
+            inline={true}
+          />
+        )}
+        {showResults && page.data.length === 0 && (
+          <p id="change-history-empty">
+            {page.filters.name || page.filters.scopes
+              ? 'No CAMS users match your search criteria.'
+              : 'No permission changes yet.'}
+          </p>
+        )}
+        {showResults && page.data.length > 0 && (
+          <>
+            <CamsTable
+              id="change-history-table"
+              className="change-history-table"
+              aria-label="Change History"
+            >
+              <CamsTableHeader>
+                <CamsTableHeaderCell className="col-user">User</CamsTableHeaderCell>
+                <CamsTableHeaderCell className="col-previous">Previous</CamsTableHeaderCell>
+                <CamsTableHeaderCell className="col-new">New</CamsTableHeaderCell>
+                <CamsTableHeaderCell className="col-changed-by">Changed by</CamsTableHeaderCell>
+                <CamsTableHeaderCell className="col-date">Date</CamsTableHeaderCell>
+              </CamsTableHeader>
+              <CamsTableBody>
+                {page.data.map((change) => (
+                  <CamsTableRow key={change.auditId} data-testid={`change-row-${change.auditId}`}>
+                    <CamsTableCell className="col-user" data-cell="User">
+                      {change.userName}
+                    </CamsTableCell>
+                    <CamsTableCell className="col-previous" data-cell="Previous">
+                      {sideText(change.previous)}
+                    </CamsTableCell>
+                    <CamsTableCell className="col-new" data-cell="New">
+                      {sideText(change.next)}
+                    </CamsTableCell>
+                    <CamsTableCell className="col-changed-by" data-cell="Changed by">
+                      {change.performedByName}
+                    </CamsTableCell>
+                    <CamsTableCell className="col-date" data-cell="Date">
+                      {formatDate(change.performedAt)}
+                    </CamsTableCell>
+                  </CamsTableRow>
+                ))}
+              </CamsTableBody>
+            </CamsTable>
+            {page.pagination.totalPages > 1 && (
+              <Pagination<PagePredicate>
+                paginationValues={page.pagination}
+                searchPredicate={{ limit: PERMISSIONS_PAGE_SIZE, offset }}
+                retrievePage={(predicate) => loadPage(predicate.offset, true)}
+              />
+            )}
+          </>
+        )}
+      </section>
     </div>
   );
 }

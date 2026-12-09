@@ -32,6 +32,9 @@ param apiFunctionName string
 
 param slotName string
 
+@description('CAMS web address used to build trustee profile links in notification emails. Leave empty to omit the links.')
+param frontendUrl string = ''
+
 param dataflowsFunctionSubnetId string
 
 param virtualNetworkResourceGroupName string
@@ -677,6 +680,7 @@ var dataflowsSlotBaseAppSettingsObject = union(
     ANALYTICS_IDENTITY_CLIENT_ID: appConfigIdentity.properties.clientId
     ACS_EMAIL_CONNECTION_STRING: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ACS-EMAIL-CONNECTION-STRING)'
     ACS_EMAIL_SENDER_ADDRESS: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ACS-EMAIL-SENDER-ADDRESS)'
+    CAMS_FRONTEND_URL: frontendUrl
   },
   isUstpDeployment
     ? {

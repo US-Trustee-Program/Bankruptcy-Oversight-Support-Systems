@@ -57,6 +57,7 @@ import {
   AppointmentStatus,
   Trustee,
   TrusteeHistory,
+  TrusteeZoomInfoHistory,
   TrusteeSummary,
   ZoomInfo,
 } from '@common/cams/trustees';
@@ -761,6 +762,10 @@ export class MockMongoRepository
     _ignore: string[],
     _ignoreToo: string[],
   ): Promise<TrusteeHistory[]> {
+    return Promise.resolve([]);
+  }
+
+  listZoomHistoryBetween(_start: string, _end: string): Promise<TrusteeZoomInfoHistory[]> {
     return Promise.resolve([]);
   }
 

@@ -39,6 +39,14 @@ test.describe('Administration > Permissions', () => {
     await expectNoViolations(page);
   });
 
+  // The fake API fails the load when the name filter is 'fail' (mock-api2.ts).
+  test('load error should not have accessibility issues', async ({ page }) => {
+    await page.locator('#cams-users-name-filter').fill('fail');
+    await expect(page.locator('#cams-users-load-error')).toBeVisible();
+
+    await expectNoViolations(page);
+  });
+
   test('Add Permission modal should not have accessibility issues', async ({ page }) => {
     await openAddPermissionModal(page);
 
@@ -105,6 +113,14 @@ test.describe('Administration > Permissions > Change History', () => {
   test('filtered empty state should not have accessibility issues', async ({ page }) => {
     await page.locator('#change-history-name-filter').fill('no such user');
     await expect(page.locator('#change-history-empty')).toBeVisible();
+
+    await expectNoViolations(page);
+  });
+
+  // The fake API fails the load when the name filter is 'fail' (mock-api2.ts).
+  test('load error should not have accessibility issues', async ({ page }) => {
+    await page.locator('#change-history-name-filter').fill('fail');
+    await expect(page.locator('#change-history-load-error')).toBeVisible();
 
     await expectNoViolations(page);
   });

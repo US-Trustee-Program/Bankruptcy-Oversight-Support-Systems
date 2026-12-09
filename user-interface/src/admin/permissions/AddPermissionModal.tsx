@@ -1,4 +1,5 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import './AddPermissionModal.scss';
+import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import Modal from '@/lib/components/uswds/modal/Modal';
 import { ModalRefType } from '@/lib/components/uswds/modal/modal-refs';
 import ComboBox, { ComboOption } from '@/lib/components/combobox/ComboBox';
@@ -32,7 +33,7 @@ export type AddPermissionModalProps = {
   onSuccess: (userId: string) => void;
 };
 
-const SAVE_FAILED_MESSAGE = 'Unable to save permission. Please try again';
+const SAVE_FAILED_MESSAGE = 'Unable to save permission. Please try again.';
 
 const ROLE_OPTIONS: ComboOption[] = CamsRoles.map((role) => ({
   value: role,
@@ -59,7 +60,6 @@ export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissio
     const modalRef = useRef<ModalRefType>(null);
     const roleRef = useRef<ComboBoxRef>(null);
     const officeRef = useRef<ComboBoxRef>(null);
-    const errorRef = useRef<HTMLDivElement>(null);
     // Tracks whether the modal is still open when a save finishes; it can be closed mid-save.
     const isOpenRef = useRef(false);
     // Counts openings, so a save that finishes after the modal was opened again leaves it alone.
@@ -93,11 +93,6 @@ export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissio
             },
           }
         : null;
-
-    // Save is disabled while it saves, which strands focus; move it to the explanation instead.
-    useEffect(() => {
-      if (saveFailed) errorRef.current?.focus();
-    }, [saveFailed]);
 
     function resetForm() {
       roleRef.current?.clearSelections();
@@ -185,19 +180,6 @@ export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissio
         content={
           <div>
             <FormRequirementsNotice />
-            <div id={`${modalId}-error-container`} ref={errorRef} tabIndex={-1}>
-              {saveFailed && (
-                <Alert
-                  id={`${modalId}-error`}
-                  message={SAVE_FAILED_MESSAGE}
-                  type={UswdsAlertStyle.Error}
-                  role="alert"
-                  show={true}
-                  inline={true}
-                  slim={true}
-                />
-              )}
-            </div>
             <ComboBox
               id={`${modalId}-role`}
               ref={roleRef}
@@ -221,6 +203,18 @@ export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissio
                 options={scopeOptions}
                 multiSelect={false}
                 onUpdateSelection={(selections) => setScopeValue(selections[0]?.value ?? null)}
+              />
+            )}
+            {/* Figma "Add Permission - Error": below the fields, above Save and Cancel, full size.
+                Announced (an error Alert's role is alert), not focused, as CaseNoteFormModal's. */}
+            {saveFailed && (
+              <Alert
+                id={`${modalId}-error`}
+                className="add-permission-modal__error"
+                message={SAVE_FAILED_MESSAGE}
+                type={UswdsAlertStyle.Error}
+                show={true}
+                inline={true}
               />
             )}
           </div>

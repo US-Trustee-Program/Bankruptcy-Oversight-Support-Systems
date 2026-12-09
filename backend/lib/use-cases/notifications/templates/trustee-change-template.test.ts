@@ -1,4 +1,8 @@
-import { TrusteeChangeField, TrusteeChangeSet } from '@common/cams/notifications';
+import {
+  TrusteeChangeDigest,
+  TrusteeChangeField,
+  TrusteeChangeSet,
+} from '@common/cams/notifications';
 import { compileTrusteeChangeTemplate } from './trustee-change-template';
 
 function buildChangeSet(
@@ -753,6 +757,231 @@ describe('compileTrusteeChangeTemplate', () => {
       });
 
       expect(result.html).toContain("Trustee A$&amp;B's information has changed.");
+    });
+  });
+
+  describe('daily Zoom digest (CAMS-989)', () => {
+    const zoomField: TrusteeChangeField = {
+      label: 'Zoom Info',
+      comparisons: [{ propertyName: 'Meeting ID', before: '111', after: '333' }],
+      category: 'zoom-341',
+      section: 'meeting',
+    };
+
+    function buildDigest(overrides: Partial<TrusteeChangeDigest> = {}): TrusteeChangeSet {
+      return buildChangeSet([zoomField], {
+        chapters: undefined,
+        digest: {
+          day: '2026-12-07',
+          zoom: [
+            { label: 'Link', current: 'https://zoom.us/j/333' },
+            { label: 'Phone', current: '', previous: '555-555-0000' },
+            { label: 'Meeting ID', current: '333', previous: '111' },
+            { label: 'Passcode', current: '9876543210' },
+            { label: 'Account Email', current: 'zoom@example.test' },
+          ],
+          publicContact: [
+            { label: 'Name', current: 'Henry Green' },
+            { label: 'Address', current: '1 Main St\nSpringfield, IL, 62701' },
+            { label: 'Phone', current: '555-555-1234' },
+            { label: 'Email', current: 'henry@example.test' },
+          ],
+          offices: ['Manhattan (Region 2)', 'Wilmington (Region 3)'],
+          chapters: ['7', '11-subchapter-v', '13'],
+          ...overrides,
+        },
+      });
+    }
+
+    /** The cells of the row for `label` in `section`: [label, current, previous]. */
+    function rowFor(html: string, section: string, label: string): string[] {
+      const sectionStart = html.indexOf(`>${section}</h2>`);
+      expect(sectionStart).toBeGreaterThan(-1);
+      const sectionHtml = html.slice(sectionStart);
+      const start = sectionHtml.indexOf(`>${label}</td>`);
+      expect(start).toBeGreaterThan(-1);
+      const rowStart = sectionHtml.lastIndexOf('<tr', start);
+      const row = sectionHtml.slice(rowStart, sectionHtml.indexOf('</tr>', start));
+      return [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((match) => match[1]);
+    }
+
+    test('subject names the trustee and says it is the daily Zoom change summary', () => {
+      const result = compileTrusteeChangeTemplate(buildDigest());
+
+      expect(result.subject).toBe('Daily Zoom Change Summary: Henry Green');
+    });
+
+    test('strips line breaks from the subject', () => {
+      const changeSet = { ...buildDigest(), trusteeName: 'Henry\r\nGreen' };
+
+      expect(compileTrusteeChangeTemplate(changeSet).subject).toBe(
+        'Daily Zoom Change Summary: Henry  Green',
+      );
+    });
+
+    test('a changed item shows its current and previous values', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest());
+
+      expect(rowFor(html, '341 Meeting Information', 'Meeting ID')).toEqual([
+        'Meeting ID',
+        '333',
+        '111',
+      ]);
+      expect(text).toContain('Meeting ID: 333 (previous: 111)');
+    });
+
+    test('an unchanged item shows its current value and no previous value', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest());
+
+      expect(rowFor(html, '341 Meeting Information', 'Link')).toEqual([
+        'Link',
+        'https://zoom.us/j/333',
+        '',
+      ]);
+      expect(text).toContain('Link: https://zoom.us/j/333\n');
+    });
+
+    test('a removed item shows its previous value and no current value', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest());
+
+      expect(rowFor(html, '341 Meeting Information', 'Phone')).toEqual([
+        'Phone',
+        '<em>Removed</em>',
+        '555-555-0000',
+      ]);
+      expect(text).toContain('Phone: (removed) (previous: 555-555-0000)');
+    });
+
+    test('an added item shows its current value and None as the previous value', () => {
+      const { html, text } = compileTrusteeChangeTemplate(
+        buildDigest({ zoom: [{ label: 'Passcode', current: '999', previous: '' }] }),
+      );
+
+      expect(rowFor(html, '341 Meeting Information', 'Passcode')).toEqual([
+        'Passcode',
+        '999',
+        '<em>None</em>',
+      ]);
+      expect(text).toContain('Passcode: 999 (previous: none)');
+    });
+
+    test('a multi-line address shows each line on its own line', () => {
+      const { html, text } = compileTrusteeChangeTemplate(
+        buildDigest({
+          publicContact: [{ label: 'Address', current: '1 Main St\nSpringfield, IL, 62701' }],
+        }),
+      );
+
+      expect(rowFor(html, 'Public Contact Information', 'Address')[1]).toBe(
+        '1 Main St<br>Springfield, IL, 62701',
+      );
+      expect(text).toContain('Address: 1 Main St\nSpringfield, IL, 62701');
+    });
+
+    test('an item that is empty and did not change is blank, not removed', () => {
+      const { html, text } = compileTrusteeChangeTemplate(
+        buildDigest({ zoom: [{ label: 'Account Email', current: '' }] }),
+      );
+
+      expect(rowFor(html, '341 Meeting Information', 'Account Email')).toEqual([
+        'Account Email',
+        '',
+        '',
+      ]);
+      expect(text).toContain('Account Email: \n');
+    });
+
+    test('shows the passcode in full', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest());
+
+      expect(rowFor(html, '341 Meeting Information', 'Passcode')[1]).toBe('9876543210');
+      expect(text).toContain('Passcode: 9876543210');
+    });
+
+    test('lists every public contact item', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest());
+
+      expect(rowFor(html, 'Public Contact Information', 'Address')[1]).toBe(
+        '1 Main St<br>Springfield, IL, 62701',
+      );
+      expect(rowFor(html, 'Public Contact Information', 'Email')[1]).toBe('henry@example.test');
+      expect(text).toContain('Public Contact Information\nName: Henry Green\n');
+    });
+
+    test('names the Eastern day the changes were made', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest());
+
+      expect(html).toContain('Zoom information changes made on 12/07/2026 (Eastern time).');
+      expect(text).toContain('Zoom information changes made on 12/07/2026 (Eastern time).');
+    });
+
+    test('lists the USTP offices after the day line', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest());
+
+      const officesLine = 'Offices: Manhattan (Region 2), Wilmington (Region 3)';
+      expect(html).toContain(officesLine);
+      expect(html.indexOf(officesLine)).toBeGreaterThan(
+        html.indexOf('Zoom information changes made on'),
+      );
+      expect(text).toContain(`(Eastern time).\n${officesLine}\n`);
+    });
+
+    test('says the office is unknown when there are no offices', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest({ offices: [] }));
+
+      expect(html).toContain('Offices: Office unknown');
+      expect(text).toContain('Offices: Office unknown\n');
+    });
+
+    test('lists the chapters with their display names', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest());
+
+      expect(html).toContain('Chapters: 7, 11 Subchapter V, 13');
+      expect(text).toContain(
+        'Offices: Manhattan (Region 2), Wilmington (Region 3)\nChapters: 7, 11 Subchapter V, 13\n',
+      );
+    });
+
+    test('says None when there are no chapters', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest({ chapters: [] }));
+
+      expect(html).toContain('Chapters: None');
+      expect(text).toContain('Chapters: None\n');
+    });
+
+    test('escapes HTML in office names', () => {
+      const { html } = compileTrusteeChangeTemplate(
+        buildDigest({ offices: ['<b>Office</b> (Region 2)'] }),
+      );
+
+      expect(html).toContain('Offices: &lt;b&gt;Office&lt;/b&gt; (Region 2)');
+      expect(html).not.toContain('<b>Office</b>');
+    });
+
+    test('escapes HTML in values', () => {
+      const { html } = compileTrusteeChangeTemplate(
+        buildDigest({ zoom: [{ label: 'Link', current: '<b>x</b>', previous: '<i>' }] }),
+      );
+
+      expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
+      expect(html).toContain('&lt;i&gt;');
+      expect(html).not.toContain('<b>x</b>');
+    });
+
+    test('includes the profile link when present', () => {
+      const changeSet = { ...buildDigest(), profileLink: 'https://cams.test/trustees/trustee-1' };
+
+      const { html, text } = compileTrusteeChangeTemplate(changeSet);
+
+      expect(html).toContain('href="https://cams.test/trustees/trustee-1"');
+      expect(text).toContain('View profile: https://cams.test/trustees/trustee-1');
+    });
+
+    test('matches snapshot', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest());
+
+      expect(html).toMatchSnapshot();
+      expect(text).toMatchSnapshot();
     });
   });
 });

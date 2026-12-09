@@ -57,6 +57,7 @@ import {
 import { ApiToDataflowsGateway } from '../gateways.types';
 import { enqueueTrusteeChangeNotification } from '../notifications/enqueue-trustee-change-notification';
 import { NOTIFICATION_SEND_FAILURE_TAG } from '../notifications/notification-alert-tag';
+import { formatAddress, formatPhone, ZOOM_ITEMS } from '../notifications/trustee-change-formatting';
 
 const MODULE_NAME = 'TRUSTEES-USE-CASE';
 
@@ -360,6 +361,15 @@ export class TrusteesUseCase {
         userReference,
         software,
       );
+
+      // With the daily digest on, Zoom changes are emailed once a day by the
+      // daily-zoom-digest dataflow (CAMS-989) instead of on every save. The API reads this flag
+      // with the user's LaunchDarkly context and the dataflow with the anonymous one, so the flag
+      // must stay a global on/off: a targeting rule would make the two disagree, leaving some
+      // Zoom changes with no email and others with two.
+      if (context.featureFlags['daily-zoom-change-email']) {
+        changeSet.fields = changeSet.fields.filter((field) => field.category !== 'zoom-341');
+      }
 
       if (changeSet.fields.length > 0) {
         await this.dispatchChangeNotification(context, changeSet, trusteeId);
@@ -688,17 +698,6 @@ function patchNestedObject(obj: Record<string, unknown>): Record<string, unknown
   return hasValidProperties ? result : undefined;
 }
 
-function formatAddress(c: { address?: Partial<Address> | null }): string {
-  if (!c.address) return '';
-  const a = c.address;
-  const streetLines = [a.address1, a.address2, a.address3].filter((v): v is string => Boolean(v));
-  const cityStateZip = [a.city, a.state, a.zipCode].filter((v): v is string => Boolean(v));
-  const parts = [...streetLines];
-  if (cityStateZip.length) parts.push(cityStateZip.join(', '));
-  if (a.countryCode) parts.push(a.countryCode);
-  return parts.join('\n');
-}
-
 function formatInternalContactInfo(contact: TrusteeContact | undefined): string {
   if (!contact) return '';
   return JSON.stringify({
@@ -718,15 +717,10 @@ function getContactField(
   const b = before ?? {};
   const a = after ?? {};
 
-  const ext = (c: Partial<ContactInformation>) =>
-    c.phone?.extension ? ` x${c.phone.extension}` : '';
-  const phone = (c: Partial<ContactInformation>) =>
-    c.phone?.number ? `${c.phone.number}${ext(c)}` : '';
-
   const candidates: TrusteeChangeComparison[] = [
     { propertyName: 'Company', before: b.companyName ?? '', after: a.companyName ?? '' },
     { propertyName: 'Email', before: b.email ?? '', after: a.email ?? '' },
-    { propertyName: 'Phone', before: phone(b), after: phone(a) },
+    { propertyName: 'Phone', before: formatPhone(b.phone), after: formatPhone(a.phone) },
     { propertyName: 'Website', before: b.website ?? '', after: a.website ?? '' },
     { propertyName: 'Address', before: formatAddress(b), after: formatAddress(a) },
   ];
@@ -757,13 +751,11 @@ function getZoomField(
   const b = before ?? empty;
   const a = after ?? empty;
 
-  const candidates: TrusteeChangeComparison[] = [
-    { propertyName: 'Link', before: b.link ?? '', after: a.link ?? '' },
-    { propertyName: 'Phone', before: b.phone ?? '', after: a.phone ?? '' },
-    { propertyName: 'Meeting ID', before: b.meetingId ?? '', after: a.meetingId ?? '' },
-    { propertyName: 'Passcode', before: b.passcode ?? '', after: a.passcode ?? '' },
-    { propertyName: 'Account Email', before: b.accountEmail ?? '', after: a.accountEmail ?? '' },
-  ];
+  const candidates: TrusteeChangeComparison[] = ZOOM_ITEMS.map(({ key, label }) => ({
+    propertyName: label,
+    before: b[key] ?? '',
+    after: a[key] ?? '',
+  }));
 
   const comparisons = candidates.filter((c) => c.before !== c.after);
   if (!comparisons.length) return undefined;
