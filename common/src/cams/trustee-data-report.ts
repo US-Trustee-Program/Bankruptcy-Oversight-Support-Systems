@@ -17,6 +17,39 @@ export const TRUSTEE_APPOINTMENT_FIELDS = ['status', 'appointedDate', 'effective
 export type TrusteeAppointmentField = (typeof TRUSTEE_APPOINTMENT_FIELDS)[number];
 
 /**
+ * Whether the trustee change notification email to the Office of Oversight was sent for the CAMS
+ * change behind a difference. 'before-emails': the change came before CAMS sent these emails.
+ * 'older-than-records': the change is older than the email records the run could read.
+ */
+export const TRUSTEE_DATA_EMAIL_OUTCOMES = [
+  'sent',
+  'failed',
+  'no-record',
+  'before-emails',
+  'older-than-records',
+] as const;
+
+/**
+ * Labels for CAMS changes that never send a notification email: creating a trustee, and editing a
+ * trustee's internal contact. Counted apart from the five outcomes.
+ */
+const TRUSTEE_DATA_NO_EMAIL_LABELS = [
+  'no-email-for-new-trustees',
+  'no-email-for-internal-contact-changes',
+] as const;
+
+/** Every value a row's emailOutcome can take, in display order. */
+export const TRUSTEE_DATA_EMAIL_OUTCOME_VALUES = [
+  ...TRUSTEE_DATA_EMAIL_OUTCOMES,
+  ...TRUSTEE_DATA_NO_EMAIL_LABELS,
+] as const;
+
+export type TrusteeDataEmailOutcome = (typeof TRUSTEE_DATA_EMAIL_OUTCOME_VALUES)[number];
+
+/** How far back the run could read email records, or that it could not read them. */
+export type TrusteeDataEmailRecords = { available: true; from: string } | { available: false };
+
+/**
  * Counts only. Must never carry trustee names or contact details.
  */
 export type TrusteeDataReportSummary = {
@@ -39,6 +72,8 @@ export type TrusteeDataReportSummary = {
   changedOrCreatedInCams: number;
   /** Rows with a cause that have differed since the original load. */
   differedSinceLoad: number;
+  /** Rows by notification email outcome. Rows without an outcome are not counted. */
+  emailOutcomes: Record<TrusteeDataEmailOutcome, number>;
 };
 
 /** Counts added after the first runs were stored. Older runs have no value for them. */
@@ -51,7 +86,8 @@ type CountsAddedLater =
   | 'appointmentsDivisionsNarrowed'
   | 'todAppointmentsNotTranslated'
   | 'changedOrCreatedInCams' // Slice 3
-  | 'differedSinceLoad';
+  | 'differedSinceLoad'
+  | 'emailOutcomes'; // Slice 4
 
 /** A summary as stored on a run, which may predate some counts. */
 export type StoredTrusteeDataReportSummary = Omit<TrusteeDataReportSummary, CountsAddedLater> &
@@ -66,6 +102,8 @@ export type TrusteeDataReportRun = {
   finishedAt?: string;
   failureMessage?: string;
   summary?: StoredTrusteeDataReportSummary;
+  /** Set when the run starts. Absent on runs started before Slice 4. */
+  emailRecords?: TrusteeDataEmailRecords;
 };
 
 export const TRUSTEE_DATA_DIFFERENCE_KINDS = [
@@ -124,6 +162,11 @@ export type TrusteeDataDifference = {
   camsAppointmentId?: string;
   /** Absent on tod-only, appointment-tod-only and tod-appointment-not-translated, and on rows saved before Slice 3. */
   cause?: TrusteeDataCause;
+  /**
+   * Rows caused by a CAMS user only. Absent when the outcome needs email records the run could
+   * not read, and on rows saved before Slice 4.
+   */
+  emailOutcome?: TrusteeDataEmailOutcome;
   /** tod-appointment-not-translated only: why the load did not translate it. */
   reason?: string;
 };

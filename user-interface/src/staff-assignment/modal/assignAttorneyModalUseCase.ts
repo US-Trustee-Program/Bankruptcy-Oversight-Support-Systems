@@ -62,7 +62,7 @@ const assignAttorneyModalUseCase = (
         isVisible &&
         (ev.target as Element).classList.contains('usa-modal__close')
       ) {
-        const attorneyList = document.querySelector(`#${modalId}-description`);
+        const attorneyList = document.getElementById(`${modalId}-description`);
         if (attorneyList) {
           (attorneyList as HTMLElement).focus();
         }

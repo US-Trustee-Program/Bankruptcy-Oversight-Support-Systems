@@ -13,7 +13,7 @@
       "react/jsx-no-target-blank": null,
       "testing-library/await-async-queries": null,
       "jsonc/sort-keys": null,
-      "no-restricted-syntax": null
+      "no-restricted-syntax": 2
     }
   },
   {
@@ -50,7 +50,7 @@
       "react/jsx-no-target-blank": null,
       "testing-library/await-async-queries": null,
       "jsonc/sort-keys": null,
-      "no-restricted-syntax": null
+      "no-restricted-syntax": 2
     }
   },
   {

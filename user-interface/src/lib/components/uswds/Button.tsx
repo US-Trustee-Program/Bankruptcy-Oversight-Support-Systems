@@ -1,5 +1,5 @@
 import './Button.scss';
-import React, { JSX, forwardRef, useEffect, useId, useImperativeHandle, useState } from 'react';
+import React, { JSX, forwardRef, useId, useImperativeHandle, useState } from 'react';
 
 export const BUTTON_BASE_CLASS = 'usa-button';
 
@@ -35,6 +35,14 @@ const Button_ = (props: ButtonProps, ref: React.Ref<ButtonRef>) => {
   const { id, uswdsStyle, buttonState, className, title, children, type, ...otherProps } = props;
 
   const [isDisabled, setIsDisabled] = useState<boolean>(!!otherProps.disabled);
+  const [previousDisabledProp, setPreviousDisabledProp] = useState(otherProps.disabled);
+  // Sync during render, not in an effect, so the DOM's disabled attribute changes in the same
+  // commit as the prop. Otherwise a parent effect that focuses a just re-enabled button runs
+  // while the button is still disabled, and the focus call does nothing.
+  if (otherProps.disabled !== previousDisabledProp) {
+    setPreviousDisabledProp(otherProps.disabled);
+    setIsDisabled(!!otherProps.disabled);
+  }
   const generatedId = useId();
   const classes = [BUTTON_BASE_CLASS];
 
@@ -53,10 +61,6 @@ const Button_ = (props: ButtonProps, ref: React.Ref<ButtonRef>) => {
   function disableButton(state: boolean) {
     setIsDisabled(state);
   }
-
-  useEffect(() => {
-    setIsDisabled(!!otherProps.disabled);
-  }, [otherProps.disabled]);
 
   useImperativeHandle(ref, () => ({
     disableButton,

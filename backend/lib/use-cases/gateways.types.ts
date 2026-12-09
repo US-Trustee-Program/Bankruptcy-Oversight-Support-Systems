@@ -629,6 +629,28 @@ export interface EmailBounceQueryGateway {
   queryBounces(workspaceId: string, since: string): Promise<BounceLogRow[]>;
 }
 
+/** One trustee change notification as its final log line recorded it. */
+export type TrusteeNotificationLogRecord = {
+  trusteeId: string;
+  /** ISO 8601 (UTC) time of the log line. */
+  loggedAt: string;
+  /** Addresses an email was sent to; 0 when no mailing list resolved. */
+  attempted: number;
+  failed: number;
+};
+
+/** Reads trustee change notification evidence from the dataflows app's logs. */
+export interface TrusteeNotificationLogGateway {
+  /** The time of the earliest app log record the workspace holds since `since`, if any. */
+  findEarliestRecordTime(workspaceId: string, since: string): Promise<string | undefined>;
+  /** The notification records for these trustees logged at or after `since`. */
+  findNotificationRecords(
+    workspaceId: string,
+    trusteeIds: string[],
+    since: string,
+  ): Promise<TrusteeNotificationLogRecord[]>;
+}
+
 export interface BanksRepository extends Releasable {
   getBanks(): Promise<BankProfile[]>;
   getBank(id: string): Promise<BankProfile>;

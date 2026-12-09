@@ -147,6 +147,12 @@ ones with their values.
 | S65 | A user created the trustee that is in CAMS only (history on S29)                  | Created in CAMS, naming the user and date                                   | Pass            |
 | S66 | Every other difference                                                            | With a cause: since load. Only in TOD: no cause                             | Pass            |
 | S67 | The whole run                                                                     | Changed-or-created and since-load totals add up                             | Known gap (S10) |
+| S68 | A user changed the company name that differs, in May 2026 (history on S13)        | Changed in CAMS, naming the user and date                                   | Pass            |
+| S69 | The May 2026 change (S68), before CAMS sent notification emails (2026-07-08)      | Email outcome: before emails                                                | Pass            |
+| S70 | The trustee a user created in CAMS (S65)                                          | Email outcome: no email is sent for new trustees                            | Pass            |
+| S71 | No Log Analytics workspace is set; the November 2026 changes (S61, S64)           | The run records email records not available; those rows have no outcome     | Pass            |
+| S72 | Every other difference (since load, or only in TOD)                               | No email outcome                                                            | Pass            |
+| S73 | The whole run                                                                     | Rows by email outcome add up                                                | Pass            |
 | L1  | A run started through the start use case                                          | Completes on real infrastructure                                            | Pass            |
 | L2  | A run completes                                                                   | The lock is released                                                        | Pass            |
 | L3  | A second start while a run is active                                              | Refused with 409                                                            | Pass            |
@@ -165,10 +171,14 @@ ones with their values.
   number and extension are stored separately the same phone is reported as a `phone` difference.
 - **S45 and S67 (known gaps).** Follow from S10: one false phone difference, which is one more
   difference that differed since load.
-- **S61-S65 add trustee history, not TOD rows.** Each reuses the TOD data of the scenario it names,
-  so the TOD seed SQL is unchanged. Only these five trustees have history (`AUDIT_*` documents by
-  Casey Clerk, 2026-11-25); the original load wrote none, so every other difference differs since
-  the load.
+- **S61-S65 and S68 add trustee history, not TOD rows.** Each reuses the TOD data of the scenario it
+  names, so the TOD seed SQL is unchanged. Only these six trustees have history (`AUDIT_*` documents
+  by Casey Clerk, 2026-11-25, except S68's on 2026-05-15); the original load wrote none, so every
+  other difference differs since the load.
+- **S69-S73 run without email records.** `local.settings.integration.json` sets no
+  `ANALYTICS_WORKSPACE_CUSTOMER_ID`, so the run cannot read notification log records. Only the
+  outcomes that need no records are checked; sent, failed, no record and older than records are
+  covered by the backend unit tests.
 - **S44 and S41 (product decisions, passing since 2026-11-20).** Confirmed by the product owner
   (2026-11-18). Chapter 12 case-by-case status `2` is active, as the migration treats it
   (`CBC_STATUS_MAP`); ATS_SUB has 3 such appointment rows. An unlinked TOD trustee with no active

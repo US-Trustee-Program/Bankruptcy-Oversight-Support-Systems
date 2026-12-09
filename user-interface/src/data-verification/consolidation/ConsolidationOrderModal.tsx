@@ -161,11 +161,11 @@ function ConsolidationOrderModal_(
     const outerModalMargin = 220;
     const minMemberCasesDivHeight = 50;
 
-    const modalContent = document.querySelector(`#${id}`);
+    const modalContent = document.getElementById(id);
     if (modalContent) {
       const consolidationTypeDiv = modalContent.querySelector(`.modal-consolidation-type`);
       const assignmentsListDiv = modalContent.querySelector(`.modal-assignments-list`);
-      const button = modalContent.querySelector(`#${id}-submit-button`);
+      const button = document.getElementById(`${id}-submit-button`);
 
       if (consolidationTypeDiv && assignmentsListDiv && button) {
         const overallHeightOfModal =

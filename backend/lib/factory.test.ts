@@ -276,6 +276,12 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
     expect(first).not.toBe(second);
   });
 
+  test('getTrusteeNotificationLogGateway returns a new instance on each call so each invocation gets the correct logger', () => {
+    const first = factory.getTrusteeNotificationLogGateway(context);
+    const second = factory.getTrusteeNotificationLogGateway(context);
+    expect(first).not.toBe(second);
+  });
+
   test('getOfficesRepository returns OfficesMongoRepository for okta provider', () => {
     expect(
       factory.getOfficesRepository(cloneContext(context, { provider: 'okta' })),
@@ -331,6 +337,14 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
       .default;
     ({ MockUserSessionUseCase } =
       await import('./testing/mock-gateways/mock-user-session-use-case'));
+  });
+
+  test('getTrusteeNotificationLogGateway holds no email records', async () => {
+    const gateway = factory.getTrusteeNotificationLogGateway(context);
+    expect(await gateway.findEarliestRecordTime('workspace', '2026-09-07')).toBeUndefined();
+    expect(await gateway.findNotificationRecords('workspace', ['trustee-1'], '2026-09-07')).toEqual(
+      [],
+    );
   });
 
   test.each([
