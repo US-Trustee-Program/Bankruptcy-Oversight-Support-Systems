@@ -4,6 +4,7 @@
 
 import { faker } from '@faker-js/faker';
 import { generateSearchTokens } from './phonetic-tokens.js';
+import { activeKeyFor, UserRoleAssignment } from '@common/cams/user-access.js';
 
 /**
  * Type alias for Debtor matching common/src/cams/parties.ts -> Debtor
@@ -868,6 +869,22 @@ function notificationRoutingErrors(doc: SeedDocument): string[] {
     .map((address) => `${label} recipient "${address}" is not a valid email format`);
 }
 
+/**
+ * An active seeded permission's activeKey must be the one the unique {userId, activeKey} index
+ * expects, or a real grant of the same scope collides with it. Other fields are guaranteed by the
+ * seeders' UserRoleAssignment type.
+ */
+function userRoleAssignmentErrors(doc: SeedDocument): string[] {
+  const permission = doc as UserRoleAssignment;
+  if (!permission.active) return [];
+  const expected = activeKeyFor(permission.role, permission.regionId, permission.officeCode);
+  return permission.activeKey === expected
+    ? []
+    : [
+        `UserRoleAssignment ${permission.id}: activeKey "${permission.activeKey}" should be "${expected}"`,
+      ];
+}
+
 /** The only list of what the seed validator checks: collection, document types, and the check. */
 const DOCUMENT_CHECKS = new Map<string, DocumentCheck>([
   ['cases', { appliesTo: ofType('SYNCED_CASE'), errors: syncedCaseErrors }],
@@ -926,5 +943,9 @@ const DOCUMENT_CHECKS = new Map<string, DocumentCheck>([
   [
     'notification-routing',
     { appliesTo: ofType('NOTIFICATION_ROUTING'), errors: notificationRoutingErrors },
+  ],
+  [
+    'user-role-assignments',
+    { appliesTo: ofType('USER_ROLE_ASSIGNMENT'), errors: userRoleAssignmentErrors },
   ],
 ]);

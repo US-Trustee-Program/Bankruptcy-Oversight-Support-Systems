@@ -71,6 +71,22 @@ export class UsersMongoRepository extends BaseMongoRepository implements UsersRe
     }
   }
 
+  async findActivePrivilegedIdentityUsers(asOf: string): Promise<PrivilegedIdentityUser[]> {
+    const query = and(
+      doc('documentType').equals('PRIVILEGED_IDENTITY_USER'),
+      doc('expires').greaterThan(asOf),
+    );
+    try {
+      return await this.getAdapter<PrivilegedIdentityUser>().find(query);
+    } catch (originalError) {
+      throw getCamsError(
+        originalError,
+        MODULE_NAME,
+        'Unable to retrieve privileged identity users.',
+      );
+    }
+  }
+
   async getPrivilegedIdentityUser(
     id: string,
     includeExpired: boolean = true,

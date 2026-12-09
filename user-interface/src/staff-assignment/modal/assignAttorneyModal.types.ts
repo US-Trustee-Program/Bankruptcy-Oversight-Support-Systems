@@ -9,6 +9,10 @@ import { CaseBasics } from '@common/cams/cases';
 import { AttorneyUser, CamsUserReference } from '@common/cams/users';
 import { RefObject, type JSX } from 'react';
 
+// A current assignee who is missing from a successfully loaded office attorney list is not
+// eligible for new assignments (for example, their Trial Attorney permission was removed).
+export type AttorneyListEntry = AttorneyUser & { isIneligible?: boolean };
+
 export interface AssignAttorneyModalStore {
   bCase: CaseBasics | null;
   setBCase(val: CaseBasics | null): void;
@@ -18,8 +22,8 @@ export interface AssignAttorneyModalStore {
   setPreviouslySelectedList(val: AttorneyUser[]): void;
   isUpdatingAssignment: boolean;
   setIsUpdatingAssignment(val: boolean): void;
-  attorneyList: AttorneyUser[];
-  setAttorneyList(val: AttorneyUser[]): void;
+  attorneyList: AttorneyListEntry[];
+  setAttorneyList(val: AttorneyListEntry[]): void;
   isLoadingAttorneys: boolean;
   setIsLoadingAttorneys(val: boolean): void;
   submissionCallback: AssignAttorneyModalCallbackFunction | null;
@@ -37,7 +41,7 @@ export interface AssignAttorneyModalViewModel {
   actionButtonGroup: SubmitCancelBtnProps;
   alertMessage: AlertDetails | undefined;
   attorneyIsInCheckList(val: AttorneyUser): boolean;
-  attorneyList: AttorneyUser[];
+  attorneyList: AttorneyListEntry[];
   isLoadingAttorneys: boolean;
   cancelModal(): void;
   handleFocus(event: React.FocusEvent<HTMLElement>): void;

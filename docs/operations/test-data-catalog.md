@@ -138,6 +138,64 @@ not available and still completes.
 Email outcome totals from these trustees with no email records: 1 before emails existed, 1 no email
 is sent for new trustees and 2 email outcome not available.
 
+### Trial Attorney Permissions (CAMS-980)
+
+Seeded by `trial-attorney-permissions.ts` into CAMS (`user-role-assignments`). With
+`cams-role-assignments` on, the attorneys offered when assigning a case are the users holding Trial
+Attorney for the case's office, its region, or all regions. The users are fake (`seed-user-*`); case
+assignment does not look them up in Okta, so they can be assigned.
+
+With the flag on, your own roles and offices also come only from your CAMS permissions, not your
+login groups (mock login included), and none is seeded for you. First grant yourself Case Assignment
+Manager for Region 2 - Manhattan on the Permissions screen (see
+[Super User Permission](#super-user-permission) if you cannot open it). Then open the Assign
+Attorney modal on any Manhattan (division 081) case.
+
+| User                          | Permission                             | Offered for a Manhattan case |
+| ----------------------------- | -------------------------------------- | ---------------------------- |
+| **Seed Manhattan Attorney**   | Trial Attorney, Region 2 - Manhattan   | Yes                          |
+| **Seed Region 2 Attorney**    | Trial Attorney, Region 2 - All Offices | Yes (also for Buffalo)       |
+| **Seed All Regions Attorney** | Trial Attorney, All Regions            | Yes (every office)           |
+| **Seed Buffalo Attorney**     | Trial Attorney, Region 2 - Buffalo     | No                           |
+| **Seed Manhattan Paralegal**  | Paralegal, Region 2 - Manhattan        | No                           |
+
+Real users granted Trial Attorney on the Permissions screen are offered alongside these.
+
+### Trustee Oversight Staff (CAMS-980)
+
+Not seeded. With `cams-role-assignments` on, the staff offered when assigning oversight staff to a
+trustee are the users holding Oversight Attorney, Oversight Auditor or Oversight Paralegal at any
+scope. Assigning looks the user up in Okta, so test with real dev users:
+
+1. As a Super User, open **Permissions** and grant a few real dev users Trial Attorney, Auditor or
+   Paralegal (any region or office). The oversight roles are the same values as these roles.
+2. Open a trustee's staff assignment and choose a role. Each list shows that role's holders, sorted
+   by name.
+3. Remove one of those permissions; reopen the list and that user is gone. A trustee they were
+   already assigned to keeps them.
+
+The Trial Attorney Permissions seed users also appear in the Oversight Attorney list, but assigning
+one to a trustee fails because they are not in Okta. Branch deployments share the dev Cosmos
+database, so grants made there are visible in dev.
+
+### Privileged Identity Testers in Staff Lists (CAMS-980)
+
+Not seeded. With `cams-role-assignments` and `privileged-identity-management` on, a tester with an
+unexpired elevation appears in the staff lists for each elevated role in each elevated office. Their
+own permissions list them separately, and the two are never combined. Test with a real dev user who
+is in the Privileged Identity AD group:
+
+1. As a Super User, open the **Privileged Identity** admin screen and elevate the tester to Trial
+   Attorney for Manhattan, with an expiry of tomorrow. The date picker sends a date only, and an
+   elevation ends at 00:00 UTC on its expiry date (the evening before in US time zones), so today is
+   rejected.
+2. Open **Assigned Staff → Edit** on a Manhattan case (division 081). The tester is offered and can
+   be assigned. They are not offered on a Buffalo case.
+3. Elevate the tester to Auditor for any office, then open a trustee's staff assignment: they are
+   offered as Oversight Auditor.
+4. Delete the elevation, or let it pass 00:00 UTC on its expiry date. The tester is no longer
+   offered for the elevated pairs.
+
 ### Administrative Data
 
 | Scenario                  | Source Script                                    | What It Tests                                                                                                 |

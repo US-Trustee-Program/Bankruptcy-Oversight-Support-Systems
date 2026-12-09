@@ -13,6 +13,7 @@
  * - trustee match verification: every recorded comparison is backed by data
  * - bankruptcy software: contact phone and email format
  * - notification routing: at least one recipient, each an email address
+ * - user role assignments: an active permission's activeKey matches its scope
  *
  * A scenario must write at least one document the validator actually checked (not just one in a
  * checked collection), so a scenario can't pass here only because nothing it seeds is checked.

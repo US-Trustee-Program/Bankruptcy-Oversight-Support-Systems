@@ -1,6 +1,11 @@
 import { CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
-import { isUnscopedRole, scopeContains, UserRoleAssignment } from '@common/cams/user-access';
+import {
+  PermissionScope,
+  UserRoleAssignment,
+  isUnscopedRole,
+  scopeContains,
+} from '@common/cams/user-access';
 import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 
@@ -41,7 +46,9 @@ export function sessionAccessFrom(
  * permission is still active alongside its replacement. Without this, the broader permission would
  * union its scope into the session even though the grant intended to replace it.
  */
-function resolveOverlaps(permissions: UserRoleAssignment[]): UserRoleAssignment[] {
+export function resolveOverlaps<P extends PermissionScope & { role: CamsRoleType }>(
+  permissions: P[],
+): P[] {
   return permissions.filter(
     (permission) =>
       !permissions.some(
