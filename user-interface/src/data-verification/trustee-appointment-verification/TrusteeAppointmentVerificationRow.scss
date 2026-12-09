@@ -85,6 +85,17 @@
     }
   }
 
+  // The load error sits flush left with the task content, like the refresh alert above.
+  .detail-load-alert .inline-alert {
+    margin-left: 0;
+    margin-right: 0;
+
+    .usa-alert {
+      margin-left: 0;
+      margin-right: 0;
+    }
+  }
+
   @include shared.affected-cases-list;
 
   .appointments-table-container {

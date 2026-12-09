@@ -19,7 +19,7 @@ export type AlertProps = PropsWithChildren & {
   id?: string;
   message?: string;
   type: UswdsAlertStyle;
-  role?: 'status' | 'alert';
+  role?: 'status' | 'alert' | 'presentation';
   timeout?: number;
   className?: string;
   inline?: boolean;

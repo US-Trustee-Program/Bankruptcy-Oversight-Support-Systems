@@ -237,7 +237,14 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
           data-testid={`detail-load-alert-${order.id}`}
         >
           {!isLoadingDetail && detailLoadError && (
-            <p className="text-error">Unable to load task details. Please try again.</p>
+            <Alert
+              type={UswdsAlertStyle.Error}
+              role="presentation"
+              message="Unable to load task details. Please try again."
+              inline
+              slim
+              show
+            />
           )}
         </div>
         {/* Mounted before the load so the loading text is announced when it appears. */}

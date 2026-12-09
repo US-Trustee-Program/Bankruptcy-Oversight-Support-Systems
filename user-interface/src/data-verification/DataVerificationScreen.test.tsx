@@ -1037,7 +1037,10 @@ describe('Review Orders screen', () => {
     await waitFor(() => {
       expect(document.querySelector('.loading-spinner')).not.toBeInTheDocument();
     });
-    expect(screen.getByTestId('alert-no-pending-orders')).toBeInTheDocument();
+    expect(screen.getByTestId('alert-task-load-failed')).toHaveTextContent(
+      'Unable to load transfers and consolidations. Try again later.',
+    );
+    expect(screen.queryByTestId('alert-no-pending-orders')).not.toBeInTheDocument();
   });
 
   test('should filter on type when clicking type filter', async () => {
@@ -1687,6 +1690,87 @@ describe('Review Orders screen', () => {
         expect(trusteeProps.get(sampleVerificationOrder.id)?.hidden).toBe(false);
       });
       expect(appointmentProps.size).toBe(0);
+    });
+
+    test('shows an error alert when appointment tasks fail to load', async () => {
+      setupFeatureFlags({ 'trustee-verification-enabled': true });
+      vi.spyOn(Api2, 'getOrders').mockResolvedValue({ data: [] });
+      vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockResolvedValue({ data: [] });
+      vi.spyOn(Api2, 'getTrusteeAppointmentVerifications').mockRejectedValue(
+        new Error('Network error'),
+      );
+
+      renderScreen();
+
+      const alert = await screen.findByTestId('alert-task-load-failed');
+      expect(alert).toBeInTheDocument();
+      expect(alert).toHaveTextContent('Unable to load trustee appointments. Try again later.');
+      expect(screen.queryByTestId('alert-no-pending-orders')).not.toBeInTheDocument();
+    });
+
+    test('does not show the load-failed alert when appointment tasks load', async () => {
+      setupFeatureFlags({ 'trustee-verification-enabled': true });
+      vi.spyOn(Api2, 'getOrders').mockResolvedValue({ data: [] });
+      vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockResolvedValue({ data: [] });
+      vi.spyOn(Api2, 'getTrusteeAppointmentVerifications').mockResolvedValue({ data: [] });
+
+      renderScreen();
+
+      await waitFor(() => {
+        expect(vi.mocked(Api2.getTrusteeAppointmentVerifications)).toHaveBeenCalled();
+      });
+      expect(screen.queryByTestId('alert-task-load-failed')).not.toBeInTheDocument();
+    });
+
+    test('names every task type that failed to load', async () => {
+      setupFeatureFlags({ 'trustee-verification-enabled': true });
+      vi.spyOn(Api2, 'getOrders').mockRejectedValue(new Error('Network error'));
+      vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockResolvedValue({ data: [] });
+      vi.spyOn(Api2, 'getTrusteeAppointmentVerifications').mockRejectedValue(
+        new Error('Network error'),
+      );
+
+      renderScreen();
+
+      const alert = await screen.findByTestId('alert-task-load-failed');
+      expect(alert).toHaveTextContent(
+        'Unable to load transfers, consolidations, and trustee appointments. Try again later.',
+      );
+    });
+
+    test('joins two failed task types with "and"', async () => {
+      setupFeatureFlags({ 'trustee-verification-enabled': true });
+      vi.spyOn(Api2, 'getOrders').mockResolvedValue({ data: [] });
+      vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockRejectedValue(new Error('Network error'));
+      vi.spyOn(Api2, 'getTrusteeAppointmentVerifications').mockRejectedValue(
+        new Error('Network error'),
+      );
+
+      renderScreen();
+
+      const alert = await screen.findByTestId('alert-task-load-failed');
+      expect(alert).toHaveTextContent(
+        'Unable to load trustee identities and trustee appointments. Try again later.',
+      );
+    });
+
+    test('does not name a failed task type whose feature flag is off', async () => {
+      setupFeatureFlags({
+        'transfer-orders-enabled': false,
+        'consolidations-enabled': false,
+        'trustee-verification-enabled': true,
+      });
+      vi.spyOn(Api2, 'getOrders').mockRejectedValue(new Error('Network error'));
+      vi.spyOn(Api2, 'getTrusteeMatchVerifications').mockResolvedValue({ data: [] });
+      vi.spyOn(Api2, 'getTrusteeAppointmentVerifications').mockRejectedValue(
+        new Error('Network error'),
+      );
+
+      renderScreen();
+
+      const alert = await screen.findByTestId('alert-task-load-failed');
+      expect(alert).toHaveTextContent('Unable to load trustee appointments. Try again later.');
+      expect(alert).not.toHaveTextContent('transfers');
     });
   });
 });
