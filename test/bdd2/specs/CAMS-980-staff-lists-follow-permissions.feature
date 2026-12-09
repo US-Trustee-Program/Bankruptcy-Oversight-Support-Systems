@@ -199,6 +199,8 @@ Feature: Staff lists for case and trustee assignment follow CAMS permissions
   # Not included: changing elevations to CAMS roles and offices (#3114).
   # Note: elevations still store AD group names; they are translated to roles and offices the same
   #       way sign-in does, using CAMS configuration only (no call to AD).
+  # Rule (2026-12-08, product owner): an elevation is listed for each of its roles in each of its
+  #       offices. An elevation with a role but no office is listed nowhere, oversight roles included.
   # ---------------------------------------------------------------------------
 
   Scenario: A tester elevated to Trial Attorney for an office is offered and assignable there
@@ -210,7 +212,7 @@ Feature: Staff lists for case and trustee assignment follow CAMS permissions
 
   Scenario: A tester elevated to an oversight role is offered for that role
     Given the "privileged-identity-management" feature flag is on
-    And tester "Pat Tester" has an unexpired elevation to Oversight Auditor
+    And tester "Pat Tester" has an unexpired elevation to Oversight Auditor for Manhattan
     When a manager assigns oversight staff to a trustee
     Then "Pat Tester" is offered as Oversight Auditor
 
