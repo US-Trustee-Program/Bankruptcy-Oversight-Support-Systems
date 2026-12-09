@@ -27,11 +27,19 @@ $add-slot-wrapped: $remove-slot-wrapped + $divider-space-wrapped + 0.0625rem;
     font-weight: 700;
     line-height: 1.59;
 
-    // Focus moves here on a page change, as the table unmounts while the page loads. Outline it
-    // only for keyboard users (:focus-visible); after a mouse click it reads as a stray highlight.
-    &:focus:not(:focus-visible) {
+    // Focus moves here on a page change or a failed load, as the table unmounts. Tab never reaches
+    // it, so no outline: a screen reader still reads it (Kelly Diabagate, 2026-12-09).
+    &:focus {
       outline: none;
     }
+  }
+
+  // Flush left with the filters and table, as on Trustees: Alert centers an inline alert.
+  // The panel's own alerts only, not the Add Permission modal's.
+  & > .usa-alert-container.inline-alert,
+  & > .usa-alert-container.inline-alert .usa-alert {
+    margin-left: 0;
+    margin-right: 0;
   }
 
   // A wrapper, not the cell: CamsTable's column layout sets the cells' display. Stacked layout:

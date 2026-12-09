@@ -10,7 +10,6 @@ import {
   CamsTableRow,
 } from '@/lib/components/cams/CamsTable';
 import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
-import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import { Pagination } from '@/lib/components/uswds/Pagination';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import PillBox, { PillBoxSelection } from '@/lib/components/PillBox';
@@ -72,18 +71,18 @@ export function ChangeHistory() {
   const scopeFilterRef = useRef<RegionOfficeFilterRef>(null);
   // Each load takes a ticket; only the latest load may update the table.
   const loadTicketRef = useRef(0);
-  // The filters the current rows were loaded with; paging and Try Again reuse them.
+  // The filters the current rows were loaded with; paging reuses them.
   const filtersRef = useRef<Filters>(NO_FILTERS);
   const debounce = useDebounce();
 
   const loadPage = useCallback(async (pageOffset: number, focusResults = false) => {
     const ticket = ++loadTicketRef.current;
     const filters = filtersRef.current;
-    // The table, its pagination and Try Again unmount while a page loads, so a page change or Try
-    // Again moves focus to the results now rather than leaving it on a button that is going away.
+    // The table and its pagination unmount while a page loads, so a page change moves focus to the
+    // results now rather than leaving it on a button that is going away.
     if (focusResults) resultsRef.current?.focus();
     setIsLoading(true);
-    // The requested page, so Try Again asks for the page that failed.
+    // The requested page, which the pagination pages from.
     setOffset(pageOffset);
     setLoadFailed(false);
     try {
@@ -102,7 +101,7 @@ export function ChangeHistory() {
     } catch {
       if (ticket === loadTicketRef.current) {
         // The table and pagination unmount on failure; the results stay, so focus lands there,
-        // even from the name field: the error and Try Again sit inside them.
+        // even from the name field: the error sits inside them.
         setLoadFailed(true);
         resultsRef.current?.focus();
       }
@@ -231,23 +230,15 @@ export function ChangeHistory() {
             aria-hidden="true"
           />
         )}
+        {/* No Try Again, as no other CAMS error alert has a button: changing a filter loads again. */}
         {loadFailed && (
-          <>
-            <Alert
-              id="change-history-load-error"
-              message="Unable to load change history. Please try again."
-              type={UswdsAlertStyle.Error}
-              show={true}
-              inline={true}
-            />
-            <Button
-              id="change-history-try-again"
-              uswdsStyle={UswdsButtonStyle.Outline}
-              onClick={() => loadPage(offset, true)}
-            >
-              Try Again
-            </Button>
-          </>
+          <Alert
+            id="change-history-load-error"
+            message="Unable to load change history. Please try again."
+            type={UswdsAlertStyle.Error}
+            show={true}
+            inline={true}
+          />
         )}
         {officesFailed && (
           <Alert

@@ -18,10 +18,26 @@ $change-history-columns-min-width: 2 * $col-name-floor + 2 * $col-permission-flo
   $col-date-width + 4 * $column-gap + $columns-headroom;
 
 .change-history {
-  // Focus moves here on a page change, as the table unmounts while the page loads. Outline it only
-  // for keyboard users (:focus-visible); after a mouse click it reads as a stray highlight.
-  .change-history__results:focus:not(:focus-visible) {
+  // Focus moves here on a page change or a failed load, as the table unmounts. Tab never reaches
+  // it, so no outline: a screen reader still reads its name (Kelly Diabagate, 2026-12-09).
+  .change-history__results:focus {
     outline: none;
+  }
+
+  // Flush left with the filters and table, as on Trustees: Alert centers an inline alert.
+  .change-history__results > .usa-alert-container.inline-alert,
+  .change-history__results > .usa-alert-container.inline-alert .usa-alert {
+    margin-left: 0;
+    margin-right: 0;
+  }
+
+  // 19px below the filters, as CAMS Users leaves below its filters (Figma "Full Permissions List").
+  .change-history__results > .usa-alert-container.inline-alert:first-child {
+    margin-top: 1.1875rem;
+
+    .usa-alert {
+      margin-top: 0;
+    }
   }
 
   // Laid out as .cams-users__filters, so Slice 5's Region and Offices filters sit beside the name.

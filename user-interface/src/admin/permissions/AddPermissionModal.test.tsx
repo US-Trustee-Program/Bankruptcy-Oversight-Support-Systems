@@ -40,7 +40,8 @@ const ROLE_LABELS_IN_ORDER = [
 ];
 const TRIAL_ATTORNEY_INDEX = ROLE_LABELS_IN_ORDER.indexOf('Trial Attorney');
 const SUPER_USER_INDEX = ROLE_LABELS_IN_ORDER.indexOf('Super User');
-const SAVE_FAILED = 'Unable to save permission. Please try again';
+// Ends with a period, as every other CAMS "try again" message does.
+const SAVE_FAILED = 'Unable to save permission. Please try again.';
 const GRANTED: { data: RoleAssignmentGrantResult } = {
   data: {
     permission: { regionId: '2', officeCode: MANHATTAN.officeCode } as UserRoleAssignment,
@@ -206,15 +207,43 @@ describe('AddPermissionModal', () => {
 
     const error = await screen.findByText(SAVE_FAILED);
     expect(error.closest('[role="alert"]')).toBeInTheDocument();
-    await waitFor(() =>
-      expect(document.querySelector(`#${MODAL_ID}-error-container`)).toHaveFocus(),
-    );
     expect(screen.getByTestId(MODAL_WRAPPER)).toHaveClass('is-visible');
     await waitFor(() => expect(submitButton()).toBeEnabled());
     expect(roleInput()).toHaveValue('Trial Attorney');
     expect(officeInput()).toHaveValue('Region 2 - Manhattan');
     expect(globalAlert.success).not.toHaveBeenCalled();
     expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  // Kelly Diabagate, 2026-12-09: as other CAMS modals' alerts, announced (role="alert") without
+  // taking focus; and, per Figma ("Add Permission - Error"), a full-size alert, not a slim one.
+  test('should announce a failed save without moving focus to it, as a full-size alert', async () => {
+    vi.spyOn(Api2, 'grantPermission').mockRejectedValue(new Error('500'));
+    await openFor();
+    await fillIn();
+
+    await userEvent.click(submitButton());
+
+    const alert = (await screen.findByText(SAVE_FAILED)).closest('.usa-alert')!;
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(alert).not.toHaveClass('usa-alert--slim');
+    expect(document.querySelector(`#${MODAL_ID}-error-container`)).not.toBeInTheDocument();
+    expect(alert.contains(document.activeElement)).toBe(false);
+  });
+
+  // Kelly Diabagate, 2026-12-09, per Figma: the error sits below the fields, above Save and Cancel.
+  test('should show a failed save between the last field and the buttons', async () => {
+    vi.spyOn(Api2, 'grantPermission').mockRejectedValue(new Error('500'));
+    await openFor();
+    await fillIn();
+
+    await userEvent.click(submitButton());
+
+    const error = await screen.findByText(SAVE_FAILED);
+    const follows = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(officeInput()!, error)).toBe(true);
+    expect(follows(error, submitButton())).toBe(true);
   });
 
   test.each([
@@ -273,9 +302,7 @@ describe('AddPermissionModal', () => {
     expect(screen.getByRole('heading', { name: 'Add Permission to Alex Brown' })).toBeVisible();
     expect(roleInput()).toHaveValue('');
     expect(officeInput()).toHaveValue('');
-    expect(
-      screen.queryByText('Unable to save permission. Please try again'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(SAVE_FAILED)).not.toBeInTheDocument();
     expect(submitButton()).toBeDisabled();
   });
 

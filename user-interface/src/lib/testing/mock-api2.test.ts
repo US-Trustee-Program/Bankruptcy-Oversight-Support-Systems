@@ -198,3 +198,17 @@ describe('MockApi2.getPermissionChanges', () => {
     });
   });
 });
+
+// A11y-test trigger, as for grants: the name 'fail' makes a list fail to load, so the load-error
+// alerts can be seen (and axe-checked) without going offline, which also blocks the alert's icon.
+describe('MockApi2 permissions load-failure trigger', () => {
+  test('should fail to load CAMS users when the name filter is fail', async () => {
+    await expect(MockApi2.getCamsUsers({ name: 'fail', limit: 20, offset: 0 })).rejects.toThrow();
+  });
+
+  test('should fail to load permission changes when the name filter is fail', async () => {
+    await expect(
+      MockApi2.getPermissionChanges({ name: 'fail', limit: 20, offset: 0 }),
+    ).rejects.toThrow();
+  });
+});

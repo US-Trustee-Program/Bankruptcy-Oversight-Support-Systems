@@ -77,7 +77,6 @@ const results = () => screen.getByRole('region', { name: 'Change History results
 const spinner = () => screen.queryByTestId('change-history-loading');
 const loadError = () => document.querySelector('#change-history-load-error');
 const nextPage = () => screen.getByTestId('pagination-button-next-results');
-const tryAgain = () => document.querySelector<HTMLButtonElement>('#change-history-try-again');
 const nameFilter = () => document.querySelector<HTMLInputElement>('#change-history-name-filter')!;
 const emptyState = () => document.querySelector('#change-history-empty');
 const status = () => screen.getByTestId('change-history-status');
@@ -315,20 +314,16 @@ describe('ChangeHistory', () => {
     expect(status()).toHaveTextContent('');
   });
 
-  test('should retry the page that failed to load', async () => {
+  // Kelly Diabagate, 2026-12-09: no Try Again, as no other CAMS error alert has a button (gap
+  // report row 11).
+  test('should show the load error without a button', async () => {
     const spy = await showChanges(SCENARIO, 45);
     spy.mockRejectedValueOnce(new Error('500'));
+
     await userEvent.click(nextPage());
+
     await waitFor(() => expect(loadError()).toBeInTheDocument());
-    spy.mockResolvedValueOnce(changesResponse(SCENARIO.slice(0, 2), 45, 20));
-
-    await userEvent.click(tryAgain()!);
-
-    await waitFor(() => expect(rowTexts()).toHaveLength(2));
-    expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 });
-    expect(loadError()).not.toBeInTheDocument();
-    expect(tryAgain()).not.toBeInTheDocument();
-    expect(results()).toHaveFocus();
+    expect(within(results()).queryByRole('button')).not.toBeInTheDocument();
   });
 
   // The pagination is hidden while a page loads, but the filters are not: a selection made while a
@@ -407,21 +402,6 @@ describe('ChangeHistory', () => {
     expect(spinner()).not.toBeInTheDocument();
     expect(status()).toHaveTextContent('');
     expect(results()).toHaveFocus();
-  });
-
-  test('should load the changes again when the first load failed and the user tries again', async () => {
-    const spy = vi
-      .spyOn(Api2, 'getPermissionChanges')
-      .mockRejectedValueOnce(new Error('load failed'))
-      .mockResolvedValueOnce(changesResponse(SCENARIO));
-    render(<ChangeHistory />);
-    await waitFor(() => expect(tryAgain()).toBeInTheDocument());
-
-    await userEvent.click(tryAgain()!);
-
-    await waitFor(() => expect(table()).toBeInTheDocument());
-    expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0 });
-    expect(rowTexts()).toHaveLength(SCENARIO.length);
   });
 
   test.each([
@@ -597,22 +577,15 @@ describe('ChangeHistory', () => {
       expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20, name: 'sarah' });
     });
 
-    test('should move focus to the results when a name search fails, and keep the name on Try Again', async () => {
+    test('should move focus to the results when a name search fails', async () => {
       const spy = await showFilterable();
       spy.mockRejectedValueOnce(new Error('500'));
       nameFilter().focus();
       typeInto(nameFilter(), 'sarah');
       await settle();
       expect(loadError()).toBeInTheDocument();
-      // The table unmounts; the error and Try Again sit inside the results.
+      // The table unmounts; the error sits inside the results.
       expect(results()).toHaveFocus();
-      const callsBeforeTryAgain = spy.mock.calls.length;
-
-      fireEvent.click(tryAgain()!);
-      await settle(0);
-
-      expect(spy).toHaveBeenCalledTimes(callsBeforeTryAgain + 1);
-      expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, name: 'sarah' });
     });
   });
 
@@ -829,18 +802,24 @@ describe('ChangeHistory', () => {
       expect(pagination()).toBeInTheDocument();
     });
 
-    test('should keep the selections when trying again after a failed load', async () => {
+    // With no Try Again, changing a filter is how the user loads the changes again.
+    test('should load again, keeping the earlier selections, when the selection changes after a failed load', async () => {
       const spy = await showScopeFilterable();
       spy.mockRejectedValueOnce(new Error('500'));
       await pick(MANHATTAN_OPTION);
       await waitFor(() => expect(loadError()).toBeInTheDocument());
 
-      fireEvent.click(tryAgain()!);
+      await pick(REGION_2_OPTION);
 
       await waitFor(() =>
-        expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, scopes: [MANHATTAN_SCOPE] }),
+        expect(spy).toHaveBeenLastCalledWith({
+          limit: 20,
+          offset: 0,
+          scopes: [MANHATTAN_SCOPE, REGION_2],
+        }),
       );
       expect(table()).toBeInTheDocument();
+      expect(loadError()).not.toBeInTheDocument();
     });
 
     test('should disable the filter when office names fail to load', async () => {
