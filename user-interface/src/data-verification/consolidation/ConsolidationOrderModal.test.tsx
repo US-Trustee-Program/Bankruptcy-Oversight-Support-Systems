@@ -41,6 +41,33 @@ describe('ConsolidationOrderModalComponent', () => {
     vitest.resetAllMocks();
   });
 
+  test('should render when the id is not a valid CSS identifier', () => {
+    const id = 'order-001:john doe';
+
+    renderModalWithProps({ id });
+
+    expect(screen.getByTestId(`modal-content-${id}`)).toBeInTheDocument();
+  });
+
+  test('should size the case list for an approval when the id is not a valid CSS identifier', async () => {
+    const id = 'order-001:john doe';
+    const view = renderModalWithProps({ id });
+
+    await waitFor(() => {
+      view.current?.show({
+        status: 'approved',
+        cases: MockData.buildArray(MockData.getCaseSummary, 2),
+        leadCase: MockData.getCaseSummary(),
+        consolidationType: 'substantive',
+      });
+    });
+    fireEvent(window, new Event('resize'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('modal-case-list-container').style.maxHeight).not.toEqual('');
+    });
+  });
+
   test('should allow user to reject a consolidation', async () => {
     const id = 'test';
     const cases = MockData.buildArray(MockData.getCaseSummary, 2);

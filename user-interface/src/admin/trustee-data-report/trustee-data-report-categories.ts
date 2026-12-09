@@ -1,8 +1,10 @@
 import {
   TRUSTEE_APPOINTMENT_FIELDS,
+  TRUSTEE_DATA_EMAIL_OUTCOME_VALUES,
   TRUSTEE_PROFILE_FIELDS,
   TrusteeAppointmentField,
   TrusteeDataDifferenceCategory,
+  TrusteeDataEmailOutcome,
   TrusteeDataReportSummary,
   TrusteeProfileField,
 } from '@common/cams/trustee-data-report';
@@ -20,6 +22,17 @@ export const APPOINTMENT_FIELD_LABELS: Record<TrusteeAppointmentField, string> =
   status: 'Status',
   appointedDate: 'Appointed date',
   effectiveDate: 'Status effective date',
+};
+
+/** What happened to the notification email to the Office of Oversight, in plain words. */
+export const EMAIL_OUTCOME_LABELS: Record<TrusteeDataEmailOutcome, string> = {
+  sent: 'Sent',
+  failed: 'Failed',
+  'no-record': 'No record',
+  'before-emails': 'Before emails existed',
+  'older-than-records': 'Older than records',
+  'no-email-for-new-trustees': 'No email is sent for new trustees',
+  'no-email-for-internal-contact-changes': 'No email is sent for internal contact changes',
 };
 
 export const DIFFERENCES_PATH = '/admin/trustee-data-report/differences';
@@ -159,6 +172,37 @@ export const REPORT_COUNTS: ReportCount[] = [
     key: 'differed-since-load',
     label: 'Differed since load',
     value: (s) => s.differedSinceLoad,
+  },
+];
+
+/**
+ * For a CAMS-caused row with no outcome: the run could not read email records, the change was too
+ * recent to be sure, or the run predates outcomes. Kept apart from 'No record', which means the
+ * records were read and held no notification for the change.
+ */
+export const EMAIL_OUTCOME_NOT_AVAILABLE = 'Email outcome not available';
+
+/** CAMS-caused rows with no outcome, so the outcome counts add up to "Changed or created in CAMS". */
+function emailOutcomeNotAvailable(s: Partial<TrusteeDataReportSummary>): number | undefined {
+  if (s.changedOrCreatedInCams === undefined || !s.emailOutcomes) return undefined;
+  const withOutcome = Object.values(s.emailOutcomes).reduce((sum, n) => sum + n, 0);
+  return s.changedOrCreatedInCams - withOutcome;
+}
+
+/**
+ * Counts of CAMS-caused rows by notification email outcome; the changes for which CAMS sends no
+ * email (new trustees, internal contact edits) after the five outcomes, then the rows with none.
+ */
+export const EMAIL_OUTCOME_COUNTS: ReportCount[] = [
+  ...TRUSTEE_DATA_EMAIL_OUTCOME_VALUES.map((outcome): ReportCount => ({
+    key: `email-${outcome}`,
+    label: EMAIL_OUTCOME_LABELS[outcome],
+    value: (s) => s.emailOutcomes?.[outcome],
+  })),
+  {
+    key: 'email-not-available',
+    label: EMAIL_OUTCOME_NOT_AVAILABLE,
+    value: emailOutcomeNotAvailable,
   },
 ];
 

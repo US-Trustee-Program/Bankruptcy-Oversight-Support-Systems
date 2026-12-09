@@ -318,6 +318,23 @@ describe('assignAttorneyModalUseCase tests', () => {
     expect(() => useCase.handleTab(reactTabEvent, true, 'nonexistent-modal-id')).not.toThrow();
   });
 
+  test('handleTab should focus the description when the modal id is not a valid CSS identifier', () => {
+    const modalId = 'assignment-modal-case-001:john doe';
+    document.body.innerHTML =
+      `<button class="usa-modal__close"></button>` +
+      `<div tabindex="0" id="${modalId}-description"></div>`;
+    const closeButton = document.querySelector('.usa-modal__close') as HTMLButtonElement;
+    const reactTabEvent = {
+      key: 'Tab',
+      shiftKey: false,
+      target: closeButton,
+    } as unknown as React.KeyboardEvent;
+
+    useCase.handleTab(reactTabEvent, true, modalId);
+
+    expect(document.getElementById(`${modalId}-description`)).toHaveFocus();
+  });
+
   test('fetchAttorneys should populate the attorney list when bCase is set', async () => {
     const mockAttorneys = [{ id: 'att-1', name: 'Attorney One' }];
     vi.spyOn(Api2, 'getOfficeAttorneys').mockResolvedValue({ data: mockAttorneys } as never);

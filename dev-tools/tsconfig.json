@@ -16,9 +16,6 @@
       "@common/*": ["../common/src/*"]
     }
   },
-  "ts-node": {
-    "esm": true
-  },
   "references": [{ "path": "../common" }],
   "exclude": ["node_modules", "dist", "data", "eslint.config.mjs"]
 }

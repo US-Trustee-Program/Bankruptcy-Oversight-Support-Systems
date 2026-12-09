@@ -209,6 +209,15 @@ describe('TrusteeDataReportMongoRepository', () => {
       todAppointmentsNotTranslated: 0,
       changedOrCreatedInCams: 0,
       differedSinceLoad: 0,
+      emailOutcomes: {
+        sent: 0,
+        failed: 0,
+        'no-record': 0,
+        'before-emails': 0,
+        'older-than-records': 0,
+        'no-email-for-new-trustees': 0,
+        'no-email-for-internal-contact-changes': 0,
+      },
     };
 
     test('should delete the page before writing its rows in batches of 100 and its counts', async () => {

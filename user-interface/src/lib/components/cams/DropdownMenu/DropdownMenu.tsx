@@ -55,10 +55,8 @@ export function DropdownMenu(props: DropdownMenuProps) {
       handleToggleExpand();
       setFocus(true);
     } else {
-      const firstItem: HTMLLinkElement | null = document.querySelector(`#menu-link-${id}-0`);
-      const lastItem: HTMLLinkElement | null = document.querySelector(
-        `#menu-link-${id}-${submenuItemCount - 1}`,
-      );
+      const firstItem = document.getElementById(`menu-link-${id}-0`);
+      const lastItem = document.getElementById(`menu-link-${id}-${submenuItemCount - 1}`);
       if (ev.key === 'ArrowDown') {
         if (ev.currentTarget === lastItem) {
           if (firstItem) {
@@ -101,9 +99,7 @@ export function DropdownMenu(props: DropdownMenuProps) {
         const key = ev.key.toUpperCase();
         menuItems.forEach((item, index) => {
           if (item.label[0].toUpperCase() === key) {
-            const menuItem: HTMLLinkElement | null = document.querySelector(
-              `#menu-link-${id}-${index}`,
-            );
+            const menuItem = document.getElementById(`menu-link-${id}-${index}`);
             if (menuItem) {
               menuItem.focus();
             }
@@ -125,7 +121,7 @@ export function DropdownMenu(props: DropdownMenuProps) {
       document.addEventListener('mousedown', handleClickOutside);
 
       // move focus to first item in list
-      const firstItem: HTMLElement | null = document.querySelector(`#menu-link-${id}-0`);
+      const firstItem = document.getElementById(`menu-link-${id}-0`);
       if (firstItem) {
         firstItem.focus();
       }
