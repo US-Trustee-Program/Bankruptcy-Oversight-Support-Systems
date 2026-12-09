@@ -15,15 +15,20 @@ type RoleAndOfficeGroupNames = {
   offices: string[];
 };
 /**
- * A date (YYYY-MM-DD, what the admin screen sends) or a UTC date-time ending in Z. Staff lists find
- * active elevations by comparing the stored text with an ISO timestamp (CAMS-980), so only formats
- * whose text order is time order are accepted; an offset like +05:00, or a value that does not
- * parse, would make an elevation show as active when it is not, or the reverse.
+ * Accepted expiration input: a date (YYYY-MM-DD, what the admin screen sends) or a UTC date-time
+ * ending in Z with optional seconds and milliseconds. Input must also be a real calendar date
+ * (isComparableExpiry rejects 2026-02-31). Accepted input is stored as Date.toISOString() output,
+ * a fixed-length UTC string, so comparing stored text with an ISO timestamp (CAMS-980 staff lists)
+ * orders the same way as time. Offsets such as +05:00 are rejected because they would not sort as
+ * time.
  */
 const COMPARABLE_EXPIRY = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z)?$/;
 
 function isComparableExpiry(expires: string | undefined): boolean {
-  return !!expires && COMPARABLE_EXPIRY.test(expires) && !Number.isNaN(Date.parse(expires));
+  if (!expires || !COMPARABLE_EXPIRY.test(expires) || Number.isNaN(Date.parse(expires))) {
+    return false;
+  }
+  return new Date(expires).toISOString().slice(0, 10) === expires.slice(0, 10);
 }
 
 export class AdminUseCase {
@@ -104,6 +109,7 @@ export class AdminUseCase {
         'User privilege elevation must have an expiration date in the future.',
       );
     }
+    const expires = new Date(options.expires).toISOString();
 
     try {
       const groupName = LocalStorageGateway.getPrivilegedIdentityUserRoleGroupName();
@@ -138,7 +144,7 @@ export class AdminUseCase {
         claims: {
           groups: options.groups,
         },
-        expires: options.expires,
+        expires,
       };
       const usersRepo = factory.getUsersRepository(context);
       const result = await usersRepo.putPrivilegedIdentityUser(privilegedIdentityUser, updatedBy);
@@ -157,7 +163,7 @@ export class AdminUseCase {
           privilegedIdentityUser.claims.groups,
         );
         const staff = { ...userReference, roles };
-        await officesRepo.putOrExtendOfficeStaff(office.officeCode, staff, options.expires);
+        await officesRepo.putOrExtendOfficeStaff(office.officeCode, staff, expires);
       }
     } catch (originalError) {
       throw getCamsError(originalError, MODULE_NAME, 'Unable to add privileged identity user.');

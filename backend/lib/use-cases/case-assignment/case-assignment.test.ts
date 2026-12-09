@@ -872,11 +872,72 @@ describe('Case assignment tests', () => {
         expect(createAssignment).not.toHaveBeenCalled();
       });
 
+      test('should retain an existing Lead Trial Attorney who no longer holds the permission when saved as lead', async () => {
+        const updateAssignment = vi.spyOn(MockMongoRepository.prototype, 'update');
+        holdingTrialAttorney([]);
+        existingAssignments([
+          existingAssignment(
+            attorneyJaneSmith.id,
+            attorneyJaneSmith.name,
+            CamsRole.LeadTrialAttorney,
+          ),
+        ]);
+
+        await assign([attorneyJaneSmith], CamsRole.LeadTrialAttorney);
+
+        expect(updateAssignment).not.toHaveBeenCalled();
+        expect(createAssignment).not.toHaveBeenCalled();
+      });
+
+      test('should reject a Trial Attorney without permission whose existing assignment is a different role', async () => {
+        holdingTrialAttorney([]);
+        existingAssignments([
+          existingAssignment(attorneyJaneSmith.id, attorneyJaneSmith.name, CamsRole.TrialAttorney),
+        ]);
+
+        await expect(assign([attorneyJaneSmith], CamsRole.LeadTrialAttorney)).rejects.toThrow(
+          'Invalid assignments found.',
+        );
+
+        expect(createAssignment).not.toHaveBeenCalled();
+      });
+
+      test('should reject a new assignee without permission when they have no existing assignment', async () => {
+        holdingTrialAttorney([]);
+        existingAssignments([]);
+
+        await expect(assign([attorneyJaneSmith])).rejects.toThrow('Invalid assignments found.');
+
+        expect(createAssignment).not.toHaveBeenCalled();
+      });
+
       test('should fail with the read error, not as invalid assignments, when permissions cannot be read', async () => {
         permissionsSpy.mockRejectedValue(new Error('cosmos unavailable'));
 
         await expect(assign([attorneyJaneSmith])).rejects.toThrow('cosmos unavailable');
 
+        expect(createAssignment).not.toHaveBeenCalled();
+      });
+
+      /** Stubs the case's existing assignments; the use case reads these by requested role. */
+      const existingAssignments = (assignments: CaseAssignment[]) =>
+        vi
+          .spyOn(MockMongoRepository.prototype, 'getAssignmentsForCases')
+          .mockResolvedValue(new Map([[caseId, assignments]]));
+
+      const existingAssignment = (userId: string, name: string, assignmentRole: CamsRoleType) =>
+        MockData.getAttorneyAssignment({ caseId, userId, name, role: assignmentRole });
+
+      test('should retain an existing Trial Attorney who no longer holds the permission', async () => {
+        const updateAssignment = vi.spyOn(MockMongoRepository.prototype, 'update');
+        holdingTrialAttorney([]);
+        existingAssignments([
+          existingAssignment(attorneyJaneSmith.id, attorneyJaneSmith.name, CamsRole.TrialAttorney),
+        ]);
+
+        await assign([attorneyJaneSmith]);
+
+        expect(updateAssignment).not.toHaveBeenCalled();
         expect(createAssignment).not.toHaveBeenCalled();
       });
     });

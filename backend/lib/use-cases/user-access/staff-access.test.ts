@@ -13,6 +13,7 @@ import { ApplicationContext } from '../../adapters/types/basic';
 import { createMockApplicationContext } from '../../testing/testing-utilities';
 import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
 import { MockOfficesGateway } from '../../testing/mock-gateways/mock.offices.gateway';
+import factory from '../../factory';
 
 function office(regionId: string, name: string): UstpOfficeDetails {
   return {
@@ -421,6 +422,7 @@ describe('readHoldersOfRole', () => {
   beforeEach(async () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
+    MockMongoRepository.clearPrivilegedIdentityUsers();
     context = await createMockApplicationContext();
   });
 
@@ -468,6 +470,37 @@ describe('readHoldersOfRole', () => {
 
     expect(ids(result)).toEqual([TESTER.id]);
     expect(elevationsSpy).toHaveBeenCalledWith('2026-12-08T12:00:00.000Z');
+  });
+
+  test('should list only the elevation unexpired at the read time', async () => {
+    context.featureFlags['privileged-identity-management'] = true;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-08T12:00:00.000Z'));
+    const groups = ['USTP CAMS Trial Attorney', MANHATTAN.idpGroupName];
+    const usersRepo = factory.getUsersRepository(context);
+    await usersRepo.putPrivilegedIdentityUser(
+      MockData.getPrivilegedIdentityUser({
+        id: 'user-expired',
+        name: 'Eli Expired',
+        claims: { groups },
+        expires: '2026-12-07T12:00:00.000Z',
+      }),
+      TESTER,
+    );
+    await usersRepo.putPrivilegedIdentityUser(
+      MockData.getPrivilegedIdentityUser({
+        ...TESTER,
+        claims: { groups },
+        expires: '2026-12-31T00:00:00.000Z',
+      }),
+      TESTER,
+    );
+    vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([]);
+    vi.spyOn(MockOfficesGateway.prototype, 'getOffices').mockResolvedValue([MANHATTAN]);
+
+    const result = await readHoldersOfRole(context, CamsRole.TrialAttorney, MANHATTAN.officeCode);
+
+    expect(ids(result)).toEqual([TESTER.id]);
   });
 
   test('should not read elevations when privileged-identity-management is off', async () => {

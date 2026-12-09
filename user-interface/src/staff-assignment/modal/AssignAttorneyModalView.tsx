@@ -56,6 +56,7 @@ export function AssignAttorneyModalView(props: AssignAttorneyModalViewProps) {
             <select
               className="usa-select"
               id="lead-trial-attorney-select"
+              data-testid="lead-trial-attorney-select"
               value={viewModel.leadTrialAttorney?.id ?? ''}
               onChange={(e) => {
                 const selected = viewModel.checkedAttorneys.find((a) => a.id === e.target.value);

@@ -170,7 +170,7 @@ Feature: Staff lists for case and trustee assignment follow CAMS permissions
   Scenario: People allowed to write trustee notes are counted once each
     Given "Sarah Williams" holds Oversight Attorney for "Region 2 - Manhattan" and Trustee Admin for "All Regions"
     And "John Davis" holds Oversight Paralegal for "Region 3 - Philadelphia"
-    And "Ann Lee" holds Trial Attorney for "Region 2 - Manhattan" only
+    And "Ann Lee" holds Data Verifier for "Region 2 - Manhattan" only
     When the trustee notes metrics report runs
     Then it counts 2 users allowed to write trustee notes
 

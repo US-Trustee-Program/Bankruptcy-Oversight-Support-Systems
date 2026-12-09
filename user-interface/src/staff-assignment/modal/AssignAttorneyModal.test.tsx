@@ -1,11 +1,13 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
+import type { MockInstance } from 'vitest';
 import { AssignAttorneyModalProps, AssignAttorneyModalRef } from './assignAttorneyModal.types';
 import React, { act } from 'react';
 import MockData from '@common/cams/test-utilities/mock-data';
 import { CaseBasics } from '@common/cams/cases';
+import { CaseAssignment } from '@common/cams/assignments';
 import OpenModalButton from '@/lib/components/uswds/modal/OpenModalButton';
-import { AttorneyUser } from '@common/cams/users';
+import { AttorneyUser, CamsUserReference } from '@common/cams/users';
 import { ResponseBody } from '@common/api/response';
 import TestingUtilities, { CamsUserEvent } from '@/lib/testing/testing-utilities';
 import Api2 from '@/lib/models/api2';
@@ -24,6 +26,8 @@ const sally = MockData.getAttorneyUser({ name: 'Sally Cornell', offices });
 const may = MockData.getAttorneyUser({ name: 'May Cornell', offices });
 const mobnext = MockData.getAttorneyUser({ name: 'Mobnext Cornell', offices });
 const attorneyList = [susan, mark, shara, brian, joe, bob, frank, sally, may, mobnext];
+// Still assigned to the case, but no longer a Trial Attorney permission holder, so absent from attorneyList.
+const retired = MockData.getAttorneyUser({ name: 'Retired Attorney', offices });
 
 const modalId = 'some-modal-id';
 
@@ -388,6 +392,94 @@ describe('Test Assign Attorney Modal Component', () => {
     await waitFor(() => expect(submitButton).toBeEnabled());
   });
 
+  describe('current assignees missing from the office attorney list', () => {
+    // Opens the modal for a case with the given assignments and waits for the office list to load.
+    // Returns the spy on the staff assignment POST, which is stubbed for every test in this block.
+    async function openModalWithAssignments(assignments: CaseAssignment[]) {
+      const postSpy = vi.spyOn(Api2, 'postStaffAssignments').mockResolvedValue({ data: undefined });
+      const modalRef = React.createRef<AssignAttorneyModalRef>();
+      renderWithProps(modalRef);
+
+      const bCase: CaseBasics = MockData.getCaseBasics({
+        override: { caseId: '081-23-00007', caseTitle: 'Test Case', dateFiled: '2024-01-01' },
+      });
+      bCase.assignments = assignments;
+
+      act(() => modalRef.current?.show({ bCase, callback }));
+      await userEvent.click(screen.getByTestId('open-modal-button'));
+      await waitFor(() => expect(screen.getByTestId(`modal-${modalId}`)).toHaveClass('is-visible'));
+      await screen.findByTestId(`checkbox-attorney-${retired.id}-checkbox`);
+      return postSpy;
+    }
+
+    async function submitAndExpectPost(postSpy: MockInstance, attorneyList: CamsUserReference[]) {
+      const submitButton = screen.getByTestId(`button-${modalId}-submit-button`);
+      await waitFor(() => expect(submitButton).toBeEnabled());
+      await userEvent.click(submitButton);
+
+      await waitFor(() => {
+        expect(postSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ role: 'TrialAttorney', attorneyList }),
+        );
+      });
+    }
+
+    const retiredAssignment = MockData.getAttorneyAssignment({
+      userId: retired.id,
+      name: retired.name,
+    });
+
+    test('should list a retained assignee as checked', async () => {
+      await openModalWithAssignments([retiredAssignment]);
+
+      expect(screen.getByTestId(`checkbox-attorney-${retired.id}-checkbox`)).toBeChecked();
+    });
+
+    test('should keep a retained assignee selectable as lead trial attorney', async () => {
+      const postSpy = await openModalWithAssignments([retiredAssignment]);
+
+      const leadSelect = screen.getByTestId('lead-trial-attorney-select');
+      await userEvent.selectOptions(leadSelect, retired.id);
+
+      expect(leadSelect).toHaveValue(retired.id);
+      expect(screen.getByTestId(`button-${modalId}-submit-button`)).toBeEnabled();
+      expect(postSpy).not.toHaveBeenCalled();
+    });
+
+    test('should post a retained assignee who remains checked', async () => {
+      const postSpy = await openModalWithAssignments([retiredAssignment]);
+
+      await submitAndExpectPost(postSpy, [{ id: retired.id, name: retired.name }]);
+    });
+
+    test('should tell the manager the list is incomplete when the fetch fails with a retained assignee', async () => {
+      vi.spyOn(Api2, 'getOfficeAttorneys').mockRejectedValue(new Error('API Rejection'));
+      const alertSpy = TestingUtilities.spyOnGlobalAlert();
+
+      await openModalWithAssignments([retiredAssignment]);
+
+      await waitFor(() =>
+        expect(alertSpy.error).toHaveBeenCalledWith(
+          'Unable to load the attorney list. Only attorneys currently assigned to this case are shown.',
+        ),
+      );
+      expect(screen.getByTestId(`checkbox-attorney-${retired.id}-checkbox`)).toBeChecked();
+    });
+
+    test('should remove a retained assignee from the posted list when unchecked', async () => {
+      const kept = susan;
+      const keptAssignment = MockData.getAttorneyAssignment({ userId: kept.id, name: kept.name });
+      const postSpy = await openModalWithAssignments([retiredAssignment, keptAssignment]);
+
+      const retiredCheckbox = screen.getByTestId(`checkbox-attorney-${retired.id}-checkbox`);
+      expect(retiredCheckbox).toBeChecked();
+      await TestingUtilities.selectCheckbox(`attorney-${retired.id}-checkbox`);
+      expect(retiredCheckbox).not.toBeChecked();
+
+      await submitAndExpectPost(postSpy, [{ id: kept.id, name: kept.name }]);
+    });
+  });
+
   test('should display error alert when call to getAttorneys throws an error', async () => {
     const error = new Error('API Rejection');
     vi.spyOn(Api2, 'getOfficeAttorneys').mockRejectedValue(error);
@@ -410,7 +502,7 @@ describe('Test Assign Attorney Modal Component', () => {
     );
 
     await waitFor(() => {
-      expect(alertSpy.error).toHaveBeenCalled();
+      expect(alertSpy.error).toHaveBeenCalledWith('Unable to load the attorney list.');
     });
   });
 });

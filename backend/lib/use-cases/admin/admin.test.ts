@@ -49,7 +49,7 @@ describe('Admin Use Case', () => {
       name: users[0].name,
       documentType: 'PRIVILEGED_IDENTITY_USER',
       claims: { groups },
-      expires: futureDate,
+      expires: new Date(futureDate).toISOString(),
     };
 
     await useCase.elevatePrivilegedUser(context, users[0].id, SYSTEM_USER_REFERENCE, {
@@ -62,9 +62,11 @@ describe('Admin Use Case', () => {
   });
 
   test.each([
-    ['a date', '2999-01-01'],
-    ['a UTC date and time', '2999-01-01T12:30:00.000Z'],
-  ])('should accept and store %s expiration unchanged', async (_caseName, expires) => {
+    ['a date', '2999-01-01', '2999-01-01T00:00:00.000Z'],
+    ['a UTC date and time', '2999-01-01T12:30:00.000Z', '2999-01-01T12:30:00.000Z'],
+    ['a UTC date and minute-precision time', '2999-01-01T12:30Z', '2999-01-01T12:30:00.000Z'],
+    ['a leap day', '2996-02-29', '2996-02-29T00:00:00.000Z'],
+  ])('should store %s expiration as canonical UTC text', async (_caseName, expires, stored) => {
     const users = MockData.buildArray(MockData.getCamsUser, 1);
     vi.spyOn(MockUserGroupGateway.prototype, 'getUserGroupWithUsers').mockResolvedValue({
       id: randomUUID(),
@@ -74,17 +76,20 @@ describe('Admin Use Case', () => {
     const repoSpy = vi
       .spyOn(MockMongoRepository.prototype, 'putPrivilegedIdentityUser')
       .mockResolvedValue({ id: users[0].id, modifiedCount: 0, upsertedCount: 1 });
-    vi.spyOn(MockMongoRepository.prototype, 'putOrExtendOfficeStaff').mockResolvedValue();
+    const officeSpy = vi
+      .spyOn(MockMongoRepository.prototype, 'putOrExtendOfficeStaff')
+      .mockResolvedValue();
 
     await useCase.elevatePrivilegedUser(context, users[0].id, SYSTEM_USER_REFERENCE, {
-      groups: ['USTP CAMS Trial Attorney'],
+      groups: ['USTP CAMS Case Assignment Manager', 'USTP CAMS Region 2 Office Manhattan'],
       expires,
     });
 
     expect(repoSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ expires }),
+      expect.objectContaining({ expires: stored }),
       SYSTEM_USER_REFERENCE,
     );
+    expect(officeSpy).toHaveBeenCalledWith(expect.any(String), expect.anything(), stored);
   });
 
   const privilegedIdentityUserFailureCases = [
@@ -92,12 +97,14 @@ describe('Admin Use Case', () => {
     ['today expiration', currentDay],
     ['past expiration', pastDate],
     ['an unparseable expiration', 'abc'],
+    ['a calendar-invalid date', '2999-02-31'],
+    ['a date with an out-of-range month and day', '2999-13-45'],
     // Stored expirations are compared as text, so only formats whose text order is time order pass.
     ['an expiration with a time zone offset', '2999-01-01T00:00:00+05:00'],
   ];
   test.each(privilegedIdentityUserFailureCases)(
     'should throw bad request with %s',
-    async (_caseName: string, expires: string) => {
+    async (_caseName: string, expires: string | undefined) => {
       const users = MockData.buildArray(MockData.getCamsUser, 4);
       const user = users[0];
 

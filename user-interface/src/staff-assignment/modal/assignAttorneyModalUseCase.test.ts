@@ -3,7 +3,7 @@ import { AssignAttorneyModalControls, AssignAttorneyModalStore } from './assignA
 import assignAttorneyModalUseCase from './assignAttorneyModalUseCase';
 import { ChangeEvent } from 'react';
 import Api2 from '@/lib/models/api2';
-import { AttorneyUser } from '@common/cams/users';
+import { AttorneyUser, CamsUserReference } from '@common/cams/users';
 
 type RectProps = {
   top?: number;
@@ -87,6 +87,22 @@ const useCase = assignAttorneyModalUseCase(mockStore, mockControls);
 function buildLocalUseCase(overrides: Record<string, unknown> = {}) {
   const localStore = { ...mockStore, ...overrides } as unknown as AssignAttorneyModalStore;
   return assignAttorneyModalUseCase(localStore, mockControls);
+}
+
+// Runs fetchAttorneys against a stubbed office list and returns the list the modal would hold.
+async function fetchAttorneysForCase(
+  bCase: Record<string, unknown>,
+  officeAttorneys: AttorneyUser[],
+): Promise<AttorneyUser[]> {
+  vi.spyOn(Api2, 'getOfficeAttorneys').mockResolvedValue({ data: officeAttorneys } as never);
+  let loaded: AttorneyUser[] = [];
+  await buildLocalUseCase({
+    bCase,
+    setAttorneyList: (list: AttorneyUser[]) => {
+      loaded = list;
+    },
+  }).fetchAttorneys();
+  return loaded;
 }
 
 describe('assignAttorneyModalUseCase tests', () => {
@@ -347,16 +363,36 @@ describe('assignAttorneyModalUseCase tests', () => {
     expect(localSetAttorneyList).toHaveBeenCalledWith(mockAttorneys);
   });
 
-  test('fetchAttorneys should set a global alert error when the API call fails', async () => {
-    vi.spyOn(Api2, 'getOfficeAttorneys').mockRejectedValue(new Error('Network error'));
-    const localSetGlobalAlertError = vi.fn();
-    const localUseCase = buildLocalUseCase({
-      bCase: { caseId: 'c1', officeCode: 'OFF' },
-      setGlobalAlertError: localSetGlobalAlertError,
-    });
-    await localUseCase.fetchAttorneys();
-    expect(localSetGlobalAlertError).toHaveBeenCalledWith('Network error');
-  });
+  test.each([
+    {
+      case: 'has no assignments field',
+      assignments: undefined,
+      expected: 'Unable to load the attorney list.',
+    },
+    {
+      case: 'has an empty assignments array',
+      assignments: [],
+      expected: 'Unable to load the attorney list.',
+    },
+    {
+      case: 'has assignees',
+      assignments: [{ userId: 'att-retained', name: 'Retained Attorney' }],
+      expected:
+        'Unable to load the attorney list. Only attorneys currently assigned to this case are shown.',
+    },
+  ])(
+    'fetchAttorneys should set the global alert error to "$expected" when the API call fails and the case $case',
+    async ({ assignments, expected }) => {
+      vi.spyOn(Api2, 'getOfficeAttorneys').mockRejectedValue(new Error('Network error'));
+      const localSetGlobalAlertError = vi.fn();
+      const localUseCase = buildLocalUseCase({
+        bCase: { caseId: 'c1', officeCode: 'OFF', assignments },
+        setGlobalAlertError: localSetGlobalAlertError,
+      });
+      await localUseCase.fetchAttorneys();
+      expect(localSetGlobalAlertError).toHaveBeenCalledWith(expected);
+    },
+  );
 
   test.each([
     { case: 'loads', mock: () => Promise.resolve({ data: [] } as never) },
@@ -384,6 +420,143 @@ describe('assignAttorneyModalUseCase tests', () => {
     const localUseCase = buildLocalUseCase({ bCase: null });
     await localUseCase.fetchAttorneys();
     expect(getOfficeAttorneysSpy).not.toHaveBeenCalled();
+  });
+
+  test('fetchAttorneys should keep a current assignee who is missing from the fetched list', async () => {
+    const fetched = [{ id: 'att-1', name: 'Attorney One' }];
+    vi.spyOn(Api2, 'getOfficeAttorneys').mockResolvedValue({ data: fetched } as never);
+    const localSetAttorneyList = vi.fn();
+    const localUseCase = buildLocalUseCase({
+      bCase: {
+        caseId: 'c1',
+        officeCode: 'OFF',
+        assignments: [{ userId: 'att-retained', name: 'Retained Attorney' }],
+      },
+      setAttorneyList: localSetAttorneyList,
+    });
+    await localUseCase.fetchAttorneys();
+    expect(localSetAttorneyList).toHaveBeenLastCalledWith([
+      ...fetched,
+      { id: 'att-retained', name: 'Retained Attorney' },
+    ]);
+  });
+
+  test('fetchAttorneys should not duplicate a current assignee already in the fetched list', async () => {
+    const fetched = [{ id: 'att-1', name: 'Attorney One' }];
+    vi.spyOn(Api2, 'getOfficeAttorneys').mockResolvedValue({ data: fetched } as never);
+    const localSetAttorneyList = vi.fn();
+    const localUseCase = buildLocalUseCase({
+      bCase: {
+        caseId: 'c1',
+        officeCode: 'OFF',
+        assignments: [{ userId: 'att-1', name: 'Attorney One' }],
+      },
+      setAttorneyList: localSetAttorneyList,
+    });
+    await localUseCase.fetchAttorneys();
+    expect(localSetAttorneyList).toHaveBeenLastCalledWith(fetched);
+  });
+
+  test('fetchAttorneys should list a retained assignee only once when they appear in assignments more than once', async () => {
+    vi.spyOn(Api2, 'getOfficeAttorneys').mockResolvedValue({ data: [] } as never);
+    const localSetAttorneyList = vi.fn();
+    const localUseCase = buildLocalUseCase({
+      bCase: {
+        caseId: 'c1',
+        officeCode: 'OFF',
+        assignments: [
+          { userId: 'att-retained', name: 'Retained Attorney' },
+          { userId: 'att-retained', name: 'Retained Attorney' },
+        ],
+      },
+      setAttorneyList: localSetAttorneyList,
+    });
+    await localUseCase.fetchAttorneys();
+    expect(localSetAttorneyList).toHaveBeenLastCalledWith([
+      { id: 'att-retained', name: 'Retained Attorney' },
+    ]);
+  });
+
+  test('fetchAttorneys should still keep current assignees when the fetch fails', async () => {
+    vi.spyOn(Api2, 'getOfficeAttorneys').mockRejectedValue(new Error('Network error'));
+    const localSetAttorneyList = vi.fn();
+    const localUseCase = buildLocalUseCase({
+      bCase: {
+        caseId: 'c1',
+        officeCode: 'OFF',
+        assignments: [{ userId: 'att-retained', name: 'Retained Attorney' }],
+      },
+      setAttorneyList: localSetAttorneyList,
+    });
+    await localUseCase.fetchAttorneys();
+    expect(localSetAttorneyList).toHaveBeenLastCalledWith([
+      { id: 'att-retained', name: 'Retained Attorney' },
+    ]);
+  });
+
+  test('submitValues should post a retained assignee who remains checked', async () => {
+    const retained = { id: 'att-retained', name: 'Retained Attorney' };
+    const bCase = {
+      caseId: 'c1',
+      officeCode: 'OFF',
+      assignments: [{ userId: retained.id, name: retained.name }],
+    };
+    const loadedAttorneys = await fetchAttorneysForCase(bCase, []);
+
+    const postSpy = vi.spyOn(Api2, 'postStaffAssignments').mockResolvedValue({} as never);
+    const localUseCase = buildLocalUseCase({
+      bCase,
+      attorneyList: loadedAttorneys,
+      checkListValues: [retained],
+      submissionCallback: vi.fn(),
+      setCheckListValues: vi.fn(),
+      setIsUpdatingAssignment: vi.fn(),
+    });
+    await localUseCase.submitValues(vi.fn(), retained);
+
+    expect(postSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'TrialAttorney', attorneyList: [retained] }),
+    );
+  });
+
+  test('submitValues should exclude a retained assignee who has been unchecked', async () => {
+    const retained = { id: 'att-retained', name: 'Retained Attorney' };
+    const remaining = { id: 'att-1', name: 'Attorney One' };
+    const bCase = {
+      caseId: 'c1',
+      officeCode: 'OFF',
+      assignments: [{ userId: retained.id, name: retained.name }],
+    };
+    const loadedAttorneys = await fetchAttorneysForCase(bCase, [remaining]);
+
+    let checkedAfterUncheck: CamsUserReference[] = [];
+    const uncheckUseCase = buildLocalUseCase({
+      bCase,
+      attorneyList: loadedAttorneys,
+      checkListValues: [retained, remaining],
+      setCheckListValues: (list: CamsUserReference[]) => {
+        checkedAfterUncheck = list;
+      },
+    });
+    uncheckUseCase.updateCheckList(
+      { target: { checked: false } } as unknown as ChangeEvent<HTMLInputElement>,
+      retained,
+    );
+
+    const postSpy = vi.spyOn(Api2, 'postStaffAssignments').mockResolvedValue({} as never);
+    const localUseCase = buildLocalUseCase({
+      bCase,
+      attorneyList: loadedAttorneys,
+      checkListValues: checkedAfterUncheck,
+      submissionCallback: vi.fn(),
+      setCheckListValues: vi.fn(),
+      setIsUpdatingAssignment: vi.fn(),
+    });
+    await localUseCase.submitValues(vi.fn(), remaining);
+
+    expect(postSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'TrialAttorney', attorneyList: [remaining] }),
+    );
   });
 
   test('submitValues should call submissionCallback with success and invoke the assignment change callback', async () => {

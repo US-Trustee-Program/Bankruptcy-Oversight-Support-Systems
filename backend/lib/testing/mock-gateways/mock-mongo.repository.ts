@@ -147,6 +147,8 @@ export class MockMongoRepository
   private static roleAssignments: UserRoleAssignment[] = [];
   // Role assignment audit records written while DATABASE_MOCK=true, kept for the life of the process.
   private static roleAssignmentAudits: RoleAssignmentAuditEntry[] = [];
+  // Privileged Identity elevations written while DATABASE_MOCK=true, kept for the life of the process.
+  private static privilegedIdentityUsers: PrivilegedIdentityUser[] = [];
   private notificationConfig: NotificationConfig = { enabled: true };
   private runtimeStateCounters = new Map<string, number>();
 
@@ -185,6 +187,11 @@ export class MockMongoRepository
   static clearRoleAssignments() {
     MockMongoRepository.roleAssignments = [];
     MockMongoRepository.roleAssignmentAudits = [];
+  }
+
+  /** Tests only: empties the Privileged Identity elevations kept for the life of the process. */
+  static clearPrivilegedIdentityUsers() {
+    MockMongoRepository.privilegedIdentityUsers = [];
   }
 
   static getInstance(_context: ApplicationContext) {
@@ -537,12 +544,19 @@ export class MockMongoRepository
     throw new Error('Method not implemented.');
   }
 
-  putPrivilegedIdentityUser(..._ignore): Promise<any> {
-    throw new Error('Method not implemented.');
+  putPrivilegedIdentityUser(user: PrivilegedIdentityUser): Promise<any> {
+    MockMongoRepository.privilegedIdentityUsers = [
+      ...MockMongoRepository.privilegedIdentityUsers.filter((u) => u.id !== user.id),
+      user,
+    ];
+    return Promise.resolve();
   }
 
-  findActivePrivilegedIdentityUsers(..._ignore): Promise<PrivilegedIdentityUser[]> {
-    return Promise.resolve([]);
+  /** Mirrors production: an elevation is active while its stored ISO `expires` is after `asOf`. */
+  findActivePrivilegedIdentityUsers(asOf: string): Promise<PrivilegedIdentityUser[]> {
+    return Promise.resolve(
+      MockMongoRepository.privilegedIdentityUsers.filter((u) => u.expires > asOf),
+    );
   }
 
   getPrivilegedIdentityUser(..._ignore): Promise<any> {

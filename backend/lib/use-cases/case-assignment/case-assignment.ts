@@ -120,7 +120,9 @@ export class CaseAssignmentUseCase {
   /**
    * Each assignee holds the role for the case's office (or its region, or all regions) as a CAMS
    * permission. Matched by id; the name saved is the one on the permission, so a stored name from
-   * the old staff sync (e.g. on a consolidation's lead case) does not fail the check.
+   * the old staff sync (e.g. on a consolidation's lead case) does not fail the check. An assignee who
+   * has lost the permission is still accepted when already assigned to the case in the same role, so
+   * removing a permission does not revoke existing assignments.
    */
   private async validateAssigneesFromPermissions(
     context: ApplicationContext,
@@ -128,6 +130,7 @@ export class CaseAssignmentUseCase {
     assignableRole: CamsRoleType,
     office: UstpOfficeDetails,
     offices: UstpOfficeDetails[],
+    existingAssignments: CaseAssignment[],
   ): Promise<CamsUserReference[]> {
     const [permissions, elevations] = await Promise.all([
       factory.getUserRoleAssignmentRepository(context).findActiveByRoles([assignableRole]),
@@ -140,9 +143,15 @@ export class CaseAssignmentUseCase {
       elevationHoldings(elevations, offices),
     );
     return newAssignees
-      .map((assignee) => holders.find((h) => h.id === assignee.id))
-      .filter((holder) => holder !== undefined)
-      .map((holder) => ({ id: holder.id, name: holder.name }));
+      .map((assignee): CamsUserReference | undefined => {
+        const holder = holders.find((h) => h.id === assignee.id);
+        if (holder) {
+          return { id: holder.id, name: holder.name };
+        }
+        const retained = existingAssignments.find((a) => a.userId === assignee.id);
+        return retained ? { id: retained.userId, name: retained.name } : undefined;
+      })
+      .filter((assignee): assignee is CamsUserReference => assignee !== undefined);
   }
 
   private async assignTrialAttorneys(
@@ -160,6 +169,13 @@ export class CaseAssignmentUseCase {
     const office = divisionCodeMap.get(bCase.caseId.substring(0, 3));
     const { officeCode } = office;
 
+    const existingAssignmentRecordsMap = await assignmentRepo.getAssignmentsForCases([
+      bCase.caseId,
+    ]);
+    const existingAssignmentRecords = (existingAssignmentRecordsMap.get(bCase.caseId) ?? []).filter(
+      (a) => a.role === role,
+    );
+
     const assignableRole = role === CamsRole.LeadTrialAttorney ? CamsRole.TrialAttorney : role;
     const validatedAssignments: CamsUserReference[] = context.featureFlags['cams-role-assignments']
       ? await this.validateAssigneesFromPermissions(
@@ -168,6 +184,7 @@ export class CaseAssignmentUseCase {
           assignableRole as CamsRoleType,
           office,
           offices,
+          existingAssignmentRecords,
         )
       : await this.validateAssigneesFromOfficeStaff(
           context,
@@ -205,12 +222,6 @@ export class CaseAssignmentUseCase {
     const addedAssignments = [];
     const removedAssignments = [];
 
-    const existingAssignmentRecordsMap = await assignmentRepo.getAssignmentsForCases([
-      bCase.caseId,
-    ]);
-    const existingAssignmentRecords = (existingAssignmentRecordsMap.get(bCase.caseId) ?? []).filter(
-      (a) => a.role === role,
-    );
     for (const existingAssignment of existingAssignmentRecords) {
       const stillAssigned = listOfAssignments.find((newAssignment) => {
         return (
