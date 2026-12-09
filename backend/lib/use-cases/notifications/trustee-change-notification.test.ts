@@ -3,6 +3,7 @@ import { ApplicationContext } from '../../adapters/types/basic';
 import { createMockApplicationContext } from '../../testing/testing-utilities';
 import {
   NotificationRecipient,
+  TrusteeChangeDigest,
   TrusteeChangeField,
   TrusteeChangeSet,
 } from '@common/cams/notifications';
@@ -525,6 +526,40 @@ describe('TrusteeChangeNotificationUseCase', () => {
 
     expect(routingSpy).toHaveBeenCalledTimes(1);
     expect(routingSpy).toHaveBeenCalledWith(['chapter:7', 'category:zoom-341']);
+  });
+
+  describe('daily Zoom digest (CAMS-989)', () => {
+    const digest: TrusteeChangeDigest = {
+      day: '2026-12-07',
+      zoom: [{ label: 'Meeting ID', current: '333', previous: '111' }],
+      publicContact: [{ label: 'Name', current: 'Henry Green' }],
+      offices: [],
+      chapters: [],
+    };
+
+    test('sends a digest with no fields to the 341 Meeting Oversight list', async () => {
+      seedRouting([ZOOM_341_RECIPIENT]);
+
+      await useCase.notify(context, buildChangeSet([], { digest }));
+
+      expect(mockGateway.getRecorded().map((sent) => sent.to)).toEqual([
+        ZOOM_341_RECIPIENT.recipientAddresses[0],
+      ]);
+    });
+
+    test('sends a digest only to the 341 list, whatever its fields and chapters', async () => {
+      const routingSpy = seedRouting([CHAPTER_OVERSIGHT_RECIPIENT, ZOOM_341_RECIPIENT]);
+
+      await useCase.notify(
+        context,
+        buildChangeSet([buildField({ category: 'profile' })], { chapters: ['7'], digest }),
+      );
+
+      expect(routingSpy).toHaveBeenCalledWith(['category:zoom-341']);
+      expect(mockGateway.getRecorded().map((sent) => sent.to)).toEqual([
+        ZOOM_341_RECIPIENT.recipientAddresses[0],
+      ]);
+    });
   });
 
   test('groups dispatch by category, not by field count', async () => {

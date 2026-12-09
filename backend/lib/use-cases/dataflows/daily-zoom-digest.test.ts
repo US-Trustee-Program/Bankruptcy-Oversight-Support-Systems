@@ -113,7 +113,7 @@ describe('DailyZoomDigestUseCase', () => {
     delete process.env.CAMS_FRONTEND_URL;
   });
 
-  test('sends one digest to the 341 Meeting Oversight routing for a trustee with a Zoom change', async () => {
+  test('sends one digest for a trustee with a Zoom change', async () => {
     const after = { ...zoomA, meetingId: '222222222' };
     trustees = [MockData.getTrustee({ trusteeId: 't-1', name: 'Henry Green', zoomInfo: after })];
     historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 3), zoomA, after)];
@@ -127,9 +127,6 @@ describe('DailyZoomDigestUseCase', () => {
     const [changeSet] = sentChangeSets();
     expect(sentChangeSets()).toHaveLength(1);
     expect(changeSet).toMatchObject({ trusteeId: 't-1', trusteeName: 'Henry Green' });
-    expect(changeSet.fields).toEqual([
-      expect.objectContaining({ category: 'zoom-341', section: 'meeting' }),
-    ]);
     expect(changeSet.digest?.day).toBe('2026-12-07');
   });
 
@@ -192,9 +189,6 @@ describe('DailyZoomDigestUseCase', () => {
       current: 'B',
       previous: zoomA.meetingId,
     });
-    expect(changeSet.fields[0].comparisons).toEqual([
-      { propertyName: 'Meeting ID', before: zoomA.meetingId, after: 'B' },
-    ]);
   });
 
   test('a removed item has its previous value and no current value', async () => {
@@ -254,11 +248,60 @@ describe('DailyZoomDigestUseCase', () => {
     expect(sentChangeSets()[0].digest!.publicContact).toEqual([
       { label: 'Name', current: 'Henry Green' },
       { label: 'Company', current: 'Green Trustee LLC' },
-      { label: 'Address', current: '1 Main St, Suite 2, Springfield, IL 62701' },
-      { label: 'Phone', current: '555-555-1234 ext. 12' },
+      { label: 'Address', current: '1 Main St\nSuite 2\nSpringfield, IL, 62701\nUS' },
+      { label: 'Phone', current: '555-555-1234 x12' },
       { label: 'Email', current: 'henry@example.test' },
       { label: 'Website', current: '' },
     ]);
+  });
+
+  test('public contact items the trustee does not have are listed empty', async () => {
+    trustees = [
+      MockData.getTrustee({
+        trusteeId: 't-1',
+        name: 'Henry Green',
+        zoomInfo: zoomA,
+        public: {
+          address: {
+            address1: '1 Main St',
+            city: '',
+            state: '',
+            zipCode: '62701',
+            countryCode: 'US',
+          },
+        },
+      }),
+    ];
+    historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA)];
+
+    await run();
+
+    expect(sentChangeSets()[0].digest!.publicContact).toEqual([
+      { label: 'Name', current: 'Henry Green' },
+      { label: 'Company', current: '' },
+      { label: 'Address', current: '1 Main St\n62701\nUS' },
+      { label: 'Phone', current: '' },
+      { label: 'Email', current: '' },
+      { label: 'Website', current: '' },
+    ]);
+  });
+
+  test('a phone with no extension is listed without one', async () => {
+    trustees = [
+      MockData.getTrustee({
+        trusteeId: 't-1',
+        zoomInfo: zoomA,
+        public: { ...MockData.getTrustee().public, phone: { number: '555-555-1234' } },
+      }),
+    ];
+    historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA)];
+
+    await run();
+
+    expect(sentChangeSets()[0].digest!.publicContact).toContainEqual({
+      label: 'Phone',
+      current: '555-555-1234',
+    });
   });
 
   test('includes the CAMS profile link when the frontend URL is configured', async () => {
@@ -321,11 +364,18 @@ describe('DailyZoomDigestUseCase', () => {
       zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA),
       zoomRecord('t-2', at(DEC_7.start, 2), undefined, zoomA),
     ];
-    notifySpy.mockResolvedValueOnce(OK).mockRejectedValueOnce(new Error('process died'));
+    let stateDuringSecondSend: DailyZoomDigestState | undefined;
+    notifySpy.mockResolvedValueOnce(OK).mockImplementationOnce(async () => {
+      stateDuringSecondSend = state && {
+        ...state,
+        sentTrusteeIds: [...(state.sentTrusteeIds ?? [])],
+      };
+      return OK;
+    });
 
-    await expect(run()).rejects.toThrow('process died');
+    await run();
 
-    expect(state).toEqual(
+    expect(stateDuringSecondSend).toEqual(
       expect.objectContaining({ lastProcessedDay: '2026-12-06', sentTrusteeIds: ['t-1'] }),
     );
   });
@@ -369,6 +419,78 @@ describe('DailyZoomDigestUseCase', () => {
     expect(state?.lastProcessedDay).toBe('2026-12-07');
   });
 
+  test('an earlier trustee whose send failed does not stop later trustees that day', async () => {
+    trustees = [
+      MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA }),
+      MockData.getTrustee({ trusteeId: 't-2', zoomInfo: zoomA }),
+    ];
+    historyByDayStart[DEC_7.start] = [
+      zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA),
+      zoomRecord('t-2', at(DEC_7.start, 2), undefined, zoomA),
+    ];
+    notifySpy.mockImplementation(async (_context, changeSet: TrusteeChangeSet) =>
+      changeSet.trusteeId === 't-1'
+        ? {
+            attempted: 1,
+            failed: 1,
+            failures: [{ address: 'x@example.test', reason: 'connection', message: 'ACS down' }],
+          }
+        : OK,
+    );
+
+    const summary = await run();
+
+    expect(sentChangeSets().map((changeSet) => changeSet.trusteeId)).toEqual(['t-1', 't-2']);
+    expect(state).toEqual(
+      expect.objectContaining({ lastProcessedDay: '2026-12-06', sentTrusteeIds: ['t-2'] }),
+    );
+    expect(summary).toEqual({ daysProcessed: [], sent: 1, failed: 1 });
+  });
+
+  test('a send that throws is retried on the next run without stopping later trustees', async () => {
+    trustees = [
+      MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA }),
+      MockData.getTrustee({ trusteeId: 't-2', zoomInfo: zoomA }),
+    ];
+    historyByDayStart[DEC_7.start] = [
+      zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA),
+      zoomRecord('t-2', at(DEC_7.start, 2), undefined, zoomA),
+    ];
+    notifySpy.mockRejectedValueOnce(new Error('routing lookup failed')).mockResolvedValue(OK);
+    const errorSpy = vi.spyOn(context.logger, 'error');
+
+    const summary = await run();
+
+    expect(summary).toEqual({ daysProcessed: [], sent: 1, failed: 1 });
+    expect(state?.sentTrusteeIds).toEqual(['t-2']);
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.stringContaining(NOTIFICATION_SEND_FAILURE_TAG),
+      expect.anything(),
+    );
+  });
+
+  test('a trustee whose email cannot be built is skipped with an alert and does not hold the day', async () => {
+    const broken = MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA });
+    (broken as { public?: unknown }).public = undefined;
+    trustees = [broken, MockData.getTrustee({ trusteeId: 't-2', zoomInfo: zoomA })];
+    historyByDayStart[DEC_7.start] = [
+      zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA),
+      zoomRecord('t-2', at(DEC_7.start, 2), undefined, zoomA),
+    ];
+    const errorSpy = vi.spyOn(context.logger, 'error');
+
+    const summary = await run();
+
+    expect(sentChangeSets().map((changeSet) => changeSet.trusteeId)).toEqual(['t-2']);
+    expect(summary).toEqual({ daysProcessed: ['2026-12-07'], sent: 1, failed: 0 });
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.stringContaining(NOTIFICATION_SEND_FAILURE_TAG),
+      expect.anything(),
+    );
+  });
+
   test('a trustee with no mailing list resolved does not hold the day open', async () => {
     trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA })];
     historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA)];
@@ -406,13 +528,14 @@ describe('DailyZoomDigestUseCase', () => {
     historyByDayStart[DEC_6.start] = [zoomRecord('t-1', at(DEC_6.start, 1), undefined, zoomA)];
     historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), zoomA, changed)];
 
-    await run();
+    const summary = await run();
 
     expect(sentChangeSets().map((changeSet) => changeSet.digest?.day)).toEqual([
       '2026-12-06',
       '2026-12-07',
     ]);
     expect(state?.lastProcessedDay).toBe('2026-12-07');
+    expect(summary).toEqual({ daysProcessed: ['2026-12-06', '2026-12-07'], sent: 2, failed: 0 });
   });
 
   test('a failed send holds back later days until it succeeds', async () => {
@@ -426,10 +549,11 @@ describe('DailyZoomDigestUseCase', () => {
       failures: [{ address: 'x@example.test', reason: 'connection', message: 'ACS down' }],
     });
 
-    await run();
+    const summary = await run();
 
     expect(sentChangeSets().map((changeSet) => changeSet.digest?.day)).toEqual(['2026-12-06']);
     expect(state?.lastProcessedDay).toBe('2026-12-05');
+    expect(summary).toEqual({ daysProcessed: [], sent: 0, failed: 1 });
   });
 
   test('trustees sent for a resumed day are still emailed for the following day', async () => {
@@ -486,7 +610,9 @@ describe('DailyZoomDigestUseCase', () => {
     state = undefined;
     trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA })];
     historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA)];
-    notifySpy.mockRejectedValueOnce(new Error('process died'));
+    vi.mocked(MockMongoRepository.prototype.listZoomHistoryBetween).mockRejectedValueOnce(
+      new Error('process died'),
+    );
 
     await expect(run()).rejects.toThrow('process died');
 
@@ -582,9 +708,6 @@ describe('DailyZoomDigestUseCase', () => {
         previous: zoomA.phone,
       });
       expect(zoomItems).toContainEqual({ label: 'Meeting ID', current: zoomA.meetingId });
-      expect(sentChangeSets()[0].fields[0].comparisons).toEqual([
-        { propertyName: 'Phone', before: zoomA.phone, after: '555-555-9999' },
-      ]);
     });
 
     test('a trustee whose changes cancel out does not hold the day open or block others', async () => {

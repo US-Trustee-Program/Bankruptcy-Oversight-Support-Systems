@@ -1637,6 +1637,8 @@ describe('TrusteesUseCase tests', () => {
     ) {
       vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue(before);
       updateTrusteeSpy.mockResolvedValue(after);
+      // The per-save email carries Zoom changes only while the daily digest is off (CAMS-989).
+      context.featureFlags['daily-zoom-change-email'] = false;
 
       await trusteesUseCase.updateTrustee(context, before.trusteeId, diff);
 

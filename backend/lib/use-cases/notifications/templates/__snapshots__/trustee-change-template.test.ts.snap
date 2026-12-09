@@ -84,7 +84,7 @@ exports[`compileTrusteeChangeTemplate > daily Zoom digest (CAMS-989) > matches s
                                 </tr>
                                 <tr class="digest-row">
                                     <td width="200" style="border-bottom: 1px solid #000000; font-weight: bold; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">Address</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">1 Main St, Springfield, IL 62701</td>
+                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">1 Main St<br>Springfield, IL, 62701</td>
                                     <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;"></td>
                                 </tr>
                                 <tr class="digest-row">
@@ -126,7 +126,8 @@ Account Email: zoom@example.test
 
 Public Contact Information
 Name: Henry Green
-Address: 1 Main St, Springfield, IL 62701
+Address: 1 Main St
+Springfield, IL, 62701
 Phone: 555-555-1234
 Email: henry@example.test"
 `;

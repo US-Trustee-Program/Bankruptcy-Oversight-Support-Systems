@@ -253,9 +253,22 @@ function wasRemoved(item: TrusteeDigestItem): boolean {
   return !item.current && item.previous !== undefined;
 }
 
+function wasAdded(item: TrusteeDigestItem): boolean {
+  return item.previous === '' && !!item.current;
+}
+
+function digestCellHtml(value: string): string {
+  return escapeHtml(value).replace(/\n/g, '<br>');
+}
+
 function digestRow(item: TrusteeDigestItem): string {
-  const current = wasRemoved(item) ? '<em>Removed</em>' : escapeHtml(item.current);
-  const previous = item.previous === undefined ? '' : escapeHtml(item.previous);
+  const current = wasRemoved(item) ? '<em>Removed</em>' : digestCellHtml(item.current);
+  const previous =
+    item.previous === undefined
+      ? ''
+      : wasAdded(item)
+        ? '<em>None</em>'
+        : digestCellHtml(item.previous);
   return `
                                 <tr class="digest-row">
                                     <td width="200" style="border-bottom: 1px solid #000000; font-weight: bold; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">${escapeHtml(item.label)}</td>
@@ -266,7 +279,8 @@ function digestRow(item: TrusteeDigestItem): string {
 
 function digestTextLine(item: TrusteeDigestItem): string {
   const current = wasRemoved(item) ? '(removed)' : item.current;
-  const previous = item.previous === undefined ? '' : ` (previous: ${item.previous})`;
+  const previous =
+    item.previous === undefined ? '' : ` (previous: ${wasAdded(item) ? 'none' : item.previous})`;
   return `${item.label}: ${current}${previous}`;
 }
 

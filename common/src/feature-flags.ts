@@ -16,6 +16,7 @@ export const testFeatureFlags: FeatureFlagSet = {
   'chapter-eleven-enabled': true,
   'chapter-twelve-enabled': true,
   'consolidations-enabled': true,
+  'daily-zoom-change-email': true,
   'trustee-appointment-accordions': true,
   'privileged-identity-management': true,
   'restrict-adding-trustees': true,

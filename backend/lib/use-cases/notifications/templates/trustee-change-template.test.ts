@@ -782,7 +782,7 @@ describe('compileTrusteeChangeTemplate', () => {
           ],
           publicContact: [
             { label: 'Name', current: 'Henry Green' },
-            { label: 'Address', current: '1 Main St, Springfield, IL 62701' },
+            { label: 'Address', current: '1 Main St\nSpringfield, IL, 62701' },
             { label: 'Phone', current: '555-555-1234' },
             { label: 'Email', current: 'henry@example.test' },
           ],
@@ -852,6 +852,32 @@ describe('compileTrusteeChangeTemplate', () => {
       expect(text).toContain('Phone: (removed) (previous: 555-555-0000)');
     });
 
+    test('an added item shows its current value and None as the previous value', () => {
+      const { html, text } = compileTrusteeChangeTemplate(
+        buildDigest({ zoom: [{ label: 'Passcode', current: '999', previous: '' }] }),
+      );
+
+      expect(rowFor(html, '341 Meeting Information', 'Passcode')).toEqual([
+        'Passcode',
+        '999',
+        '<em>None</em>',
+      ]);
+      expect(text).toContain('Passcode: 999 (previous: none)');
+    });
+
+    test('a multi-line address shows each line on its own line', () => {
+      const { html, text } = compileTrusteeChangeTemplate(
+        buildDigest({
+          publicContact: [{ label: 'Address', current: '1 Main St\nSpringfield, IL, 62701' }],
+        }),
+      );
+
+      expect(rowFor(html, 'Public Contact Information', 'Address')[1]).toBe(
+        '1 Main St<br>Springfield, IL, 62701',
+      );
+      expect(text).toContain('Address: 1 Main St\nSpringfield, IL, 62701');
+    });
+
     test('an item that is empty and did not change is blank, not removed', () => {
       const { html, text } = compileTrusteeChangeTemplate(
         buildDigest({ zoom: [{ label: 'Account Email', current: '' }] }),
@@ -876,7 +902,7 @@ describe('compileTrusteeChangeTemplate', () => {
       const { html, text } = compileTrusteeChangeTemplate(buildDigest());
 
       expect(rowFor(html, 'Public Contact Information', 'Address')[1]).toBe(
-        '1 Main St, Springfield, IL 62701',
+        '1 Main St<br>Springfield, IL, 62701',
       );
       expect(rowFor(html, 'Public Contact Information', 'Email')[1]).toBe('henry@example.test');
       expect(text).toContain('Public Contact Information\nName: Henry Green\n');

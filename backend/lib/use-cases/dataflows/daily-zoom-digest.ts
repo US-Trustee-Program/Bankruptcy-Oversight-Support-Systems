@@ -1,32 +1,31 @@
 import {
-  TrusteeChangeComparison,
   TrusteeChangeDigest,
   TrusteeChangeSet,
   TrusteeDigestItem,
 } from '@common/cams/notifications';
-import { Trustee, TrusteeZoomInfoHistory, ZoomInfo } from '@common/cams/trustees';
-import { ContactInformation } from '@common/cams/contact';
+import { Trustee, TrusteeZoomInfoHistory } from '@common/cams/trustees';
 import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import { isNotFoundError } from '../../common-errors/not-found-error';
 import { DailyZoomDigestState, RuntimeStateRepository } from '../gateways.types';
-import { TrusteeChangeNotificationUseCase } from '../notifications/trustee-change-notification';
+import {
+  TrusteeChangeNotificationSummary,
+  TrusteeChangeNotificationUseCase,
+} from '../notifications/trustee-change-notification';
 import { NOTIFICATION_SEND_FAILURE_TAG } from '../notifications/notification-alert-tag';
 import { addDays, EasternDayWindow, getOwedEasternDays } from '@common/eastern-day-windows';
 import { mapDivisionCodeToUstpOffice, UstpOfficeDetails } from '@common/cams/offices';
 import { TrusteeAppointment } from '@common/cams/trustee-appointments';
 import { deriveOfficesAndChapters } from './daily-zoom-digest-offices';
+import {
+  buildTrusteeProfileLink,
+  formatAddress,
+  formatPhone,
+  ZOOM_ITEMS,
+} from '../notifications/trustee-change-formatting';
 
 const MODULE_NAME = 'DAILY-ZOOM-DIGEST';
 const STATE_TYPE = 'DAILY_ZOOM_DIGEST_STATE';
-
-const ZOOM_ITEMS: { key: keyof ZoomInfo; label: string }[] = [
-  { key: 'link', label: 'Link' },
-  { key: 'phone', label: 'Phone' },
-  { key: 'meetingId', label: 'Meeting ID' },
-  { key: 'passcode', label: 'Passcode' },
-  { key: 'accountEmail', label: 'Account Email' },
-];
 
 export type DailyZoomDigestSummary = {
   daysProcessed: string[];
@@ -119,32 +118,40 @@ export class DailyZoomDigestUseCase {
         continue;
       }
 
-      const zoom = buildZoomItems(historyByTrustee.get(trusteeId)!);
-      if (!zoom.some((item) => item.previous !== undefined)) {
-        context.logger.info(
+      let changeSet: TrusteeChangeSet | undefined;
+      try {
+        changeSet = this.buildChangeSet(
+          context,
+          trustee,
+          historyByTrustee.get(trusteeId)!,
+          appointmentsByTrustee.get(trusteeId) ?? [],
+          window.day,
+          officesByDivision,
+        );
+      } catch (error) {
+        // A record that cannot be built fails the same way on every retry, so it is skipped
+        // with an alert rather than holding this day and every later day.
+        context.logger.error(
           MODULE_NAME,
-          `Trustee ${trusteeId}'s Zoom changes on ${window.day} cancel out; no email sent.`,
+          `${NOTIFICATION_SEND_FAILURE_TAG} Daily Zoom digest for trustee ${trusteeId} on ${window.day} could not be built; skipped.`,
+          error,
         );
         continue;
       }
+      if (!changeSet) continue;
 
-      const { offices, chapters, unmappedDivisionCodes } = deriveOfficesAndChapters(
-        appointmentsByTrustee.get(trusteeId) ?? [],
-        officesByDivision,
-      );
-      for (const divisionCode of unmappedDivisionCodes) {
-        context.logger.warn(
+      let result: TrusteeChangeNotificationSummary;
+      try {
+        result = await notifier.notify(context, changeSet);
+      } catch (error) {
+        failed++;
+        context.logger.error(
           MODULE_NAME,
-          `Trustee ${trusteeId} has an active appointment in division ${divisionCode}, which maps to no USTP office.`,
+          `${NOTIFICATION_SEND_FAILURE_TAG} Daily Zoom digest for trustee ${trusteeId} on ${window.day} could not be sent; it will be retried on the next run.`,
+          error,
         );
+        continue;
       }
-
-      const changeSet = buildDigestChangeSet(trustee, zoom, {
-        day: window.day,
-        offices,
-        chapters,
-      });
-      const result = await notifier.notify(context, changeSet);
       // Only a connection failure can succeed on retry. 'skipped' (no mailing list) and 'send'
       // (the email service rejected the recipient, already forwarded to the admin) cannot, and
       // retrying them would resend to every recipient who already got the email.
@@ -164,6 +171,39 @@ export class DailyZoomDigestUseCase {
       sent++;
     }
     return { sent, failed };
+  }
+
+  /** The trustee's digest, or undefined when the day's Zoom changes cancel out. */
+  private buildChangeSet(
+    context: ApplicationContext,
+    trustee: Trustee,
+    dayHistory: TrusteeZoomInfoHistory[],
+    appointments: TrusteeAppointment[],
+    day: string,
+    officesByDivision: Map<string, UstpOfficeDetails>,
+  ): TrusteeChangeSet | undefined {
+    const { trusteeId } = trustee;
+    const zoom = buildZoomItems(dayHistory);
+    if (!zoom.some((item) => item.previous !== undefined)) {
+      context.logger.info(
+        MODULE_NAME,
+        `Trustee ${trusteeId}'s Zoom changes on ${day} cancel out; no email sent.`,
+      );
+      return undefined;
+    }
+
+    const { offices, chapters, unmappedDivisionCodes } = deriveOfficesAndChapters(
+      appointments,
+      officesByDivision,
+    );
+    for (const divisionCode of unmappedDivisionCodes) {
+      context.logger.warn(
+        MODULE_NAME,
+        `Trustee ${trusteeId} has an active appointment in division ${divisionCode}, which maps to no USTP office.`,
+      );
+    }
+
+    return buildDigestChangeSet(trustee, zoom, { day, offices, chapters });
   }
 }
 
@@ -224,26 +264,12 @@ function buildZoomItems(dayHistory: TrusteeZoomInfoHistory[]): TrusteeDigestItem
   });
 }
 
-function formatAddress(address: ContactInformation['address']): string {
-  const cityStateZip = [address.city, `${address.state} ${address.zipCode}`.trim()]
-    .filter(Boolean)
-    .join(', ');
-  return [address.address1, address.address2, address.address3, cityStateZip]
-    .filter(Boolean)
-    .join(', ');
-}
-
-function formatPhone(phone: ContactInformation['phone']): string {
-  if (!phone?.number) return '';
-  return phone.extension ? `${phone.number} ext. ${phone.extension}` : phone.number;
-}
-
 function buildPublicContactItems(trustee: Trustee): TrusteeDigestItem[] {
   const contact = trustee.public;
   return [
     { label: 'Name', current: trustee.name },
     { label: 'Company', current: contact.companyName ?? '' },
-    { label: 'Address', current: formatAddress(contact.address) },
+    { label: 'Address', current: formatAddress(contact) },
     { label: 'Phone', current: formatPhone(contact.phone) },
     { label: 'Email', current: contact.email ?? '' },
     { label: 'Website', current: contact.website ?? '' },
@@ -255,20 +281,14 @@ function buildDigestChangeSet(
   zoom: TrusteeDigestItem[],
   digestContext: Pick<TrusteeChangeDigest, 'day' | 'offices' | 'chapters'>,
 ): TrusteeChangeSet {
-  const comparisons: TrusteeChangeComparison[] = zoom
-    .filter((item) => item.previous !== undefined)
-    .map((item) => ({ propertyName: item.label, before: item.previous!, after: item.current }));
-
   const changeSet: TrusteeChangeSet = {
     trusteeId: trustee.trusteeId,
     trusteeName: trustee.name,
-    // The Zoom field routes the email to the 341 Meeting Oversight list; the digest is what renders.
-    fields: [{ label: 'Zoom Info', comparisons, category: 'zoom-341', section: 'meeting' }],
+    // A digest always goes to the 341 Meeting Oversight list and renders only `digest`.
+    fields: [],
     digest: { ...digestContext, zoom, publicContact: buildPublicContactItems(trustee) },
   };
-  const frontendUrl = process.env.CAMS_FRONTEND_URL?.replace(/\/+$/, '');
-  if (frontendUrl && /^https?:\/\//i.test(frontendUrl)) {
-    changeSet.profileLink = `${frontendUrl}/trustees/${trustee.trusteeId}`;
-  }
+  const profileLink = buildTrusteeProfileLink(trustee.trusteeId);
+  if (profileLink) changeSet.profileLink = profileLink;
   return changeSet;
 }

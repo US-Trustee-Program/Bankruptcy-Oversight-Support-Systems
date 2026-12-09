@@ -66,7 +66,7 @@ export class TrusteeChangeNotificationUseCase {
       failed: 0,
       failures: [],
     };
-    if (changeSet.fields.length === 0) return empty;
+    if (changeSet.fields.length === 0 && !changeSet.digest) return empty;
 
     const { mailingLists, skipped } = await this.resolveMailingLists(context, changeSet);
     if (mailingLists.length === 0) {
@@ -229,7 +229,10 @@ export class TrusteeChangeNotificationUseCase {
     context: ApplicationContext,
     changeSet: TrusteeChangeSet,
   ): Promise<{ mailingLists: NotificationRecipient[]; skipped: NotificationFailure[] }> {
-    const categories = new Set<RoutingCategory>(changeSet.fields.map((f) => f.category));
+    // A daily Zoom digest always goes to the 341 Meeting Oversight list, whatever its fields say.
+    const categories = new Set<RoutingCategory>(
+      changeSet.digest ? ['zoom-341'] : changeSet.fields.map((f) => f.category),
+    );
     const routingKeys = Array.from(
       new Set(
         Array.from(categories).flatMap((category) =>

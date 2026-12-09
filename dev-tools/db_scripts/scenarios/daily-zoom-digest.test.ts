@@ -59,6 +59,7 @@ describe('daily-zoom-digest scenario', () => {
       'seed-daily-zoom-added-removed': 2,
       'seed-daily-zoom-changed-back': 2,
       'seed-daily-zoom-partly-cancels': 2,
+      'seed-daily-zoom-added': 1,
     });
   });
 
@@ -181,5 +182,15 @@ describe('daily-zoom-digest scenario', () => {
       .filter((doc) => doc.trusteeId === 'seed-daily-zoom-partly-cancels')
       .map((doc) => (doc.after as Record<string, unknown>).meetingId);
     expect(new Set(meetingIds).size).toBe(2);
+  });
+
+  test('seeds a trustee whose passcode was added that day', async () => {
+    const docs = docsOf(await generate(undefined, NOW));
+
+    expect(netChangedItems(docs, 'seed-daily-zoom-added')).toEqual(['passcode']);
+    const [record] = zoomHistoryInPreviousDay(docs).filter(
+      (doc) => doc.trusteeId === 'seed-daily-zoom-added',
+    );
+    expect((record.before as Record<string, unknown>).passcode).toBeUndefined();
   });
 });

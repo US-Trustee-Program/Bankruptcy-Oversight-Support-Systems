@@ -29,6 +29,9 @@ param apiFunctionSlotStorageName string = 'ustpslot${uniqueString(resourceGroup(
 param apiFunctionName string
 param slotName string
 
+@description('CAMS web address used to build trustee profile links in notification emails. Leave empty to omit the links.')
+param frontendUrl string = ''
+
 param apiFunctionSubnetId string
 
 param virtualNetworkResourceGroupName string
@@ -440,6 +443,7 @@ var apiSlotBaseAppSettingsObject = union(
     ADMIN_NOTIFICATION_EMAIL: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ADMIN-NOTIFICATION-EMAIL)'
     ACS_EMAIL_CONNECTION_STRING: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ACS-EMAIL-CONNECTION-STRING)'
     ACS_EMAIL_SENDER_ADDRESS: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ACS-EMAIL-SENDER-ADDRESS)'
+    CAMS_FRONTEND_URL: frontendUrl
   },
   isUstpDeployment
     ? {

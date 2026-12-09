@@ -12,6 +12,8 @@
  *   - seed-daily-zoom-mixed-status    a change that day
  *   - seed-daily-zoom-appointment-only an appointment change that day and no Zoom change
  *                                     (must not be emailed)
+ *   - seed-daily-zoom-added           passcode added that day (the email shows "None" as the
+ *                                     previous passcode)
  *
  * Changes that cancel out (Slice 3: no email when every item ends the day where it started):
  *
@@ -35,8 +37,17 @@
  * DXTR, not the backend mock.
  *
  * Recipients come from the '341-meeting-oversight' record in notification-routing.ts.
- * Re-seeding on a later day moves the history into the new previous day; the digest only emails
- * days it has not yet processed.
+ *
+ * The digest emails only days it has not yet processed, tracked in the DAILY_ZOOM_DIGEST_STATE
+ * document in the runtime-state collection. Neither this seed nor unseed touches that document:
+ *
+ *   - Re-seeding on the same day sends nothing once the timer has processed the previous day.
+ *     To retest the same day, delete DAILY_ZOOM_DIGEST_STATE; the next run then covers only the
+ *     previous day. Every trustee with a Zoom change that day is emailed again, not only seeded
+ *     ones.
+ *   - "older (must not be emailed)" holds only while the state is current. If lastProcessedDay
+ *     is three or more days old (for example, locally, where the timer never ran), the run
+ *     catches up through that day and emails it. Delete the state document first.
  */
 
 import type { SeedContext, SeedOperation } from '../../runner.js';
@@ -166,6 +177,7 @@ export async function generate(
   const changedBackMid = { ...zoom('8'), meetingId: '8989898989' };
   const partlyMid = { ...zoom('9'), meetingId: '9090909090' };
   const partlyFinal = { ...zoom('9'), phone: '202-555-0190' };
+  const { passcode: _none, ...addedStart } = zoom('0');
 
   return [
     {
@@ -181,6 +193,7 @@ export async function generate(
         trustee('added-removed', 'Ada', noPasscode),
         trustee('changed-back', 'Cole', zoom('8')),
         trustee('partly-cancels', 'Pia', partlyFinal),
+        trustee('added', 'Addie', zoom('0')),
         zoomHistory('one-change', 1, after(start, 9 * HOUR), zoom('1'), oneChange),
         zoomHistory('two-changes', 1, after(start, 10 * HOUR), zoom('2'), twoChangesFirst),
         zoomHistory('two-changes', 2, after(start, 15 * HOUR), twoChangesFirst, twoChangesSecond),
@@ -193,6 +206,7 @@ export async function generate(
         zoomHistory('changed-back', 2, after(start, 16 * HOUR), changedBackMid, zoom('8')),
         zoomHistory('partly-cancels', 1, after(start, 11 * HOUR), zoom('9'), partlyMid),
         zoomHistory('partly-cancels', 2, after(start, 17 * HOUR), partlyMid, partlyFinal),
+        zoomHistory('added', 1, after(start, 12 * HOUR), addedStart, zoom('0')),
         {
           id: 'seed-daily-zoom-history-appointment-only-1',
           documentType: 'AUDIT_APPOINTMENT',

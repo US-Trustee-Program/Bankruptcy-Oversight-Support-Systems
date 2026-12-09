@@ -150,6 +150,9 @@ export type TrusteeChangeSet = {
   changedAt?: string;
   /** Full URL to the trustee profile page in CAMS. Omitted if frontend URL is not configured. */
   profileLink?: string;
-  /** When set, the email is the daily Zoom digest: it renders this instead of the field comparisons. */
+  /**
+   * When set, the email is the daily Zoom digest: it renders this instead of the field
+   * comparisons and always goes to the 341 Meeting Oversight list, ignoring fields and chapters.
+   */
   digest?: TrusteeChangeDigest;
 };
