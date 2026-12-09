@@ -49,6 +49,9 @@ export function holdersOfRole(
  * still store AD group NAMES (claims.groups); they are translated with CAMS configuration only (the
  * role mapping and each office's idpGroupName), never AD or Okta. #3114 replaces this when
  * elevations move to CAMS roles and scopes.
+ *
+ * An elevation with roles but no office group gives no holdings: the rule is elevated roles x
+ * elevated offices (decided with the product owner, 2026-12-08), so it adds nothing to any list.
  */
 export function elevationHoldings(
   elevations: PrivilegedIdentityUser[],
@@ -57,7 +60,7 @@ export function elevationHoldings(
   return elevations.flatMap((elevation) => {
     const groups = elevation.claims.groups;
     const roles = UsersGroupManagement.getRolesFromGroupNames(groups);
-    const elevatedOffices = offices.filter((office) => groups.includes(office.idpGroupName));
+    const elevatedOffices = UsersGroupManagement.officesInGroups(offices, groups);
     return roles.flatMap((role) =>
       elevatedOffices.map((office) => ({
         userId: elevation.id,

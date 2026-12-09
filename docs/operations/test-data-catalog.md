@@ -168,12 +168,15 @@ own permissions list them separately, and the two are never combined. Test with 
 is in the Privileged Identity AD group:
 
 1. As a Super User, open the **Privileged Identity** admin screen and elevate the tester to Trial
-   Attorney for Manhattan, with an expiry later today.
+   Attorney for Manhattan, with an expiry of tomorrow. The date picker sends a date only, and an
+   elevation ends at 00:00 UTC on its expiry date (the evening before in US time zones), so today is
+   rejected.
 2. Open **Assigned Staff → Edit** on a Manhattan case (division 081). The tester is offered and can
    be assigned. They are not offered on a Buffalo case.
 3. Elevate the tester to Auditor for any office, then open a trustee's staff assignment: they are
    offered as Oversight Auditor.
-4. Delete the elevation, or let it expire. The tester is no longer offered for the elevated pairs.
+4. Delete the elevation, or let it pass 00:00 UTC on its expiry date. The tester is no longer
+   offered for the elevated pairs.
 
 ### Administrative Data
 

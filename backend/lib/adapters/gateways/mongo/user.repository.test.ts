@@ -183,6 +183,12 @@ describe('User repository tests', () => {
       );
     });
 
+    test('should return no elevations, not NotFound, when none are active', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
+
+      expect(await repo.findActivePrivilegedIdentityUsers('2026-12-08T12:00:00.000Z')).toEqual([]);
+    });
+
     test('should throw a CamsError when the query fails', async () => {
       vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(new Error('down'));
 

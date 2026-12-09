@@ -2,7 +2,13 @@ import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { UserRoleAssignment } from '@common/cams/user-access';
 import MockData from '@common/cams/test-utilities/mock-data';
-import { elevationHoldings, holdersByRole, holdersOfRole, readHoldersOfRole } from './staff-access';
+import {
+  elevationHoldings,
+  holdersByRole,
+  holdersOfRole,
+  readActiveElevations,
+  readHoldersOfRole,
+} from './staff-access';
 import { ApplicationContext } from '../../adapters/types/basic';
 import { createMockApplicationContext } from '../../testing/testing-utilities';
 import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
@@ -272,6 +278,7 @@ describe('elevationHoldings', () => {
     const other = MockData.getPrivilegedIdentityUser({
       id: 'user-other',
       name: 'Other Tester',
+      email: 'other@example.com',
       claims: { groups: ['USTP CAMS Paralegal', BUFFALO.idpGroupName] },
     });
 
@@ -280,7 +287,27 @@ describe('elevationHoldings', () => {
       [MANHATTAN, BUFFALO],
     );
 
-    expect(holdings.map((h) => h.userId).sort()).toEqual(['user-other', TESTER.id].sort());
+    expect(holdings).toHaveLength(2);
+    expect(holdings).toEqual(
+      expect.arrayContaining([
+        {
+          userId: TESTER.id,
+          userName: TESTER.name,
+          email: TESTER.email,
+          role: CamsRole.TrialAttorney,
+          regionId: '2',
+          officeCode: MANHATTAN.officeCode,
+        },
+        {
+          userId: 'user-other',
+          userName: 'Other Tester',
+          email: 'other@example.com',
+          role: CamsRole.Paralegal,
+          regionId: '2',
+          officeCode: BUFFALO.officeCode,
+        },
+      ]),
+    );
   });
 
   test('should give no holdings when the elevation has no role or no office', () => {
@@ -458,6 +485,18 @@ describe('readHoldersOfRole', () => {
     expect(elevationsSpy).not.toHaveBeenCalled();
   });
 
+  test('should fail when the office list cannot be read', async () => {
+    vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([]);
+    vi.spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers').mockResolvedValue(
+      [],
+    );
+    vi.spyOn(MockOfficesGateway.prototype, 'getOffices').mockRejectedValue(new Error('dxtr down'));
+
+    await expect(
+      readHoldersOfRole(context, CamsRole.TrialAttorney, MANHATTAN.officeCode),
+    ).rejects.toThrow('dxtr down');
+  });
+
   test('should not hide a failed elevation read as a shorter staff list', async () => {
     context.featureFlags['privileged-identity-management'] = true;
     vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([]);
@@ -480,5 +519,45 @@ describe('readHoldersOfRole', () => {
     await expect(
       readHoldersOfRole(context, CamsRole.TrialAttorney, MANHATTAN.officeCode),
     ).rejects.toThrow('cosmos unavailable');
+  });
+});
+
+describe('readActiveElevations', () => {
+  let context: ApplicationContext;
+
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    context = await createMockApplicationContext();
+  });
+
+  test('should read the elevations still active now when privileged-identity-management is on', async () => {
+    context.featureFlags['privileged-identity-management'] = true;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-08T12:00:00.000Z'));
+    const active = [elevation(['USTP CAMS Auditor', MANHATTAN.idpGroupName])];
+    const readSpy = vi
+      .spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers')
+      .mockResolvedValue(active);
+
+    expect(await readActiveElevations(context)).toEqual(active);
+    expect(readSpy).toHaveBeenCalledWith('2026-12-08T12:00:00.000Z');
+  });
+
+  test('should read nothing when privileged-identity-management is off', async () => {
+    context.featureFlags['privileged-identity-management'] = false;
+    const readSpy = vi.spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers');
+
+    expect(await readActiveElevations(context)).toEqual([]);
+    expect(readSpy).not.toHaveBeenCalled();
+  });
+
+  test('should let a failed read fail the caller', async () => {
+    context.featureFlags['privileged-identity-management'] = true;
+    vi.spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers').mockRejectedValue(
+      new Error('users unavailable'),
+    );
+
+    await expect(readActiveElevations(context)).rejects.toThrow('users unavailable');
   });
 });
