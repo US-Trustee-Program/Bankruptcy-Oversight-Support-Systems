@@ -27,6 +27,8 @@ import {
 } from '@common/cams/trustee-data-report';
 import {
   APPOINTMENT_FIELD_LABELS,
+  EMAIL_OUTCOME_LABELS,
+  EMAIL_OUTCOME_NOT_AVAILABLE,
   FIELD_LABELS,
   describeCount,
   findCount,
@@ -71,6 +73,16 @@ const cause: Column = {
     }
   },
 };
+const emailOutcome: Column = {
+  header: 'Email to Office of Oversight',
+  value: ({ cause, emailOutcome }) => {
+    if (emailOutcome) return EMAIL_OUTCOME_LABELS[emailOutcome];
+    if (cause?.type === 'changed-in-cams' || cause?.type === 'created-in-cams') {
+      return EMAIL_OUTCOME_NOT_AVAILABLE;
+    }
+    return '';
+  },
+};
 const appointment: Column[] = [
   {
     header: 'District',
@@ -86,10 +98,10 @@ const appointment: Column[] = [
 /** The columns that carry something for each kind of row. */
 const COLUMNS: Record<TrusteeDataDifferenceKind, Column[]> = {
   'tod-only': [trustee, todIds],
-  'cams-only': [trustee, todIds, cause],
-  field: [trustee, todIds, profileField, camsValue, todValue, cause],
+  'cams-only': [trustee, todIds, cause, emailOutcome],
+  field: [trustee, todIds, profileField, camsValue, todValue, cause, emailOutcome],
   'appointment-tod-only': [trustee, todIds, ...appointment],
-  'appointment-cams-only': [trustee, todIds, ...appointment, cause],
+  'appointment-cams-only': [trustee, todIds, ...appointment, cause, emailOutcome],
   'appointment-field': [
     trustee,
     todIds,
@@ -98,6 +110,7 @@ const COLUMNS: Record<TrusteeDataDifferenceKind, Column[]> = {
     camsValue,
     todValue,
     cause,
+    emailOutcome,
   ],
   'appointment-divisions-narrowed': [
     trustee,
@@ -106,6 +119,7 @@ const COLUMNS: Record<TrusteeDataDifferenceKind, Column[]> = {
     { header: 'Divisions in CAMS', value: (row) => row.camsValue },
     { header: 'Divisions in TOD', value: (row) => row.todValue },
     cause,
+    emailOutcome,
   ],
   'tod-appointment-not-translated': [
     trustee,

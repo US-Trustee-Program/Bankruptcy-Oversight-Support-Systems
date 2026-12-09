@@ -33,7 +33,10 @@ import { Db, MongoClient } from 'mongodb';
 import * as sql from 'mssql';
 import {
   CAUSE_SCENARIOS,
+  CauseScenario,
   EDITED_ON,
+  EMAIL_OUTCOME_SCENARIOS,
+  EmailOutcome,
   ExpectedCause,
   ExpectedDifference,
   FILLER_TOD_IDS,
@@ -241,6 +244,7 @@ type RunDocument = {
   status: string;
   failureMessage?: string;
   summary?: ReturnType<typeof expectedSummary>;
+  emailRecords?: { available: boolean; from?: string };
 };
 
 async function readRun(db: Db, runId: string): Promise<RunDocument | null> {
@@ -267,6 +271,7 @@ type DifferenceDocument = ExpectedDifference & {
   camsValue?: string;
   todValue?: string;
   cause?: ExpectedCause;
+  emailOutcome?: EmailOutcome;
 };
 
 async function readDifferences(db: Db, runId: string): Promise<DifferenceDocument[]> {
@@ -364,20 +369,20 @@ async function seedCosmos() {
     await db.collection('trustees').insertMany(trustees);
     info(`Seeded ${trustees.length} CAMS trustees`);
 
-    // Trustee history for the cause scenarios (S61-S65). Every other trustee has none, as after
+    // Trustee history for the cause scenarios (S61-S65, S68). Every other trustee has none, as after
     // the original load, which wrote no history.
     const history = CAUSE_SCENARIOS.flatMap(({ id, scenarioId, history }) => {
       const trusteeId = SCENARIOS.find((scenario) => scenario.id === scenarioId)!.cams!.trusteeId;
-      return history.map(({ appointment, updatedBy, ...change }, index) => ({
+      return history.map(({ appointment, updatedBy, updatedOn = EDITED_ON, ...change }, index) => ({
         ...change,
         id: `${trusteeId}-history-${id}-${index}`,
         trusteeId,
         ...(appointment
           ? { appointmentId: `${trusteeId}-${appointment.chapter}-${appointment.appointmentType}` }
           : {}),
-        updatedOn: EDITED_ON,
+        updatedOn,
         updatedBy,
-        createdOn: EDITED_ON,
+        createdOn: updatedOn,
         createdBy: updatedBy,
       }));
     });
@@ -557,19 +562,28 @@ function expectedCause(difference: DifferenceDocument): ExpectedCause | undefine
   return { type: 'since-load' };
 }
 
+/** The rows a cause scenario names: its scenario's rows of the kinds and fields in `causes`. */
+function causeScenarioRows(
+  { scenarioId, causes }: CauseScenario,
+  differences: DifferenceDocument[],
+): DifferenceDocument[] {
+  const scenario = SCENARIOS.find((s) => s.id === scenarioId)!;
+  return differences.filter(
+    (d) =>
+      belongsTo(scenario, d) &&
+      causes.some((c) => c.kind === d.kind && (c.field === undefined || c.field === d.field)),
+  );
+}
+
 /**
  * Each cause scenario's rows, then every other row: rows with a cause read since-load, and rows
  * only TOD has carry none. Done separately from assertScenarios, which ignores causes.
  */
 function assertCauses(differences: DifferenceDocument[]) {
   const causeOf = (d: DifferenceDocument) => JSON.stringify(d.cause ?? null);
-  for (const { id, title, scenarioId, causes } of CAUSE_SCENARIOS) {
-    const scenario = SCENARIOS.find((s) => s.id === scenarioId)!;
-    const rows = differences.filter(
-      (d) =>
-        belongsTo(scenario, d) &&
-        causes.some((c) => c.kind === d.kind && (c.field === undefined || c.field === d.field)),
-    );
+  for (const causeScenario of CAUSE_SCENARIOS) {
+    const { id, title, causes } = causeScenario;
+    const rows = causeScenarioRows(causeScenario, differences);
     record(
       id,
       title,
@@ -584,6 +598,42 @@ function assertCauses(differences: DifferenceDocument[]) {
     'Every other difference with a cause reads since load, and rows only TOD has carry no cause',
     wrong.length === 0,
     `wrong: ${JSON.stringify(wrong.map((d) => [d.kind, d.field, d.todIds, d.cause ?? null]))}`,
+  );
+}
+
+/**
+ * The notification email outcome of each email scenario's rows, then every other row: none,
+ * whether since load or only in TOD. The harness sets no Log Analytics workspace, so the run
+ * records that email records were not available (S71).
+ */
+function assertEmailOutcomes(run: RunDocument, differences: DifferenceDocument[]) {
+  const outcomeOf = (d: DifferenceDocument) => d.emailOutcome ?? null;
+  const named = new Set<DifferenceDocument>();
+  for (const { id, title, causeScenarioIds, emailOutcome } of EMAIL_OUTCOME_SCENARIOS) {
+    const causeScenarios = CAUSE_SCENARIOS.filter((c) => causeScenarioIds.includes(c.id));
+    const rows = causeScenarios.flatMap((c) => causeScenarioRows(c, differences));
+    rows.forEach((row) => named.add(row));
+    const expectedRows = causeScenarios.flatMap(({ causes }) => causes).length;
+    const recordsOk =
+      id !== 'S71' || JSON.stringify(run.emailRecords) === JSON.stringify({ available: false });
+    record(
+      id,
+      title,
+      recordsOk &&
+        rows.length === expectedRows &&
+        rows.every((d) => outcomeOf(d) === (emailOutcome ?? null)),
+      `expected ${expectedRows} row(s) with ${emailOutcome ?? 'no outcome'}; actual ${JSON.stringify(rows.map(outcomeOf))}` +
+        (id === 'S71' ? `; run emailRecords ${JSON.stringify(run.emailRecords ?? null)}` : ''),
+    );
+  }
+  const others = differences.filter((d) => !named.has(d));
+  const sinceLoad = others.filter((d) => d.cause?.type === 'since-load');
+  const wrong = others.filter((d) => d.emailOutcome !== undefined);
+  record(
+    'S72',
+    'Every other difference, whether it differed since load or is only in TOD, carries no email outcome',
+    sinceLoad.length > 0 && wrong.length === 0,
+    `since-load rows ${sinceLoad.length}; with an outcome: ${JSON.stringify(wrong.map((d) => [d.kind, d.field, d.todIds, d.cause?.type ?? null, d.emailOutcome]))}`,
   );
 }
 
@@ -676,6 +726,11 @@ async function assertSummary(summary: RunDocument['summary'], rows: DifferenceDo
       JSON.stringify(causeTotals(expectedSummary(rowsWithoutDistrict, true))),
   );
   compare(
+    'S73',
+    'The run counts rows by notification email outcome as the scenarios add up to',
+    (s) => ({ emailOutcomes: s?.emailOutcomes }),
+  );
+  compare(
     'S45',
     'The run counts TOD-only trustees and field differences as the scenarios add up to',
     differences,
@@ -758,6 +813,7 @@ async function run() {
     const firstDifferences = await readDifferences(db, firstRunId);
     assertScenarios(firstDifferences);
     assertCauses(firstDifferences);
+    assertEmailOutcomes(first, firstDifferences);
     await assertSummary(first.summary, firstDifferences);
     await assertDrillIn(firstRunId, firstDifferences);
     record(

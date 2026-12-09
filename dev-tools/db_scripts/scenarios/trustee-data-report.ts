@@ -35,14 +35,25 @@
  * full-district appointments are also noted as narrowed.
  *
  * Causes (Slice 3): the load wrote no trustee history, so a difference has a CAMS cause only where
- * this scenario seeds history (see causeHistory). Seeded editor: Casey Clerk, 2026-11-25.
- *   - changed in CAMS (2): Morgan Caller's phone, Lane Backoffice's chapter 7 appointment status
+ * this scenario seeds history (see causeHistory). Seeded editor: Casey Clerk, 2026-11-25 unless
+ * noted.
+ *   - changed in CAMS (3): Morgan Caller's phone, Lane Backoffice's chapter 7 appointment status,
+ *     and Jamie Firm's company name (2026-05-15)
  *   - created in CAMS (1): Xen Native, in CAMS only
- *   - differed since load (10): every other row that has a cause, including Kai Mover's address
+ *   - differed since load (9): every other row that has a cause, including Kai Mover's address
  *     (the only edit was to the email), Noel Mailer's email (the only edit was the system's) and
  *     the 1 divisions-narrowed finding
- * So the summary shows 3 changed or created in CAMS and 10 differed since load. Rows only TOD has
+ * So the summary shows 4 changed or created in CAMS and 9 differed since load. Rows only TOD has
  * (3 trustees, 2 appointments, 1 not translated) have no cause.
+ *
+ * Notification email outcomes (Slice 4), on rows changed or created in CAMS:
+ *   - before emails existed (1): Jamie Firm's company name, changed 2026-05-15, before CAMS sent
+ *     notification emails (2026-07-08)
+ *   - no email is sent for new trustees (1): Xen Native
+ *   - Morgan Caller's phone and Lane Backoffice's appointment status (2026-11-25) need the email
+ *     records in Log Analytics. Where the run cannot read them (local, and Flexion dev, whose
+ *     workspace holds no app logs) the run notes that email records were not available and these
+ *     rows have no outcome. Rows that differed since load, and rows only TOD has, never have one.
  *
  * Unseed removes the TOD rows by ID range and the CAMS trustees and appointments by their seed-
  * ids.
@@ -414,6 +425,8 @@ const SEEDED_BY = { id: 'SEED', name: 'Seed Data' };
 export const SEED_EDITOR = { id: 'seed-editor', name: 'Casey Clerk' };
 const SYSTEM = { id: 'SYSTEM', name: 'SYSTEM' };
 const EDITED_ON = '2026-11-25T15:30:00.000Z';
+/** Before CAMS sent trustee change notification emails (2026-07-08). */
+const EDITED_BEFORE_EMAILS_ON = '2026-05-15T15:30:00.000Z';
 const SEEDED_ON = '2026-11-24T00:00:00.000Z';
 
 function camsAppointment(slug: string, appointment: CamsAppointment) {
@@ -455,15 +468,16 @@ function historyDoc(
   name: string,
   user: { id: string; name: string },
   change: object,
+  editedOn = EDITED_ON,
 ) {
   return {
     id: `seed-trustee-data-report-history-${slug}-${name}`,
     documentType,
     trusteeId: slugId(slug),
     ...change,
-    updatedOn: EDITED_ON,
+    updatedOn: editedOn,
     updatedBy: user,
-    createdOn: EDITED_ON,
+    createdOn: editedOn,
     createdBy: user,
   };
 }
@@ -480,6 +494,8 @@ const publicOf = (slug: string) => LINKED.find((l) => l.slug === slug)!.cams.pub
  *   - internal-address: Casey Clerk resigned Lane Backoffice's chapter 7 appointment status
  *     (the appointment difference) . Changed in CAMS.
  *   - cams-only: Casey Clerk created Xen Native. Created in CAMS.
+ *   - company: Casey Clerk changed Jamie Firm's company name on 2026-05-15, before CAMS sent
+ *     notification emails. Changed in CAMS; email outcome before emails existed.
  */
 function causeHistory() {
   const withPhone = (slug: string, number: string) => ({
@@ -517,6 +533,17 @@ function causeHistory() {
     historyDoc('cams-only', 'AUDIT_NAME', 'created', SEED_EDITOR, {
       after: CAMS_ONLY.cams.name,
     }),
+    historyDoc(
+      'company',
+      'AUDIT_PUBLIC_CONTACT',
+      'company-name',
+      SEED_EDITOR,
+      {
+        before: { ...publicOf('company'), companyName: 'Old Firm LLP' },
+        after: publicOf('company'),
+      },
+      EDITED_BEFORE_EMAILS_ON,
+    ),
   ];
 }
 

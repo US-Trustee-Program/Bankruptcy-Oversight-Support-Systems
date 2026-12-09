@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import Api2 from '@/lib/models/api2';
 import { CamsHttpError } from '@/lib/models/api';
-import { formatDateTime } from '@/lib/utils/datetime';
+import { formatDate, formatDateTime } from '@/lib/utils/datetime';
 import {
   TrusteeDataReportRun,
   TrusteeDataReportStatus,
@@ -32,8 +32,17 @@ const SUMMARY: TrusteeDataReportSummary = {
   appointmentFieldDifferencesByField: { status: 14, appointedDate: 16, effectiveDate: 17 },
   appointmentsDivisionsNarrowed: 13,
   todAppointmentsNotTranslated: 10,
-  changedOrCreatedInCams: 18,
+  changedOrCreatedInCams: 200,
   differedSinceLoad: 19,
+  emailOutcomes: {
+    sent: 21,
+    failed: 22,
+    'no-record': 23,
+    'before-emails': 24,
+    'older-than-records': 25,
+    'no-email-for-new-trustees': 26,
+    'no-email-for-internal-contact-changes': 27,
+  },
 };
 
 function run(override: Partial<TrusteeDataReportRun>): TrusteeDataReportRun {
@@ -50,6 +59,7 @@ const COMPLETED = run({
   runId: 'run-done',
   finishedAt: '2026-11-17T10:05:00.000Z',
   summary: SUMMARY,
+  emailRecords: { available: true, from: '2026-10-01T04:00:00.000Z' },
 });
 const RUNNING = run({ runId: 'run-active', status: 'running' });
 
@@ -120,7 +130,7 @@ describe('TrusteeDataReport', () => {
       'appointment-field-effectiveDate': '17',
       'appointments-divisions-narrowed': '13',
       'tod-appointments-not-translated': '10',
-      'changed-or-created-in-cams': '18',
+      'changed-or-created-in-cams': '200',
       'differed-since-load': '19',
     };
     Object.entries(counts).forEach(([key, value]) =>
@@ -128,7 +138,7 @@ describe('TrusteeDataReport', () => {
     );
     // In table order: a breakdown row sits right under the count it breaks down.
     expect(
-      screen
+      within(screen.getByRole('table', { name: 'Trustee data report counts' }))
         .getAllByTestId(/^trustee-data-report-count-/)
         .map((cell) => cell.dataset.testid?.replace('trustee-data-report-count-', '')),
     ).toEqual(Object.keys(counts));
@@ -253,7 +263,7 @@ describe('TrusteeDataReport', () => {
 
     ['changed-or-created-in-cams', 'differed-since-load'].forEach((key, i) => {
       const cell = screen.getByTestId(`trustee-data-report-count-${key}`);
-      expect(cell.textContent).toBe(['18', '19'][i]);
+      expect(cell.textContent).toBe(['200', '19'][i]);
       expect(within(cell).queryByRole('link')).toBeNull();
     });
   });
@@ -270,6 +280,86 @@ describe('TrusteeDataReport', () => {
       ),
     );
     expectStartBlocked(false);
+  });
+
+  describe('notification email', () => {
+    test('should count differences by each email outcome, then the changes that send no email, as plain numbers', async () => {
+      mockGet({ latestCompletedRun: COMPLETED });
+
+      await renderLoaded();
+
+      const email = screen.getByTestId('trustee-data-report-email');
+      const expected = [
+        ['sent', 'Sent', '21'],
+        ['failed', 'Failed', '22'],
+        ['no-record', 'No record', '23'],
+        ['before-emails', 'Before emails existed', '24'],
+        ['older-than-records', 'Older than records', '25'],
+        ['no-email-for-new-trustees', 'No email is sent for new trustees', '26'],
+        [
+          'no-email-for-internal-contact-changes',
+          'No email is sent for internal contact changes',
+          '27',
+        ],
+        // 200 changed or created in CAMS, less the 168 with an outcome.
+        ['not-available', 'Email outcome not available', '32'],
+      ];
+      expected.forEach(([outcome, label, value]) => {
+        const cell = within(email).getByTestId(`trustee-data-report-count-email-${outcome}`);
+        expect(cell.textContent).toBe(value);
+        expect(within(cell).queryByRole('link')).toBeNull();
+        expect(within(email).getByRole('rowheader', { name: label })).toBeInTheDocument();
+      });
+      // In table order: the five outcomes, the two changes for which no email is sent, then the rest.
+      expect(
+        within(email)
+          .getAllByTestId(/^trustee-data-report-count-email-/)
+          .map((cell) => cell.dataset.testid?.replace('trustee-data-report-count-email-', '')),
+      ).toEqual(expected.map(([outcome]) => outcome));
+    });
+
+    test('should say how far back email records go and that they can be incomplete', async () => {
+      mockGet({ latestCompletedRun: COMPLETED });
+
+      await renderLoaded();
+
+      expect(screen.getByTestId('trustee-data-report-email-records')).toHaveTextContent(
+        `Email records go back to ${formatDate('2026-10-01T04:00:00.000Z')}.`,
+      );
+      expect(screen.getByTestId('trustee-data-report-email-incomplete')).toHaveTextContent(
+        'does not prove that no email was sent',
+      );
+    });
+
+    test('should say when email records were not available for the run', async () => {
+      mockGet({ latestCompletedRun: { ...COMPLETED, emailRecords: { available: false } } });
+
+      await renderLoaded();
+
+      expect(screen.getByTestId('trustee-data-report-email-records')).toHaveTextContent(
+        'Email records were not available for this report.',
+      );
+    });
+
+    test('should show "Not recorded" for a run from before email outcomes were recorded', async () => {
+      const { emailOutcomes: _omitted, ...olderSummary } = SUMMARY;
+      mockGet({
+        latestCompletedRun: { ...COMPLETED, summary: olderSummary, emailRecords: undefined },
+      });
+
+      await renderLoaded();
+
+      expect(screen.getByTestId('trustee-data-report-email-records')).toHaveTextContent(
+        'not recorded for this report',
+      );
+      expect(screen.getByTestId('trustee-data-report-count-email-sent').textContent).toBe(
+        'Not recorded',
+      );
+      expect(screen.getByTestId('trustee-data-report-count-email-not-available').textContent).toBe(
+        'Not recorded',
+      );
+      expectStartBlocked(false);
+    });
   });
 
   test('should show "Not recorded" for a count the latest run lacks, and still allow a start', async () => {

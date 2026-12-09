@@ -4,13 +4,19 @@ import { CamsHttpError } from '@/lib/models/api';
 import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
-import { formatDateTime } from '@/lib/utils/datetime';
+import { formatDate, formatDateTime } from '@/lib/utils/datetime';
 import HttpStatusCodes from '@common/api/http-status-codes';
 import { Link } from 'react-router-dom';
-import { TrusteeDataReportRun, TrusteeDataReportStatus } from '@common/cams/trustee-data-report';
+import {
+  StoredTrusteeDataReportSummary,
+  TrusteeDataReportRun,
+  TrusteeDataReportStatus,
+} from '@common/cams/trustee-data-report';
 import {
   DIFFERENCES_PATH,
+  EMAIL_OUTCOME_COUNTS,
   REPORT_COUNTS,
+  ReportCount,
   categoryQuery,
   describeCount,
   isLinked,
@@ -32,6 +38,56 @@ function liveStatusMessage(status: TrusteeDataReportStatus | null, isStarting: b
   return '';
 }
 
+function CountsTable({
+  counts,
+  summary,
+  caption,
+}: Readonly<{
+  counts: ReportCount[];
+  summary: StoredTrusteeDataReportSummary;
+  caption: string;
+}>) {
+  return (
+    <table className="usa-table usa-table--borderless">
+      <caption className="usa-sr-only">{caption}</caption>
+      <tbody>
+        {counts.map((reportCount) => {
+          const { key, label, parent } = reportCount;
+          const value = reportCount.value(summary);
+          return (
+            <tr key={key}>
+              <th scope="row" className={parent ? 'padding-left-4' : undefined}>
+                {parent && <span className="usa-sr-only">{parent}:</span>}
+                {parent && ' '}
+                {label}
+              </th>
+              <td data-testid={`trustee-data-report-count-${key}`}>
+                {isLinked(reportCount) && value ? (
+                  <Link
+                    to={`${DIFFERENCES_PATH}?${categoryQuery(reportCount.category)}`}
+                    aria-label={describeCount(reportCount, value)}
+                    className="usa-link"
+                  >
+                    {count(value)}
+                  </Link>
+                ) : (
+                  count(value)
+                )}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function emailRecordsText({ emailRecords }: TrusteeDataReportRun): string {
+  if (!emailRecords) return 'How far back email records go was not recorded for this report.';
+  if (!emailRecords.available) return 'Email records were not available for this report.';
+  return `Email records go back to ${formatDate(emailRecords.from)}.`;
+}
+
 function CompletedRunSummary({ run }: Readonly<{ run: TrusteeDataReportRun }>) {
   const summary = run.summary;
   return (
@@ -45,38 +101,36 @@ function CompletedRunSummary({ run }: Readonly<{ run: TrusteeDataReportRun }>) {
         <span data-testid="trustee-data-report-finished-at">{formatDateTime(run.finishedAt)}</span>
       </p>
       {summary && (
-        <table className="usa-table usa-table--borderless">
-          <caption className="usa-sr-only">Trustee data report counts</caption>
-          <tbody>
-            {REPORT_COUNTS.map((reportCount) => {
-              const { key, label, parent } = reportCount;
-              const value = reportCount.value(summary);
-              return (
-                <tr key={key}>
-                  <th scope="row" className={parent ? 'padding-left-4' : undefined}>
-                    {parent && <span className="usa-sr-only">{parent}:</span>}
-                    {parent && ' '}
-                    {label}
-                  </th>
-                  <td data-testid={`trustee-data-report-count-${key}`}>
-                    {isLinked(reportCount) && value ? (
-                      <Link
-                        to={`${DIFFERENCES_PATH}?${categoryQuery(reportCount.category)}`}
-                        aria-label={describeCount(reportCount, value)}
-                        className="usa-link"
-                      >
-                        {count(value)}
-                      </Link>
-                    ) : (
-                      count(value)
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <CountsTable
+          counts={REPORT_COUNTS}
+          summary={summary}
+          caption="Trustee data report counts"
+        />
       )}
+      <section
+        data-testid="trustee-data-report-email"
+        aria-labelledby="trustee-data-report-email-heading"
+      >
+        <h4 id="trustee-data-report-email-heading">
+          Notification email to the Office of Oversight
+        </h4>
+        <p>
+          For each difference changed or created in CAMS, whether CAMS emailed the Office of
+          Oversight about the change.
+        </p>
+        <p data-testid="trustee-data-report-email-records">{emailRecordsText(run)}</p>
+        <p data-testid="trustee-data-report-email-incomplete">
+          Email records can be incomplete under heavy load, so &ldquo;No record&rdquo; does not
+          prove that no email was sent.
+        </p>
+        {summary && (
+          <CountsTable
+            counts={EMAIL_OUTCOME_COUNTS}
+            summary={summary}
+            caption="Differences changed or created in CAMS by notification email outcome"
+          />
+        )}
+      </section>
     </section>
   );
 }

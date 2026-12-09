@@ -212,6 +212,7 @@ describe('trustee-data-report scenario', () => {
       before?: Record<string, unknown>;
       after?: Record<string, unknown>;
       updatedBy: { id: string; name: string };
+      updatedOn: string;
     };
     const historyOf = async () => {
       const ops = await generate();
@@ -223,14 +224,14 @@ describe('trustee-data-report scenario', () => {
     const forTrustee = async (slug: string) =>
       (await historyOf()).filter((h) => h.trusteeId === `seed-trustee-data-report-${slug}`);
 
-    test('should seed history only for the five cause cases, all for seeded trustees', async () => {
+    test('should seed history only for the six cause cases, all for seeded trustees', async () => {
       const ops = await generate();
       const trusteeIds = new Set(trusteesOf(ops).map((t) => t.trusteeId));
       const history = await historyOf();
 
       expect(
         history.map((h) => h.trusteeId.replace('seed-trustee-data-report-', '')).sort(),
-      ).toEqual(['cams-only', 'email', 'internal-address', 'phone', 'public-address']);
+      ).toEqual(['cams-only', 'company', 'email', 'internal-address', 'phone', 'public-address']);
       history.forEach((h) => expect(trusteeIds.has(h.trusteeId)).toBe(true));
     });
 
@@ -265,6 +266,14 @@ describe('trustee-data-report scenario', () => {
       expect(edit.documentType).toBe('AUDIT_APPOINTMENT');
       expect(edit.before?.status).toBe('active');
       expect(edit.after?.status).toBe(appointment.status);
+    });
+
+    test("should record a user's change to Jamie Firm's company name before notification emails began", async () => {
+      const [edit] = await forTrustee('company');
+      expect(edit.updatedBy).toEqual(SEED_EDITOR);
+      expect(edit.updatedOn < '2026-07-08').toBe(true);
+      expect(edit.before).toEqual({ ...edit.after, companyName: 'Old Firm LLP' });
+      expect(edit.after?.companyName).toBe('New Firm LLP');
     });
 
     test('should record the creation of the CAMS-only trustee with no before value', async () => {
