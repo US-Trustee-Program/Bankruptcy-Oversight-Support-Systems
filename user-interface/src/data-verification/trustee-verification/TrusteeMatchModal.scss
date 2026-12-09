@@ -50,8 +50,8 @@
     margin-top: 2rem;
   }
 
-  // Alert's inline-alert styling centers it; the load error sits flush left with the dialog text.
-  .preview-load-alert.inline-alert {
+  .preview-load-alert.inline-alert,
+  .existing-appointments-load-alert.inline-alert {
     margin-left: 0;
     margin-right: 0;
 

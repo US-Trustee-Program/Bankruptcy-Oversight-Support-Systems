@@ -1,13 +1,8 @@
 @use 'styles/abstracts/device-screens' as device-screens;
 
-// Shared by the Trustee Information Received and Potential Matches tables, which are both CamsTable
-// instances: the fixed widths keep each sent value directly above the candidate values it's compared
-// against. Address and Email take the remaining width. Widths apply at tablet and up; below that
-// CamsTable stacks each cell with its label.
 .cams-table--responsive.trustee-comparison-table {
   .cams-table__header-row,
   .cams-table__row {
-    // Keeps a two-line address's first line level with the single-line values beside it.
     align-items: flex-start;
   }
 
@@ -15,8 +10,6 @@
     overflow-wrap: anywhere;
   }
 
-  // A two-line name would otherwise center the external-link icon between its lines; top-align it
-  // so it sits beside the first line, like the difference icon.
   .new-tab-link {
     align-items: flex-start;
   }
@@ -32,7 +25,6 @@
     flex-direction: column;
   }
 
-  // The received table's placeholder for the Action column: keeps the column's width, not visible.
   .comparison-spacer {
     display: none;
   }
@@ -40,7 +32,7 @@
   @media screen and (min-width: #{device-screens.$tablet-screen-extra-small + 1}) {
     .comparison-col-name {
       flex: 0 0 22%;
-      padding-left: 0; // flush with the heading and body text above the table
+      padding-left: 0;
     }
 
     .comparison-col-phone {
@@ -57,14 +49,6 @@
   }
 }
 
-// .difference-icon/.difference-icon-symbol live in DifferenceIcon.scss, co-located with the
-// component. AppointmentsTable, TrusteeMatchModal, and TrusteeMatchVerificationAccordion's legend
-// sentence all rely on one of those files' import to bring this rule in.
-
-// vertical-align: middle centers the icon on the text's x-height, which still reads as slightly
-// low next to full-height words like "icon marks" - nudge it up to compensate. (Icons inside
-// .difference-icon, a table's hover/row markers, are flex-centered instead and unaffected by
-// this.)
 .subtext-icon {
   position: relative;
   top: -0.15em;

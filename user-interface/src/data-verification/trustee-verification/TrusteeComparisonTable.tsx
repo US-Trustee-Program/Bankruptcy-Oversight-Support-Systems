@@ -25,11 +25,6 @@ const CANDIDATES_PAGE_SIZE = 5;
 
 export type ComparisonActionColumn = 'none' | 'label' | 'spacer';
 
-/**
- * Header shared by the Trustee Information Received and Potential Matches tables, so each sent
- * value sits directly above the candidate values it's compared against. `spacer` reserves the
- * Action column's width, without a header, for the received table.
- */
 export function ComparisonHeader({
   showEmail,
   action,

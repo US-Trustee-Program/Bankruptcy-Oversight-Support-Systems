@@ -546,7 +546,15 @@ function TrusteeMatchModal_(
                   </AccessibleFieldValue>
                 ))}
                 {currentAppointmentsResult?.failed && (
-                  <p role="alert">Could not load existing appointments.</p>
+                  <Alert
+                    id={`existing-appointments-load-alert-${id}`}
+                    type={UswdsAlertStyle.Error}
+                    message="Could not load existing appointments."
+                    className="existing-appointments-load-alert"
+                    inline
+                    slim
+                    show
+                  />
                 )}
               </section>
             </div>

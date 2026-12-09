@@ -85,7 +85,6 @@
     }
   }
 
-  // The load error sits flush left with the task content, like the refresh alert above.
   .detail-load-alert .inline-alert {
     margin-left: 0;
     margin-right: 0;
@@ -106,11 +105,7 @@
     margin: 1rem 0 0.5rem;
   }
 
-  // Deliberately keeps CamsTable's 1rem left cell padding (unlike TrusteeComparisonTable, which
-  // zeroes it out to align with the prose above it) - the design mock shows a visible left gutter
-  // before the first column's text here.
   .appointments-table {
-    // Keeps a wrapped value's first line level with its warning icon.
     .cams-table__row {
       align-items: flex-start;
     }

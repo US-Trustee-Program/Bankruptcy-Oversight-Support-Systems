@@ -58,10 +58,6 @@ function cell(column: Column): HTMLElement {
   return screen.getAllByRole('cell')[COLUMNS.indexOf(column)];
 }
 
-/** Matches only when a cell's text is exactly its mobile label ("District: ") followed by this
- * value. Requiring the label as well as the value catches a dropped or wrong data-cell label.
- * toHaveTextContent's default substring match would still pass if the real value merely
- * contained this text, e.g. '1' would wrongly match a cell that actually rendered '11'. */
 function exact(column: Column, value: string): RegExp {
   const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`^${column}: ${escaped}$`);
