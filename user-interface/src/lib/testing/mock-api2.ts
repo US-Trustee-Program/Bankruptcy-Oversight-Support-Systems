@@ -3512,8 +3512,15 @@ for (const [userId, role, regionId, officeCode] of SEEDED_PERMISSIONS) {
   );
 }
 
+// Dedicated a11y-test trigger, as for grants: the name filter 'fail' makes CAMS Users and Change
+// History fail to load, so their load-error alerts show without going offline (which also blocks
+// the alert's icon).
+// An exact match on purpose, unlike the name filter: a real search such as 'Fail' still searches.
+const LOAD_FAILURE_NAME = 'fail';
+
 // The backend's matching (the shared includesIgnoringCase), on name and email, combined with AND.
 async function getCamsUsers(predicate: CamsUsersPredicate) {
+  if (predicate.name === LOAD_FAILURE_NAME) throw new Error('Unable to load CAMS users.');
   const matching = MOCK_CAMS_USERS.filter(
     (user) =>
       includesIgnoringCase(user.name, predicate.name) &&
@@ -3650,6 +3657,7 @@ const MOCK_PERMISSION_CHANGES: PermissionChange[] = [
 // The server matches the affected user's current name; the fake API's names never change, so the
 // name saved on each row stands in for it. Scopes use the server's rule on either side of a change.
 async function getPermissionChanges(predicate: PermissionChangesPredicate) {
+  if (predicate.name === LOAD_FAILURE_NAME) throw new Error('Unable to load permission changes.');
   const inScopes = (change: PermissionChange) =>
     !predicate.scopes?.length ||
     [change.previous, change.next].some(

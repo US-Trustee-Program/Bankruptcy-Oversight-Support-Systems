@@ -33,6 +33,18 @@ function renderAt(path: string) {
 }
 
 describe('Permissions', () => {
+  // Figma: a Permissions heading above the tabs, on both tabs.
+  test.each(['/admin/permissions/cams-users', '/admin/permissions/change-history'])(
+    'should show a Permissions h2 above the tabs at %s',
+    (path) => {
+      renderAt(path);
+
+      const heading = screen.getByRole('heading', { level: 2, name: 'Permissions' });
+      const nav = screen.getByRole('navigation', { name: 'Permissions' });
+      expect(heading.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    },
+  );
+
   test('should offer the CAMS Users and Change History tabs', () => {
     renderAt('/admin/permissions/cams-users');
 

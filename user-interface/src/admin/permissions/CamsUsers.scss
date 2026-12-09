@@ -18,17 +18,28 @@ $add-slot-wrapped: $remove-slot-wrapped + $divider-space-wrapped + 0.0625rem;
 
 .cams-users {
   // Figma "Full Permissions List": the count above the table ("607 CAMS Users") is 16px bold with a
-  // 25.43px line height. It stays an h2 element, the level after the page's h1.
+  // 25.43px line height. A paragraph, as TrusteesList's count is; margins 0, as when it was an
+  // h2 (the Admin page zeroes those), so the spacing around it is unchanged.
   .cams-users__count {
+    margin-top: 0;
+    margin-bottom: 0;
     font-size: 1rem;
     font-weight: 700;
     line-height: 1.59;
 
-    // Focus moves here on a page change, as the table unmounts while the page loads. Outline it
-    // only for keyboard users (:focus-visible); after a mouse click it reads as a stray highlight.
+    // Focus moves here on a page change or a failed load, as the table unmounts. Outline it only for
+    // keyboard users (:focus-visible); after a mouse click it reads as a stray highlight.
     &:focus:not(:focus-visible) {
       outline: none;
     }
+  }
+
+  // Flush left with the filters and table, as on Trustees: Alert centers an inline alert.
+  // The panel's own alerts only, not the Add Permission modal's.
+  & > .usa-alert-container.inline-alert,
+  & > .usa-alert-container.inline-alert .usa-alert {
+    margin-left: 0;
+    margin-right: 0;
   }
 
   // A wrapper, not the cell: CamsTable's column layout sets the cells' display. Stacked layout:
@@ -56,6 +67,11 @@ $add-slot-wrapped: $remove-slot-wrapped + $divider-space-wrapped + 0.0625rem;
   .cams-users__remove-permission {
     color: colors.$secondary-dark;
   }
+}
+
+// One run of text, so a screen reader reads an email as one line; a long one wraps wherever it must.
+.cams-users-table .col-email {
+  overflow-wrap: anywhere;
 }
 
 // Stacked layout: a user's later rows drop their empty Email cell and hide their Name cell, which

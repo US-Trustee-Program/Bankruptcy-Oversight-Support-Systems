@@ -1,0 +1,6 @@
+// 24px from the Permissions heading to the tabs, as Banks, Bankruptcy Software and Notification
+// Routing leave below their h2 (measured in the browser 2026-12-09). On the tabs, not the heading:
+// the Admin page sets its h2 margins to 0 (.main-content-area h2).
+.permissions > .tab-navigation {
+  margin-top: 1.5rem;
+}

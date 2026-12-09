@@ -1,0 +1,11 @@
+// Figma "Complete Permissions Flow" > "Add Permission - Error": the alert fills the content width and
+// sits 24px below the last field. Alert sizes an inline alert to its text and centers it. Below it,
+// the modal's own footer spacing (24px, plus the button group's 4px) leads to Save, as without it.
+.usa-alert-container.inline-alert.add-permission-modal__error {
+  width: 100%;
+  margin: 1.5rem 0 0;
+
+  .usa-alert {
+    margin: 0;
+  }
+}
