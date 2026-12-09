@@ -398,16 +398,31 @@ describe('TrusteeDataReportDifferences', () => {
     expect(camsCell.getByText('Charles Town, WV 25414')).toBeInTheDocument();
     expect(todCell.getByText('204 Pearl Street')).toBeInTheDocument();
     expect(todCell.getByText('Charles Town, WV 25414')).toBeInTheDocument();
-    // Address lines need more room than the other columns, so a line wraps less.
-    ['CAMS value', 'TOD value'].forEach((header) => {
-      const column = columnHeaders().indexOf(header);
-      expect(screen.getAllByRole('columnheader')[column]).toHaveClass(WIDE);
-      expect(cells[column]).toHaveClass(WIDE);
-    });
-    expect(screen.getAllByRole('columnheader')[columnHeaders().indexOf('Trustee')]).not.toHaveClass(
-      WIDE,
-    );
   });
+
+  // Profile values include addresses, whose lines need more room; appointment values are short.
+  test.each([
+    { search: 'kind=field', row: PHONE_ROW, wide: ['CAMS value', 'TOD value'] },
+    {
+      search: 'kind=appointment-field',
+      row: { ...PHONE_ROW, kind: 'appointment-field' as const, field: 'status' as const },
+      wide: [],
+    },
+  ])(
+    'should give extra room to exactly $wide.length value columns for $search',
+    async ({ search, row, wide }) => {
+      mockRows([row]);
+
+      await renderAt(search);
+
+      const widened = (elements: HTMLElement[]) =>
+        elements.flatMap((element, i) =>
+          element.classList.contains(WIDE) ? [columnHeaders()[i]] : [],
+        );
+      expect(widened(screen.getAllByRole('columnheader'))).toEqual(wide);
+      expect(widened(within(dataRows()[0]).getAllByRole('cell'))).toEqual(wide);
+    },
+  );
 
   test('should show the divisions in each system for narrowed divisions', async () => {
     mockRows([

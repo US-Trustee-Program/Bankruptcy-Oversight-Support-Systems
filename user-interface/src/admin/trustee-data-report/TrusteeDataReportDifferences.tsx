@@ -183,17 +183,12 @@ export function TrusteeDataReportDifferences() {
   const hasFieldFilter = !!category && fieldFilterOptions(category.kind).length > 0;
   useEffect(() => {
     if (!hasFieldFilter) return;
-    let isCancelled = false;
+    // A late answer is harmless: counts show only when the run matches the rows' run.
     Api2.getTrusteeDataReport()
-      .then((response) => {
-        if (!isCancelled) setLatestRun(response.data.latestCompletedRun);
-      })
+      .then((response) => setLatestRun(response.data.latestCompletedRun))
       .catch(() => {
         // The filter lists fields without counts.
       });
-    return () => {
-      isCancelled = true;
-    };
   }, [hasFieldFilter]);
 
   useEffect(() => {

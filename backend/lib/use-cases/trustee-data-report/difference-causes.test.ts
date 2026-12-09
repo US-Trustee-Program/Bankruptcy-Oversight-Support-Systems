@@ -167,28 +167,37 @@ describe('assignCauses', () => {
       expect(causeOf(fieldRow('phone'), [created])).toEqual({ type: 'since-load' });
     });
 
-    test('should not count an edit that only moved text between address line 1 and line 2', () => {
-      const resplit = publicContactEdit(
-        {
-          address: {
-            address1: '206 West Liberty Street P.O. Box 386',
-            city: 'Dayton',
-            state: 'OH',
-            zipCode: '45402',
-          },
+    const SPLIT_STREET = {
+      address1: '206 West Liberty Street P.O. Box 386',
+      city: 'Dayton',
+      state: 'OH',
+      zipCode: '45402',
+    };
+    test.each([
+      {
+        edit: 'only moved text between address line 1 and line 2',
+        after: { address1: '206 West Liberty Street', address2: 'P.O. Box 386' },
+        expected: { type: 'since-load' },
+      },
+      {
+        edit: 'changed the street',
+        after: { address1: '208 West Liberty Street', address2: 'P.O. Box 386' },
+        expected: {
+          type: 'changed-in-cams',
+          updatedBy: 'Alex Admin',
+          updatedOn: '2026-06-01T10:00:00.000Z',
         },
-        {
-          address: {
-            address1: '206 West Liberty Street',
-            address2: 'P.O. Box 386',
-            city: 'Dayton',
-            state: 'OH',
-            zipCode: '45402',
-          },
-        },
-      );
-      expect(causeOf(fieldRow('publicAddress'), [resplit])).toEqual({ type: 'since-load' });
-    });
+      },
+    ])(
+      'should give a public address edit that $edit the cause $expected.type',
+      ({ after, expected }) => {
+        const edit = publicContactEdit(
+          { address: SPLIT_STREET },
+          { address: { ...SPLIT_STREET, ...after } },
+        );
+        expect(causeOf(fieldRow('publicAddress'), [edit])).toEqual(expected);
+      },
+    );
 
     test('should blame a first internal contact edit, which has no before', () => {
       const firstEdit = {

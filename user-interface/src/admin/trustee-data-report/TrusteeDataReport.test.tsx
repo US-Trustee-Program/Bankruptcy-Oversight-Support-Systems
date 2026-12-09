@@ -11,7 +11,8 @@ import {
 } from '@common/cams/trustee-data-report';
 import { POLL_INTERVAL_MS, TrusteeDataReport } from './TrusteeDataReport';
 
-// Every count differs, so a row showing the wrong count fails.
+// Every count the tab shows differs, so a row showing the wrong count fails. The per-field
+// counts are for the list page's Field filter.
 const SUMMARY: TrusteeDataReportSummary = {
   trusteesCompared: 1200,
   todOnly: 7,
@@ -110,45 +111,34 @@ describe('TrusteeDataReport', () => {
     expect(screen.getByTestId('trustee-data-report-finished-at')).toHaveTextContent(
       formatDateTime(COMPLETED.finishedAt),
     );
-    const counts = {
-      'cams-only': '2',
-      'tod-only': '7',
-      'tod-only-status-missing': '3',
-      'trustees-compared': '1,200',
-      'field-differences': '15',
-      'appointments-tod-only': '9',
-      'appointments-cams-only': '12',
-      'appointment-field-differences': '47',
-      'appointments-divisions-narrowed': '13',
-      'tod-appointments-not-translated': '10',
-      'changed-or-created-in-cams': '200',
-      'differed-since-load': '19',
-    };
-    Object.entries(counts).forEach(([key, value]) =>
-      expect(screen.getByTestId(`trustee-data-report-count-${key}`).textContent).toBe(value),
+    // Every row in table order, by its exact label: the per-field breakdown lives in the list
+    // page's Field filter, and the status-missing row names its parent count in words.
+    const rows = [
+      ['cams-only', 'In CAMS only', '2'],
+      ['tod-only', 'In TOD only', '7'],
+      ['tod-only-status-missing', 'In TOD only, status missing (needs review)', '3'],
+      ['trustees-compared', 'Compared (between CAMS and TOD)', '1,200'],
+      ['field-differences', 'Profile differences', '15'],
+      ['appointments-tod-only', 'Appointments in TOD only', '9'],
+      ['appointments-cams-only', 'Appointments in CAMS only', '12'],
+      ['appointment-field-differences', 'Appointment differences', '47'],
+      ['appointments-divisions-narrowed', 'Divisions narrowed in CAMS', '13'],
+      ['tod-appointments-not-translated', 'TOD appointments not translated', '10'],
+      ['changed-or-created-in-cams', 'Changed or created in CAMS', '200'],
+      ['differed-since-load', 'Differed since load', '19'],
+    ];
+    const table = within(screen.getByRole('table', { name: 'Trustee data report counts' }));
+    expect(table.getAllByRole('rowheader').map((header) => header.textContent)).toEqual(
+      rows.map(([, label]) => label),
     );
-    // In table order: a breakdown row sits right under the count it breaks down.
     expect(
-      within(screen.getByRole('table', { name: 'Trustee data report counts' }))
+      table
         .getAllByTestId(/^trustee-data-report-count-/)
-        .map((cell) => cell.dataset.testid?.replace('trustee-data-report-count-', '')),
-    ).toEqual(Object.keys(counts));
-    // The per-field breakdown lives in the list page's Field filter, not in rows here.
-    expect(
-      screen.getByTestId('trustee-data-report-count-field-differences').closest('tr'),
-    ).toHaveTextContent('Profile differences');
-    expect(screen.queryByText('Public address')).toBeNull();
-    expect(screen.queryByText('Status effective date')).toBeNull();
-    // Says in its own words which count it is part of; no indent to notice.
-    expect(
-      screen
-        .getByTestId('trustee-data-report-count-tod-only-status-missing')
-        .closest('tr')
-        ?.querySelector('th')?.textContent,
-    ).toBe('In TOD only, status missing (needs review)');
-    expect(
-      screen.getByTestId('trustee-data-report-count-trustees-compared').closest('tr'),
-    ).toHaveTextContent('Compared (between CAMS and TOD)');
+        .map((cell) => [
+          cell.dataset.testid?.replace('trustee-data-report-count-', ''),
+          cell.textContent,
+        ]),
+    ).toEqual(rows.map(([key, , value]) => [key, value]));
   });
 
   test('should link each count but Compared to its rows, named so the link reads on its own', async () => {
@@ -182,25 +172,6 @@ describe('TrusteeDataReport', () => {
     expect(
       within(screen.getByTestId('trustee-data-report-count-trustees-compared')).queryByRole('link'),
     ).toBeNull();
-  });
-
-  test('should label each appointment count', async () => {
-    mockGet({ latestCompletedRun: COMPLETED });
-
-    await renderLoaded();
-
-    const rowHeader = (key: string) =>
-      screen.getByTestId(`trustee-data-report-count-${key}`).closest('tr')?.querySelector('th');
-    const labels = {
-      'appointments-tod-only': 'Appointments in TOD only',
-      'appointments-cams-only': 'Appointments in CAMS only',
-      'appointment-field-differences': 'Appointment differences',
-      'appointments-divisions-narrowed': 'Divisions narrowed in CAMS',
-      'tod-appointments-not-translated': 'TOD appointments not translated',
-    };
-    Object.entries(labels).forEach(([key, label]) =>
-      expect(rowHeader(key)?.textContent).toBe(label),
-    );
   });
 
   test('should show "Not recorded" for every appointment count of a run from before appointments were compared', async () => {

@@ -84,6 +84,30 @@ describe('compareTrusteeProfile', () => {
     },
   );
 
+  test('should still report a street that differs, even when split differently', () => {
+    const tod = todRecord({ STREET: '206 West Liberty Street P.O. Box 386', STREET1: '' });
+    const base = migratedTrustee(tod, ['101']);
+    const cams: Trustee = {
+      ...base,
+      public: {
+        ...base.public,
+        address: {
+          ...base.public.address,
+          address1: '206 East Liberty Street',
+          address2: 'P.O. Box 386',
+        },
+      },
+    };
+
+    expect(compareTrusteeProfile(cams, [tod])).toEqual([
+      expect.objectContaining({
+        field: 'publicAddress',
+        camsValue: '206 East Liberty Street\nP.O. Box 386\nSpringfield, IL 62701',
+        todValue: '206 West Liberty Street P.O. Box 386\nSpringfield, IL 62701',
+      }),
+    ]);
+  });
+
   test.each([
     {
       field: 'name',

@@ -191,16 +191,20 @@ export function fieldFilterOptions(
   kind: TrusteeDataDifferenceKind,
   summary?: Partial<TrusteeDataReportSummary>,
 ): FieldFilterOption[] {
-  const all = REPORT_COUNTS.find(({ category }) => category?.kind === kind && !category.field);
   const fields = FIELD_FILTER_COUNTS.filter(({ category }) => category.kind === kind);
-  if (!all || fields.length === 0) return [];
+  if (fields.length === 0) return [];
+  const values = fields.map((count) => (summary ? count.value(summary) : undefined));
+  // Each difference has exactly one field, so the fields' counts add up to the list's total.
+  const total = values.every((value) => value !== undefined)
+    ? values.reduce((sum: number, value) => sum + (value as number), 0)
+    : undefined;
   const withCount = (label: string, value: number | undefined) =>
-    summary && value !== undefined ? `${label} (${value.toLocaleString('en-US')})` : label;
+    value === undefined ? label : `${label} (${value.toLocaleString('en-US')})`;
   return [
-    { value: '', label: withCount('All fields', summary && all.value(summary)) },
-    ...fields.map((count) => ({
+    { value: '', label: withCount('All fields', total) },
+    ...fields.map((count, i) => ({
       value: count.category.field as string,
-      label: withCount(count.label, summary && count.value(summary)),
+      label: withCount(count.label, values[i]),
     })),
   ];
 }
