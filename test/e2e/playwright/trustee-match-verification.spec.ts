@@ -108,8 +108,8 @@ test.describe('Trustee Identity Verification', () => {
       'Action',
     ]);
     await expect(table.getByRole('rowheader')).toHaveText([
-      'Taylor Multimatch',
-      'Tyler Multimatch',
+      'Name: Taylor Multimatch',
+      'Name: Tyler Multimatch',
     ]);
 
     // "T" is only an initial, and neither candidate shares the source's street or phone, so each
@@ -294,7 +294,7 @@ test.describe('Trustee Identity Verification', () => {
       );
       await expect(
         content.getByTestId('trustee-comparison-table').getByRole('rowheader'),
-      ).toHaveText(['Jamie Nocasematch', 'Jesse Nocasematch']);
+      ).toHaveText(['Name: Jamie Nocasematch', 'Name: Jesse Nocasematch']);
 
       // Not the first-ranked candidate, so approving the wrong row would show Jamie instead.
       const { modal, submit } = await approveCandidate(
@@ -339,7 +339,7 @@ test.describe('Trustee Identity Verification', () => {
         timeoutOption,
       );
       const table = content.getByTestId('trustee-comparison-table');
-      await expect(table.getByRole('rowheader')).toHaveText(['Noel Acmsnomatch']);
+      await expect(table.getByRole('rowheader')).toHaveText(['Name: Noel Acmsnomatch']);
       await expect(table.getByLabel('Name differs from the source record')).toHaveCount(0);
 
       const { submit } = await approveCandidate(
