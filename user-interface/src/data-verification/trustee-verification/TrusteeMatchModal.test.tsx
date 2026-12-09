@@ -2316,16 +2316,14 @@ describe('TrusteeMatchModal', () => {
         expect(screen.queryByText('Checking appointments...')).not.toBeInTheDocument();
       });
 
-      test('logs a failed preview, says it could not be checked, and still allows confirming', async () => {
+      test('logs a failed preview, shows a load alert, and still allows confirming', async () => {
         const error = new Error('boom');
         vi.spyOn(Api2, 'getTrusteeMatchVerificationDetail').mockRejectedValue(error);
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
         const { onConfirm } = renderConfirm({ caseCount: 2 });
         showConfirm();
 
-        expect(
-          await screen.findByText('Appointment outcomes could not be checked.'),
-        ).toBeInTheDocument();
+        expect(await screen.findByText('Unable to load appointment tasks.')).toBeInTheDocument();
         expect(consoleError).toHaveBeenCalledWith(
           expect.stringContaining('appointment task preview'),
           error,
