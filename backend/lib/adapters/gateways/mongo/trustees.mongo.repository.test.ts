@@ -7,7 +7,9 @@ import {
   TrusteeInput,
   TrusteeNameHistory,
   TrusteeOversightAssignment,
+  TrusteeZoomInfoHistory,
 } from '@common/cams/trustees';
+import { SYSTEM_USER_REFERENCE } from '@common/cams/auditable';
 import { CamsUserReference } from '@common/cams/users';
 import { CamsRole } from '@common/cams/roles';
 import {
@@ -983,6 +985,64 @@ describe('TrusteesMongoRepository', () => {
       await expect(
         repository.listTrusteeHistoryForTrustees(['t-1'], ['AUDIT_NAME']),
       ).rejects.toThrow('Failed to get trustee history for 1 trustees.');
+    });
+  });
+
+  describe('listZoomHistoryBetween', () => {
+    const start = '2026-12-06T05:00:00.000Z';
+    const end = '2026-12-07T05:00:00.000Z';
+
+    test('should read Zoom history for all trustees from start (inclusive) to end (exclusive) without sorting', async () => {
+      const history: TrusteeZoomInfoHistory[] = [
+        {
+          id: 'history-1',
+          trusteeId: 'trustee-1',
+          documentType: 'AUDIT_ZOOM_INFO',
+          updatedOn: start,
+          updatedBy: SYSTEM_USER_REFERENCE,
+          before: undefined,
+          after: {
+            link: 'https://zoom.us/j/1',
+            phone: '555-555-0000',
+            meetingId: '1',
+            passcode: '1',
+          },
+        },
+      ];
+      const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue(history);
+
+      const result = await repository.listZoomHistoryBetween(start, end);
+
+      expect(result).toEqual(history);
+      expect(find).toHaveBeenCalledTimes(1);
+      expect(find).toHaveBeenCalledWith({
+        conjunction: 'AND',
+        values: [
+          {
+            condition: 'EQUALS',
+            leftOperand: { name: 'documentType' },
+            rightOperand: 'AUDIT_ZOOM_INFO',
+          },
+          {
+            condition: 'GREATER_THAN_OR_EQUAL',
+            leftOperand: { name: 'updatedOn' },
+            rightOperand: start,
+          },
+          {
+            condition: 'LESS_THAN',
+            leftOperand: { name: 'updatedOn' },
+            rightOperand: end,
+          },
+        ],
+      });
+    });
+
+    test('should wrap database errors', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(new Error('down'));
+
+      await expect(repository.listZoomHistoryBetween(start, end)).rejects.toThrow(
+        `Failed to get Zoom history from ${start} to ${end}.`,
+      );
     });
   });
   describe('getTrusteeOversightAssignments', () => {

@@ -3,6 +3,7 @@ import { TrusteeChangeSet } from '@common/cams/notifications';
 import { TrusteeChangeNotificationEvent } from '@common/cams/dataflow-events';
 import { ApiToDataflowsGateway } from '../gateways.types';
 import DateHelper from '@common/date-helper';
+import { buildTrusteeProfileLink } from './trustee-change-formatting';
 
 export async function enqueueTrusteeChangeNotification(
   context: ApplicationContext,
@@ -18,10 +19,8 @@ export async function enqueueTrusteeChangeNotification(
     },
     changedAt: DateHelper.getCurrentIsoTimestamp(),
   };
-  const frontendUrl = process.env.CAMS_FRONTEND_URL?.replace(/\/+$/, '');
-  if (frontendUrl && /^https?:\/\//i.test(frontendUrl)) {
-    enrichedChangeSet.profileLink = `${frontendUrl}/trustees/${trusteeId}`;
-  }
+  const profileLink = buildTrusteeProfileLink(trusteeId);
+  if (profileLink) enrichedChangeSet.profileLink = profileLink;
   const event: TrusteeChangeNotificationEvent = { changeSet: enrichedChangeSet };
   await gateway.queueTrusteeChangeNotification(event);
 }

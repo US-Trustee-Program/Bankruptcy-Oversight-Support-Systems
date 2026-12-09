@@ -1637,6 +1637,8 @@ describe('TrusteesUseCase tests', () => {
     ) {
       vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue(before);
       updateTrusteeSpy.mockResolvedValue(after);
+      // The per-save email carries Zoom changes only while the daily digest is off (CAMS-989).
+      context.featureFlags['daily-zoom-change-email'] = false;
 
       await trusteesUseCase.updateTrustee(context, before.trusteeId, diff);
 
@@ -2278,6 +2280,61 @@ describe('TrusteesUseCase tests', () => {
         expect.objectContaining({ documentType: 'AUDIT_INTERNAL_CONTACT' }),
       );
       expect(queueTrusteeChangeNotificationSpy).not.toHaveBeenCalled();
+    });
+
+    describe('daily-zoom-change-email flag (CAMS-989)', () => {
+      const newZoom = {
+        link: 'https://zoom.us/j/9876543210',
+        phone: '555-555-1111',
+        meetingId: '987654321',
+        passcode: '2222222222',
+      };
+
+      function saveZoomChange(diff: Parameters<TrusteesUseCase['updateTrustee']>[2]) {
+        const updatedTrustee = { ...existingTrustee, ...diff };
+        vi.spyOn(MockMongoRepository.prototype, 'updateTrustee').mockResolvedValue(updatedTrustee);
+        return trusteesUseCase.updateTrustee(context, trusteeId, diff);
+      }
+
+      test('queues the Zoom email when the flag is off', async () => {
+        context.featureFlags['daily-zoom-change-email'] = false;
+
+        await saveZoomChange({ zoomInfo: newZoom });
+
+        const { changeSet } = queueTrusteeChangeNotificationSpy.mock.calls[0][0];
+        expect(changeSet.fields.map((field) => field.category)).toEqual(['zoom-341']);
+      });
+
+      test('queues the Zoom email when the flag is absent', async () => {
+        delete context.featureFlags['daily-zoom-change-email'];
+
+        await saveZoomChange({ zoomInfo: newZoom });
+
+        const { changeSet } = queueTrusteeChangeNotificationSpy.mock.calls[0][0];
+        expect(changeSet.fields.map((field) => field.category)).toEqual(['zoom-341']);
+      });
+
+      test('queues no email for a Zoom-only save when the flag is on, but still writes Zoom history', async () => {
+        context.featureFlags['daily-zoom-change-email'] = true;
+        const historySpy = vi.spyOn(MockMongoRepository.prototype, 'createTrusteeHistory');
+
+        await saveZoomChange({ zoomInfo: newZoom });
+
+        expect(queueTrusteeChangeNotificationSpy).not.toHaveBeenCalled();
+        expect(historySpy).toHaveBeenCalledWith(
+          expect.objectContaining({ documentType: 'AUDIT_ZOOM_INFO' }),
+        );
+      });
+
+      test('queues only the profile fields when the flag is on and a save changes Zoom and profile', async () => {
+        context.featureFlags['daily-zoom-change-email'] = true;
+
+        await saveZoomChange({ name: 'Henry G. Green', zoomInfo: newZoom });
+
+        expect(queueTrusteeChangeNotificationSpy).toHaveBeenCalledTimes(1);
+        const { changeSet } = queueTrusteeChangeNotificationSpy.mock.calls[0][0];
+        expect(changeSet.fields.map((field) => field.label)).toEqual(['Name']);
+      });
     });
   });
 });

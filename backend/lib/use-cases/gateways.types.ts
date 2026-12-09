@@ -55,6 +55,7 @@ import {
   AppointmentStatus,
   Trustee,
   TrusteeHistory,
+  TrusteeZoomInfoHistory,
   TrusteeInput,
   TrusteeOversightAssignment,
   TrusteeSummary,
@@ -697,6 +698,8 @@ export interface TrusteesRepository extends Reads<Trustee>, Releasable {
     trusteeIds: string[],
     documentTypes: TrusteeHistory['documentType'][],
   ): Promise<TrusteeHistory[]>;
+  /** Zoom history for all trustees with start <= updatedOn < end (ISO UTC), in no particular order. */
+  listZoomHistoryBetween(start: string, end: string): Promise<TrusteeZoomInfoHistory[]>;
   listTrustees(): Promise<Trustee[]>;
   findTrusteeByLegacyTruId(truId: string): Promise<Trustee | null>;
   /** Returns every trustee whose legacy truIds contain any of the given TOD trustee IDs. */
@@ -924,7 +927,8 @@ export type RuntimeStateDocumentType =
   | 'ACS_BOUNCE_POLL_STATE'
   | 'TRUSTEE_APPOINTMENT_REGION_SYNC_STATE'
   | 'TRUSTEE_APPOINTMENT_SYNC_RUN'
-  | 'TRUSTEE_DATA_REPORT_RUN';
+  | 'TRUSTEE_DATA_REPORT_RUN'
+  | 'DAILY_ZOOM_DIGEST_STATE';
 
 export type RuntimeState = {
   id?: string;
@@ -1071,6 +1075,14 @@ export type AcsBouncePollState = RuntimeState & {
   documentType: 'ACS_BOUNCE_POLL_STATE';
   /** ISO 8601 timestamp of the latest TimeGenerated value observed across all bounce rows processed so far. */
   lastProcessedTimeGenerated: string;
+};
+
+export type DailyZoomDigestState = RuntimeState & {
+  documentType: 'DAILY_ZOOM_DIGEST_STATE';
+  /** YYYY-MM-DD: the last Eastern calendar day whose digest emails were all sent. */
+  lastProcessedDay?: string;
+  /** Trustee ids already emailed for the Eastern day after lastProcessedDay (the day in progress). */
+  sentTrusteeIds?: string[];
 };
 
 export type ProfessionalIdCounterState = RuntimeState & {

@@ -443,6 +443,7 @@ module ustpApiFunction 'backend-api-deploy.bicep' = {
       sqlServerIdentityResourceGroupName: sqlServerIdentityResourceGroupName
       sqlServerIdentitySubscriptionId: sqlServerIdentitySubscriptionId
       apiCorsAllowOrigins: ['https://${webappName}.azurewebsites.us','https://portal.azure.us']
+      frontendUrl: 'https://${webappName}.azurewebsites.us'
       apiSlotCorsAllowOrigins: ['https://${webappName}-${slotName}.azurewebsites.us','https://portal.azure.us']
       idKeyvaultAppConfiguration: idKeyvaultAppConfiguration
       kvAppConfigResourceGroupName: kvAppConfigResourceGroupName
@@ -494,6 +495,7 @@ module ustpDataflowsFunction 'dataflows-resource-deploy.bicep' = {
     sqlServerIdentityResourceGroupName: sqlServerIdentityResourceGroupName
     sqlServerIdentitySubscriptionId: sqlServerIdentitySubscriptionId
     dataflowsCorsAllowOrigins: ['https://portal.azure.us']
+    frontendUrl: 'https://${webappName}.azurewebsites.us'
     idKeyvaultAppConfiguration: idKeyvaultAppConfiguration
     kvAppConfigResourceGroupName: kvAppConfigResourceGroupName
     virtualNetworkResourceGroupName: networkResourceGroupName
