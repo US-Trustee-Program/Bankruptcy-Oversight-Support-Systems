@@ -827,6 +827,23 @@ describe('Case assignment tests', () => {
         );
       });
 
+      test('should reject a tester with an active Trial Attorney elevation when privileged-identity-management is off', async () => {
+        applicationContext.featureFlags['privileged-identity-management'] = false;
+        const tester = { id: 'user-tester', name: 'Pat Tester' };
+        vi.spyOn(
+          MockMongoRepository.prototype,
+          'findActivePrivilegedIdentityUsers',
+        ).mockResolvedValue([
+          MockData.getPrivilegedIdentityUser({
+            ...tester,
+            claims: { groups: ['USTP CAMS Trial Attorney', 'USTP CAMS Region 2 Office Manhattan'] },
+          }),
+        ]);
+
+        await expect(assign([tester])).rejects.toThrow('Invalid assignments found.');
+        expect(createAssignment).not.toHaveBeenCalled();
+      });
+
       test('should fail with the read error, not as invalid assignments, when elevations cannot be read', async () => {
         applicationContext.featureFlags['privileged-identity-management'] = true;
         vi.spyOn(

@@ -473,10 +473,9 @@ describe('readHoldersOfRole', () => {
   test('should not read elevations when privileged-identity-management is off', async () => {
     context.featureFlags['privileged-identity-management'] = false;
     vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([]);
-    const elevationsSpy = vi.spyOn(
-      MockMongoRepository.prototype,
-      'findActivePrivilegedIdentityUsers',
-    );
+    const elevationsSpy = vi
+      .spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers')
+      .mockResolvedValue([elevation(['USTP CAMS Trial Attorney', MANHATTAN.idpGroupName])]);
     vi.spyOn(MockOfficesGateway.prototype, 'getOffices').mockResolvedValue([MANHATTAN]);
 
     const result = await readHoldersOfRole(context, CamsRole.TrialAttorney, MANHATTAN.officeCode);
