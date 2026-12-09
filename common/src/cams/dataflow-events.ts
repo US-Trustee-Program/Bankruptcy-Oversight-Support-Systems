@@ -52,6 +52,11 @@ export type CaseSyncEvent = {
   error?: unknown;
   retryCount?: number;
   divisionChange?: OrphanedCaseMessage;
+  /**
+   * Set when this case's trustee appointment case fields failed to update. A retry finds the
+   * case already synced and does not patch again, so this keeps the failure on the event.
+   */
+  appointmentPatchFailed?: boolean;
 };
 
 /**

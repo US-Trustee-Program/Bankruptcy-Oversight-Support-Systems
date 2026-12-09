@@ -8,6 +8,7 @@ import MockData from '@common/cams/test-utilities/mock-data';
 import { ApplicationContext } from '../../adapters/types/basic';
 import { TooManyRequestsError } from '../../common-errors/too-many-requests-error';
 import { GatewayTimeoutError } from '../../common-errors/gateway-timeout';
+import { NotFoundError } from '../../common-errors/not-found-error';
 
 describe('getCaseIds tests', () => {
   let context: ApplicationContext;
@@ -16,29 +17,69 @@ describe('getCaseIds tests', () => {
     context = await createMockApplicationContext();
   });
 
-  test('should return empty events array when error is caught', async () => {
-    vi.spyOn(MockMongoRepository.prototype, 'read').mockRejectedValue(new Error('some error'));
+  const validSyncState: CasesSyncState = {
+    documentType: 'CASES_SYNC_STATE',
+    lastCasesSyncDate: '2025-01-01',
+    lastTransactionsSyncDate: '2025-01-01',
+  };
+
+  const failSyncStateRead = (error: Error) => {
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockRejectedValue(error);
+  };
+
+  const failCasesGateway = (error: Error) => {
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue(validSyncState);
+    vi.spyOn(CasesLocalGateway.prototype, 'getUpdatedCaseIds').mockRejectedValue(error);
+  };
+
+  test.each([
+    {
+      source: 'sync state read',
+      failSource: failSyncStateRead,
+      description: 'a NotFoundError',
+      error: new NotFoundError('SYNC-CASES'),
+    },
+    {
+      source: 'sync state read',
+      failSource: failSyncStateRead,
+      description: 'a transient 429',
+      error: new TooManyRequestsError('SYNC-CASES'),
+    },
+    {
+      source: 'cases gateway',
+      failSource: failCasesGateway,
+      description: 'a non-transient error',
+      error: new Error('DXTR query failed'),
+    },
+    {
+      source: 'cases gateway',
+      failSource: failCasesGateway,
+      description: 'a gateway timeout',
+      error: new GatewayTimeoutError('SYNC-CASES'),
+    },
+  ])('should reject with $description from the $source', async ({ failSource, error }) => {
+    failSource(error);
+
+    await expect(SyncCases.getCaseIds(context)).rejects.toBe(error);
+  });
+
+  test('should resolve with no events and the gateway sync dates when the gateway finds no changed cases', async () => {
+    const latestCasesSyncDate = '2025-02-11T10:30:00.124Z';
+    const latestTransactionsSyncDate = '2025-02-11T12:45:00.789Z';
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue(validSyncState);
+    vi.spyOn(CasesLocalGateway.prototype, 'getUpdatedCaseIds').mockResolvedValue({
+      caseIds: [],
+      latestCasesSyncDate,
+      latestTransactionsSyncDate,
+    });
+
     const actual = await SyncCases.getCaseIds(context);
-    expect(actual).toEqual({ events: [] });
-  });
 
-  test('should rethrow a transient 429 from the runtime state read', async () => {
-    const tooManyRequests = new TooManyRequestsError('SYNC-CASES');
-    vi.spyOn(MockMongoRepository.prototype, 'read').mockRejectedValue(tooManyRequests);
-
-    await expect(SyncCases.getCaseIds(context)).rejects.toBe(tooManyRequests);
-  });
-
-  test('should rethrow a gateway timeout from the cases gateway', async () => {
-    const gatewayTimeout = new GatewayTimeoutError('SYNC-CASES');
-    vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue({
-      documentType: 'CASES_SYNC_STATE',
-      lastCasesSyncDate: '2025-01-01',
-      lastTransactionsSyncDate: '2025-01-01',
-    } as CasesSyncState);
-    vi.spyOn(CasesLocalGateway.prototype, 'getUpdatedCaseIds').mockRejectedValue(gatewayTimeout);
-
-    await expect(SyncCases.getCaseIds(context)).rejects.toBe(gatewayTimeout);
+    expect(actual).toEqual({
+      events: [],
+      lastCasesSyncDate: latestCasesSyncDate,
+      lastTransactionsSyncDate: latestTransactionsSyncDate,
+    });
   });
 
   test('should return events to sync and last sync date from gateway', async () => {
@@ -47,7 +88,7 @@ describe('getCaseIds tests', () => {
     const latestTransactionsSyncDate = '2025-02-11T12:45:00.789Z';
     const caseIds = MockData.buildArray(MockData.randomCaseId, 3);
 
-    const getIdSpy = vi.spyOn(CasesLocalGateway.prototype, 'getUpdatedCaseIds').mockResolvedValue({
+    vi.spyOn(CasesLocalGateway.prototype, 'getUpdatedCaseIds').mockResolvedValue({
       caseIds,
       latestCasesSyncDate,
       latestTransactionsSyncDate,
@@ -70,7 +111,6 @@ describe('getCaseIds tests', () => {
       lastTransactionsSyncDate: latestTransactionsSyncDate,
     };
 
-    expect(getIdSpy).toHaveBeenCalledWith(expect.anything(), lastSyncDate, lastSyncDate);
     expect(actual).toEqual(expected);
   });
 
@@ -122,11 +162,10 @@ describe('getCaseIds tests', () => {
 
     const actual = await SyncCases.getCaseIds(context);
 
-    // Should call gateway with legacy date for both parameters
     expect(getIdSpy).toHaveBeenCalledWith(
       expect.anything(),
-      legacyLastSyncDate,
-      legacyLastSyncDate,
+      '2025-01-15T05:00:00.000Z',
+      '2025-01-15T05:00:00.000Z',
     );
 
     const expected = {
@@ -161,6 +200,86 @@ describe('getCaseIds tests', () => {
       { caseId: '081-20-10001', type: 'CASE_CHANGED' },
       { caseId: '081-20-10002', type: 'CASE_CHANGED' },
     ]);
+  });
+  test('should read the stored watermarks shifted back by the 3-hour re-read margin', async () => {
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue({
+      documentType: 'CASES_SYNC_STATE',
+      lastCasesSyncDate: '2025-02-11T10:30:00.000Z',
+      lastTransactionsSyncDate: '2025-02-11T12:00:00.000Z',
+    });
+    const getIdSpy = vi.spyOn(CasesLocalGateway.prototype, 'getUpdatedCaseIds').mockResolvedValue({
+      caseIds: [],
+      latestCasesSyncDate: '2025-02-10T10:30:00.000Z',
+      latestTransactionsSyncDate: '2025-02-10T12:00:00.000Z',
+    });
+
+    await SyncCases.getCaseIds(context);
+
+    expect(getIdSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      '2025-02-11T07:30:00.000Z',
+      '2025-02-11T09:00:00.000Z',
+    );
+  });
+
+  test('should pick up a case changed inside the re-read margin that the stored watermark would skip', async () => {
+    const lateCaseId = '081-20-10003';
+    const storedCases = '2025-02-11T10:30:00.000Z';
+    const rowStamp = Date.parse(storedCases) - 30 * 60 * 1000;
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue({
+      documentType: 'CASES_SYNC_STATE',
+      lastCasesSyncDate: storedCases,
+      lastTransactionsSyncDate: '2025-02-11T12:00:00.000Z',
+    });
+    vi.spyOn(CasesLocalGateway.prototype, 'getUpdatedCaseIds').mockImplementation(
+      async (_context, casesStart) => ({
+        caseIds: Date.parse(casesStart) < rowStamp ? [lateCaseId] : [],
+        latestCasesSyncDate: casesStart,
+        latestTransactionsSyncDate: casesStart,
+      }),
+    );
+
+    const actual = await SyncCases.getCaseIds(context);
+
+    expect(actual.events).toEqual([{ type: 'CASE_CHANGED', caseId: lateCaseId }]);
+  });
+
+  test('should keep the stored watermarks when the gateway finds no rows and returns the shifted start', async () => {
+    const storedCases = '2025-02-11T10:30:00.000Z';
+    const storedTransactions = '2025-02-11T12:00:00.000Z';
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue({
+      documentType: 'CASES_SYNC_STATE',
+      lastCasesSyncDate: storedCases,
+      lastTransactionsSyncDate: storedTransactions,
+    });
+    vi.spyOn(CasesLocalGateway.prototype, 'getUpdatedCaseIds').mockResolvedValue({
+      caseIds: [],
+      latestCasesSyncDate: '2025-02-11T07:30:00.000Z',
+      latestTransactionsSyncDate: '2025-02-11T09:00:00.000Z',
+    });
+
+    const actual = await SyncCases.getCaseIds(context);
+
+    expect(actual).toEqual({
+      events: [],
+      lastCasesSyncDate: storedCases,
+      lastTransactionsSyncDate: storedTransactions,
+    });
+  });
+
+  test('should pass a caller-supplied lastSyncDate to the gateway without the re-read margin', async () => {
+    const lastSyncDate = '2025-02-01T23:59:59.000Z';
+    const getUpdatedSpy = vi
+      .spyOn(CasesLocalGateway.prototype, 'getUpdatedCaseIds')
+      .mockResolvedValue({
+        caseIds: [],
+        latestCasesSyncDate: lastSyncDate,
+        latestTransactionsSyncDate: lastSyncDate,
+      });
+
+    await SyncCases.getCaseIds(context, lastSyncDate);
+
+    expect(getUpdatedSpy).toHaveBeenCalledWith(expect.anything(), lastSyncDate, lastSyncDate);
   });
 });
 

@@ -423,6 +423,29 @@ async function handleRetry(event: CaseSyncEvent, invocationContext: InvocationCo
             details: { disposition: 'load-failed', retryCount: String(event.retryCount) },
           },
         );
+      } else if (event.appointmentPatchFailed) {
+        // handleRetry never re-runs the appointment patch; HARD_STOP records the failure.
+        appContext.extraOutputs.set(HARD_STOP, [event]);
+        appContext.logger.warn(
+          MODULE_NAME,
+          `Synced ${filterToExtendedAscii(event.caseId)}, but its appointment case fields were not updated.`,
+        );
+        completeDataflowTrace(
+          appContext.observability,
+          trace,
+          MODULE_NAME,
+          'handleRetry',
+          appContext.logger,
+          {
+            documentsWritten: 1,
+            documentsFailed: 1,
+            success: true,
+            details: {
+              disposition: 'appointment-patch-failed',
+              retryCount: String(event.retryCount),
+            },
+          },
+        );
       } else {
         appContext.logger.info(
           MODULE_NAME,

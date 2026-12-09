@@ -7,6 +7,9 @@ import { CamsError } from '../../../lib/common-errors/cams-error';
 import { StorageQueueHumbleObject } from '../../../lib/humble-objects/storage-queue-humble';
 import ApplicationContextCreator from '../../azure/application-context-creator';
 import { createMockApplicationContext } from '../../../lib/testing/testing-utilities';
+import { MockMongoRepository } from '../../../lib/testing/mock-gateways/mock-mongo.repository';
+import { AcmsGatewayImpl } from '../../../lib/adapters/gateways/acms/acms.gateway';
+import { CASE_DELETED_EVENT_QUEUE } from '../../../lib/storage-queues';
 
 const makeInvocationContext = (): InvocationContext =>
   ({
@@ -21,6 +24,222 @@ const makeArchiveMessage = (caseId: string, retryCount?: number) => ({
   caseId,
   deletedDate: '2025-01-01',
   ...(retryCount !== undefined ? { retryCount } : {}),
+});
+
+describe('sync-deleted-cases detectDeletedCasesTimer', () => {
+  const LAST_CHANGE_DATE = '2025-01-15';
+  const LATEST_DELETED_DATE = '2025-02-11';
+  const DELETED_CASE_IDS = ['001-25-00001', '002-25-00002'];
+
+  beforeEach(() => {
+    process.env.AzureWebJobsDataflowsStorage = 'DefaultEndpointsProtocol=https://test';
+  });
+
+  async function arrangeTimer({
+    caseIds = DELETED_CASE_IDS,
+    latestDeletedCaseDate = LATEST_DELETED_DATE,
+    upsertError,
+  }: {
+    caseIds?: string[];
+    latestDeletedCaseDate?: string;
+    upsertError?: Error;
+  } = {}) {
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
+      await createMockApplicationContext(),
+    );
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue({
+      documentType: 'DELETED_CASES_SYNC_STATE',
+      lastChangeDate: LAST_CHANGE_DATE,
+    });
+    vi.spyOn(AcmsGatewayImpl.prototype, 'getDeletedCaseIds').mockResolvedValue({
+      caseIds,
+      latestDeletedCaseDate,
+    });
+
+    const upsertSpy = vi.spyOn(MockMongoRepository.prototype, 'upsert');
+    if (upsertError) {
+      upsertSpy.mockRejectedValue(upsertError);
+    } else {
+      upsertSpy.mockResolvedValue(undefined as never);
+    }
+
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(StorageQueueHumbleObject, 'fromConnectionString').mockImplementation(
+      (_connectionString, queueName) => {
+        if (queueName !== CASE_DELETED_EVENT_QUEUE.queueName) {
+          throw new Error(`unexpected queue ${queueName}`);
+        }
+        return { sendMessage } as unknown as StorageQueueHumbleObject;
+      },
+    );
+
+    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+    return { sendMessage, upsertSpy, telemetrySpy };
+  }
+
+  async function runTimer() {
+    const { detectDeletedCasesTimer } = await import('./sync-deleted-cases');
+    return detectDeletedCasesTimer(null as never, makeInvocationContext());
+  }
+
+  function sentBodies(send: { mock: { calls: unknown[][] } }) {
+    return send.mock.calls.map(([body]) => JSON.parse(body as string));
+  }
+
+  test('should send each deleted case to the case deleted queue and store the latest deleted date', async () => {
+    const { sendMessage, upsertSpy, telemetrySpy } = await arrangeTimer();
+
+    await runTimer();
+
+    expect(sentBodies(sendMessage)).toEqual(
+      DELETED_CASE_IDS.map((caseId) => ({
+        type: 'CASE_DELETED',
+        caseId,
+        deletedDate: LATEST_DELETED_DATE,
+      })),
+    );
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ lastChangeDate: LATEST_DELETED_DATE }),
+    );
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.stringContaining('SYNC-DELETED-CASES'),
+      'detectDeletedCasesTimer',
+      expect.anything(),
+      expect.objectContaining({ success: true, documentsWritten: DELETED_CASE_IDS.length }),
+    );
+  });
+
+  test('should leave the date unstored, report a failed trace and rethrow when a send fails', async () => {
+    const { sendMessage, upsertSpy, telemetrySpy } = await arrangeTimer();
+    sendMessage
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('queue unavailable'));
+
+    await expect(runTimer()).rejects.toThrow('queue unavailable');
+
+    expect(upsertSpy).not.toHaveBeenCalled();
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.stringContaining('SYNC-DELETED-CASES'),
+      'detectDeletedCasesTimer',
+      expect.anything(),
+      expect.objectContaining({ success: false, error: 'queue unavailable' }),
+    );
+    expect(telemetrySpy).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ success: true }),
+    );
+  });
+
+  test('should report failure telemetry and rethrow when the sync state write fails', async () => {
+    const { telemetrySpy } = await arrangeTimer({
+      upsertError: new Error('state write failed'),
+    });
+
+    await expect(runTimer()).rejects.toThrow('state write failed');
+
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.stringContaining('SYNC-DELETED-CASES'),
+      'detectDeletedCasesTimer',
+      expect.anything(),
+      expect.objectContaining({ success: false, error: 'state write failed' }),
+    );
+    expect(telemetrySpy).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ success: true }),
+    );
+  });
+
+  test('should report a failed trace, send nothing and leave the date unstored when detection fails', async () => {
+    const { sendMessage, upsertSpy, telemetrySpy } = await arrangeTimer();
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockRejectedValue(
+      new Error('Cosmos request timed out'),
+    );
+
+    await expect(runTimer()).rejects.toThrow('Cosmos request timed out');
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(upsertSpy).not.toHaveBeenCalled();
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.stringContaining('SYNC-DELETED-CASES'),
+      'detectDeletedCasesTimer',
+      expect.anything(),
+      expect.objectContaining({ success: false, error: 'Cosmos request timed out' }),
+    );
+    expect(telemetrySpy).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ success: true }),
+    );
+  });
+
+  test('should reject, report a failed trace and leave the date unstored when the storage variable is unset', async () => {
+    const { sendMessage, upsertSpy, telemetrySpy } = await arrangeTimer();
+    const previousConnectionString = process.env.AzureWebJobsDataflowsStorage;
+    delete process.env.AzureWebJobsDataflowsStorage;
+
+    try {
+      await expect(runTimer()).rejects.toThrow(
+        'Missing required environment variable: AzureWebJobsDataflowsStorage',
+      );
+    } finally {
+      process.env.AzureWebJobsDataflowsStorage = previousConnectionString;
+    }
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(upsertSpy).not.toHaveBeenCalled();
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.stringContaining('SYNC-DELETED-CASES'),
+      'detectDeletedCasesTimer',
+      expect.anything(),
+      expect.objectContaining({
+        success: false,
+        error: 'Missing required environment variable: AzureWebJobsDataflowsStorage',
+      }),
+    );
+  });
+
+  test('should send nothing and store the unchanged date when no cases were deleted', async () => {
+    const { sendMessage, upsertSpy, telemetrySpy } = await arrangeTimer({
+      caseIds: [],
+      latestDeletedCaseDate: LAST_CHANGE_DATE,
+    });
+
+    await runTimer();
+
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ lastChangeDate: LAST_CHANGE_DATE }),
+    );
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.stringContaining('SYNC-DELETED-CASES'),
+      'detectDeletedCasesTimer',
+      expect.anything(),
+      expect.objectContaining({ success: true, documentsWritten: 0 }),
+    );
+  });
 });
 
 describe('sync-deleted-cases archiveDeletedCaseQueue', () => {
