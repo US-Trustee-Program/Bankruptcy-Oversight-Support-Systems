@@ -7,6 +7,7 @@ import {
   TrusteeCaseAppointmentsRepository,
   TrusteeProfessionalIdsRepository,
 } from '../gateways.types';
+import { TrusteeProfessionalIdSummary } from './trustee-professional-ids.types';
 
 const MODULE_NAME = 'HEAL-SENTINEL-CASE-APPOINTMENTS-USE-CASE';
 
@@ -30,6 +31,12 @@ class HealSentinelCaseAppointmentsUseCase {
   private readonly context: ApplicationContext;
   private readonly appointmentsRepo: TrusteeCaseAppointmentsRepository;
   private readonly professionalIdsRepo: TrusteeProfessionalIdsRepository;
+  // Real links grouped by ACMS professional ID, loaded on the first non-empty page and reused for
+  // the life of this instance, so a run reads the whole mapping once instead of once per sentinel.
+  // A mapping that changes mid-run is picked up by the next run (heal is re-runnable).
+  private linksByAcmsId: Map<string, TrusteeProfessionalIdSummary[]> | null = null;
+  // Conflict lookups already made this run, so each ACMS ID is checked and logged once.
+  private readonly conflictByAcmsId = new Map<string, boolean>();
 
   constructor(context: ApplicationContext) {
     this.context = context;
@@ -66,11 +73,11 @@ class HealSentinelCaseAppointmentsUseCase {
    * Returns false when no CAMS trustee mapping exists yet for this sentinel's acmsProfessionalId
    * — the sentinel is left in place for a future run once trustee-professional-ids improves.
    *
-   * findByAcmsProfessionalId only ever returns a linked, non-conflicting disposition (see
-   * isRealLink) - a 'conflict'-disposition record for this ACMS ID is invisible to it, so
-   * matches.length !== 1 alone cannot distinguish "never linked" from "flagged as a data-integrity
-   * conflict." Both currently leave the sentinel in place either way, but the conflict case is
-   * logged distinctly (via hasConflictByAcmsProfessionalId) so an operator scanning logs can tell
+   * findAll only ever returns linked, non-conflicting dispositions (see isRealLink) - a
+   * 'conflict'-disposition record for this ACMS ID is invisible to it, so matches.length !== 1
+   * alone cannot distinguish "never linked" from "flagged as a data-integrity conflict." Both
+   * currently leave the sentinel in place either way, but the conflict case is logged distinctly
+   * (once per ACMS ID, via hasConflictByAcmsProfessionalId) so an operator scanning logs can tell
    * a genuinely stuck case (needs manual conflict resolution, will never self-heal) from an
    * ordinary not-yet-linked one (will self-heal once trustee-professional-ids catches up).
    */
@@ -81,20 +88,10 @@ class HealSentinelCaseAppointmentsUseCase {
       return { healed: false };
     }
 
-    const matches = await this.professionalIdsRepo.findByAcmsProfessionalId(
-      sentinel.acmsProfessionalId,
-    );
+    const matches = (await this.getLinksByAcmsId()).get(sentinel.acmsProfessionalId) ?? [];
     if (matches.length !== 1) {
       if (matches.length === 0) {
-        const hasConflict = await this.professionalIdsRepo.hasConflictByAcmsProfessionalId(
-          sentinel.acmsProfessionalId,
-        );
-        if (hasConflict) {
-          this.context.logger.warn(
-            MODULE_NAME,
-            `Sentinel appointment for case ${sentinel.caseId} left in place: ACMS professional ID ${sentinel.acmsProfessionalId} is flagged as a data-integrity conflict and will not self-heal without manual resolution.`,
-          );
-        }
+        await this.warnIfConflict(sentinel);
       }
       return { healed: false };
     }
@@ -114,6 +111,36 @@ class HealSentinelCaseAppointmentsUseCase {
     await this.appointmentsRepo.delete(sentinel);
 
     return { healed: true };
+  }
+
+  private async getLinksByAcmsId(): Promise<Map<string, TrusteeProfessionalIdSummary[]>> {
+    if (!this.linksByAcmsId) {
+      const links = new Map<string, TrusteeProfessionalIdSummary[]>();
+      for (const link of await this.professionalIdsRepo.findAll()) {
+        const existing = links.get(link.acmsProfessionalId);
+        if (existing) {
+          existing.push(link);
+        } else {
+          links.set(link.acmsProfessionalId, [link]);
+        }
+      }
+      this.linksByAcmsId = links;
+    }
+    return this.linksByAcmsId;
+  }
+
+  private async warnIfConflict(sentinel: SentinelAppointment): Promise<void> {
+    const acmsProfessionalId = sentinel.acmsProfessionalId!;
+    if (this.conflictByAcmsId.has(acmsProfessionalId)) return;
+    const hasConflict =
+      await this.professionalIdsRepo.hasConflictByAcmsProfessionalId(acmsProfessionalId);
+    this.conflictByAcmsId.set(acmsProfessionalId, hasConflict);
+    if (hasConflict) {
+      this.context.logger.warn(
+        MODULE_NAME,
+        `Sentinel appointments for ACMS professional ID ${acmsProfessionalId} (first seen on case ${sentinel.caseId}) are left in place: the ID is flagged as a data-integrity conflict and will not self-heal without manual resolution.`,
+      );
+    }
   }
 
   /**

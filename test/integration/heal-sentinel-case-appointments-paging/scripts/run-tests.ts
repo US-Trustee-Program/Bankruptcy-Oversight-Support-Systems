@@ -26,9 +26,18 @@
  *   3. Re-run from the start: only the 30 unresolvable remain, pages 25 / 5 / 0, nothing healed,
  *      terminates.
  *
- * PAGE_SIZE mirrors HEAL_PAGE_SIZE in backend/function-apps/dataflows/heal-sentinel-case-
- * appointments.ts (not exported). The paging property holds for any size smaller than the
- * unresolvable run, so drift in that constant does not invalidate the test unless it exceeds 30.
+ *   4. Professional-id resolution against real Mongo, at the handler's page size: 7 more sentinels
+ *      are appended — 3 sharing one linked ACMS id, 2 on an ambiguous id (two linked records for
+ *      different trustees), 2 on a conflict id (a 'conflict'-disposition record). One healPage run
+ *      at HANDLER_PAGE_SIZE (a single page covering every remaining sentinel) must: read the whole
+ *      trustee-professional-ids mapping exactly once, heal exactly the 3 shared-id sentinels in
+ *      both partitions, leave the ambiguous and conflict sentinels in place, and log the conflict
+ *      once for its ACMS id however many sentinels share it.
+ *
+ * PAGE_SIZE is the page size for stages 1-3; it must stay smaller than the unresolvable run (30) so
+ * a cursor that failed to advance is detectable. HANDLER_PAGE_SIZE mirrors HEAL_PAGE_SIZE in
+ * backend/function-apps/dataflows/heal-sentinel-case-appointments.ts (not exported); stage 4 only
+ * needs it to be at least the number of remaining sentinels (37).
  *
  * Usage (from test/integration/):
  *   npm run heal-sentinel-case-appointments-paging -- [command]
@@ -68,6 +77,7 @@ const TRUSTEE_COLLECTION = 'trustee-case-appointments';
 const PROFESSIONAL_IDS_COLLECTION = 'trustee-professional-ids';
 
 const PAGE_SIZE = 25;
+const HANDLER_PAGE_SIZE = 500;
 const UNRESOLVABLE_COUNT = 30;
 const RESOLVABLE_COUNT = 30;
 const TOTAL = UNRESOLVABLE_COUNT + RESOLVABLE_COUNT;
@@ -196,6 +206,40 @@ function sentinelDocument(n: number) {
     courtDivisionCode: '081',
     reason: 'trustee-not-found',
     acmsProfessionalId: acmsIdFor(n),
+    createdOn: NOW,
+    createdBy: { id: 'integration-test', name: 'Integration Test' },
+    updatedOn: NOW,
+    updatedBy: { id: 'integration-test', name: 'Integration Test' },
+  };
+}
+
+// Stage 4 fixtures: numbered after the stage 1-3 population so their _ids sort after it.
+const SHARED_ACMS_ID = `${ACMS_PREFIX}SHARED`;
+const SHARED_TRUSTEE = `${TRUSTEE_PREFIX}shared`;
+const AMBIGUOUS_ACMS_ID = `${ACMS_PREFIX}AMBIGUOUS`;
+const CONFLICT_ACMS_ID = `${ACMS_PREFIX}CONFLICT`;
+const STAGE4_SENTINELS: Array<{ n: number; acmsProfessionalId: string }> = [
+  { n: TOTAL + 1, acmsProfessionalId: SHARED_ACMS_ID },
+  { n: TOTAL + 2, acmsProfessionalId: SHARED_ACMS_ID },
+  { n: TOTAL + 3, acmsProfessionalId: SHARED_ACMS_ID },
+  { n: TOTAL + 4, acmsProfessionalId: AMBIGUOUS_ACMS_ID },
+  { n: TOTAL + 5, acmsProfessionalId: AMBIGUOUS_ACMS_ID },
+  { n: TOTAL + 6, acmsProfessionalId: CONFLICT_ACMS_ID },
+  { n: TOTAL + 7, acmsProfessionalId: CONFLICT_ACMS_ID },
+];
+const STAGE4_HEALED = 3;
+
+function professionalIdDocument(
+  acmsProfessionalId: string,
+  camsTrusteeId: string,
+  disposition: 'linked' | 'conflict',
+) {
+  return {
+    documentType: 'TRUSTEE_PROFESSIONAL_ID' as const,
+    id: randomUUID(),
+    acmsProfessionalId,
+    camsTrusteeId,
+    disposition,
     createdOn: NOW,
     createdBy: { id: 'integration-test', name: 'Integration Test' },
     updatedOn: NOW,
@@ -418,6 +462,126 @@ async function stage3Rerun() {
 }
 
 // ---------------------------------------------------------------------------
+// Stage 4 — resolution cache against real Mongo, at the handler's page size
+// ---------------------------------------------------------------------------
+
+async function seedStage4() {
+  const { client, db } = await getMongoClient();
+  try {
+    for (const { n, acmsProfessionalId } of STAGE4_SENTINELS) {
+      const sentinel = { ...sentinelDocument(n), acmsProfessionalId };
+      await db.collection(CASE_COLLECTION).insertOne({ _id: new ObjectId(), ...sentinel });
+      await db.collection(TRUSTEE_COLLECTION).insertOne({ _id: new ObjectId(), ...sentinel });
+    }
+    await db
+      .collection(PROFESSIONAL_IDS_COLLECTION)
+      .insertMany([
+        professionalIdDocument(SHARED_ACMS_ID, SHARED_TRUSTEE, 'linked'),
+        professionalIdDocument(AMBIGUOUS_ACMS_ID, `${TRUSTEE_PREFIX}ambiguous-a`, 'linked'),
+        professionalIdDocument(AMBIGUOUS_ACMS_ID, `${TRUSTEE_PREFIX}ambiguous-b`, 'linked'),
+        professionalIdDocument(CONFLICT_ACMS_ID, `${TRUSTEE_PREFIX}conflict`, 'conflict'),
+      ]);
+    pass(
+      `Seeded ${STAGE4_SENTINELS.length} more sentinel(s): 3 sharing a linked id, 2 ambiguous, 2 conflict`,
+    );
+  } finally {
+    await client.close();
+  }
+}
+
+async function stage4ResolutionCache() {
+  console.log(
+    '\nStage 4: resolution cache — one mapping read, shared, ambiguous and conflict ids\n',
+  );
+  await seedStage4();
+
+  const context = await getAppContext();
+  const professionalIdsRepo = factory.getTrusteeProfessionalIdsRepository(context);
+  let findAllCalls = 0;
+  const originalFindAll = professionalIdsRepo.findAll.bind(professionalIdsRepo);
+  professionalIdsRepo.findAll = async () => {
+    findAllCalls++;
+    return originalFindAll();
+  };
+  const conflictWarnings: string[] = [];
+  const originalWarn = context.logger.warn.bind(context.logger);
+  context.logger.warn = (module: string, message: string, ...rest: unknown[]) => {
+    if (message.includes('data-integrity conflict')) conflictWarnings.push(message);
+    return originalWarn(module, message, ...rest);
+  };
+
+  const useCase = new HealSentinelCaseAppointmentsUseCase(context);
+  const pages: PageSummary[] = [];
+  let lastId: string | null = null;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const result = await useCase.healPage(lastId, HANDLER_PAGE_SIZE);
+    pages.push({
+      pageSize: result.pageSize,
+      documentsWritten: result.documentsWritten,
+      documentsFailed: result.documentsFailed,
+    });
+    if (result.nextLastId === null) break;
+    lastId = viaQueue(result.nextLastId);
+  }
+
+  const remainingBefore = UNRESOLVABLE_COUNT + STAGE4_SENTINELS.length;
+  assertEqual(
+    pages.map((p) => p.pageSize),
+    [remainingBefore, 0],
+    'one page covers every remaining sentinel at the handler page size, then the empty page',
+  );
+  assertEqual(
+    pages.map((p) => p.documentsWritten),
+    [STAGE4_HEALED, 0],
+    'only the 3 shared-id sentinels heal; ambiguous and conflict sentinels do not',
+  );
+  assertEqual(
+    pages.map((p) => p.documentsFailed),
+    [0, 0],
+    'no per-record failures',
+  );
+  assertEqual(
+    findAllCalls,
+    1,
+    'trustee-professional-ids is read once for the whole run, not once per sentinel or page',
+  );
+  assertEqual(
+    conflictWarnings.length,
+    1,
+    'the conflict ACMS id is logged once however many sentinels share it',
+  );
+
+  const remaining = await countSentinelsByPrefix();
+  const expectedRemaining = remainingBefore - STAGE4_HEALED;
+  assertEqual(
+    remaining.case,
+    expectedRemaining,
+    'case partition: ambiguous/conflict/unresolvable remain',
+  );
+  assertEqual(
+    remaining.trustee,
+    expectedRemaining,
+    'trustee partition: ambiguous/conflict/unresolvable remain',
+  );
+
+  const { client, db } = await getMongoClient();
+  try {
+    for (const collection of [CASE_COLLECTION, TRUSTEE_COLLECTION]) {
+      const shared = await db
+        .collection(collection)
+        .countDocuments({ documentType: 'CASE_APPOINTMENT', trusteeId: SHARED_TRUSTEE });
+      assertEqual(
+        shared,
+        STAGE4_HEALED,
+        `${collection}: the shared-id sentinels each healed to the shared trustee`,
+      );
+    }
+  } finally {
+    await client.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // CLI dispatch
 // ---------------------------------------------------------------------------
 
@@ -427,6 +591,7 @@ async function run() {
   await stage1RawCursorWalk();
   await stage2HealLoop();
   await stage3Rerun();
+  await stage4ResolutionCache();
 }
 
 async function main() {

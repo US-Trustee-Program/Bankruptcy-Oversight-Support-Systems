@@ -22,6 +22,13 @@ performs, because the driver returns `_id` as an `ObjectId` (typed `string`).
 | 1     | Raw `findSentinelAppointments` walk: pages 25/25/10/0, no repeated `_id`, ascending, cursor is a 24-hex string |
 | 2     | `healPage` loop: pages 25/25/10/0, healed 0/20/10/0, resolvable rows healed in both partitions, rest untouched |
 | 3     | Re-run: only the 30 unresolvable remain, pages 25/5/0, nothing healed                                          |
+| 4     | Resolution cache at the handler's page size (500): one `findAll` read, shared/ambiguous/conflict ids           |
+
+Stage 4 appends 7 sentinels (3 sharing one linked ACMS id, 2 on an ambiguous id with two linked
+records, 2 on a `conflict`-disposition id) and runs one `healPage` loop at `HANDLER_PAGE_SIZE`. It
+checks that the `trustee-professional-ids` mapping is read exactly once, only the 3 shared-id
+sentinels heal (in both partitions), ambiguous and conflict sentinels stay, and the conflict id is
+logged once.
 
 Sanity check: with the repository's `_id > lastId` filter disabled, this harness fails with pages of
 `[25,25,25,…]` and a loop that never terminates.
@@ -46,6 +53,7 @@ npm run heal-sentinel-case-appointments-paging -- clean
 cd heal-sentinel-case-appointments-paging/scripts && ./stop-services.sh
 ```
 
-`PAGE_SIZE` mirrors `HEAL_PAGE_SIZE` in
-`backend/function-apps/dataflows/heal-sentinel-case-appointments.ts` (not exported); the paging
-property holds for any size below the 30 unresolvable rows.
+`HANDLER_PAGE_SIZE` mirrors `HEAL_PAGE_SIZE` in
+`backend/function-apps/dataflows/heal-sentinel-case-appointments.ts` (not exported); stage 4 only
+needs it to cover the 37 remaining sentinels. `PAGE_SIZE` (25) drives stages 1-3 and must stay below
+the 30 unresolvable rows, so a cursor that fails to advance is detectable.
