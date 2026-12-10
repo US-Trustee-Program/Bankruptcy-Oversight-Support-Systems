@@ -135,8 +135,8 @@ async function handleHeal(
         'handleHeal',
         context.logger,
         {
-          documentsWritten: 0,
-          documentsFailed: 0,
+          documentsWritten,
+          documentsFailed,
           success: false,
           error: 'rate-limited-requeued',
         },
@@ -152,8 +152,8 @@ async function handleHeal(
         'handleHeal',
         context.logger,
         {
-          documentsWritten: 0,
-          documentsFailed: 1,
+          documentsWritten,
+          documentsFailed: documentsFailed + 1,
           success: false,
           error: 'rate-limit-retry-exhausted',
         },

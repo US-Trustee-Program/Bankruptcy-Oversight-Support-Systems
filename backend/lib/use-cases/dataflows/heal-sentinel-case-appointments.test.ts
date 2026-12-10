@@ -393,6 +393,21 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
       expect(mockFindAll).toHaveBeenCalledTimes(1);
     });
 
+    test('a failed mapping load fails the page once instead of failing every sentinel', async () => {
+      const loadError = new Error('mapping unavailable');
+      mockFindAll.mockRejectedValue(loadError);
+      mockFindSentinelAppointments.mockResolvedValue([
+        makeSentinel({ id: 'a', _id: 'mongo-a', caseId: '081-25-00001' }),
+        makeSentinel({ id: 'b', _id: 'mongo-b', caseId: '081-25-00002' }),
+      ]);
+
+      await expect(useCase.healPage(null, 25)).rejects.toThrow(loadError);
+
+      expect(mockFindAll).toHaveBeenCalledTimes(1);
+      expect(mockUpsert).not.toHaveBeenCalled();
+      expect(mockDelete).not.toHaveBeenCalled();
+    });
+
     test('does not load the professional ids when the page is empty', async () => {
       await useCase.healPage(null, 25);
 

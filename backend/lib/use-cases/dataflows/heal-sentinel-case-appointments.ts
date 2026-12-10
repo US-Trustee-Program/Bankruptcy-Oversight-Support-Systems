@@ -174,6 +174,12 @@ class HealSentinelCaseAppointmentsUseCase {
   async healPage(lastId: string | null, pageSize: number): Promise<HealPageResult> {
     const page = await this.appointmentsRepo.findSentinelAppointments(lastId, pageSize);
 
+    // Loaded before the per-record loop: a failure here is the page's failure, not one failure per
+    // sentinel each repeating the same failing read.
+    if (page.length > 0) {
+      await this.getLinksByAcmsId();
+    }
+
     let documentsWritten = 0;
     let documentsFailed = 0;
 

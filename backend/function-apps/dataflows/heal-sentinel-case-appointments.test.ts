@@ -122,19 +122,36 @@ describe('heal-sentinel-case-appointments handleHeal', () => {
     });
   });
 
-  test('the budget check allows for the slowest page so far', async () => {
-    healPageSpy
-      .mockResolvedValueOnce(pageResult({ nextLastId: 'c1' }))
-      .mockResolvedValueOnce(emptyPage());
-    const shouldEscapeSpy = vi.spyOn(InvocationBudget, 'shouldEscape').mockReturnValue(false);
+  test('the budget check allows for the slowest page so far, not just the latest', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(0);
+      const pageTakes = (ms: number, result: HealPageResult) => async () => {
+        vi.setSystemTime(Date.now() + ms);
+        return result;
+      };
+      healPageSpy
+        .mockImplementationOnce(pageTakes(100, pageResult({ nextLastId: 'c1' })))
+        .mockImplementationOnce(pageTakes(300, pageResult({ nextLastId: 'c2' })))
+        .mockImplementationOnce(pageTakes(200, pageResult({ nextLastId: 'c3' })))
+        .mockImplementationOnce(pageTakes(50, emptyPage()));
+      const shouldEscapeSpy = vi.spyOn(InvocationBudget, 'shouldEscape').mockReturnValue(false);
 
-    await handleHeal({}, makeInvocationContext());
+      await handleHeal({}, makeInvocationContext());
 
-    expect(shouldEscapeSpy).toHaveBeenCalledWith(
-      expect.any(Number),
-      InvocationBudget.DEFAULT_INVOCATION_BUDGET_MS,
-      expect.any(Number),
-    );
+      expect(
+        shouldEscapeSpy.mock.calls.map(([, budgetMs, nextPageCostMs]) => [
+          budgetMs,
+          nextPageCostMs,
+        ]),
+      ).toEqual([
+        [InvocationBudget.DEFAULT_INVOCATION_BUDGET_MS, 100],
+        [InvocationBudget.DEFAULT_INVOCATION_BUDGET_MS, 300],
+        [InvocationBudget.DEFAULT_INVOCATION_BUDGET_MS, 300],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('an empty first page ends the run with no continuation', async () => {
@@ -157,7 +174,9 @@ describe('heal-sentinel-case-appointments handleHeal', () => {
 
   test('a 429 after earlier pages resumes from the last completed page with a fresh retry budget', async () => {
     healPageSpy
-      .mockResolvedValueOnce(pageResult({ nextLastId: 'c1' }))
+      .mockResolvedValueOnce(
+        pageResult({ documentsWritten: 3, documentsFailed: 1, pageSize: 4, nextLastId: 'c1' }),
+      )
       .mockRejectedValueOnce(new TooManyRequestsError('HEAL-SENTINEL-CASE-APPOINTMENTS'));
 
     await handleHeal(
@@ -169,7 +188,13 @@ describe('heal-sentinel-case-appointments handleHeal', () => {
     expect(requeued.lastId).toBe('c1');
     expect(requeued.retryCount).toBe(1);
     expect(requeued.firstAttemptAt).not.toBe('2026-11-09T00:00:00.000Z');
-    traceWith({ success: false, error: 'rate-limited-requeued' });
+    // Work finished before the 429 still shows in the trace.
+    traceWith({
+      success: false,
+      documentsWritten: 3,
+      documentsFailed: 1,
+      error: 'rate-limited-requeued',
+    });
   });
 
   test('routes to the DLQ when the retry limit is exhausted', async () => {
