@@ -10,6 +10,7 @@ import {
   AcmsCaseAppointmentRawRecord,
   AcmsTrusteeProfessionalRecord,
   AcmsTrusteeProfessionalDetailRecord,
+  ACMS_RESERVED_PROF_CODE_FLOOR,
 } from '../../../use-cases/gateways.types';
 import { ApplicationContext } from '../../types/basic';
 import { AbstractMssqlClient } from '../abstract-mssql-client';
@@ -42,7 +43,7 @@ const ACMS_REQUEST_TIMEOUT_MS = parseAcmsTimeoutMs(process.env.ACMS_REQUEST_TIME
 // aliases m (CMMAP), c (CMMDB), and p (CMMPR) and binds no parameters; each query adds its own.
 export const CMMAP_ROW_INCLUSION_FILTERS = `m.DELETE_CODE != 'D'
           AND m.PROF_CODE > 0
-          AND m.PROF_CODE < 98000
+          AND m.PROF_CODE < ${ACMS_RESERVED_PROF_CODE_FLOOR}
           AND m.APPT_TYPE = 'TR'
           AND c.DELETE_CODE != 'D'
           AND p.DELETE_CODE != 'D'
@@ -383,7 +384,7 @@ export class AcmsGatewayImpl extends AbstractMssqlClient implements AcmsGateway 
       FROM [dbo].[CMMPR] AS ACMS
       WHERE ACMS.PROF_TYPE = 'TR'
         AND ACMS.DELETE_CODE != 'D'
-        AND ACMS.UST_PROF_CODE < 98000
+        AND ACMS.UST_PROF_CODE < ${ACMS_RESERVED_PROF_CODE_FLOOR}
         AND ACMS.GROUP_DESIGNATOR = @groupDesignator
         AND ACMS.UST_PROF_CODE > @lastUstProfCode
       ORDER BY ACMS.UST_PROF_CODE

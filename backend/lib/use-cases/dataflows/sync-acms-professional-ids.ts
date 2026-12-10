@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import {
+  ACMS_RESERVED_PROF_CODE_FLOOR,
   AcmsActiveAppointment,
   AcmsProfessionalIdSyncState,
   AcmsTrusteeProfessionalDetailRecord,
@@ -24,11 +25,6 @@ import {
 } from './trustee-professional-ids.types';
 
 const ACMS_PROFESSIONAL_ID_SYNC_STATE = 'ACMS_PROFESSIONAL_ID_SYNC_STATE' as const;
-
-// ACMS reserves UST_PROF_CODE >= 98000 for sentinel/dummy trustees (known values 98000 and 99999).
-// The CMMPR page query excludes that range; a persisted bookmark inside it would match no real
-// record and wedge the group, so such bookmarks are never written and are reset to 0 when read.
-const ACMS_RESERVED_PROF_CODE_FLOOR = 98000;
 
 function createDeps(context: ApplicationContext) {
   return {
