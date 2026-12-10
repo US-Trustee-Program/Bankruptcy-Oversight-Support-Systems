@@ -62,16 +62,30 @@ describe('compareTrusteeProfile', () => {
   test.each([
     {
       side: 'TOD',
+      joiner: 'a space',
       tod: { STREET: '206 West Liberty Street P.O. Box 386', STREET1: '' },
       camsStreet: { address1: '206 West Liberty Street', address2: 'P.O. Box 386' },
     },
     {
       side: 'CAMS',
+      joiner: 'a space',
       tod: { STREET: '206 West Liberty Street', STREET1: 'P.O. Box 386' },
       camsStreet: { address1: '206 West Liberty Street P.O. Box 386', address2: undefined },
     },
+    {
+      side: 'TOD',
+      joiner: 'a comma',
+      tod: { STREET: '206 West Liberty Street, P.O. Box 386', STREET1: '' },
+      camsStreet: { address1: '206 West Liberty Street', address2: 'P.O. Box 386' },
+    },
+    {
+      side: 'CAMS',
+      joiner: 'a comma',
+      tod: { STREET: '206 West Liberty Street', STREET1: 'P.O. Box 386' },
+      camsStreet: { address1: '206 West Liberty Street, P.O. Box 386', address2: undefined },
+    },
   ])(
-    'should not report an address difference when only $side has the whole street on line 1',
+    'should not report an address difference when only $side has the whole street on line 1, joined by $joiner',
     ({ tod, camsStreet }) => {
       const todWithSplit = todRecord(tod);
       const base = migratedTrustee(todWithSplit, ['101']);
@@ -306,6 +320,17 @@ describe('normalizeForComparison', () => {
     // normalizePhoneDigits (@common/cams/trustee-identity-normalization), so a CAMS phone number
     // stored with a leading country-code digit normalizes the same way here as it would there.
     ['phone', '1-555-010-0100', '5550100100'],
+    // A comma in an address separates parts the same way a line break does.
+    [
+      'publicAddress',
+      '100 Main St, Suite 200\nSpringfield, IL 62701',
+      '100 main st suite 200 springfield il 62701',
+    ],
+    [
+      'internalAddress',
+      '100 Main St\nSuite 200\nSpringfield, IL 62701',
+      '100 main st suite 200 springfield il 62701',
+    ],
   ] as const)('should normalize %s %j to %j', (field, value, expected) => {
     expect(normalizeForComparison(field, value)).toBe(expected);
   });

@@ -21,7 +21,10 @@ row), and counted again under "In TOD only, status missing (needs review)".
 
 Each CAMS trustee is compared with the profile the original migration would build from all of its
 linked TOD records. Differences the migration's own cleanup created are not reported, and neither
-are formatting-only differences: case, spacing, phone punctuation and email case.
+are formatting-only differences: case, spacing, phone punctuation, email case, and in addresses
+where a street is split between line 1 and line 2 (a comma counts the same as a line break, so
+`100 Main St, Suite 200` matches `100 Main St` / `Suite 200`). Periods and abbreviations still
+count.
 
 **What a run writes:** only the `trustee-data-report` Cosmos collection and its run lock (the
 `TRUSTEE_DATA_REPORT_RUN` runtime-state document). It reads TOD and the `trustees` collection and

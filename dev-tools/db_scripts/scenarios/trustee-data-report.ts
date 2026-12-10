@@ -9,9 +9,10 @@
  *
  * Expected results from these trustees alone (other TOD and CAMS trustees in the environment add
  * to the counts):
- *   - 8 trustees compared: 1 exact match [S01], 1 merged from two TOD records with no difference
- *     [S57], and 6 that each differ in one field: name [S12], company name [S13], public address
- *     [S14], internal address [S15], phone [S16], email [S17]
+ *   - 9 trustees compared: 1 exact match [S01], 1 merged from two TOD records with no difference
+ *     [S57], 1 whose street is on one line in TOD (joined by a comma) and on two in CAMS, which is
+ *     not a difference, and 6 that each differ in one field: name [S12], company name [S13],
+ *     public address [S14], internal address [S15], phone [S16], email [S17]
  *   - 3 in TOD only: active [S20], active only through 12CBC status 2 [S44], and an empty status,
  *     flagged "Status missing, needs review" [S41]
  *   - 1 in CAMS only: a CAMS trustee whose TOD ID does not exist in TOD
@@ -65,6 +66,7 @@ import { TOD_SEED_ID_MIN } from '../lib/tod-seed-ids.js';
 
 type Address = {
   address1: string;
+  address2?: string;
   city: string;
   state: string;
   zipCode: string;
@@ -113,8 +115,9 @@ type CamsProfile = {
 
 export const todId = (harnessId: number) => TOD_SEED_ID_MIN + harnessId;
 
-const springfield = (address1: string, zipCode = '62701'): Address => ({
+const springfield = (address1: string, zipCode = '62701', address2?: string): Address => ({
   address1,
+  ...(address2 ? { address2 } : {}),
   city: 'Springfield',
   state: 'IL',
   zipCode,
@@ -322,6 +325,27 @@ const LINKED: {
       },
     },
     camsAppointments: [camsCh7Panel({ effectiveDate: '2020-01-15' })],
+  },
+  {
+    // TOD has the street on one line, joined by a comma; CAMS has it on two. Not a difference.
+    slug: 'split-street',
+    tod: linkedTod(27, 'Sam', 'Splitstreet', {
+      street: '2700 Split Ave, Suite 3',
+      phone: '217-555-0127',
+      email: 'sam.splitstreet@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    cams: {
+      name: 'Sam Splitstreet',
+      firstName: 'Sam',
+      lastName: 'Splitstreet',
+      public: {
+        address: springfield('2700 Split Ave', '62701', 'Suite 3'),
+        phone: { number: '217-555-0127' },
+        email: 'sam.splitstreet@example.com',
+      },
+    },
+    camsAppointments: [camsCh7Panel()],
   },
   {
     slug: 'merged',

@@ -150,6 +150,23 @@ describe('TrusteeDataReportDifferences', () => {
     );
   });
 
+  test('should announce the new count to screen readers when the Field filter changes', async () => {
+    mockSummary(PROFILE_COUNTS);
+    mockRows([PHONE_ROW], 15);
+
+    await renderAt('kind=field');
+
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('15 profile differences');
+
+    mockRows([PHONE_ROW], 2);
+    await userEvent.selectOptions(fieldFilter(), 'phone');
+
+    // The same region, kept mounted through the reload, so its change is announced.
+    await waitFor(() => expect(status).toHaveTextContent('2 phone differences'));
+    expect(screen.getByRole('status')).toBe(status);
+  });
+
   test('should go back to page 1 and drop the field when All fields is chosen', async () => {
     mockRows([PHONE_ROW], 40);
 
@@ -163,13 +180,21 @@ describe('TrusteeDataReportDifferences', () => {
 
   test('should filter appointment differences by field', async () => {
     mockSummary(PROFILE_COUNTS);
-    mockRows([]);
+    mockRows(
+      [{ ...PHONE_ROW, kind: 'appointment-field', field: 'status', trusteeName: 'Sue Status' }],
+      2,
+    );
 
     await renderAt('kind=appointment-field&field=status');
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      '0 appointment status differences',
+    expect(Api2.getTrusteeDataReportDifferences).toHaveBeenCalledWith(
+      { kind: 'appointment-field', field: 'status' },
+      { offset: 0, limit: 25 },
     );
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      '2 appointment status differences',
+    );
+    expect(firstRowCell('Trustee')).toContain('Sue Status');
     expect(fieldFilter()).toHaveValue('status');
     await waitFor(() =>
       expect(optionLabels()).toEqual([
@@ -391,13 +416,16 @@ describe('TrusteeDataReportDifferences', () => {
     await renderAt('kind=field&field=publicAddress');
 
     const cells = within(dataRows()[0]).getAllByRole('cell');
-    const camsCell = within(cells[columnHeaders().indexOf('CAMS value')]);
-    const todCell = within(cells[columnHeaders().indexOf('TOD value')]);
-    expect(camsCell.getByText('206 West Liberty Street')).toBeInTheDocument();
-    expect(camsCell.getByText('P.O. Box 386')).toBeInTheDocument();
-    expect(camsCell.getByText('Charles Town, WV 25414')).toBeInTheDocument();
-    expect(todCell.getByText('204 Pearl Street')).toBeInTheDocument();
-    expect(todCell.getByText('Charles Town, WV 25414')).toBeInTheDocument();
+    const linesIn = (header: string) =>
+      within(cells[columnHeaders().indexOf(header)])
+        .getAllByText(/./)
+        .map((line) => line.textContent);
+    expect(linesIn('CAMS value')).toEqual([
+      '206 West Liberty Street',
+      'P.O. Box 386',
+      'Charles Town, WV 25414',
+    ]);
+    expect(linesIn('TOD value')).toEqual(['204 Pearl Street', 'Charles Town, WV 25414']);
   });
 
   // Profile values include addresses, whose lines need more room; appointment values are short.

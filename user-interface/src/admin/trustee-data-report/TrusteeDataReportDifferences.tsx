@@ -331,6 +331,10 @@ export function TrusteeDataReportDifferences() {
     <div data-testid="trustee-data-report-differences">
       {BACK}
       <h1>{heading}</h1>
+      {/* Kept mounted so a screen reader announces the new count once the list reloads. */}
+      <div role="status" aria-atomic="true" className="usa-sr-only">
+        {isLoading ? '' : heading}
+      </div>
       {filterOptions.length > 0 && (
         <Select
           id="trustee-data-report-differences-field"

@@ -180,6 +180,12 @@ describe('assignCauses', () => {
         expected: { type: 'since-load' },
       },
       {
+        edit: 'only split line 1 at a comma',
+        before: { address1: '206 West Liberty Street, P.O. Box 386' },
+        after: { address1: '206 West Liberty Street', address2: 'P.O. Box 386' },
+        expected: { type: 'since-load' },
+      },
+      {
         edit: 'changed the street',
         after: { address1: '208 West Liberty Street', address2: 'P.O. Box 386' },
         expected: {
@@ -190,9 +196,9 @@ describe('assignCauses', () => {
       },
     ])(
       'should give a public address edit that $edit the cause $expected.type',
-      ({ after, expected }) => {
+      ({ before = {}, after, expected }) => {
         const edit = publicContactEdit(
-          { address: SPLIT_STREET },
+          { address: { ...SPLIT_STREET, ...before } },
           { address: { ...SPLIT_STREET, ...after } },
         );
         expect(causeOf(fieldRow('publicAddress'), [edit])).toEqual(expected);
