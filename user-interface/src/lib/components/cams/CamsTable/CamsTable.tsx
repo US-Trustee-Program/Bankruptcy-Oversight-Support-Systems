@@ -7,7 +7,11 @@ type CamsTableProps = PropsWithChildren<
     className?: string;
     'data-testid'?: string;
     caption?: string;
-  } & ({ 'aria-label': string; caption?: string } | { 'aria-label'?: string; caption: string })
+  } & (
+    | { 'aria-label': string; caption?: string }
+    | { 'aria-label'?: string; caption: string }
+    | { 'aria-labelledby': string; 'aria-label'?: string; caption?: string }
+  )
 >;
 
 export function CamsTable({

@@ -68,4 +68,16 @@ describe('CamsTableCell', () => {
     const cell = container.querySelector('.cams-table__cell');
     expect(cell).toHaveAttribute('data-cell', '');
   });
+
+  test('has the cell role by default', () => {
+    render(<CamsTableCell>Value</CamsTableCell>);
+
+    expect(screen.getByRole('cell', { name: 'Value' })).toBeInTheDocument();
+  });
+
+  test('has the row header role when rowHeader is set', () => {
+    render(<CamsTableCell rowHeader>Jane Doe</CamsTableCell>);
+
+    expect(screen.getByRole('rowheader', { name: 'Jane Doe' })).toBeInTheDocument();
+  });
 });

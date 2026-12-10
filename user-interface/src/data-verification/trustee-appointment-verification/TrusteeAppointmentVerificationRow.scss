@@ -1,5 +1,6 @@
 @use 'uswds-core' as *;
 @use '@/data-verification/trustee-task-detail-mixins' as shared;
+@use 'styles/abstracts/device-screens' as device-screens;
 
 .usa-accordion__content:has(.trustee-appointment-content) {
   padding-top: 0;
@@ -20,6 +21,7 @@
   }
 
   .original-reason-label {
+    font-size: 1rem;
     font-weight: bold;
     margin: 0;
 
@@ -68,19 +70,10 @@
     border: 0;
   }
 
-  // Alert's inline-alert styling centers it (margin: 0 auto) for toast-style usage elsewhere;
-  // this one should instead stay flush left with the rest of the task's content, at the fixed
-  // width the mockup specifies rather than stretching to fill the row.
-  .refresh-alert.inline-alert {
-    margin-left: 0;
-    margin-right: 0;
-
-    .usa-alert {
-      margin-left: 0;
-      margin-right: 0;
-      width: 40.0625rem;
-      max-width: 100%;
-    }
+  // The refresh alert takes the fixed width the mockup specifies rather than the full row.
+  .refresh-alert.inline-alert .usa-alert {
+    width: 40.0625rem;
+    max-width: 100%;
   }
 
   @include shared.affected-cases-list;
@@ -93,20 +86,25 @@
     margin: 1rem 0 0.5rem;
   }
 
-  // Deliberately keeps USWDS's default 1rem left cell padding (unlike TrusteeComparisonTable,
-  // which zeroes it out to align with the prose above it) - the design mock shows a visible
-  // left gutter before the first column's text here.
   .appointments-table {
-    @include shared.table-cells-top-aligned;
+    .cams-table__row {
+      align-items: flex-start;
+    }
+
+    .cams-table__cell {
+      overflow-wrap: anywhere;
+    }
+
+    @media screen and (min-width: #{device-screens.$tablet-screen-extra-small + 1}) {
+      .cams-table__cell:first-child {
+        flex: 2 1 0;
+      }
+    }
 
     .appointment-cell-value {
       display: inline-flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 0.25rem;
     }
-
-    // Stack each row's cells, labelled by data-label, below tablet width -- same pattern as
-    // TrusteeComparisonTable.
-    @include shared.table-stacked-below-tablet;
   }
 }

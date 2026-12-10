@@ -6,11 +6,20 @@ import { CourtDivisionDetails } from '@common/cams/courts';
 import { TrusteeAppointmentWithAgreement } from '@common/cams/trustee-appointment-verification';
 import { formatAppointmentStatus } from '@common/cams/trustee-appointments';
 import { formatAppointmentType, formatChapterType } from '@common/cams/trustees';
+import {
+  CamsTable,
+  CamsTableBody,
+  CamsTableCell,
+  CamsTableHeader,
+  CamsTableHeaderCell,
+  CamsTableRow,
+} from '@/lib/components/cams/CamsTable';
 import useCourts from '@/lib/hooks/UseCourts';
 import { buildDivisionsDisplay } from '@/lib/utils/court-utils';
 import { DifferenceIcon } from '../trustee-verification/DifferenceIcon';
 
 const APPOINTMENTS_PAGE_SIZE = 5;
+const COLUMNS = ['District', 'Division', 'Chapter', 'Type', 'Status'] as const;
 
 function differsDescription(field: string): string {
   return `${field} differs from these cases`;
@@ -32,39 +41,41 @@ function AppointmentRow({
   const division = buildDivisionsDisplay(appointment, allCourts);
 
   return (
-    <tr>
-      <td data-label="District">
+    <CamsTableRow>
+      <CamsTableCell data-cell="District">
         <span className="appointment-cell-value">
           {!agreement.matchesCourt && (
             <DifferenceIcon description={differsDescription('District')} />
           )}
           {district}
         </span>
-      </td>
-      <td data-label="Division">
+      </CamsTableCell>
+      <CamsTableCell data-cell="Division">
         <span className="appointment-cell-value">
           {!agreement.matchesDivision && (
             <DifferenceIcon description={differsDescription('Division')} />
           )}
           {division}
         </span>
-      </td>
-      <td data-label="Chapter">
+      </CamsTableCell>
+      <CamsTableCell data-cell="Chapter">
         <span className="appointment-cell-value">
           {!agreement.matchesChapter && (
             <DifferenceIcon description={differsDescription('Chapter')} />
           )}
           Chapter {formatChapterType(appointment.chapter)}
         </span>
-      </td>
-      <td data-label="Type">{formatAppointmentType(appointment.appointmentType)}</td>
-      <td data-label="Status">
+      </CamsTableCell>
+      <CamsTableCell data-cell="Type">
+        {formatAppointmentType(appointment.appointmentType)}
+      </CamsTableCell>
+      <CamsTableCell data-cell="Status">
         <span className="appointment-cell-value">
           {!agreement.isActive && <DifferenceIcon description={differsDescription('Status')} />}
           {formatAppointmentStatus(appointment.status)}
         </span>
-      </td>
-    </tr>
+      </CamsTableCell>
+    </CamsTableRow>
   );
 }
 
@@ -117,20 +128,13 @@ export function AppointmentsTable({ appointments }: Readonly<AppointmentsTablePr
             icon marks information that differs from the court, division, chapter or status of these
             cases.
           </p>
-          <table
-            className="usa-table usa-table--borderless appointments-table"
-            aria-label="Appointments"
-          >
-            <thead>
-              <tr>
-                <th scope="col">District</th>
-                <th scope="col">Division</th>
-                <th scope="col">Chapter</th>
-                <th scope="col">Type</th>
-                <th scope="col">Status</th>
-              </tr>
-            </thead>
-            <tbody>
+          <CamsTable className="appointments-table" aria-label="Appointments">
+            <CamsTableHeader>
+              {COLUMNS.map((column) => (
+                <CamsTableHeaderCell key={column}>{column}</CamsTableHeaderCell>
+              ))}
+            </CamsTableHeader>
+            <CamsTableBody>
               {pagedAppointments.map((appointment) => (
                 <AppointmentRow
                   key={appointment.id}
@@ -138,8 +142,8 @@ export function AppointmentsTable({ appointments }: Readonly<AppointmentsTablePr
                   allCourts={allCourts}
                 />
               ))}
-            </tbody>
-          </table>
+            </CamsTableBody>
+          </CamsTable>
           {hasMultiplePages && (
             <Pagination<{ limit: number; offset: number }>
               paginationValues={paginationValues}

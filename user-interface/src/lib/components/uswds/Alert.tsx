@@ -19,7 +19,7 @@ export type AlertProps = PropsWithChildren & {
   id?: string;
   message?: string;
   type: UswdsAlertStyle;
-  role?: 'status' | 'alert';
+  role?: 'status' | 'alert' | 'presentation';
   timeout?: number;
   className?: string;
   inline?: boolean;
@@ -92,6 +92,9 @@ function Alert_(props: AlertProps, ref: React.Ref<AlertRefType>) {
   }));
 
   const resolvedRole = props.role || (props.type === UswdsAlertStyle.Error ? 'alert' : 'status');
+  // A 'presentation' alert sits inside a live region its caller owns, so it must not add one.
+  const ariaLive =
+    resolvedRole === 'alert' ? 'assertive' : resolvedRole === 'status' ? 'polite' : undefined;
 
   const headingId = props.title ? `${alertId}-heading` : undefined;
 
@@ -104,7 +107,7 @@ function Alert_(props: AlertProps, ref: React.Ref<AlertRefType>) {
       <div
         className={classes}
         role={resolvedRole}
-        aria-live={resolvedRole === 'alert' ? 'assertive' : 'polite'}
+        aria-live={ariaLive}
         aria-labelledby={isVisible === IsVisible.True ? headingId : undefined}
         aria-atomic="true"
         data-testid={`alert${props.id ? '-' + props.id : ''}`}

@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import useDebounce from '@/lib/hooks/UseDebounce';
 import Modal, { ModalShowOptions } from '@/lib/components/uswds/modal/Modal';
+import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import { ModalRefType } from '@/lib/components/uswds/modal/modal-refs';
 import ComboBox, { ComboOption } from '@/lib/components/combobox/ComboBox';
 import { ComboBoxRef } from '@/lib/type-declarations/input-fields';
@@ -545,7 +546,15 @@ function TrusteeMatchModal_(
                   </AccessibleFieldValue>
                 ))}
                 {currentAppointmentsResult?.failed && (
-                  <p role="alert">Could not load existing appointments.</p>
+                  <Alert
+                    id={`existing-appointments-load-alert-${id}`}
+                    type={UswdsAlertStyle.Error}
+                    message="Could not load existing appointments."
+                    className="existing-appointments-load-alert flush-left"
+                    inline
+                    slim
+                    show
+                  />
                 )}
               </section>
             </div>
@@ -560,7 +569,15 @@ function TrusteeMatchModal_(
               </ul>
             )}
             {currentPreview?.failed && (
-              <p role="alert">Appointment outcomes could not be checked.</p>
+              <Alert
+                id={`preview-load-alert-${id}`}
+                type={UswdsAlertStyle.Error}
+                message="Unable to load appointment tasks."
+                className="preview-load-alert flush-left"
+                inline
+                slim
+                show
+              />
             )}
             {isLoadingPreview && <LoadingSpinner caption="Checking appointments..." />}
           </>

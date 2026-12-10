@@ -1,6 +1,14 @@
 import './TrusteeComparisonTable.scss';
 import { useMemo, useState } from 'react';
 import { NewTabLink } from '@/lib/components/cams/NewTabLink/NewTabLink';
+import {
+  CamsTable,
+  CamsTableBody,
+  CamsTableCell,
+  CamsTableHeader,
+  CamsTableHeaderCell,
+  CamsTableRow,
+} from '@/lib/components/cams/CamsTable';
 import Icon from '@/lib/components/uswds/Icon';
 import { Pagination } from '@/lib/components/uswds/Pagination';
 import { Pagination as PaginationModel } from '@common/api/pagination';
@@ -15,42 +23,55 @@ import { DifferenceIcon } from './DifferenceIcon';
 
 const CANDIDATES_PAGE_SIZE = 5;
 
-type ComparisonColumnsProps = { showEmail: boolean; showAction: boolean };
+export type ComparisonActionColumn = 'none' | 'label' | 'spacer';
 
-/**
- * Shared column widths for the Trustee Information Received and Potential Matches tables, so
- * each sent value sits directly above the candidate values it's compared against. The received
- * table renders the Action column with no cells, reserving the same width.
- */
-export function ComparisonColumns({ showEmail, showAction }: ComparisonColumnsProps) {
+export function ComparisonHeader({
+  showEmail,
+  action,
+}: Readonly<{ showEmail: boolean; action: ComparisonActionColumn }>) {
   return (
-    <colgroup>
-      <col className="comparison-col-name" />
-      <col className="comparison-col-address" />
-      <col className="comparison-col-phone" />
-      {showEmail && <col className="comparison-col-email" />}
-      {showAction && <col className="comparison-col-action" />}
-    </colgroup>
+    <CamsTableHeader>
+      <CamsTableHeaderCell className="comparison-col-name">Name</CamsTableHeaderCell>
+      <CamsTableHeaderCell className="comparison-col-address">Address</CamsTableHeaderCell>
+      <CamsTableHeaderCell className="comparison-col-phone">Phone</CamsTableHeaderCell>
+      {showEmail && (
+        <CamsTableHeaderCell className="comparison-col-email">Email</CamsTableHeaderCell>
+      )}
+      {action === 'label' && (
+        <CamsTableHeaderCell className="comparison-col-action">Action</CamsTableHeaderCell>
+      )}
+      {action === 'spacer' && (
+        <CamsTableHeaderCell className="comparison-col-action comparison-spacer" aria-hidden />
+      )}
+    </CamsTableHeader>
   );
 }
 
-function FieldCell({ cell, label }: { cell: ComparisonCell; label: string }) {
+function FieldCell({
+  cell,
+  label,
+  className,
+}: {
+  cell: ComparisonCell;
+  label: string;
+  className: string;
+}) {
   return (
-    <td data-label={label}>
+    <CamsTableCell className={className} data-cell={label}>
       <span className="comparison-cell-value">
         {cell.value !== undefined && cell.differs && (
           <DifferenceIcon description={`${label} differs from the source record`} />
         )}
         {cell.value ?? NOT_PROVIDED}
       </span>
-    </td>
+    </CamsTableCell>
   );
 }
 
 function AddressCell({ candidate }: { candidate: ComparisonCandidate }) {
   const { lines, differs } = candidateAddress(candidate.cells);
   return (
-    <td data-label="Address">
+    <CamsTableCell className="comparison-col-address" data-cell="Address">
       <span className="comparison-cell-value">
         {lines.length > 0 && differs && (
           <DifferenceIcon description="Address differs from the source record" />
@@ -65,7 +86,7 @@ function AddressCell({ candidate }: { candidate: ComparisonCandidate }) {
             : NOT_PROVIDED}
         </span>
       </span>
-    </td>
+    </CamsTableCell>
   );
 }
 
@@ -82,20 +103,20 @@ function CandidateRow({
 }) {
   const { cells } = candidate;
   return (
-    <tr>
-      <th scope="row" data-label="Name">
+    <CamsTableRow>
+      <CamsTableCell className="comparison-col-name" data-cell="Name" rowHeader>
         <span className="comparison-cell-value">
           {cells.name.differs && (
             <DifferenceIcon description="Name differs from the source record" />
           )}
           <NewTabLink to={`/trustees/${candidate.trusteeId}`} label={candidate.trusteeName} />
         </span>
-      </th>
+      </CamsTableCell>
       <AddressCell candidate={candidate} />
-      <FieldCell cell={cells.phone} label="Phone" />
-      {showEmail && <FieldCell cell={cells.email} label="Email" />}
+      <FieldCell cell={cells.phone} label="Phone" className="comparison-col-phone" />
+      {showEmail && <FieldCell cell={cells.email} label="Email" className="comparison-col-email" />}
       {onApprove && (
-        <td className="text-no-wrap" data-label="Action">
+        <CamsTableCell className="comparison-col-action text-no-wrap" data-cell="Action">
           <button
             type="button"
             data-testid={`approve-candidate-${candidate.trusteeId}`}
@@ -107,9 +128,9 @@ function CandidateRow({
             <Icon name="check" />
             Match Trustee
           </button>
-        </td>
+        </CamsTableCell>
       )}
-    </tr>
+    </CamsTableRow>
   );
 }
 
@@ -117,7 +138,7 @@ export type TrusteeComparisonTableProps = {
   comparison: TrusteeComparison;
   onApprove?: (candidate: ComparisonCandidate) => void;
   isProcessing?: boolean;
-  labelledBy?: string;
+  labelledBy: string;
 };
 
 export default function TrusteeComparisonTable({
@@ -155,22 +176,13 @@ export default function TrusteeComparisonTable({
 
   return (
     <div className="trustee-comparison-table-container">
-      <table
-        className="usa-table usa-table--borderless trustee-comparison-table"
+      <CamsTable
+        className="trustee-comparison-table"
         data-testid="trustee-comparison-table"
         aria-labelledby={labelledBy}
       >
-        <ComparisonColumns showEmail={showEmail} showAction={!!onApprove} />
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Address</th>
-            <th scope="col">Phone</th>
-            {showEmail && <th scope="col">Email</th>}
-            {onApprove && <th scope="col">Action</th>}
-          </tr>
-        </thead>
-        <tbody>
+        <ComparisonHeader showEmail={showEmail} action={onApprove ? 'label' : 'none'} />
+        <CamsTableBody>
           {pagedCandidates.map((candidate) => (
             <CandidateRow
               key={candidate.trusteeId}
@@ -180,8 +192,8 @@ export default function TrusteeComparisonTable({
               isProcessing={isProcessing}
             />
           ))}
-        </tbody>
-      </table>
+        </CamsTableBody>
+      </CamsTable>
       {hasMultiplePages && (
         <Pagination<{ limit: number; offset: number }>
           paginationValues={paginationValues}

@@ -237,7 +237,15 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
           data-testid={`detail-load-alert-${order.id}`}
         >
           {!isLoadingDetail && detailLoadError && (
-            <p className="text-error">Unable to load task details. Please try again.</p>
+            <Alert
+              type={UswdsAlertStyle.Error}
+              role="presentation"
+              message="Unable to load task details. Please try again."
+              className="flush-left"
+              inline
+              slim
+              show
+            />
           )}
         </div>
         {/* Mounted before the load so the loading text is announced when it appears. */}
@@ -265,7 +273,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
                 >
                   {buildResolvedStatement(detail.trusteeName)}
                 </p>
-                <p className="original-reason-label">Original reason</p>
+                <h3 className="original-reason-label">Original Reason</h3>
               </>
             )}
             <ReasonStatement detail={detail} />
@@ -305,7 +313,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
                 <Alert
                   id={`refresh-alert-${order.id}`}
                   ref={refreshAlertRef}
-                  className="refresh-alert"
+                  className="refresh-alert flush-left"
                   type={refreshAlert?.type ?? UswdsAlertStyle.Warning}
                   role="alert"
                   message={refreshAlert?.message}
@@ -335,7 +343,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
         data-testid={`accordion-heading-${order.id}`}
       >
         <div
-          className="accordion-header-field grid-col-2 order-type text-no-wrap"
+          className="accordion-header-field grid-col-3 order-type text-no-wrap"
           data-cell={fieldHeaders[0]}
         >
           <span className="event-type-label" aria-label={`${fieldHeaders[0]} - ${taskTypeLabel}.`}>
@@ -343,7 +351,7 @@ export function TrusteeAppointmentVerificationRow(props: TrusteeAppointmentVerif
           </span>
         </div>
         <div
-          className="accordion-header-field grid-col-6 text-no-wrap"
+          className="accordion-header-field grid-col-5"
           aria-label={`${fieldHeaders[1]} – ${subject}.`}
           data-cell={fieldHeaders[1]}
         >
