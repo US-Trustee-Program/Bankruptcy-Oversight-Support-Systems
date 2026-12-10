@@ -25,6 +25,11 @@ import {
 
 const ACMS_PROFESSIONAL_ID_SYNC_STATE = 'ACMS_PROFESSIONAL_ID_SYNC_STATE' as const;
 
+// ACMS reserves UST_PROF_CODE >= 98000 for sentinel/dummy trustees (known values 98000 and 99999).
+// The CMMPR page query excludes that range; a persisted bookmark inside it would match no real
+// record and wedge the group, so such bookmarks are never written and are reset to 0 when read.
+const ACMS_RESERVED_PROF_CODE_FLOOR = 98000;
+
 function createDeps(context: ApplicationContext) {
   return {
     context,
@@ -77,11 +82,18 @@ async function resolveSyncState(
   }
   try {
     const persisted = await deps.runtimeStateRepo.read(ACMS_PROFESSIONAL_ID_SYNC_STATE);
+    const persistedBookmark = persisted.lastUstProfCodeByGroup[groupDesignator] ?? 0;
+    const lastUstProfCode =
+      persistedBookmark >= ACMS_RESERVED_PROF_CODE_FLOOR ? 0 : persistedBookmark;
+    if (lastUstProfCode !== persistedBookmark) {
+      deps.context.logger.warn(
+        'SYNC-ACMS-PROFESSIONAL-IDS',
+        `Resetting bookmark for group ${groupDesignator} from ${persistedBookmark} to 0: it is in the reserved sentinel range (>= ${ACMS_RESERVED_PROF_CODE_FLOOR}).`,
+      );
+    }
     return {
       ...persisted,
-      lastUstProfCodeByGroup: {
-        [groupDesignator]: persisted.lastUstProfCodeByGroup[groupDesignator] ?? 0,
-      },
+      lastUstProfCodeByGroup: { [groupDesignator]: lastUstProfCode },
     };
   } catch (originalError) {
     if (isNotFoundError(originalError)) {
@@ -100,6 +112,13 @@ async function storeRuntimeState(
   state: AcmsProfessionalIdSyncState,
 ): Promise<void> {
   const [groupDesignator, lastUstProfCode] = Object.entries(state.lastUstProfCodeByGroup)[0];
+  if (lastUstProfCode >= ACMS_RESERVED_PROF_CODE_FLOOR) {
+    deps.context.logger.error(
+      'SYNC-ACMS-PROFESSIONAL-IDS',
+      `Refusing to persist bookmark ${lastUstProfCode} for group ${groupDesignator}: it is in the reserved sentinel range (>= ${ACMS_RESERVED_PROF_CODE_FLOOR}).`,
+    );
+    return;
+  }
   try {
     await deps.runtimeStateRepo.setField(
       ACMS_PROFESSIONAL_ID_SYNC_STATE,

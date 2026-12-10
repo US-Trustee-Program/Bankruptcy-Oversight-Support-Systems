@@ -186,6 +186,27 @@ describe('SyncAcmsProfessionalIds', () => {
       expect(state.lastUstProfCodeByGroup).toEqual({ NY: 0 });
     });
 
+    test.each([98000, 99999, 123456])(
+      'should reset a persisted bookmark of %i in the reserved sentinel range to zero',
+      async (overshotBookmark) => {
+        const persisted = makeState({ lastUstProfCodeByGroup: { NY: overshotBookmark, UT: 5321 } });
+        vi.spyOn(deps.runtimeStateRepo, 'read').mockResolvedValue(persisted);
+
+        const state = await SyncAcmsProfessionalIds.resolveSyncState(deps, 'NY');
+
+        expect(state.lastUstProfCodeByGroup).toEqual({ NY: 0 });
+      },
+    );
+
+    test('should keep a persisted bookmark just below the reserved sentinel range', async () => {
+      const persisted = makeState({ lastUstProfCodeByGroup: { NY: 97999 } });
+      vi.spyOn(deps.runtimeStateRepo, 'read').mockResolvedValue(persisted);
+
+      const state = await SyncAcmsProfessionalIds.resolveSyncState(deps, 'NY');
+
+      expect(state.lastUstProfCodeByGroup).toEqual({ NY: 97999 });
+    });
+
     test('should return a fresh zero bookmark when purge is requested, ignoring any persisted state', async () => {
       const persisted = makeState();
       const readSpy = vi.spyOn(deps.runtimeStateRepo, 'read').mockResolvedValue(persisted);
@@ -220,6 +241,22 @@ describe('SyncAcmsProfessionalIds', () => {
         64,
       );
     });
+
+    test.each([98000, 99999])(
+      'should not persist a bookmark of %i in the reserved sentinel range',
+      async (overshotBookmark) => {
+        const setFieldSpy = vi
+          .spyOn(deps.runtimeStateRepo, 'setField')
+          .mockResolvedValue(undefined);
+
+        await SyncAcmsProfessionalIds.storeRuntimeState(deps, {
+          ...state,
+          lastUstProfCodeByGroup: { NY: overshotBookmark },
+        });
+
+        expect(setFieldSpy).not.toHaveBeenCalled();
+      },
+    );
 
     test('should not throw when the write fails (best-effort bookmark advance)', async () => {
       vi.spyOn(deps.runtimeStateRepo, 'setField').mockRejectedValue(new Error('write failed'));
