@@ -169,6 +169,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
 
     const result = await useCase.healPage(null, 25);
 
+    expect(mockGetByCaseId).toHaveBeenCalledWith(sentinel.caseId);
     expect(mockUpsert).not.toHaveBeenCalled();
     expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: sentinel.id }));
     expect(result.documentsWritten).toBe(1);

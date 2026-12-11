@@ -149,6 +149,8 @@ describe('heal-sentinel-case-appointments handleHeal', () => {
         [InvocationBudget.DEFAULT_INVOCATION_BUDGET_MS, 300],
         [InvocationBudget.DEFAULT_INVOCATION_BUDGET_MS, 300],
       ]);
+      // The budget clock starts when the invocation starts (fake clock at 0), not at each check.
+      expect(shouldEscapeSpy.mock.calls.map(([startedAt]) => startedAt)).toEqual([0, 0, 0]);
     } finally {
       vi.useRealTimers();
     }
