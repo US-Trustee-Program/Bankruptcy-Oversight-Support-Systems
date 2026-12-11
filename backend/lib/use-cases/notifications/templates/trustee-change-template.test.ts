@@ -805,17 +805,28 @@ describe('compileTrusteeChangeTemplate', () => {
       return [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((match) => match[1]);
     }
 
-    test('subject names the trustee and says it is the daily Zoom change summary', () => {
+    test('subject names the trustee and says Local Section 341 meeting information changed', () => {
       const result = compileTrusteeChangeTemplate(buildDigest());
 
-      expect(result.subject).toBe('Daily Zoom Change Summary: Henry Green');
+      expect(result.subject).toBe('Local Section 341 Meeting Information Change: Henry Green');
+    });
+
+    test('title and heading say the Local Section 341 meeting information changed, not only Zoom', () => {
+      const { html, text } = compileTrusteeChangeTemplate(buildDigest());
+
+      expect(html).toContain('<title>Local Section 341 Meeting Information Change</title>');
+      const heading = "Trustee Henry Green's Local Section 341 meeting information has changed.";
+      expect(html).toContain(heading);
+      expect(text.split('\n')[0]).toBe(heading);
+      expect(html).not.toContain('Zoom information');
+      expect(text).not.toContain('Zoom information');
     });
 
     test('strips line breaks from the subject', () => {
       const changeSet = { ...buildDigest(), trusteeName: 'Henry\r\nGreen' };
 
       expect(compileTrusteeChangeTemplate(changeSet).subject).toBe(
-        'Daily Zoom Change Summary: Henry  Green',
+        'Local Section 341 Meeting Information Change: Henry  Green',
       );
     });
 
@@ -911,8 +922,8 @@ describe('compileTrusteeChangeTemplate', () => {
     test('names the Eastern day the changes were made', () => {
       const { html, text } = compileTrusteeChangeTemplate(buildDigest());
 
-      expect(html).toContain('Zoom information changes made on 12/07/2026 (Eastern time).');
-      expect(text).toContain('Zoom information changes made on 12/07/2026 (Eastern time).');
+      expect(html).toContain('Changes made on 12/07/2026 (Eastern time).');
+      expect(text.split('\n')[1]).toBe('Changes made on 12/07/2026 (Eastern time).');
     });
 
     test('lists the USTP offices after the day line', () => {
@@ -920,9 +931,7 @@ describe('compileTrusteeChangeTemplate', () => {
 
       const officesLine = 'Offices: Manhattan (Region 2), Wilmington (Region 3)';
       expect(html).toContain(officesLine);
-      expect(html.indexOf(officesLine)).toBeGreaterThan(
-        html.indexOf('Zoom information changes made on'),
-      );
+      expect(html.indexOf(officesLine)).toBeGreaterThan(html.indexOf('Changes made on'));
       expect(text).toContain(`(Eastern time).\n${officesLine}\n`);
     });
 
