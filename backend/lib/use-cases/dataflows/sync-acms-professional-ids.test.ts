@@ -186,6 +186,34 @@ describe('SyncAcmsProfessionalIds', () => {
       expect(state.lastUstProfCodeByGroup).toEqual({ NY: 0 });
     });
 
+    test.each([98000, 99999, 123456])(
+      'should reset a persisted bookmark of %i in the reserved sentinel range to zero',
+      async (overshotBookmark) => {
+        const persisted = makeState({ lastUstProfCodeByGroup: { NY: overshotBookmark, UT: 5321 } });
+        vi.spyOn(deps.runtimeStateRepo, 'read').mockResolvedValue(persisted);
+        const warnSpy = vi.spyOn(deps.context.logger, 'warn');
+
+        const state = await SyncAcmsProfessionalIds.resolveSyncState(deps, 'NY');
+
+        expect(state.lastUstProfCodeByGroup).toEqual({ NY: 0 });
+        expect(warnSpy).toHaveBeenCalledWith(
+          'SYNC-ACMS-PROFESSIONAL-IDS',
+          expect.stringContaining(`from ${overshotBookmark} to 0`),
+        );
+      },
+    );
+
+    test('should keep a persisted bookmark just below the reserved sentinel range', async () => {
+      const persisted = makeState({ lastUstProfCodeByGroup: { NY: 97999 } });
+      vi.spyOn(deps.runtimeStateRepo, 'read').mockResolvedValue(persisted);
+      const warnSpy = vi.spyOn(deps.context.logger, 'warn');
+
+      const state = await SyncAcmsProfessionalIds.resolveSyncState(deps, 'NY');
+
+      expect(state.lastUstProfCodeByGroup).toEqual({ NY: 97999 });
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
     test('should return a fresh zero bookmark when purge is requested, ignoring any persisted state', async () => {
       const persisted = makeState();
       const readSpy = vi.spyOn(deps.runtimeStateRepo, 'read').mockResolvedValue(persisted);
@@ -220,6 +248,27 @@ describe('SyncAcmsProfessionalIds', () => {
         64,
       );
     });
+
+    test.each([98000, 99999])(
+      'should not persist a bookmark of %i in the reserved sentinel range',
+      async (overshotBookmark) => {
+        const setFieldSpy = vi
+          .spyOn(deps.runtimeStateRepo, 'setField')
+          .mockResolvedValue(undefined);
+        const errorSpy = vi.spyOn(deps.context.logger, 'error');
+
+        await SyncAcmsProfessionalIds.storeRuntimeState(deps, {
+          ...state,
+          lastUstProfCodeByGroup: { NY: overshotBookmark },
+        });
+
+        expect(setFieldSpy).not.toHaveBeenCalled();
+        expect(errorSpy).toHaveBeenCalledWith(
+          'SYNC-ACMS-PROFESSIONAL-IDS',
+          expect.stringContaining(`Refusing to persist bookmark ${overshotBookmark}`),
+        );
+      },
+    );
 
     test('should not throw when the write fails (best-effort bookmark advance)', async () => {
       vi.spyOn(deps.runtimeStateRepo, 'setField').mockRejectedValue(new Error('write failed'));

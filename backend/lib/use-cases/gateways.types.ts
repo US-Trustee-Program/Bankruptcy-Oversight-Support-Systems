@@ -985,6 +985,13 @@ export type CaseAppointmentDateBackfillState = RuntimeState & {
 };
 
 /**
+ * ACMS reserves UST_PROF_CODE / PROF_CODE >= 98000 for sentinel/dummy trustees (known values 98000
+ * and 99999). The ACMS gateway queries exclude that range, and the professional-id sync never
+ * persists or resumes from a bookmark inside it; both must use this one cutoff.
+ */
+export const ACMS_RESERVED_PROF_CODE_FLOOR = 98000;
+
+/**
  * Sync cursor for sync-acms-professional-ids.ts. UST_PROF_CODE is only monotonically
  * increasing WITHIN a GROUP_DESIGNATOR, never globally, so the bookmark is a per-group map
  * rather than a single value. Each group's bookmark is written with RuntimeStateRepository.setField.

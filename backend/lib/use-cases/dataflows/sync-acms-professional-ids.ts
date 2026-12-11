@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import {
+  ACMS_RESERVED_PROF_CODE_FLOOR,
   AcmsActiveAppointment,
   AcmsProfessionalIdSyncState,
   AcmsTrusteeProfessionalDetailRecord,
@@ -77,11 +78,18 @@ async function resolveSyncState(
   }
   try {
     const persisted = await deps.runtimeStateRepo.read(ACMS_PROFESSIONAL_ID_SYNC_STATE);
+    const persistedBookmark = persisted.lastUstProfCodeByGroup[groupDesignator] ?? 0;
+    const lastUstProfCode =
+      persistedBookmark >= ACMS_RESERVED_PROF_CODE_FLOOR ? 0 : persistedBookmark;
+    if (lastUstProfCode !== persistedBookmark) {
+      deps.context.logger.warn(
+        'SYNC-ACMS-PROFESSIONAL-IDS',
+        `Resetting bookmark for group ${groupDesignator} from ${persistedBookmark} to 0: it is in the reserved sentinel range (>= ${ACMS_RESERVED_PROF_CODE_FLOOR}).`,
+      );
+    }
     return {
       ...persisted,
-      lastUstProfCodeByGroup: {
-        [groupDesignator]: persisted.lastUstProfCodeByGroup[groupDesignator] ?? 0,
-      },
+      lastUstProfCodeByGroup: { [groupDesignator]: lastUstProfCode },
     };
   } catch (originalError) {
     if (isNotFoundError(originalError)) {
@@ -100,6 +108,13 @@ async function storeRuntimeState(
   state: AcmsProfessionalIdSyncState,
 ): Promise<void> {
   const [groupDesignator, lastUstProfCode] = Object.entries(state.lastUstProfCodeByGroup)[0];
+  if (lastUstProfCode >= ACMS_RESERVED_PROF_CODE_FLOOR) {
+    deps.context.logger.error(
+      'SYNC-ACMS-PROFESSIONAL-IDS',
+      `Refusing to persist bookmark ${lastUstProfCode} for group ${groupDesignator}: it is in the reserved sentinel range (>= ${ACMS_RESERVED_PROF_CODE_FLOOR}).`,
+    );
+    return;
+  }
   try {
     await deps.runtimeStateRepo.setField(
       ACMS_PROFESSIONAL_ID_SYNC_STATE,
