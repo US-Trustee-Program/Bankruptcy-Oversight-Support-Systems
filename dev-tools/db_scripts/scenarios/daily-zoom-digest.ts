@@ -1,9 +1,9 @@
 /**
- * Scenario: daily-zoom-digest (CAMS-989)
+ * Scenario: daily-zoom-digest (CAMS-989, CAMS-990)
  * Database: cams only
  *
- * Seeds trustees with AUDIT_ZOOM_INFO history placed relative to the previous Eastern calendar
- * day (the day the daily Zoom digest covers), so the seed stays correct as dates move:
+ * Seeds trustees with Zoom, name and contact history placed relative to the previous Eastern
+ * calendar day (the day the daily digest covers), so the seed stays correct as dates move:
  *
  *   - seed-daily-zoom-one-change      one meeting ID change that day
  *   - seed-daily-zoom-two-changes     two changes that day (previous value comes from the first)
@@ -32,6 +32,27 @@
  *                     Buffalo listed
  *   - appointment-only active ch 7 in '081'
  *
+ * Name and public contact changes (CAMS-990), each with one active ch 7 appointment in '081'
+ * (Manhattan):
+ *
+ *   - seed-daily-zoom-contact-name              name changed (the email shows the previous name)
+ *   - seed-daily-zoom-contact-phone-steps       public phone changed A, then B, then C (the email
+ *                                               shows C, previous A)
+ *   - seed-daily-zoom-contact-website-added     website added (the email shows "None" as the
+ *                                               previous website)
+ *   - seed-daily-zoom-contact-website-removed   website removed (blank current, previous shown)
+ *   - seed-daily-zoom-contact-and-zoom          public address and Zoom meeting ID changed (one
+ *                                               email showing both)
+ *   - seed-daily-zoom-contact-changed-back      public phone changed, then changed back (must not
+ *                                               be emailed)
+ *   - seed-daily-zoom-contact-back-zoom-passcode public phone changed and back, Zoom passcode
+ *                                               changed: the email shows only the passcode
+ *   - seed-daily-zoom-contact-after-midnight    public phone changed A to B that day and B to C
+ *                                               an hour after it ended (the email shows B,
+ *                                               previous A; C waits for the next day)
+ *   - seed-daily-zoom-contact-internal-only     internal contact change only (must not be
+ *                                               emailed)
+ *
  * Division codes '081' and '087' (Manhattan), '091' (Buffalo) and '111' (Wilmington) are the
  * real ACMS codes in USTP_OFFICE_NAME_MAP (backend dxtr.constants.ts); dev offices come from
  * DXTR, not the backend mock.
@@ -43,8 +64,8 @@
  *
  *   - Re-seeding on the same day sends nothing once the timer has processed the previous day.
  *     To retest the same day, delete DAILY_ZOOM_DIGEST_STATE; the next run then covers only the
- *     previous day. Every trustee with a Zoom change that day is emailed again, not only seeded
- *     ones.
+ *     previous day. Every trustee with a name, public contact or Zoom change that day is emailed
+ *     again, not only seeded ones.
  *   - "older (must not be emailed)" holds only while the state is current. If lastProcessedDay
  *     is three or more days old (for example, locally, where the timer never ran), the run
  *     catches up through that day and emails it. Delete the state document first.
@@ -97,6 +118,90 @@ function trustee(slug: string, firstName: string, zoomInfo: Zoom) {
     zoomInfo,
     updatedOn: '2025-03-01T00:00:00.000Z',
     updatedBy: SEEDER,
+  };
+}
+
+type Contact = {
+  companyName?: string;
+  address: {
+    address1: string;
+    city: string;
+    state: string;
+    zipCode: string;
+    countryCode: string;
+  };
+  phone: { number: string };
+  email: string;
+  website?: string;
+};
+
+function contact(n: string): Contact {
+  return {
+    companyName: `Contact Digest ${n} LLC`,
+    address: {
+      address1: `${n}00 Contact Way`,
+      city: 'Washington',
+      state: 'DC',
+      zipCode: '20001',
+      countryCode: 'US',
+    },
+    phone: { number: `202-555-02${n}${n}` },
+    email: `contact-${n}@example.com`,
+    website: `https://contact-${n}.example.com`,
+  };
+}
+
+function withPhone(value: Contact, number: string): Contact {
+  return { ...value, phone: { number } };
+}
+
+/** A CAMS-990 trustee: one active ch 7 appointment in '081' and the given live card values. */
+function cardTrustee(
+  slug: string,
+  firstName: string,
+  card: { public: Contact; internal?: Record<string, unknown>; zoomInfo?: Zoom },
+) {
+  const base = createTrusteeBase({
+    id: `seed-daily-zoom-${slug}`,
+    firstName,
+    lastName: 'Contactdigest',
+    status: 'active',
+    city: 'Washington',
+    state: 'DC',
+  });
+  return {
+    ...base,
+    public: card.public,
+    ...(card.internal ? { internal: card.internal } : {}),
+    zoomInfo: card.zoomInfo ?? zoom('6'),
+    updatedOn: '2025-03-01T00:00:00.000Z',
+    updatedBy: SEEDER,
+  };
+}
+
+function cardHistory(
+  slug: string,
+  documentType: 'AUDIT_NAME' | 'AUDIT_PUBLIC_CONTACT' | 'AUDIT_INTERNAL_CONTACT',
+  n: number,
+  updatedOn: string,
+  before: unknown,
+  afterValue: unknown,
+) {
+  const kind = {
+    AUDIT_NAME: 'name',
+    AUDIT_PUBLIC_CONTACT: 'public',
+    AUDIT_INTERNAL_CONTACT: 'internal',
+  }[documentType];
+  return {
+    id: `seed-daily-zoom-history-${slug}-${kind}-${n}`,
+    documentType,
+    trusteeId: `seed-daily-zoom-${slug}`,
+    before,
+    after: afterValue,
+    updatedOn,
+    updatedBy: SEEDER,
+    createdOn: updatedOn,
+    createdBy: SEEDER,
   };
 }
 
@@ -163,7 +268,7 @@ export async function generate(
   _ctx?: SeedContext,
   now: Date = new Date(),
 ): Promise<SeedOperation[]> {
-  const { start } = getOwedEasternDays(undefined, now)[0];
+  const { start, end } = getOwedEasternDays(undefined, now)[0];
 
   const oneChange = { ...zoom('1'), meetingId: '1212121212' };
   const twoChangesFirst = { ...zoom('2'), passcode: '2323232323' };
@@ -178,6 +283,40 @@ export async function generate(
   const partlyMid = { ...zoom('9'), meetingId: '9090909090' };
   const partlyFinal = { ...zoom('9'), phone: '202-555-0190' };
   const { passcode: _none, ...addedStart } = zoom('0');
+
+  // CAMS-990: name and public contact changes.
+  const phoneA = contact('1');
+  const phoneB = withPhone(phoneA, '202-555-0212');
+  const phoneC = withPhone(phoneA, '202-555-0213');
+  const { website: _noWebsite, ...websiteAddedStart } = contact('2');
+  const { website: _removed, ...websiteRemovedEnd } = contact('3');
+  const addressStart = contact('4');
+  const addressEnd = {
+    ...addressStart,
+    address: { ...addressStart.address, address1: '401 Moved Ave' },
+  };
+  const meetingIdEnd = { ...zoom('6'), meetingId: '6767676767' };
+  const changedBackStart = contact('5');
+  const contactChangedBackMid = withPhone(changedBackStart, '202-555-0256');
+  const backPasscodeStart = contact('7');
+  const backPasscodeMid = withPhone(backPasscodeStart, '202-555-0278');
+  const passcodeEnd = { ...zoom('6'), passcode: '6868686868' };
+  const midnightA = contact('8');
+  const midnightB = withPhone(midnightA, '202-555-0289');
+  const midnightC = withPhone(midnightA, '202-555-0290');
+  const internalStart = { email: 'internal-9@example.com' };
+  const internalEnd = { email: 'internal-9-new@example.com' };
+  const cardSlugs = [
+    'contact-name',
+    'contact-phone-steps',
+    'contact-website-added',
+    'contact-website-removed',
+    'contact-and-zoom',
+    'contact-changed-back',
+    'contact-back-zoom-passcode',
+    'contact-after-midnight',
+    'contact-internal-only',
+  ];
 
   return [
     {
@@ -194,6 +333,21 @@ export async function generate(
         trustee('changed-back', 'Cole', zoom('8')),
         trustee('partly-cancels', 'Pia', partlyFinal),
         trustee('added', 'Addie', zoom('0')),
+        cardTrustee('contact-name', 'Nora', { public: contact('0') }),
+        cardTrustee('contact-phone-steps', 'Percy', { public: phoneC }),
+        cardTrustee('contact-website-added', 'Wade', { public: contact('2') }),
+        cardTrustee('contact-website-removed', 'Wren', { public: websiteRemovedEnd }),
+        cardTrustee('contact-and-zoom', 'Alma', { public: addressEnd, zoomInfo: meetingIdEnd }),
+        cardTrustee('contact-changed-back', 'Cora', { public: changedBackStart }),
+        cardTrustee('contact-back-zoom-passcode', 'Basil', {
+          public: backPasscodeStart,
+          zoomInfo: passcodeEnd,
+        }),
+        cardTrustee('contact-after-midnight', 'Milo', { public: midnightC }),
+        cardTrustee('contact-internal-only', 'Ivy', {
+          public: contact('9'),
+          internal: internalEnd,
+        }),
         zoomHistory('one-change', 1, after(start, 9 * HOUR), zoom('1'), oneChange),
         zoomHistory('two-changes', 1, after(start, 10 * HOUR), zoom('2'), twoChangesFirst),
         zoomHistory('two-changes', 2, after(start, 15 * HOUR), twoChangesFirst, twoChangesSecond),
@@ -207,6 +361,119 @@ export async function generate(
         zoomHistory('partly-cancels', 1, after(start, 11 * HOUR), zoom('9'), partlyMid),
         zoomHistory('partly-cancels', 2, after(start, 17 * HOUR), partlyMid, partlyFinal),
         zoomHistory('added', 1, after(start, 12 * HOUR), addedStart, zoom('0')),
+        cardHistory(
+          'contact-name',
+          'AUDIT_NAME',
+          1,
+          after(start, 9 * HOUR),
+          'Nell Contactdigest',
+          'Nora Contactdigest',
+        ),
+        cardHistory(
+          'contact-phone-steps',
+          'AUDIT_PUBLIC_CONTACT',
+          1,
+          after(start, 9 * HOUR),
+          phoneA,
+          phoneB,
+        ),
+        cardHistory(
+          'contact-phone-steps',
+          'AUDIT_PUBLIC_CONTACT',
+          2,
+          after(start, 15 * HOUR),
+          phoneB,
+          phoneC,
+        ),
+        cardHistory(
+          'contact-website-added',
+          'AUDIT_PUBLIC_CONTACT',
+          1,
+          after(start, 10 * HOUR),
+          websiteAddedStart,
+          contact('2'),
+        ),
+        cardHistory(
+          'contact-website-removed',
+          'AUDIT_PUBLIC_CONTACT',
+          1,
+          after(start, 11 * HOUR),
+          contact('3'),
+          websiteRemovedEnd,
+        ),
+        cardHistory(
+          'contact-and-zoom',
+          'AUDIT_PUBLIC_CONTACT',
+          1,
+          after(start, 9 * HOUR),
+          addressStart,
+          addressEnd,
+        ),
+        zoomHistory('contact-and-zoom', 1, after(start, 10 * HOUR), zoom('6'), meetingIdEnd),
+        cardHistory(
+          'contact-changed-back',
+          'AUDIT_PUBLIC_CONTACT',
+          1,
+          after(start, 10 * HOUR),
+          changedBackStart,
+          contactChangedBackMid,
+        ),
+        cardHistory(
+          'contact-changed-back',
+          'AUDIT_PUBLIC_CONTACT',
+          2,
+          after(start, 16 * HOUR),
+          contactChangedBackMid,
+          changedBackStart,
+        ),
+        cardHistory(
+          'contact-back-zoom-passcode',
+          'AUDIT_PUBLIC_CONTACT',
+          1,
+          after(start, 11 * HOUR),
+          backPasscodeStart,
+          backPasscodeMid,
+        ),
+        cardHistory(
+          'contact-back-zoom-passcode',
+          'AUDIT_PUBLIC_CONTACT',
+          2,
+          after(start, 17 * HOUR),
+          backPasscodeMid,
+          backPasscodeStart,
+        ),
+        zoomHistory(
+          'contact-back-zoom-passcode',
+          1,
+          after(start, 12 * HOUR),
+          zoom('6'),
+          passcodeEnd,
+        ),
+        cardHistory(
+          'contact-after-midnight',
+          'AUDIT_PUBLIC_CONTACT',
+          1,
+          after(start, 20 * HOUR),
+          midnightA,
+          midnightB,
+        ),
+        // One hour after the day ends: belongs to the next day's email.
+        cardHistory(
+          'contact-after-midnight',
+          'AUDIT_PUBLIC_CONTACT',
+          2,
+          after(end, HOUR),
+          midnightB,
+          midnightC,
+        ),
+        cardHistory(
+          'contact-internal-only',
+          'AUDIT_INTERNAL_CONTACT',
+          1,
+          after(start, 13 * HOUR),
+          internalStart,
+          internalEnd,
+        ),
         {
           id: 'seed-daily-zoom-history-appointment-only-1',
           documentType: 'AUDIT_APPOINTMENT',
@@ -232,6 +499,7 @@ export async function generate(
         appointment('mixed-status', { divisionCode: '091', chapter: '7' }),
         appointment('mixed-status', { divisionCode: '111', chapter: '7', status: 'inactive' }),
         appointment('appointment-only', appointmentOnlySpec),
+        ...cardSlugs.map((slug) => appointment(slug, { divisionCode: '081', chapter: '7' })),
       ],
     },
   ];
