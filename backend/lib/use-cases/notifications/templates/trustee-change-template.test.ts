@@ -822,12 +822,26 @@ describe('compileTrusteeChangeTemplate', () => {
       expect(text).not.toContain('Zoom information');
     });
 
-    test('strips line breaks from the subject', () => {
+    test('strips line breaks from the subject and the plain-text heading', () => {
       const changeSet = { ...buildDigest(), trusteeName: 'Henry\r\nGreen' };
 
-      expect(compileTrusteeChangeTemplate(changeSet).subject).toBe(
-        'Local Section 341 Meeting Information Change: Henry  Green',
+      const { subject, text } = compileTrusteeChangeTemplate(changeSet);
+
+      expect(subject).toBe('Local Section 341 Meeting Information Change: Henry  Green');
+      expect(text.split('\n')[0]).toBe(
+        "Trustee Henry  Green's Local Section 341 meeting information has changed.",
       );
+    });
+
+    test('escapes HTML in the trustee name in the heading', () => {
+      const changeSet = { ...buildDigest(), trusteeName: '<b>Henry</b> & Co' };
+
+      const { html } = compileTrusteeChangeTemplate(changeSet);
+
+      expect(html).toContain(
+        "Trustee &lt;b&gt;Henry&lt;/b&gt; &amp; Co's Local Section 341 meeting information has changed.",
+      );
+      expect(html).not.toContain('<b>Henry</b>');
     });
 
     test('a changed item shows its current and previous values', () => {

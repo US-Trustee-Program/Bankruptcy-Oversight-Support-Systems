@@ -808,6 +808,52 @@ describe('DailyZoomDigestUseCase', () => {
       ]);
     });
 
+    test("the name shows the day's last value, not a later edit, with its value before the day's first change", async () => {
+      // Renamed again after the day ended; that edit belongs to the next day's email.
+      trustees = [MockData.getTrustee({ trusteeId: 't-1', name: 'Henry Brown', zoomInfo: zoomA })];
+      // Out of order on purpose: the repository does not sort.
+      historyByDayStart[DEC_7.start] = [
+        nameRecord('t-1', at(DEC_7.start, 6), 'Henry Gray', 'Henry Grey'),
+        nameRecord('t-1', at(DEC_7.start, 1), 'Henry Green', 'Henry Gray'),
+      ];
+
+      await run();
+
+      expect(sentChangeSets()[0].digest!.publicContact[0]).toEqual({
+        label: 'Name',
+        current: 'Henry Grey',
+        previous: 'Henry Green',
+      });
+    });
+
+    test('a trustee created that day sends a digest showing the name and contact as added', async () => {
+      trustees = [
+        MockData.getTrustee({
+          trusteeId: 't-1',
+          name: 'Henry Green',
+          zoomInfo: undefined,
+          public: contactA,
+        }),
+      ];
+      // Creating a trustee writes history with no "before" value.
+      historyByDayStart[DEC_7.start] = [
+        nameRecord('t-1', at(DEC_7.start, 1), undefined, 'Henry Green'),
+        contactRecord('t-1', at(DEC_7.start, 1), undefined, contactA),
+      ];
+
+      await run();
+
+      expect(sentChangeSets()).toHaveLength(1);
+      expect(changedItems(sentChangeSets()[0])).toEqual([
+        { label: 'Name', current: 'Henry Green', previous: '' },
+        { label: 'Company', current: 'Green Trustee LLC', previous: '' },
+        { label: 'Address', current: '1 Main St\nSpringfield, IL, 62701\nUS', previous: '' },
+        { label: 'Phone', current: '555-555-0001', previous: '' },
+        { label: 'Email', current: 'henry@example.test', previous: '' },
+        { label: 'Website', current: 'https://green.example.test', previous: '' },
+      ]);
+    });
+
     test.each([
       [
         'Company',

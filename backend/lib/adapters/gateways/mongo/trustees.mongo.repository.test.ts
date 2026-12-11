@@ -1015,6 +1015,8 @@ describe('TrusteesMongoRepository', () => {
 
       expect(result).toEqual(history);
       expect(find).toHaveBeenCalledTimes(1);
+      // Cosmos rejects a sort whose keys differ from an index, so no sort is passed.
+      expect(find.mock.calls[0]).toHaveLength(1);
       expect(find).toHaveBeenCalledWith({
         conjunction: 'AND',
         values: [

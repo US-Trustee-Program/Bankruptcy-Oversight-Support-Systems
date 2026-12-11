@@ -87,6 +87,19 @@ describe('daily-zoom-digest scenario', () => {
           (other) => other.documentType === 'AUDIT_ZOOM_INFO' && other.trusteeId === doc.trusteeId,
         ),
     );
+    expect(withZoomHistory.map((trustee) => trustee.trusteeId).sort()).toEqual([
+      'seed-daily-zoom-added',
+      'seed-daily-zoom-added-removed',
+      'seed-daily-zoom-changed-back',
+      'seed-daily-zoom-contact-and-zoom',
+      'seed-daily-zoom-contact-back-zoom-passcode',
+      'seed-daily-zoom-mixed-status',
+      'seed-daily-zoom-older',
+      'seed-daily-zoom-one-change',
+      'seed-daily-zoom-partly-cancels',
+      'seed-daily-zoom-second-trustee',
+      'seed-daily-zoom-two-changes',
+    ]);
     for (const trustee of withZoomHistory) {
       const history = docs
         .filter(
@@ -148,6 +161,13 @@ describe('daily-zoom-digest scenario', () => {
     expect(String(appointmentChanges[0].updatedOn) >= PREVIOUS_DAY.start).toBe(true);
     expect(String(appointmentChanges[0].updatedOn) < PREVIOUS_DAY.end).toBe(true);
     expect((await appointmentsByTrustee())['seed-daily-zoom-appointment-only']).toHaveLength(1);
+  });
+
+  test('no two seeded documents share an id', async () => {
+    const ops = await generate(undefined, NOW);
+    const ids = [...docsOf(ops), ...docsOf(ops, 'trustee-appointments')].map((doc) => doc.id);
+
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   test('every appointment id starts with seed- so unseed removes it', async () => {
@@ -263,6 +283,7 @@ describe('daily-zoom-digest scenario', () => {
           ['AUDIT_INTERNAL_CONTACT', 'internal'],
         ]
           .map(([documentType, field]) => ({
+            trusteeId,
             live: trusteeDoc(docs, trusteeId)[field],
             history: historyOf(docs, trusteeId, documentType),
           }))
@@ -270,7 +291,7 @@ describe('daily-zoom-digest scenario', () => {
       );
 
       // Every trustee has at least one name, public or internal contact change.
-      expect(pairs.length).toBeGreaterThanOrEqual(CARD_TRUSTEES.length);
+      expect([...new Set(pairs.map(({ trusteeId }) => trusteeId))]).toEqual(CARD_TRUSTEES);
       expect(pairs.map(({ live }) => live)).toEqual(
         pairs.map(({ history }) => history[history.length - 1].after),
       );
