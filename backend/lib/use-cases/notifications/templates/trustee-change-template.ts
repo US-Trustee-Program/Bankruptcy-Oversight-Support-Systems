@@ -310,8 +310,8 @@ function compileDigest(changeSet: TrusteeChangeSet, digest: TrusteeChangeDigest)
 
   const safeName = changeSet.trusteeName.replace(/[\r\n]/g, ' ');
   const lines = [
-    `Trustee ${safeName}'s Zoom information has changed.`,
-    `Zoom information changes made on ${day} (Eastern time).`,
+    `Trustee ${safeName}'s Local Section 341 meeting information has changed.`,
+    `Changes made on ${day} (Eastern time).`,
     `Offices: ${offices}`,
     `Chapters: ${chapters}`,
     '',
@@ -326,7 +326,7 @@ function compileDigest(changeSet: TrusteeChangeSet, digest: TrusteeChangeDigest)
   }
 
   return {
-    subject: `Daily Zoom Change Summary: ${safeName}`,
+    subject: `Local Section 341 Meeting Information Change: ${safeName}`,
     html: stripTrailingWhitespace(html),
     text: lines.join('\n'),
   };

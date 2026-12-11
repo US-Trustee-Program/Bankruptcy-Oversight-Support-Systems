@@ -2335,6 +2335,20 @@ describe('TrusteesUseCase tests', () => {
         const { changeSet } = queueTrusteeChangeNotificationSpy.mock.calls[0][0];
         expect(changeSet.fields.map((field) => field.label)).toEqual(['Name']);
       });
+
+      // CAMS-990: the daily digest also reports public contact changes, but the per-save
+      // profile email to the chapter oversight lists still goes out.
+      test('queues the public contact profile email when the flag is on', async () => {
+        context.featureFlags['daily-zoom-change-email'] = true;
+
+        await saveZoomChange({ public: MockData.getContactInformation() });
+
+        expect(queueTrusteeChangeNotificationSpy).toHaveBeenCalledTimes(1);
+        const { changeSet } = queueTrusteeChangeNotificationSpy.mock.calls[0][0];
+        expect(changeSet.fields).toEqual([
+          expect.objectContaining({ label: 'Public Contact', category: 'profile' }),
+        ]);
+      });
     });
   });
 });
