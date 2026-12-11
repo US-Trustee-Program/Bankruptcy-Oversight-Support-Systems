@@ -79,6 +79,9 @@ Feature: Migrate AD-group roles and offices to CAMS permissions
     Then the preview flags "Devon" with the reason "office group without a role group"
     And the preview shows no permissions "Devon" would receive
 
+  # OPEN (2026-12-11): a role with no office is valid for program-level work (e.g. TrusteeAdmin
+  # creating trustee profiles). How to migrate it, and which roles are program-level, is undecided;
+  # see the 2026-12-11 handoff note on epic cams-5phuy. This scenario may change.
   Scenario: A user with a role group but no office group is flagged
     Given "Emery" is in the AD role group "Trial Attorney"
     And "Emery" is in no AD office group
