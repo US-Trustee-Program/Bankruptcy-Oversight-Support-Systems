@@ -2,8 +2,9 @@ import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import Alert from '@/lib/components/uswds/Alert';
 import Checkbox from '@/lib/components/uswds/Checkbox';
 import Modal from '@/lib/components/uswds/modal/Modal';
+import Tag, { UswdsTagStyle } from '@/lib/components/uswds/Tag';
 import { AttorneyUser } from '@common/cams/users';
-import { AssignAttorneyModalViewProps } from './assignAttorneyModal.types';
+import { AssignAttorneyModalViewProps, AttorneyListEntry } from './assignAttorneyModal.types';
 
 export function AssignAttorneyModalView(props: AssignAttorneyModalViewProps) {
   const { viewModel } = props;
@@ -31,7 +32,7 @@ export function AssignAttorneyModalView(props: AssignAttorneyModalViewProps) {
               {viewModel.attorneyList.length > 0 &&
                 viewModel.attorneyList
                   .sort(viewModel.sortAttorneys)
-                  .map((attorney: AttorneyUser) => {
+                  .map((attorney: AttorneyListEntry) => {
                     return (
                       <Checkbox
                         key={attorney.id}
@@ -44,6 +45,16 @@ export function AssignAttorneyModalView(props: AssignAttorneyModalViewProps) {
                         checked={viewModel.attorneyIsInCheckList(attorney)}
                         className="attorney-list-checkbox"
                         label={attorney.name}
+                        labelSuffix={
+                          attorney.isIneligible && (
+                            <Tag
+                              id={`attorney-${attorney.id}-ineligible-tag`}
+                              uswdsStyle={UswdsTagStyle.InactiveGray}
+                            >
+                              Not eligible
+                            </Tag>
+                          )
+                        }
                       />
                     );
                   })}
@@ -56,6 +67,7 @@ export function AssignAttorneyModalView(props: AssignAttorneyModalViewProps) {
             <select
               className="usa-select"
               id="lead-trial-attorney-select"
+              data-testid="lead-trial-attorney-select"
               value={viewModel.leadTrialAttorney?.id ?? ''}
               onChange={(e) => {
                 const selected = viewModel.checkedAttorneys.find((a) => a.id === e.target.value);

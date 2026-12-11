@@ -13,6 +13,7 @@ import {
   AssignAttorneyModalViewModel,
   AssignAttorneyModalCallbackFunction,
   AssignAttorneyModalControls,
+  AttorneyListEntry,
 } from './assignAttorneyModal.types';
 
 function AssignAttorneyModal_(
@@ -117,7 +118,7 @@ function useAssignAttorneyModalStoreReact() {
   const [checkListValues, setCheckListValues] = useState<CamsUserReference[]>([]);
   const [previouslySelectedList, setPreviouslySelectedList] = useState<AttorneyUser[]>([]);
   const [isUpdatingAssignment, setIsUpdatingAssignment] = useState<boolean>(false);
-  const [attorneyList, setAttorneyList] = useState<AttorneyUser[]>([]);
+  const [attorneyList, setAttorneyList] = useState<AttorneyListEntry[]>([]);
   const [isLoadingAttorneys, setIsLoadingAttorneys] = useState<boolean>(false);
   const [submissionCallback, setSubmissionCallback] =
     useState<AssignAttorneyModalCallbackFunction | null>(null);

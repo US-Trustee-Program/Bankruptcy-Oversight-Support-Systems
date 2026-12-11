@@ -1,11 +1,54 @@
-// .difference-icon/.difference-icon-symbol live in DifferenceIcon.scss, co-located with the
-// component. AppointmentsTable, TrusteeMatchModal, and TrusteeMatchVerificationAccordion's legend
-// sentence all rely on one of those files' import to bring this rule in.
+@use 'styles/abstracts/device-screens' as device-screens;
 
-// vertical-align: middle centers the icon on the text's x-height, which still reads as slightly
-// low next to full-height words like "icon marks" - nudge it up to compensate. (Icons inside
-// .difference-icon, a table's hover/row markers, are flex-centered instead and unaffected by
-// this.)
+.cams-table--responsive.trustee-comparison-table {
+  .cams-table__header-row,
+  .cams-table__row {
+    align-items: flex-start;
+  }
+
+  .cams-table__cell {
+    overflow-wrap: anywhere;
+  }
+
+  .new-tab-link {
+    align-items: flex-start;
+  }
+
+  .comparison-cell-value {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 0.25rem;
+  }
+
+  .address-lines {
+    display: inline-flex;
+    flex-direction: column;
+  }
+
+  .comparison-spacer {
+    display: none;
+  }
+
+  @media screen and (min-width: #{device-screens.$tablet-screen-extra-small + 1}) {
+    .comparison-col-name {
+      flex: 0 0 22%;
+      padding-left: 0;
+    }
+
+    .comparison-col-phone {
+      flex: 0 0 16%;
+    }
+
+    .comparison-col-action {
+      flex: 0 0 11rem;
+    }
+
+    .comparison-spacer {
+      display: block;
+    }
+  }
+}
+
 .subtext-icon {
   position: relative;
   top: -0.15em;

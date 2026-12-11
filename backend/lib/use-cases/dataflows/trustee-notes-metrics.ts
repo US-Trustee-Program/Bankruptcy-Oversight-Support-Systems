@@ -3,6 +3,46 @@ import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import { isNotFoundError } from '../../common-errors/not-found-error';
 
+const MODULE_NAME = 'TRUSTEE-NOTES-METRICS';
+
+/** Roles allowed to write trustee notes: oversight attorneys, auditors and paralegals, and Trustee Admins. */
+const NOTE_WRITER_ROLES: CamsRoleType[] = [...OversightRoles, CamsRole.TrusteeAdmin];
+
+/**
+ * The users who may write trustee notes. With cams-role-assignments on, the distinct holders of an
+ * active permission for a note-writing role, at any scope; otherwise the members of the matching
+ * AD groups. Logs which source was used, so a run shows which path the dataflow took (its feature
+ * flags come from the LaunchDarkly anonymous context).
+ */
+async function findUsersWithNotePermission(context: ApplicationContext): Promise<Set<string>> {
+  const userIds = new Set<string>();
+  let source: 'permissions' | 'ad-groups';
+  if (context.featureFlags['cams-role-assignments']) {
+    source = 'permissions';
+    const permissions = await factory
+      .getUserRoleAssignmentRepository(context)
+      .findActiveByRoles(NOTE_WRITER_ROLES);
+    permissions.forEach((p) => userIds.add(p.userId));
+  } else {
+    source = 'ad-groups';
+    const roleMapping = factory.getStorageGateway(context).getRoleMapping();
+    const targetRoles = new Set<CamsRoleType>(NOTE_WRITER_ROLES);
+    const groupNames = [...roleMapping.entries()]
+      .filter(([, role]) => targetRoles.has(role))
+      .map(([groupName]) => groupName);
+    const groups = await factory
+      .getUserGroupsRepository(context)
+      .getUserGroupsByNames(context, groupNames);
+    groups.forEach((group) => (group.users ?? []).forEach((user) => userIds.add(user.id)));
+  }
+  context.logger.info(
+    MODULE_NAME,
+    `Counted users allowed to write trustee notes from ${source === 'permissions' ? 'CAMS permissions' : 'AD groups'}.`,
+    { source, usersWithNotePermission: userIds.size },
+  );
+  return userIds;
+}
+
 function toPercent(n: number): number {
   return Math.round(n * 100);
 }
@@ -32,17 +72,10 @@ export class TrusteeNotesMetricsUseCase {
     }
     const runAt = new Date().toISOString();
 
-    const storage = factory.getStorageGateway(context);
-    const roleMapping = storage.getRoleMapping();
-    const targetRoles = new Set<CamsRoleType>([...OversightRoles, CamsRole.TrusteeAdmin]);
-    const permissionGroupNames = [...roleMapping.entries()]
-      .filter(([, role]) => targetRoles.has(role))
-      .map(([groupName]) => groupName);
-
-    const [notes, trustees, groups] = await Promise.all([
+    const [notes, trustees, eligibleUserIds] = await Promise.all([
       factory.getTrusteeNotesRepository(context).getNotesSince(lastSyncDate),
       factory.getTrusteesRepository(context).listTrustees(),
-      factory.getUserGroupsRepository(context).getUserGroupsByNames(context, permissionGroupNames),
+      findUsersWithNotePermission(context),
     ]);
 
     const trusteesWithNotes = new Set(notes.map((n) => n.trusteeId)).size;
@@ -55,23 +88,19 @@ export class TrusteeNotesMetricsUseCase {
       .map(([trusteeId, noteCount]) => ({ trusteeId, noteCount }))
       .sort((a, b) => b.noteCount - a.noteCount);
 
-    const uniqueNoteAuthors = new Set(notes.map((n) => n.createdBy.id)).size;
+    const noteAuthorIds = new Set(notes.map((n) => n.createdBy.id));
+    const uniqueNoteAuthors = noteAuthorIds.size;
+    // Only authors who can still write notes count toward engagement, so it never exceeds 100%.
+    const eligibleNoteAuthors = [...noteAuthorIds].filter((id) => eligibleUserIds.has(id)).length;
+    const usersWithNotePermission = eligibleUserIds.size;
 
     const totalTrustees = trustees.length;
-
-    const permissionedUserIds = new Set<string>();
-    for (const group of groups) {
-      for (const user of group.users ?? []) {
-        permissionedUserIds.add(user.id);
-      }
-    }
-    const usersWithNotePermission = permissionedUserIds.size;
 
     const trusteesWithNotesPercent =
       totalTrustees === 0 ? 0 : toPercent(trusteesWithNotes / totalTrustees);
 
     const userEngagementPercent =
-      usersWithNotePermission === 0 ? 0 : toPercent(uniqueNoteAuthors / usersWithNotePermission);
+      usersWithNotePermission === 0 ? 0 : toPercent(eligibleNoteAuthors / usersWithNotePermission);
 
     await stateRepo.upsert({ documentType: 'TRUSTEE_NOTES_METRICS_STATE', lastSyncDate: runAt });
 

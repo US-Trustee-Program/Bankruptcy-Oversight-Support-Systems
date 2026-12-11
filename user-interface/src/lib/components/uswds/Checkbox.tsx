@@ -1,7 +1,7 @@
 import { UswdsButtonStyle } from './Button';
 import './forms.scss';
 import './Checkbox.scss';
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, ReactNode, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 export enum CheckboxState {
   UNCHECKED = -1,
@@ -12,6 +12,7 @@ export enum CheckboxState {
 export interface CheckboxProps {
   id: string;
   label?: string;
+  labelSuffix?: ReactNode;
   name?: string;
   value: string | number;
   title?: string;
@@ -146,6 +147,7 @@ function Checkbox_(props: CheckboxProps, ref: React.Ref<CheckboxRef>) {
         tabIndex={props.disabled ? -1 : 0}
       >
         {props.label ?? <>&nbsp;</>}
+        {props.labelSuffix && <> {props.labelSuffix}</>}
       </span>
     </div>
   );

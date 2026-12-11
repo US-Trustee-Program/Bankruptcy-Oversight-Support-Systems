@@ -8,7 +8,11 @@ import {
   AssignAttorneyModalControls,
   AssignAttorneyModalUseCase,
   AssignAttorneyModalOpenProps,
+  AttorneyListEntry,
 } from './assignAttorneyModal.types';
+
+const ATTORNEY_LIST_LOAD_ERROR_MESSAGE = 'Unable to load the attorney list.';
+const ATTORNEY_LIST_INCOMPLETE_MESSAGE = `${ATTORNEY_LIST_LOAD_ERROR_MESSAGE} Only attorneys currently assigned to this case are shown.`;
 
 function buildInitialAttorneyChecklist(
   bCase: AssignAttorneyModalOpenProps['bCase'],
@@ -29,6 +33,27 @@ function buildInitialAttorneyChecklist(
     attorneys.push({ id: lta.id, name: lta.name } as AttorneyUser);
   }
   return attorneys;
+}
+
+// Removing a user's Trial Attorney permission does not revoke their existing case assignments,
+// so the office attorney list may omit current assignees. Keep them listed (and therefore
+// submittable) so that only an explicit uncheck removes them from the case. They are marked
+// ineligible only when the list loaded; after a failed fetch their eligibility is unknown.
+function withRetainedAssignees(
+  fetched: AttorneyUser[],
+  bCase: AssignAttorneyModalOpenProps['bCase'],
+  fetchSucceeded: boolean,
+): AttorneyListEntry[] {
+  const listedIds = new Set(fetched.map((attorney) => attorney.id));
+  const retained: AttorneyListEntry[] = [];
+  bCase.assignments?.forEach((assignment) => {
+    if (!listedIds.has(assignment.userId)) {
+      listedIds.add(assignment.userId);
+      const entry = { id: assignment.userId, name: assignment.name } as AttorneyListEntry;
+      retained.push(fetchSucceeded ? { ...entry, isIneligible: true } : entry);
+    }
+  });
+  return [...fetched, ...retained];
 }
 
 const assignAttorneyModalUseCase = (
@@ -72,18 +97,27 @@ const assignAttorneyModalUseCase = (
 
   const apiActions = {
     fetchAttorneys: async () => {
-      let attorneys;
       if (!store.bCase) {
         return;
       }
+      const bCase = store.bCase;
+      let fetched: AttorneyUser[] = [];
+      let fetchSucceeded = false;
       // Fetched when the modal opens, so show that the list is loading rather than empty.
       store.setIsLoadingAttorneys(true);
       try {
-        attorneys = await Api2.getOfficeAttorneys(store.bCase.officeCode ?? '');
-        store.setAttorneyList((attorneys as ResponseBody<AttorneyUser[]>).data);
-      } catch (e) {
-        store.setGlobalAlertError((e as Error).message);
+        const response = await Api2.getOfficeAttorneys(bCase.officeCode ?? '');
+        fetched = (response as ResponseBody<AttorneyUser[]>).data;
+        fetchSucceeded = true;
+      } catch {
+        // Only the retained current assignees are listed after a failure, so say the list is incomplete.
+        store.setGlobalAlertError(
+          bCase.assignments?.length
+            ? ATTORNEY_LIST_INCOMPLETE_MESSAGE
+            : ATTORNEY_LIST_LOAD_ERROR_MESSAGE,
+        );
       } finally {
+        store.setAttorneyList(withRetainedAssignees(fetched, bCase, fetchSucceeded));
         store.setIsLoadingAttorneys(false);
       }
     },

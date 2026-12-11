@@ -40,6 +40,15 @@ import { Stop } from '@/lib/components/Stop';
 
 export const TYPE_FILTER_SESSION_KEY = 'cams:filter:data-verification:type';
 
+const ORDER_TYPES: DataVerificationItemType[] = ['transfer', 'consolidation'];
+
+const loadFailureNames = new Map<DataVerificationItemType, string>([
+  ['transfer', 'transfers'],
+  ['consolidation', 'consolidations'],
+  ['trustee-match', 'trustee identities'],
+  ['trustee-appointment', 'trustee appointments'],
+]);
+
 type FilteredOrder = { order: DataVerificationItem; isHidden: boolean };
 
 type FilterAndSortResult = {
@@ -243,6 +252,19 @@ export default function DataVerificationScreen() {
   const [appointmentTasks, setAppointmentTasks] = useState<
     TrusteeAppointmentVerificationListItem[]
   >([]);
+  const [failedLoadTypes, setFailedLoadTypes] = useState<DataVerificationItemType[]>([]);
+  function setLoadFailed(types: DataVerificationItemType[], failed: boolean) {
+    setFailedLoadTypes((prev) =>
+      failed
+        ? [...prev, ...types.filter((t) => !prev.includes(t))]
+        : prev.filter((t) => !types.includes(t)),
+    );
+  }
+  const enabledTaskTypes = getTaskTypeOptions(featureFlags).map((o) => o.value);
+  const failedLoadLabels = [...loadFailureNames.keys()]
+    .filter((t) => enabledTaskTypes.includes(t) && failedLoadTypes.includes(t))
+    .map((t) => loadFailureNames.get(t)!);
+  const failedLoadList = new Intl.ListFormat('en-US', { style: 'long', type: 'conjunction' });
   const verificationStatusParam = statusFilter.length > 0 ? statusFilter.join(',') : undefined;
 
   useEffect(() => {
@@ -256,12 +278,15 @@ export default function DataVerificationScreen() {
         const ordersResponse = await Api2.getOrders();
         if (cancelled) return;
         setOrders((ordersResponse as ResponseBody<Order[]>).data);
+        setLoadFailed(ORDER_TYPES, false);
       } catch {
         if (cancelled) return;
         setOrders([]);
+        setLoadFailed(ORDER_TYPES, true);
       }
 
       if (cancelled) return;
+      setIsOrderListLoading(false);
 
       try {
         const courtsResponse = await Api2.getCourts();
@@ -271,8 +296,6 @@ export default function DataVerificationScreen() {
       } catch {
         // courts failure — orders still display, court names fall back to court IDs
       }
-
-      if (!cancelled) setIsOrderListLoading(false);
     }
 
     loadOrders();
@@ -286,6 +309,7 @@ export default function DataVerificationScreen() {
   useEffect(() => {
     if (!showDataVerification || !featureFlags[TRUSTEE_VERIFICATION_ENABLED]) {
       setVerifications([]);
+      setLoadFailed(['trustee-match'], false);
       return;
     }
 
@@ -299,9 +323,11 @@ export default function DataVerificationScreen() {
         if (cancelled) return;
         const body = response as ResponseBody<TrusteeMatchVerificationListItem[]>;
         setVerifications(body.data);
+        setLoadFailed(['trustee-match'], false);
       } catch {
         if (cancelled) return;
         setVerifications([]);
+        setLoadFailed(['trustee-match'], true);
       }
     }
 
@@ -316,6 +342,7 @@ export default function DataVerificationScreen() {
   useEffect(() => {
     if (!showDataVerification || !featureFlags[TRUSTEE_VERIFICATION_ENABLED]) {
       setAppointmentTasks([]);
+      setLoadFailed(['trustee-appointment'], false);
       return;
     }
 
@@ -330,9 +357,11 @@ export default function DataVerificationScreen() {
         setAppointmentTasks(
           (response as ResponseBody<TrusteeAppointmentVerificationListItem[]>).data,
         );
+        setLoadFailed(['trustee-appointment'], false);
       } catch {
         if (cancelled) return;
         setAppointmentTasks([]);
+        setLoadFailed(['trustee-appointment'], true);
       }
     }
 
@@ -480,17 +509,29 @@ export default function DataVerificationScreen() {
                     placeholder="- Select one or more -"
                   />
                 </div>
-                {(orderList.length === 0 || (pendingItemCount === 0 && visibleItemCount > 0)) && (
+                {failedLoadLabels.length > 0 && (
                   <Alert
-                    id="no-pending-orders"
-                    type={UswdsAlertStyle.Info}
-                    title="No data verification tasks found"
-                    message="There are no data verification tasks."
+                    id="task-load-failed"
+                    type={UswdsAlertStyle.Error}
+                    message={`Unable to load ${failedLoadList.format(failedLoadLabels)}. Try again later.`}
                     show={true}
                     inline={true}
-                    className="measure-6 margin-left-0"
+                    slim={true}
+                    className="flush-left"
                   ></Alert>
                 )}
+                {failedLoadLabels.length === 0 &&
+                  (orderList.length === 0 || (pendingItemCount === 0 && visibleItemCount > 0)) && (
+                    <Alert
+                      id="no-pending-orders"
+                      type={UswdsAlertStyle.Info}
+                      title="No data verification tasks found"
+                      message="There are no data verification tasks."
+                      show={true}
+                      inline={true}
+                      className="measure-6 margin-left-0"
+                    ></Alert>
+                  )}
                 {visibleItemCount === 0 && orderList.length > 0 && (
                   <Alert
                     id="too-many-filters"
@@ -506,8 +547,8 @@ export default function DataVerificationScreen() {
                   <>
                     <div className="data-verification-accordion-header" data-testid="orders-header">
                       <div className="grid-row grid-gap-lg">
-                        <h3 className="grid-col-2 text-no-wrap">{accordionFieldHeaders[0]}</h3>
-                        <div className="grid-col-6 text-no-wrap">
+                        <h3 className="grid-col-3 text-no-wrap">{accordionFieldHeaders[0]}</h3>
+                        <div className="grid-col-5 text-no-wrap">
                           <h3>{accordionFieldHeaders[1]}</h3>
                         </div>
                         <h3 className="grid-col-2 text-no-wrap">{accordionFieldHeaders[2]}</h3>

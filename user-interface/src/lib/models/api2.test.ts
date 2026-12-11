@@ -74,6 +74,28 @@ describe('_Api2 functions', async () => {
     api2 = await import('./api2');
   });
 
+  test('should fetch office attorneys from the API every time, never from the local cache', async () => {
+    const localCache = (await import('@/lib/utils/local-cache')).default;
+    vi.spyOn(localCache, 'isCacheEnabled').mockReturnValue(true);
+    vi.spyOn(localCache, 'get').mockReturnValue({
+      expiresAfter: Infinity,
+      value: { data: ['stale'] },
+    });
+    const fresh = MockData.buildArray(MockData.getCamsUserReference, 2);
+    const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: fresh });
+
+    const first = await api2.default.getOfficeAttorneys('USTP_CAMS_Region_2_Office_Manhattan');
+    const second = await api2.default.getOfficeAttorneys('USTP_CAMS_Region_2_Office_Manhattan');
+
+    expect(first.data).toEqual(fresh);
+    expect(second.data).toEqual(fresh);
+    expect(getSpy).toHaveBeenCalledTimes(2);
+    expect(getSpy).toHaveBeenCalledWith(
+      '/offices/USTP_CAMS_Region_2_Office_Manhattan/attorneys',
+      expect.anything(),
+    );
+  });
+
   test('should call real api functions', async () => {
     await callApiFunction(api2.default.getOversightStaff, null, api);
     await callApiFunction(api2.default.getCaseAssignments, 'some-id', api);

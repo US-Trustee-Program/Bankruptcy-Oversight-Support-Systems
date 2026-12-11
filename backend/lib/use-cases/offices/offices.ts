@@ -8,6 +8,8 @@ import { getCamsErrorWithStack } from '../../common-errors/error-utilities';
 import UsersGroupManagement from '../users/usersGroupManagement';
 import { sanitizeDeep } from '../validations';
 import { DocumentCountSummary } from '../dataflow.types';
+import { CamsRole } from '@common/cams/roles';
+import { readHoldersOfRole } from '../user-access/staff-access';
 
 const MODULE_NAME = 'OFFICES-USE-CASE';
 export const DEFAULT_STAFF_TTL = 60 * 60 * 25;
@@ -22,6 +24,9 @@ export class OfficesUseCase {
     context: ApplicationContext,
     officeCode: string,
   ): Promise<AttorneyUser[]> {
+    if (context.featureFlags['cams-role-assignments']) {
+      return readHoldersOfRole(context, CamsRole.TrialAttorney, officeCode);
+    }
     const repository = factory.getOfficesRepository(context);
     return await repository.getOfficeAttorneys(officeCode);
   }

@@ -58,11 +58,9 @@ function cell(column: Column): HTMLElement {
   return screen.getAllByRole('cell')[COLUMNS.indexOf(column)];
 }
 
-/** Matches only when a cell's full text equals exactly this value - toHaveTextContent's default
- * substring match would still pass if the real value merely contained this text, e.g. '1' would
- * wrongly match a cell that actually rendered '11'. */
-function exact(value: string): RegExp {
-  return new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+function exact(column: Column, value: string): RegExp {
+  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${column}: ${escaped}$`);
 }
 
 describe('AppointmentsTable', () => {
@@ -98,17 +96,17 @@ describe('AppointmentsTable', () => {
       />,
     );
 
-    expect(cell('District')).toHaveTextContent(exact('Southern District of New York'));
-    expect(cell('Division')).toHaveTextContent(exact('1'));
-    expect(cell('Chapter')).toHaveTextContent(exact('Chapter 7'));
-    expect(cell('Type')).toHaveTextContent(exact('Panel'));
-    expect(cell('Status')).toHaveTextContent(exact('Active'));
+    expect(cell('District')).toHaveTextContent(exact('District', 'Southern District of New York'));
+    expect(cell('Division')).toHaveTextContent(exact('Division', '1'));
+    expect(cell('Chapter')).toHaveTextContent(exact('Chapter', 'Chapter 7'));
+    expect(cell('Type')).toHaveTextContent(exact('Type', 'Panel'));
+    expect(cell('Status')).toHaveTextContent(exact('Status', 'Active'));
   });
 
   test('formats a subchapter V chapter slug for display', () => {
     render(<AppointmentsTable appointments={[makeAppointment({ chapter: '11-subchapter-v' })]} />);
 
-    expect(cell('Chapter')).toHaveTextContent(exact('Chapter 11 Subchapter V'));
+    expect(cell('Chapter')).toHaveTextContent(exact('Chapter', 'Chapter 11 Subchapter V'));
   });
 
   test('falls back to the court id in the District column when the court name is unknown', () => {
@@ -118,7 +116,7 @@ describe('AppointmentsTable', () => {
       />,
     );
 
-    expect(cell('District')).toHaveTextContent(exact('081'));
+    expect(cell('District')).toHaveTextContent(exact('District', '081'));
   });
 
   test('shows the resolved division name in the Division column when the backend provides one', () => {
@@ -126,7 +124,7 @@ describe('AppointmentsTable', () => {
       <AppointmentsTable appointments={[makeAppointment({ courtDivisionName: 'Foley Square' })]} />,
     );
 
-    expect(cell('Division')).toHaveTextContent(exact('Foley Square'));
+    expect(cell('Division')).toHaveTextContent(exact('Division', 'Foley Square'));
   });
 
   test('looks up the division name from the courts list when the backend gives only a code', () => {
@@ -144,7 +142,7 @@ describe('AppointmentsTable', () => {
       />,
     );
 
-    expect(cell('Division')).toHaveTextContent(exact('Foley Square'));
+    expect(cell('Division')).toHaveTextContent(exact('Division', 'Foley Square'));
   });
 
   test('falls back to the raw division code when it is in none of the loaded courts', () => {
@@ -162,7 +160,7 @@ describe('AppointmentsTable', () => {
       />,
     );
 
-    expect(cell('Division')).toHaveTextContent(exact('1'));
+    expect(cell('Division')).toHaveTextContent(exact('Division', '1'));
   });
 
   test('still renders when courts fail to load', () => {
