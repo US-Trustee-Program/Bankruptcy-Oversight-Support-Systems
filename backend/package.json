@@ -53,14 +53,14 @@
     "express": "5.3.0",
     "jsonwebtoken": "9.0.3",
     "mongodb": "7.9.1",
-    "mssql": "12.8.1",
+    "mssql": "12.8.2",
     "name-match": "1.0.4",
     "natural": "8.2.6"
   },
   "devDependencies": {
     "@eslint/js": "10.0.0",
     "@types/express": "5.0.6",
-    "@types/mssql": "12.3.1",
+    "@types/mssql": "12.3.2",
     "@types/node": "26.6.11",
     "@vitest/coverage-v8": "5.1.2",
     "azure-function-context-mock": "0.0.7",
