@@ -62,7 +62,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
   let context: ApplicationContext;
   let useCase: HealSentinelCaseAppointmentsUseCase;
   let mockFindSentinelAppointments: ReturnType<typeof vi.fn>;
-  let mockFindByAcmsProfessionalId: ReturnType<typeof vi.fn>;
+  let mockFindAll: ReturnType<typeof vi.fn>;
   let mockHasConflictByAcmsProfessionalId: ReturnType<typeof vi.fn>;
   let mockUpsert: ReturnType<typeof vi.fn>;
   let mockDelete: ReturnType<typeof vi.fn>;
@@ -73,7 +73,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
     context = await createMockApplicationContext();
 
     mockFindSentinelAppointments = vi.fn().mockResolvedValue([]);
-    mockFindByAcmsProfessionalId = vi.fn().mockResolvedValue([]);
+    mockFindAll = vi.fn().mockResolvedValue([]);
     mockHasConflictByAcmsProfessionalId = vi.fn().mockResolvedValue(false);
     mockUpsert = vi.fn().mockResolvedValue({});
     mockDelete = vi.fn().mockResolvedValue(undefined);
@@ -89,7 +89,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
     );
     vi.spyOn(factory, 'getTrusteeProfessionalIdsRepository').mockReturnValue(
       Object.assign(new MockMongoRepository(), {
-        findByAcmsProfessionalId: mockFindByAcmsProfessionalId,
+        findAll: mockFindAll,
         hasConflictByAcmsProfessionalId: mockHasConflictByAcmsProfessionalId,
       }),
     );
@@ -100,7 +100,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
   test('heals a matched sentinel: upserts the resolved appointment then deletes the sentinel', async () => {
     const sentinel = makeSentinel();
     mockFindSentinelAppointments.mockResolvedValue([sentinel]);
-    mockFindByAcmsProfessionalId.mockResolvedValue([makeProfessionalId()]);
+    mockFindAll.mockResolvedValue([makeProfessionalId()]);
 
     const result = await useCase.healPage(null, 25);
 
@@ -144,7 +144,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
       reopenedDate: '2025-04-01',
     });
     mockFindSentinelAppointments.mockResolvedValue([sentinel]);
-    mockFindByAcmsProfessionalId.mockResolvedValue([makeProfessionalId()]);
+    mockFindAll.mockResolvedValue([makeProfessionalId()]);
 
     await useCase.healPage(null, 25);
 
@@ -162,13 +162,14 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
     // would replace its checks, court fields and disposition with the sentinel's July data.
     const sentinel = makeSentinel();
     mockFindSentinelAppointments.mockResolvedValue([sentinel]);
-    mockFindByAcmsProfessionalId.mockResolvedValue([makeProfessionalId()]);
+    mockFindAll.mockResolvedValue([makeProfessionalId()]);
     mockGetByCaseId.mockResolvedValue([
       makeExistingAppointment({ assignedOn: sentinel.assignedOn }),
     ]);
 
     const result = await useCase.healPage(null, 25);
 
+    expect(mockGetByCaseId).toHaveBeenCalledWith(sentinel.caseId);
     expect(mockUpsert).not.toHaveBeenCalled();
     expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ id: sentinel.id }));
     expect(result.documentsWritten).toBe(1);
@@ -182,7 +183,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
   ])('treats a sync row with %s as the same appointment', async (_label, assignedOn) => {
     const sentinel = makeSentinel();
     mockFindSentinelAppointments.mockResolvedValue([sentinel]);
-    mockFindByAcmsProfessionalId.mockResolvedValue([makeProfessionalId()]);
+    mockFindAll.mockResolvedValue([makeProfessionalId()]);
     mockGetByCaseId.mockResolvedValue([makeExistingAppointment({ assignedOn })]);
 
     await useCase.healPage(null, 25);
@@ -199,7 +200,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
     async (_label, override) => {
       const sentinel = makeSentinel();
       mockFindSentinelAppointments.mockResolvedValue([sentinel]);
-      mockFindByAcmsProfessionalId.mockResolvedValue([makeProfessionalId()]);
+      mockFindAll.mockResolvedValue([makeProfessionalId()]);
       mockGetByCaseId.mockResolvedValue([
         makeExistingAppointment({ id: 'other', assignedOn: sentinel.assignedOn, ...override }),
       ]);
@@ -216,7 +217,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
   test('no match: leaves the sentinel in place, does not upsert or delete, but still advances the cursor', async () => {
     const sentinel = makeSentinel();
     mockFindSentinelAppointments.mockResolvedValue([sentinel]);
-    mockFindByAcmsProfessionalId.mockResolvedValue([]);
+    mockFindAll.mockResolvedValue([]);
 
     const result = await useCase.healPage(null, 25);
 
@@ -230,14 +231,14 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
     });
   });
 
-  // findByAcmsProfessionalId never surfaces a 'conflict'-disposition record (see isRealLink), so
+  // findAll never surfaces a 'conflict'-disposition record (see isRealLink), so
   // this ACMS ID's conflict looks identical to "never linked" without the separate
   // hasConflictByAcmsProfessionalId check - a conflicted sentinel would otherwise retry forever
   // with the same generic log message as an ordinary unresolved one.
   test('conflict record exists for this ACMS ID: leaves the sentinel in place and logs it distinctly from an ordinary no-match', async () => {
     const sentinel = makeSentinel();
     mockFindSentinelAppointments.mockResolvedValue([sentinel]);
-    mockFindByAcmsProfessionalId.mockResolvedValue([]);
+    mockFindAll.mockResolvedValue([]);
     mockHasConflictByAcmsProfessionalId.mockResolvedValue(true);
     const warnSpy = vi.spyOn(context.logger, 'warn');
 
@@ -256,7 +257,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
   test('no match, no conflict: checks for a conflict record, finds none, and logs no warning', async () => {
     const sentinel = makeSentinel();
     mockFindSentinelAppointments.mockResolvedValue([sentinel]);
-    mockFindByAcmsProfessionalId.mockResolvedValue([]);
+    mockFindAll.mockResolvedValue([]);
     mockHasConflictByAcmsProfessionalId.mockResolvedValue(false);
     const warnSpy = vi.spyOn(context.logger, 'warn');
 
@@ -269,7 +270,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
   test('ambiguous match (more than one professional-id record): leaves the sentinel in place', async () => {
     const sentinel = makeSentinel();
     mockFindSentinelAppointments.mockResolvedValue([sentinel]);
-    mockFindByAcmsProfessionalId.mockResolvedValue([
+    mockFindAll.mockResolvedValue([
       makeProfessionalId({ id: 'prof-id-1', camsTrusteeId: 'trustee-a' }),
       makeProfessionalId({ id: 'prof-id-2', camsTrusteeId: 'trustee-b' }),
     ]);
@@ -281,13 +282,13 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
     expect(result.documentsWritten).toBe(0);
   });
 
-  test('missing acmsProfessionalId on the sentinel: leaves the sentinel in place without looking up a match', async () => {
+  test('missing acmsProfessionalId on the sentinel: leaves the sentinel in place', async () => {
     const sentinel = makeSentinel({ acmsProfessionalId: undefined });
     mockFindSentinelAppointments.mockResolvedValue([sentinel]);
 
     const result = await useCase.healPage(null, 25);
 
-    expect(mockFindByAcmsProfessionalId).not.toHaveBeenCalled();
+    expect(mockHasConflictByAcmsProfessionalId).not.toHaveBeenCalled();
     expect(mockUpsert).not.toHaveBeenCalled();
     expect(mockDelete).not.toHaveBeenCalled();
     expect(result.documentsWritten).toBe(0);
@@ -297,7 +298,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
     const sentinelA = makeSentinel({ id: 'sentinel-a', _id: 'mongo-a', caseId: '081-25-00001' });
     const sentinelB = makeSentinel({ id: 'sentinel-b', _id: 'mongo-b', caseId: '081-25-00002' });
     mockFindSentinelAppointments.mockResolvedValue([sentinelA, sentinelB]);
-    mockFindByAcmsProfessionalId.mockResolvedValue([makeProfessionalId()]);
+    mockFindAll.mockResolvedValue([makeProfessionalId()]);
     mockUpsert.mockRejectedValueOnce(new Error('upsert failed')).mockResolvedValue({});
 
     const result = await useCase.healPage(null, 25);
@@ -313,7 +314,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
     const sentinelA = makeSentinel({ id: 'sentinel-a', _id: 'mongo-a', caseId: '081-25-00001' });
     const sentinelB = makeSentinel({ id: 'sentinel-b', _id: 'mongo-b', caseId: '081-25-00002' });
     mockFindSentinelAppointments.mockResolvedValue([sentinelA, sentinelB]);
-    mockFindByAcmsProfessionalId.mockResolvedValue([makeProfessionalId()]);
+    mockFindAll.mockResolvedValue([makeProfessionalId()]);
     const tooManyError = new TooManyRequestsError('HEAL-SENTINEL-CASE-APPOINTMENTS-USE-CASE');
     mockUpsert.mockRejectedValueOnce(tooManyError).mockResolvedValue({});
 
@@ -326,7 +327,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
     const sentinelA = makeSentinel({ id: 'sentinel-a', _id: 'mongo-a', caseId: '081-25-00001' });
     const sentinelB = makeSentinel({ id: 'sentinel-b', _id: 'mongo-b', caseId: '081-25-00002' });
     mockFindSentinelAppointments.mockResolvedValue([sentinelA, sentinelB]);
-    mockFindByAcmsProfessionalId.mockResolvedValue([makeProfessionalId()]);
+    mockFindAll.mockResolvedValue([makeProfessionalId()]);
     const timeoutError = new GatewayTimeoutError('TRUSTEE-CASE-APPOINTMENTS-MONGO-REPOSITORY', {
       message: 'Query failed. Search request timed out.',
     });
@@ -345,7 +346,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
       }),
     );
     mockFindSentinelAppointments.mockResolvedValue(sentinels);
-    mockFindByAcmsProfessionalId.mockResolvedValue([makeProfessionalId()]);
+    mockFindAll.mockResolvedValue([makeProfessionalId()]);
 
     const result = await useCase.healPage(null, 25);
 
@@ -362,7 +363,7 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
 
     const result = await useCase.healPage(null, 25);
 
-    expect(mockFindByAcmsProfessionalId).not.toHaveBeenCalled();
+    expect(mockFindAll).not.toHaveBeenCalled();
     expect(mockUpsert).not.toHaveBeenCalled();
     expect(mockDelete).not.toHaveBeenCalled();
     expect(result).toEqual({
@@ -377,5 +378,89 @@ describe('HealSentinelCaseAppointmentsUseCase', () => {
     await useCase.healPage('mongo-1', 25);
 
     expect(mockFindSentinelAppointments).toHaveBeenCalledWith('mongo-1', 25);
+  });
+
+  describe('professional-id resolution cache', () => {
+    test('loads the professional ids once and reuses them across pages and sentinels', async () => {
+      mockFindAll.mockResolvedValue([makeProfessionalId()]);
+      mockFindSentinelAppointments.mockResolvedValue([
+        makeSentinel({ id: 'a', _id: 'mongo-a', caseId: '081-25-00001' }),
+        makeSentinel({ id: 'b', _id: 'mongo-b', caseId: '081-25-00002' }),
+      ]);
+
+      await useCase.healPage(null, 25);
+      await useCase.healPage('mongo-b', 25);
+
+      expect(mockFindAll).toHaveBeenCalledTimes(1);
+    });
+
+    test('a failed mapping load fails the page once instead of failing every sentinel', async () => {
+      const loadError = new Error('mapping unavailable');
+      mockFindAll.mockRejectedValue(loadError);
+      mockFindSentinelAppointments.mockResolvedValue([
+        makeSentinel({ id: 'a', _id: 'mongo-a', caseId: '081-25-00001' }),
+        makeSentinel({ id: 'b', _id: 'mongo-b', caseId: '081-25-00002' }),
+      ]);
+
+      await expect(useCase.healPage(null, 25)).rejects.toThrow(loadError);
+
+      expect(mockFindAll).toHaveBeenCalledTimes(1);
+      expect(mockUpsert).not.toHaveBeenCalled();
+      expect(mockDelete).not.toHaveBeenCalled();
+    });
+
+    test('does not load the professional ids when the page is empty', async () => {
+      await useCase.healPage(null, 25);
+
+      expect(mockFindAll).not.toHaveBeenCalled();
+    });
+
+    test('resolves each sentinel by its own acmsProfessionalId', async () => {
+      mockFindAll.mockResolvedValue([
+        makeProfessionalId({ acmsProfessionalId: 'NY-00001', camsTrusteeId: 'trustee-one' }),
+        makeProfessionalId({ acmsProfessionalId: 'NY-00002', camsTrusteeId: 'trustee-two' }),
+      ]);
+      mockFindSentinelAppointments.mockResolvedValue([
+        makeSentinel({
+          id: 'a',
+          _id: 'mongo-a',
+          caseId: '081-25-00001',
+          acmsProfessionalId: 'NY-00002',
+        }),
+      ]);
+
+      await useCase.healPage(null, 25);
+
+      expect(mockUpsert).toHaveBeenCalledWith(
+        expect.objectContaining({ trusteeId: 'trustee-two' }),
+      );
+    });
+
+    test('checks for a conflict once per ACMS id and warns once, however many sentinels share it', async () => {
+      mockHasConflictByAcmsProfessionalId.mockResolvedValue(true);
+      mockFindSentinelAppointments.mockResolvedValue([
+        makeSentinel({ id: 'a', _id: 'mongo-a', caseId: '081-25-00001' }),
+        makeSentinel({ id: 'b', _id: 'mongo-b', caseId: '081-25-00002' }),
+      ]);
+      const warnSpy = vi.spyOn(context.logger, 'warn');
+
+      await useCase.healPage(null, 25);
+      await useCase.healPage('mongo-b', 25);
+
+      expect(mockHasConflictByAcmsProfessionalId).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('loads the professional ids once for unmapped sentinels, with one conflict check per distinct ACMS id', async () => {
+      mockFindSentinelAppointments.mockResolvedValue([
+        makeSentinel({ id: 'a', _id: 'mongo-a', acmsProfessionalId: 'NY-00001' }),
+        makeSentinel({ id: 'b', _id: 'mongo-b', acmsProfessionalId: 'NY-00002' }),
+      ]);
+
+      await useCase.healPage(null, 25);
+
+      expect(mockHasConflictByAcmsProfessionalId).toHaveBeenCalledTimes(2);
+      expect(mockFindAll).toHaveBeenCalledTimes(1);
+    });
   });
 });
