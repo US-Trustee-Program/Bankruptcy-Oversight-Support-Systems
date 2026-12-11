@@ -1,0 +1,5 @@
+// CamsTable gives every column an equal share of the row; a wide column gets twice that share.
+// Only affects the side-by-side layout: on mobile, cells stack and take the full width anyway.
+.cams-table--responsive .cams-table__cell.trustee-data-report-differences__wide {
+  flex-grow: 2;
+}

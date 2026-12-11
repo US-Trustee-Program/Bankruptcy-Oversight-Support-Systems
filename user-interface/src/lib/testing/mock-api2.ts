@@ -3932,16 +3932,23 @@ function mockDifferenceRow(
       };
     case 'cams-only':
       return { kind, ...inCams, todIds: [], cause: mockCause(n) };
-    case 'field':
+    case 'field': {
+      const rowField = field ?? TRUSTEE_PROFILE_FIELDS[n % TRUSTEE_PROFILE_FIELDS.length];
+      const isAddress = rowField === 'publicAddress' || rowField === 'internalAddress';
       return {
         kind,
         ...inCams,
         todIds: [todId],
-        field: field ?? TRUSTEE_PROFILE_FIELDS[n % TRUSTEE_PROFILE_FIELDS.length],
-        camsValue: `CAMS value ${number}`,
-        todValue: `TOD value ${number}`,
+        field: rowField,
+        camsValue: isAddress
+          ? `${n + 100} West Liberty Street\nSuite ${number}\nCharles Town, WV 25414`
+          : `CAMS value ${number}`,
+        todValue: isAddress
+          ? `${n + 100} West Liberty Street\nCharles Town, WV 25414`
+          : `TOD value ${number}`,
         cause: mockCause(n),
       };
+    }
     case 'appointment-field':
       return {
         kind,

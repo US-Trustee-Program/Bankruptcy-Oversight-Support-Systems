@@ -24,12 +24,24 @@ export type ScopedTodRecord = {
   statusMissing?: boolean;
 };
 
-function renderAddress(address: Partial<Address> | undefined): string {
-  if (!address) return '';
-  return [address.address1, address.address2, address.city, address.state, address.zipCode]
+const joinPresent = (parts: (string | undefined)[], separator: string) =>
+  parts
     .map((part) => part?.trim())
     .filter(Boolean)
-    .join(', ');
+    .join(separator);
+
+/**
+ * Renders an address as mailing-label lines: line 1, line 2, then "City, ST ZIP". The comparison
+ * treats line breaks and commas as spaces, so where a street is split between the two lines never
+ * shows up as a difference.
+ */
+function renderAddress(address: Partial<Address> | undefined): string {
+  if (!address) return '';
+  const cityLine = joinPresent(
+    [address.city, joinPresent([address.state, address.zipCode], ' ')],
+    ', ',
+  );
+  return joinPresent([address.address1, address.address2, cityLine], '\n');
 }
 
 export function profileValue(
@@ -68,7 +80,11 @@ export function normalizeForComparison(
   // normalizePhoneDigits drops numbers shorter than 10 digits; keep their digits so two different
   // short numbers still compare as different.
   if (field === 'phone') return normalizePhoneDigits(value) || value.replace(/\D/g, '');
-  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+  // In an address a comma separates parts the same way a line break does, so "100 Main St,
+  // Suite 200" on one line matches "100 Main St" and "Suite 200" on two.
+  const isAddress = field === 'publicAddress' || field === 'internalAddress';
+  const spaced = isAddress ? value.replace(/\s*[,\n]\s*/g, ' ') : value;
+  return spaced.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 function displayValue(value: string | undefined): string | undefined {

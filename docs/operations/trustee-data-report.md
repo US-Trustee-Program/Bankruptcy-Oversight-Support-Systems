@@ -17,11 +17,14 @@ A run reports three kinds of difference:
 An appointment is active when its status is active on every chapter (for example `PA` or `1`), or
 active on its case-by-case chapter only (`2` on `12CBC`). A TOD trustee with no active appointment
 but an empty status on one is also listed as TOD only, flagged for review (`todStatusMissing` on the
-row), and counted again under "Status missing, needs review".
+row), and counted again under "In TOD only, status missing (needs review)".
 
 Each CAMS trustee is compared with the profile the original migration would build from all of its
 linked TOD records. Differences the migration's own cleanup created are not reported, and neither
-are formatting-only differences: case, spacing, phone punctuation and email case.
+are formatting-only differences: case, spacing, phone punctuation, email case, and in addresses
+where a street is split between line 1 and line 2 (a comma counts the same as a line break, so
+`100 Main St, Suite 200` matches `100 Main St` / `Suite 200`). Periods and abbreviations still
+count.
 
 **What a run writes:** only the `trustee-data-report` Cosmos collection and its run lock (the
 `TRUSTEE_DATA_REPORT_RUN` runtime-state document). It reads TOD and the `trustees` collection and
@@ -158,7 +161,7 @@ Start the report from the Admin tab, wait for it to finish, then record from
 [Watching a run](#watching-a-run): minutes, TOD pages, average page time, throttled retries and
 failures. These size the prod run.
 
-### 3. Spot-check at least 5 field differences
+### 3. Spot-check at least 5 profile differences
 
 ```js
 const run = db

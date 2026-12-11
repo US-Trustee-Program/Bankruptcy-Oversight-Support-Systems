@@ -11,7 +11,8 @@ import {
 } from '@common/cams/trustee-data-report';
 import { POLL_INTERVAL_MS, TrusteeDataReport } from './TrusteeDataReport';
 
-// Every count differs, so a row showing the wrong count fails.
+// Every count the tab shows differs, so a row showing the wrong count fails. The per-field
+// counts are for the list page's Field filter.
 const SUMMARY: TrusteeDataReportSummary = {
   trusteesCompared: 1200,
   todOnly: 7,
@@ -110,48 +111,37 @@ describe('TrusteeDataReport', () => {
     expect(screen.getByTestId('trustee-data-report-finished-at')).toHaveTextContent(
       formatDateTime(COMPLETED.finishedAt),
     );
-    const counts = {
-      'trustees-compared': '1,200',
-      'tod-only': '7',
-      'tod-only-status-missing': '3',
-      'cams-only': '2',
-      'field-differences': '15',
-      'field-name': '1',
-      'field-companyName': '0',
-      'field-publicAddress': '4',
-      'field-internalAddress': '5',
-      'field-phone': '6',
-      'field-email': '8',
-      'appointments-tod-only': '9',
-      'appointments-cams-only': '12',
-      'appointment-field-differences': '47',
-      'appointment-field-status': '14',
-      'appointment-field-appointedDate': '16',
-      'appointment-field-effectiveDate': '17',
-      'appointments-divisions-narrowed': '13',
-      'tod-appointments-not-translated': '10',
-      'changed-or-created-in-cams': '200',
-      'differed-since-load': '19',
-    };
-    Object.entries(counts).forEach(([key, value]) =>
-      expect(screen.getByTestId(`trustee-data-report-count-${key}`).textContent).toBe(value),
+    // Every row in table order, by its exact label: the per-field breakdown lives in the list
+    // page's Field filter, and the status-missing row names its parent count in words.
+    const rows = [
+      ['cams-only', 'In CAMS only', '2'],
+      ['tod-only', 'In TOD only', '7'],
+      ['tod-only-status-missing', 'In TOD only, status missing (needs review)', '3'],
+      ['trustees-compared', 'Compared (between CAMS and TOD)', '1,200'],
+      ['field-differences', 'Profile differences', '15'],
+      ['appointments-tod-only', 'Appointments in TOD only', '9'],
+      ['appointments-cams-only', 'Appointments in CAMS only', '12'],
+      ['appointment-field-differences', 'Appointment differences', '47'],
+      ['appointments-divisions-narrowed', 'Divisions narrowed in CAMS', '13'],
+      ['tod-appointments-not-translated', 'TOD appointments not translated', '10'],
+      ['changed-or-created-in-cams', 'Changed or created in CAMS', '200'],
+      ['differed-since-load', 'Differed since load', '19'],
+    ];
+    const table = within(screen.getByRole('table', { name: 'Trustee data report counts' }));
+    expect(table.getAllByRole('rowheader').map((header) => header.textContent)).toEqual(
+      rows.map(([, label]) => label),
     );
-    // In table order: a breakdown row sits right under the count it breaks down.
     expect(
-      within(screen.getByRole('table', { name: 'Trustee data report counts' }))
+      table
         .getAllByTestId(/^trustee-data-report-count-/)
-        .map((cell) => cell.dataset.testid?.replace('trustee-data-report-count-', '')),
-    ).toEqual(Object.keys(counts));
-    // Per-field rows say which count they break down, not just "Phone".
-    expect(
-      screen.getByTestId('trustee-data-report-count-field-phone').closest('tr'),
-    ).toHaveTextContent('Field differences: Phone');
-    expect(
-      screen.getByTestId('trustee-data-report-count-tod-only-status-missing').closest('tr'),
-    ).toHaveTextContent('In TOD only: Status missing, needs review');
+        .map((cell) => [
+          cell.dataset.testid?.replace('trustee-data-report-count-', ''),
+          cell.textContent,
+        ]),
+    ).toEqual(rows.map(([key, , value]) => [key, value]));
   });
 
-  test('should link each count but Trustees compared to its rows, named so the link reads on its own', async () => {
+  test('should link each count but Compared to its rows, named so the link reads on its own', async () => {
     mockGet({ latestCompletedRun: COMPLETED });
 
     await renderLoaded();
@@ -163,19 +153,10 @@ describe('TrusteeDataReport', () => {
       'kind=tod-only&statusMissing=true',
     );
     expect(href('2 trustees in CAMS only')).toBe('kind=cams-only');
-    expect(href('15 field differences')).toBe('kind=field');
-    expect(href('1 name difference')).toBe('kind=field&field=name');
-    expect(href('6 phone differences')).toBe('kind=field&field=phone');
+    expect(href('15 profile differences')).toBe('kind=field');
     expect(href('9 appointments in TOD only')).toBe('kind=appointment-tod-only');
     expect(href('12 appointments in CAMS only')).toBe('kind=appointment-cams-only');
-    expect(href('47 appointment field differences')).toBe('kind=appointment-field');
-    expect(href('14 appointment status differences')).toBe('kind=appointment-field&field=status');
-    expect(href('16 appointed date differences')).toBe(
-      'kind=appointment-field&field=appointedDate',
-    );
-    expect(href('17 status effective date differences')).toBe(
-      'kind=appointment-field&field=effectiveDate',
-    );
+    expect(href('47 appointment differences')).toBe('kind=appointment-field');
     expect(href('13 appointments with divisions narrowed in CAMS')).toBe(
       'kind=appointment-divisions-narrowed',
     );
@@ -184,44 +165,13 @@ describe('TrusteeDataReport', () => {
       'href',
       '/admin/trustee-data-report/differences?kind=tod-only',
     );
-    // 17 counts link; Trustees compared and the zero company name count do not.
+    // 9 counts link; Compared does not.
     expect(
       within(screen.getByTestId('trustee-data-report-results')).getAllByRole('link'),
-    ).toHaveLength(17);
+    ).toHaveLength(9);
     expect(
       within(screen.getByTestId('trustee-data-report-count-trustees-compared')).queryByRole('link'),
     ).toBeNull();
-    expect(
-      within(screen.getByTestId('trustee-data-report-count-field-companyName')).queryByRole('link'),
-    ).toBeNull();
-  });
-
-  test('should label each appointment count, saying which count an indented row breaks down', async () => {
-    mockGet({ latestCompletedRun: COMPLETED });
-
-    await renderLoaded();
-
-    const rowHeader = (key: string) =>
-      screen.getByTestId(`trustee-data-report-count-${key}`).closest('tr')?.querySelector('th');
-    const labels = {
-      'appointments-tod-only': 'Appointments in TOD only',
-      'appointments-cams-only': 'Appointments in CAMS only',
-      'appointment-field-differences': 'Appointment field differences',
-      'appointment-field-status': 'Appointment field differences: Status',
-      'appointment-field-appointedDate': 'Appointment field differences: Appointed date',
-      'appointment-field-effectiveDate': 'Appointment field differences: Status effective date',
-      'appointments-divisions-narrowed': 'Divisions narrowed in CAMS',
-      'tod-appointments-not-translated': 'TOD appointments not translated',
-    };
-    Object.entries(labels).forEach(([key, label]) =>
-      expect(rowHeader(key)?.textContent).toBe(label),
-    );
-    // The parent is for screen readers only; sighted users see the indent.
-    const status = rowHeader('appointment-field-status');
-    expect(status?.querySelector('.usa-sr-only')?.textContent).toBe(
-      'Appointment field differences:',
-    );
-    expect(status).toHaveClass('padding-left-4');
   });
 
   test('should show "Not recorded" for every appointment count of a run from before appointments were compared', async () => {
@@ -242,9 +192,6 @@ describe('TrusteeDataReport', () => {
       'appointments-tod-only',
       'appointments-cams-only',
       'appointment-field-differences',
-      'appointment-field-status',
-      'appointment-field-appointedDate',
-      'appointment-field-effectiveDate',
       'appointments-divisions-narrowed',
       'tod-appointments-not-translated',
     ].forEach((key) =>
@@ -252,7 +199,9 @@ describe('TrusteeDataReport', () => {
         'Not recorded',
       ),
     );
-    expect(screen.getByTestId('trustee-data-report-count-field-phone').textContent).toBe('6');
+    expect(screen.getByTestId('trustee-data-report-count-field-differences').textContent).toBe(
+      '15',
+    );
     expectStartBlocked(false);
   });
 
