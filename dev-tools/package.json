@@ -23,7 +23,7 @@
     "@faker-js/faker": "10.5.0",
     "@types/node": "26.6.11",
     "mongodb": "7.9.1",
-    "mssql": "12.8.2",
+    "mssql": "12.8.3",
     "tsx": "4.23.15"
   },
   "devDependencies": {
