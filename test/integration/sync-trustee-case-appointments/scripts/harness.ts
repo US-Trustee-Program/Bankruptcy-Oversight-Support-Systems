@@ -940,11 +940,12 @@ function matchesExpected(a: AppointmentDoc, e: ExpectedAppointment): string[] {
     );
   }
   if (e.acceptTrusteeAppointmentFromAcms !== undefined) {
-    const actual = a.checks?.acceptTrusteeAppointmentFromAcms === true;
-    if (actual !== e.acceptTrusteeAppointmentFromAcms) {
-      problems.push(
-        `acceptTrusteeAppointmentFromAcms ${actual ? 'set' : 'absent'} ≠ ${e.acceptTrusteeAppointmentFromAcms ? 'set' : 'absent'}`,
-      );
+    // 'absent' means the property is not stored at all, so a stored `false` is a mismatch too.
+    const present = Boolean(a.checks) && 'acceptTrusteeAppointmentFromAcms' in a.checks!;
+    const actual = present ? String(a.checks!.acceptTrusteeAppointmentFromAcms) : 'absent';
+    const expected = e.acceptTrusteeAppointmentFromAcms ? 'true' : 'absent';
+    if (actual !== expected) {
+      problems.push(`acceptTrusteeAppointmentFromAcms ${actual} ≠ ${expected}`);
     }
   }
   if (e.chapter !== undefined && a.chapter !== e.chapter)
