@@ -503,6 +503,33 @@ describe('heal-parked-case-appointments', () => {
       expect(result.healed).toBe(1);
     });
 
+    test('attaching a parked appointment flagged acceptTrusteeAppointmentFromAcms keeps the flag and opens no task', async () => {
+      caseAppointmentsRepo.findParkedFiledOnOrAfter.mockResolvedValue([
+        makeParkedAppointment({
+          checks: {
+            matchedCase: true,
+            matchedTrustee: true,
+            matchedTrusteeAppointment: false,
+            matchedBy: 'professional-id',
+            acceptTrusteeAppointmentFromAcms: true,
+          },
+        }),
+      ]);
+
+      const result = await run();
+
+      expect(caseAppointmentsRepo.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          checks: expect.objectContaining({
+            matchedTrusteeAppointment: false,
+            acceptTrusteeAppointmentFromAcms: true,
+          }),
+        }),
+      );
+      expect(openOrJoin).not.toHaveBeenCalled();
+      expect(result.healed).toBe(1);
+    });
+
     test('an inactive appointment for the tuple gives the appointment-inactive reason', async () => {
       getTrusteeAppointments.mockResolvedValue([
         { ...coveringTrusteeAppointment, status: 'inactive' },

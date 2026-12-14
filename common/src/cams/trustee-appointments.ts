@@ -522,6 +522,13 @@ export type CaseAppointmentChecks = {
   matchedTrustee: boolean;
   matchedTrusteeAppointment: boolean;
   matchedBy: string;
+  /**
+   * Set on an appointment for a known trustee that came from ACMS. ACMS appointments are accepted
+   * as-is, so no trustee appointment task is opened for the row even when matchedTrusteeAppointment
+   * is false (which still records the honest coverage result). Absent for DXTR-sourced rows and for
+   * rows whose trustee a data verifier resolved from an identity task.
+   */
+  acceptTrusteeAppointmentFromAcms?: true;
 };
 
 /**
