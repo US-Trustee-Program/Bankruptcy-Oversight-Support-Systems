@@ -54,8 +54,9 @@ type AppointmentTaskCandidate = AppointmentTaskWrite & {
  * The appointment-task predicate: an open (no unassignedOn), attached (CASE_APPOINTMENT) write
  * whose case and trustee were both identified, that no active appointment covers, with court,
  * division and chapter all present, and that was not accepted as-is from ACMS
- * (checks.acceptTrusteeAppointmentFromAcms). A closed appointment is excluded because a task asserts the
- * trustee serves the case now; a historical appointment is not something a verifier can resolve.
+ * (checks.acceptTrusteeAppointmentFromAcms). A closed appointment is excluded because a task
+ * asserts the trustee serves the case now; a historical appointment is not something a verifier
+ * can resolve.
  * Exported so a caller can skip fetching the trustee's appointments when no task applies.
  */
 export function isAppointmentTaskCandidate(

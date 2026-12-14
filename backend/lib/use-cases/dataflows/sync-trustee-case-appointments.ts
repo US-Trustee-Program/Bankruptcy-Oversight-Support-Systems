@@ -1028,9 +1028,10 @@ async function resolveTrusteeViaPipeline(ctx: MatchContext): Promise<IdentityRes
  * inactive-appointment match still auto-links and never becomes an identity task (decision 1a,
  * 2026-10-27). An uncovered attached write then opens or joins the trustee appointment task for
  * its court, division and chapter (openOrJoinAppointmentTask, which skips parked, closed, covered
- * and ACMS-sourced writes, the latter flagged checks.acceptTrusteeAppointmentFromAcms). This includes a write whose previous trustee's soft-close permanently failed:
- * the resolved trustee's appointment is written all the same, so its task opens in this same call,
- * and the event is still dead-lettered for the soft-close replay.
+ * and ACMS-sourced writes, the latter flagged checks.acceptTrusteeAppointmentFromAcms). This
+ * includes a write whose previous trustee's soft-close permanently failed: the resolved trustee's
+ * appointment is written all the same, so its task opens in this same call, and the event is
+ * still dead-lettered for the soft-close replay.
  *
  * Same never-catch rule as resolveTrusteeViaPipeline above.
  */

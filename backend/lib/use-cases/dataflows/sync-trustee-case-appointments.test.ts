@@ -3129,6 +3129,52 @@ describe('SyncTrusteeCaseAppointments', () => {
       expect(mockVerificationRepo.upsertVerification).not.toHaveBeenCalled();
     });
 
+    test('should still open an appointment task for a DXTR event on the same trustee and date as a stored ACMS-flagged row', async () => {
+      (
+        pipelineOrchestrator.runTrusteeMatchPipeline as ReturnType<typeof vi.fn>
+      ).mockResolvedValueOnce(makeResolvedState('t-1', 'resolveByAddress'));
+      (mockAppointmentsRepo.getTrusteeAppointments as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { ...coveringAppointment(), trusteeId: 't-1', divisionCodes: ['082'] },
+      ]);
+      (
+        mockTrusteeCaseAppointmentsRepo.getActiveByCaseId as ReturnType<typeof vi.fn>
+      ).mockResolvedValue({
+        id: 'ca-1',
+        caseId: 'case-001',
+        trusteeId: 't-1',
+        assignedOn: '2024-01-15',
+        createdOn: '2024-01-01T00:00:00Z',
+        createdBy: { id: 'system', name: 'System' },
+        updatedOn: '2024-01-01T00:00:00Z',
+        updatedBy: { id: 'system', name: 'System' },
+        checks: {
+          matchedCase: true,
+          matchedTrustee: true,
+          matchedTrusteeAppointment: false,
+          matchedBy: 'resolveByAddress',
+          acceptTrusteeAppointmentFromAcms: true,
+        },
+      });
+      (
+        mockTrusteeCaseAppointmentsRepo.existsInTrusteePartition as ReturnType<typeof vi.fn>
+      ).mockResolvedValue(true);
+
+      await SyncTrusteeCaseAppointments.processAppointments(
+        SyncTrusteeCaseAppointments.createDeps(context),
+        [makeEvent('case-001', 'Common Name')],
+      );
+
+      // The same-trustee, same-date early return leaves the stored row untouched, but the task
+      // decision uses this DXTR event's own unflagged checks, so DXTR is still verified.
+      expect(mockTrusteeCaseAppointmentsRepo.upsert).not.toHaveBeenCalled();
+      expect(mockAppointmentVerificationRepo.openOrJoin).toHaveBeenCalledWith(
+        expect.anything(),
+        'case-001',
+        'no-appointment',
+        SYSTEM_USER_REFERENCE,
+      );
+    });
+
     test('should write a DXTR-sourced auto-link with exactly the evidence checked, and no acceptTrusteeAppointmentFromAcms', async () => {
       (
         pipelineOrchestrator.runTrusteeMatchPipeline as ReturnType<typeof vi.fn>
