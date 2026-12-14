@@ -57,18 +57,19 @@ export function groupFailures(queues: QueueInsertions[], watermarks: Watermarks)
 }
 
 export function formatFailureNotice(groups: FailureGroup[]): string {
-  if (groups.length === 0) {
+  const listed = groups.filter((group) => allowList.get(group.queue)?.dataflow === group.dataflow);
+  if (listed.length === 0) {
     return '';
   }
 
-  const lines = groups
+  const lines = listed
     .slice(0, MAX_LINES)
     .map(
       (group) =>
         `${group.dataflow} / ${group.queue}: ${group.count} failed messages, earliest ${group.earliest.toISOString()}, latest ${group.latest.toISOString()}`,
     );
 
-  const hidden = groups.length - lines.length;
+  const hidden = listed.length - lines.length;
   if (hidden > 0) {
     lines.push(`...and ${hidden} more`);
   }

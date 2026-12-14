@@ -65,6 +65,7 @@ describe('groupFailures', () => {
     expect(groups.map((group) => group.queue)).toEqual([CASE_CLOSED_DLQ]);
   });
 
+  // Open for team discussion: no test covers a watermark that filters out every message, which is the common path after the first run.
   test('omits queues with no new messages', () => {
     const groups = groupFailures([{ queue: SYNC_CASES_DLQ, insertedOn: [] }], {});
 
@@ -83,8 +84,8 @@ describe('groupFailures', () => {
   test('orders queues within the same dataflow by queue name', () => {
     const groups = groupFailures(
       [
-        { queue: SYNC_CASES_DLQ, insertedOn: [new Date('2026-12-10T00:00:00Z')] },
         { queue: 'sync-cases-start-poison', insertedOn: [new Date('2026-12-10T00:00:00Z')] },
+        { queue: SYNC_CASES_DLQ, insertedOn: [new Date('2026-12-10T00:00:00Z')] },
       ],
       {},
     );
@@ -132,6 +133,7 @@ describe('formatFailureNotice', () => {
     );
   });
 
+  // Open for team discussion: the cap is checked at 25 groups only, not at the boundary of 20 and 21.
   test('caps the number of group lines and reports how many were left out', () => {
     const groups = Array.from({ length: 25 }, (_, index) => ({
       dataflow: 'SYNC-CASES',
@@ -144,9 +146,34 @@ describe('formatFailureNotice', () => {
     const lines = formatFailureNotice(groups).split('\n');
 
     expect(lines).toHaveLength(22);
+    expect(lines[1]).toContain(': 1 failed');
+    expect(lines[20]).toContain(': 20 failed');
     expect(lines[21]).toBe('...and 5 more');
   });
 
+  test('omits groups whose queue or dataflow is not on the allow-list', () => {
+    const earliest = new Date('2026-12-10T00:00:00Z');
+    const text = formatFailureNotice([
+      {
+        dataflow: 'SYNC-CASES',
+        queue: 'case-0001-secret-resource-account',
+        count: 1,
+        earliest,
+        latest: earliest,
+      },
+      {
+        dataflow: 'CASE-CLOSED-EVENT',
+        queue: SYNC_CASES_DLQ,
+        count: 1,
+        earliest,
+        latest: earliest,
+      },
+    ]);
+
+    expect(text).toBe('');
+  });
+
+  // Open for team discussion: this passes its input through groupFailures, not formatFailureNotice, and duplicates the allow-list drop test.
   test('never reveals text that was not in the allow-list, such as an SSN, case id or resource name', () => {
     const groups = groupFailures(
       [
