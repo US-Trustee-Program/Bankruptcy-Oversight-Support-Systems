@@ -1341,3 +1341,7 @@ export type ObjectStorageGateway = {
 export type FailureQueueGateway = {
   listInsertionTimes(queueName: string): Promise<Date[]>;
 };
+
+export type FailureNoticeGateway = {
+  send(text: string): Promise<void>;
+};
