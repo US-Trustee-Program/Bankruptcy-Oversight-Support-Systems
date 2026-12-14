@@ -10,6 +10,7 @@ import {
   RoleAssignmentAuditEntry,
   PermissionRemovalRequest,
   ReplacementLink,
+  NO_REGION,
   RoleAssignmentGrantRequest,
   UserRoleAssignment,
 } from '@common/cams/user-access';
@@ -919,7 +920,7 @@ describe('UserAccessUseCase', () => {
         expect(deactivateSpy).not.toHaveBeenCalled();
       });
 
-      const NO_REGION = { regionId: 'none', officeCode: 'none' };
+      const NO_REGION_SCOPE = { regionId: NO_REGION, officeCode: NO_REGION };
 
       test.each([
         { held: 'one office', permission: () => assignmentFor('user-a', MANHATTAN) },
@@ -933,7 +934,7 @@ describe('UserAccessUseCase', () => {
 
         const { result, created } = await useCase.grantPermission(context, {
           ...request,
-          ...NO_REGION,
+          ...NO_REGION_SCOPE,
         });
 
         expect(created).toBe(true);
@@ -947,7 +948,7 @@ describe('UserAccessUseCase', () => {
         { grant: 'every region', scope: NATIONAL },
       ])('should not replace a No Region permission when granting $grant', async ({ scope }) => {
         spyOnMembers();
-        spyOnHeld([assignmentFor('user-a', NO_REGION)]);
+        spyOnHeld([assignmentFor('user-a', NO_REGION_SCOPE)]);
         spyOnWrites();
         const deactivateSpy = spyOnDeactivate();
 

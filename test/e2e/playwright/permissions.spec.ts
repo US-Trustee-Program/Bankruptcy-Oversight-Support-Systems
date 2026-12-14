@@ -1,4 +1,4 @@
-import { expect, Page, Response } from '@playwright/test';
+import { expect, Locator, Page, Response } from '@playwright/test';
 import { test } from './fixture/urlQueryString';
 import { logout } from './login/login-helpers';
 import {
@@ -154,6 +154,20 @@ function permissionCells(page: Page, userId: string, column: 'role' | 'region' |
     .locator(`.col-${column}`);
 }
 
+// The text a sighted user sees in each cell: screen-reader-only text and the stacked-layout label
+// are left out.
+function visibleCellText(cells: Locator) {
+  return cells.evaluateAll((elements) =>
+    elements.map((element) => {
+      const copy = element.cloneNode(true) as HTMLElement;
+      copy
+        .querySelectorAll('.usa-sr-only, .cams-table__cell-label')
+        .forEach((node) => node.remove());
+      return copy.textContent?.trim() ?? '';
+    }),
+  );
+}
+
 test.describe('Administration > Permissions', () => {
   let users: CamsUserWithPermissions[];
 
@@ -227,7 +241,13 @@ test.describe('Administration > Permissions', () => {
 
     const innerText = { useInnerText: true };
     await expect(permissionCells(page, user.id, 'role')).toHaveText([roleLabel], innerText);
-    await expect(permissionCells(page, user.id, 'region')).toHaveText([''], innerText);
+    // The Region cell looks blank; "No Region" is screen-reader-only text, checked on its own.
+    await expect
+      .poll(() => visibleCellText(permissionCells(page, user.id, 'region')))
+      .toEqual(['']);
+    await expect(permissionCells(page, user.id, 'region').locator('.usa-sr-only')).toHaveText([
+      'No Region',
+    ]);
     await expect(permissionCells(page, user.id, 'office')).toHaveText([''], innerText);
 
     const changesResponse = page.waitForResponse(

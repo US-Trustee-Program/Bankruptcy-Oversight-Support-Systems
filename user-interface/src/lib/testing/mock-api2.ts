@@ -71,8 +71,8 @@ import { CamsRole, CamsRoleType, OversightRoleType } from '@common/cams/roles';
 import {
   activeKeyFor,
   ALL_SCOPE,
-  NO_REGION,
   inactiveKeyFor,
+  NO_REGION,
   CamsUsersPredicate,
   PermissionScope,
   scopesOverlap,

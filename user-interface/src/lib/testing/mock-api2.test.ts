@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { CamsRole } from '@common/cams/roles';
-import { NO_REGION } from '@common/cams/user-access';
+import { ALL_SCOPE, NO_REGION } from '@common/cams/user-access';
 import MockApi2 from './mock-api2';
 
 // The fake API keeps a simplified copy of the server's grant rules. These tests keep it from
@@ -75,8 +75,8 @@ describe('MockApi2.grantPermission', () => {
 
     const { data } = await MockApi2.grantPermission({
       ...grant,
-      regionId: 'all',
-      officeCode: 'all',
+      regionId: ALL_SCOPE,
+      officeCode: ALL_SCOPE,
     });
 
     expect(data.replaced.map((p) => p.id)).not.toContain(noRegion.data.permission.id);

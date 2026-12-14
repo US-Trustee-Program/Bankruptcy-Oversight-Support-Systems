@@ -24,6 +24,7 @@ import {
   CamsUsersPredicate,
   CamsUserWithPermissions,
   hasNoScopeToName,
+  isNoRegion,
   scopeLabel,
   UserRoleAssignment,
 } from '@common/cams/user-access';
@@ -148,8 +149,11 @@ export function CamsUsers() {
     return officeNames.get(officeCode) ?? officeCode;
   }
 
-  // Super User and No Region have no scope to name, so both cells stay empty.
+  // Super User and No Region have no scope to name, so both cells stay visually empty. No Region
+  // gets screen-reader-only text, so a screen reader says what the blank cell means.
   function regionLabel(permission: UserRoleAssignment) {
+    if (isNoRegion(permission))
+      return <span className="usa-sr-only">{scopeLabel(permission)}</span>;
     if (hasNoScopeToName(permission)) return '';
     return permission.regionId ?? ALL;
   }

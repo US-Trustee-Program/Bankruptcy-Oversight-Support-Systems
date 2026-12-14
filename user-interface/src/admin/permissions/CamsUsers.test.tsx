@@ -116,6 +116,12 @@ const cellValue = (cell: Element | null) => {
   copy?.querySelector('.cams-table__cell-label')?.remove();
   return copy?.textContent ?? '';
 };
+// A cell's visible value: screen-reader-only text (usa-sr-only) is read aloud, not shown.
+const visibleValue = (cell: Element | null) => {
+  const copy = cell?.cloneNode(true) as Element | undefined;
+  copy?.querySelectorAll('.usa-sr-only').forEach((node) => node.remove());
+  return cellValue(copy ?? null);
+};
 // One value per permission row, in row order.
 const lines = (user: CamsUserWithPermissions, column: 'Role' | 'Region' | 'Office') =>
   userRows(user)
@@ -235,7 +241,7 @@ describe('CamsUsers', () => {
     expect(lines(SARAH, 'Office')).toEqual(['Buffalo', 'Manhattan']);
   });
 
-  test('should show each scope in the Region and Office cells, leaving them empty for No Region and Super User', async () => {
+  test('should show each scope in the Region and Office cells, leaving them visually empty for No Region and Super User', async () => {
     const noRegion = { regionId: NO_REGION, officeCode: NO_REGION };
     const scoped: CamsUserWithPermissions = {
       ...SARAH,
@@ -253,9 +259,31 @@ describe('CamsUsers', () => {
 
     await waitFor(() => expect(table()).toBeInTheDocument());
     const cells = (column: string) =>
-      userRows(scoped).map((r) => cellValue(r.querySelector(`.col-${column}`)));
+      userRows(scoped).map((r) => visibleValue(r.querySelector(`.col-${column}`)));
     expect(cells('region')).toEqual(['2', '2', 'All', '', '']);
     expect(cells('office')).toEqual(['Manhattan', 'All', 'All', '', '']);
+  });
+
+  test('should give a No Region permission a screen-reader-only Region of "No Region", and none for Super User', async () => {
+    const scoped: CamsUserWithPermissions = {
+      ...SARAH,
+      permissions: [
+        { ...permission(null, CamsRole.TrusteeAdmin), regionId: NO_REGION, officeCode: NO_REGION },
+        permission(null, CamsRole.SuperUser),
+      ],
+    };
+    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([scoped]));
+
+    render(<CamsUsers />);
+
+    await waitFor(() => expect(table()).toBeInTheDocument());
+    const [noRegionRow, superUserRow] = userRows(scoped);
+    const noRegionRegion = noRegionRow.querySelector('.col-region')!;
+    expect(noRegionRegion.querySelector('.usa-sr-only')).toHaveTextContent('No Region');
+    expect(visibleValue(noRegionRegion)).toEqual('');
+    expect(visibleValue(noRegionRow.querySelector('.col-office'))).toEqual('');
+    expect(superUserRow.querySelector('.col-region .usa-sr-only')).toBeNull();
+    expect(visibleValue(superUserRow.querySelector('.col-region'))).toEqual('');
   });
 
   test('should name only the role in the Remove Permission label for a No Region permission', async () => {
