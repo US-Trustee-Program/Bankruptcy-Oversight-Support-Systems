@@ -472,6 +472,20 @@ describe('readHoldersOfRole', () => {
     expect(ids(result)).toEqual([SARAH.userId]);
   });
 
+  test.each([MANHATTAN, BUFFALO])(
+    'should return a No Region holder for $officeName from the stored permissions',
+    async (target) => {
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([
+        permission(SARAH, CamsRole.TrialAttorney, NO_REGION, NO_REGION),
+      ]);
+      vi.spyOn(MockOfficesGateway.prototype, 'getOffices').mockResolvedValue([MANHATTAN, BUFFALO]);
+
+      const result = await readHoldersOfRole(context, CamsRole.TrialAttorney, target.officeCode);
+
+      expect(ids(result)).toEqual([SARAH.userId]);
+    },
+  );
+
   test('should return no one for an office that is not in the office list', async () => {
     vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([
       permission(SARAH, CamsRole.TrialAttorney, null, null),

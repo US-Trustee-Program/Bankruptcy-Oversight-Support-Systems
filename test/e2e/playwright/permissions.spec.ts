@@ -3,10 +3,11 @@ import { test } from './fixture/urlQueryString';
 import { logout } from './login/login-helpers';
 import {
   CamsUserWithPermissions,
+  NO_REGION,
   PermissionChange,
   UserRoleAssignment,
 } from '../../../common/src/cams/user-access';
-import { CamsRole } from '../../../common/src/cams/roles';
+import { CamsRole, CamsRoleType } from '../../../common/src/cams/roles';
 import { SUPERUSER_OKTA_USER_ID, SUPERUSER_OKTA_USER_NAME } from './superuser';
 import { grantSuperUser, revokePermission } from './login/superuser-access';
 
@@ -43,13 +44,14 @@ async function openPermissions(page: Page): Promise<CamsUserWithPermissions[]> {
   return users;
 }
 
-// Picks Trial Attorney by value, not by position: an unscoped role such as Super User hides the
-// Region and Office picker, which this office-scoped grant needs.
-async function chooseTrialAttorney(page: Page): Promise<string> {
+// Picks a role by value, not by position: an unscoped role such as Super User hides the Region and
+// Office picker, which an office-scoped grant needs.
+async function chooseRole(
+  page: Page,
+  role: CamsRoleType = CamsRole.TrialAttorney,
+): Promise<string> {
   await page.locator('#add-permission-modal-role-combo-box-input').click();
-  const option = page.locator(
-    `#add-permission-modal-role-item-list li[data-value="${CamsRole.TrialAttorney}"]`,
-  );
+  const option = page.locator(`#add-permission-modal-role-item-list li[data-value="${role}"]`);
   await expect(option).toBeVisible(timeoutOption);
   const label = (await option.textContent())?.trim() ?? '';
   await option.click();
@@ -96,7 +98,7 @@ async function grantTrialAttorneyInAnOffice(
 ) {
   await page.locator(`#add-permission-${user.id}`).click();
   await expect(page.getByTestId('modal-content-add-permission-modal')).toBeVisible(timeoutOption);
-  const roleLabel = await chooseTrialAttorney(page);
+  const roleLabel = await chooseRole(page);
   const { regionId, officeName } = await chooseAnOffice(page);
 
   const grantResponse = page.waitForResponse(
@@ -180,6 +182,77 @@ test.describe('Administration > Permissions', () => {
     await expect(permissionCells(page, user.id, 'role')).toHaveText([roleLabel], innerText);
     await expect(permissionCells(page, user.id, 'region')).toHaveText([regionId], innerText);
     await expect(permissionCells(page, user.id, 'office')).toHaveText([officeName], innerText);
+  });
+
+  // CAMS-943 Slice 1: "A role granted with Region/Office blank is stored as \"No Region\"". Tests
+  // run one at a time (workers: 1), so the grant is the newest change. Retry-safe: a retry picks a
+  // user who still has no permissions.
+  test('grants a role with Region and Office blank as No Region, shown with no region or office', async ({
+    page,
+  }) => {
+    const user = userWithoutPermissions(users);
+    await page.locator(`#add-permission-${user.id}`).click();
+    await expect(page.getByTestId('modal-content-add-permission-modal')).toBeVisible(timeoutOption);
+    const save = page.getByTestId('button-add-permission-modal-submit-button');
+    await expect(save).toBeDisabled();
+    const roleLabel = await chooseRole(page, CamsRole.TrusteeAdmin);
+    await expect(page.locator('#add-permission-modal-office-combo-box-input')).toHaveValue('');
+
+    const grantResponse = page.waitForResponse(
+      (response) =>
+        response
+          .url()
+          .endsWith(`/permissions/${CamsRole.TrusteeAdmin}/${NO_REGION}/${NO_REGION}`) &&
+        response.request().method() === 'PUT',
+      timeoutOption,
+    );
+    const reloadResponse = page.waitForResponse(isUsersListResponse, timeoutOption);
+    await expect(save).toBeEnabled();
+    await save.click();
+
+    const grant = await grantResponse;
+    expect(grant.status()).toBe(201);
+    const { permission } = (await grant.json()).data as { permission: UserRoleAssignment };
+    expect(permission).toEqual(
+      expect.objectContaining({
+        userId: user.id,
+        role: CamsRole.TrusteeAdmin,
+        regionId: NO_REGION,
+        officeCode: NO_REGION,
+        active: true,
+      }),
+    );
+    await reloadResponse;
+    await expect(page.getByTestId('modal-content-add-permission-modal')).toBeHidden(timeoutOption);
+
+    const innerText = { useInnerText: true };
+    await expect(permissionCells(page, user.id, 'role')).toHaveText([roleLabel], innerText);
+    await expect(permissionCells(page, user.id, 'region')).toHaveText([''], innerText);
+    await expect(permissionCells(page, user.id, 'office')).toHaveText([''], innerText);
+
+    const changesResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        response.url().includes('api/user-access/changes') &&
+        response.ok(),
+      timeoutOption,
+    );
+    await page.locator('#permissions-tabs').getByRole('link', { name: 'Change History' }).click();
+    const [newest] = (await (await changesResponse).json()).data as PermissionChange[];
+    expect(newest).toEqual(
+      expect.objectContaining({
+        kind: 'granted',
+        assignmentId: permission.id,
+        userId: user.id,
+        previous: null,
+        next: { role: CamsRole.TrusteeAdmin, regionId: NO_REGION, officeCode: NO_REGION },
+      }),
+    );
+    const row = page.getByTestId(`change-row-${newest.auditId}`);
+    await expect(row.locator('.col-new')).toHaveText(roleLabel, {
+      ...innerText,
+      timeout: timeoutOption.timeout,
+    });
   });
 
   // CAMS-941 Slice 1.
