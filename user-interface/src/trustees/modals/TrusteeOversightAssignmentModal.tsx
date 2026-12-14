@@ -50,6 +50,7 @@ const TrusteeOversightAssignmentModal = forwardRef<
   const globalAlert = useGlobalAlert();
 
   const roleLabel = ROLE_LABELS[role] ?? 'staff member';
+  const roleLabelArticle = /^[aeiou]/i.test(roleLabel) ? 'an' : 'a';
 
   const loadStaff = useCallback(
     async (assignment?: TrusteeOversightAssignment | null) => {
@@ -153,7 +154,7 @@ const TrusteeOversightAssignmentModal = forwardRef<
                 setSelectedStaff(null);
               }
             }}
-            placeholder={`Search for a ${roleLabel}...`}
+            placeholder={`Search for ${roleLabelArticle} ${roleLabel}...`}
             required
           />
         </div>

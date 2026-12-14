@@ -331,6 +331,19 @@ describe('TrusteeOversightAssignmentModal', () => {
   });
 
   describe('Common Behavior', () => {
+    test.each([
+      { role: CamsRole.OversightAttorney, placeholder: 'Search for an attorney...' },
+      { role: CamsRole.OversightAuditor, placeholder: 'Search for an auditor...' },
+      { role: CamsRole.OversightParalegal, placeholder: 'Search for a paralegal...' },
+    ])('should show search placeholder "$placeholder" for $role', async ({ role, placeholder }) => {
+      const ref = React.createRef<TrusteeOversightAssignmentModalRef>();
+      renderWithProps(role, { ref });
+
+      act(() => ref.current!.show());
+
+      expect(await screen.findByPlaceholderText(placeholder)).toBeInTheDocument();
+    });
+
     test('should hide modal and reset selected staff when hide is called', async () => {
       const onAssignment = vi.fn();
       const ref = React.createRef<TrusteeOversightAssignmentModalRef>();
