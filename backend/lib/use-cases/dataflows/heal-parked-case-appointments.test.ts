@@ -500,6 +500,43 @@ describe('heal-parked-case-appointments', () => {
         'no-appointment',
         SYSTEM,
       );
+      expect(caseAppointmentsRepo.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          checks: {
+            matchedCase: true,
+            matchedTrustee: true,
+            matchedTrusteeAppointment: false,
+            matchedBy: 'professional-id',
+          },
+        }),
+      );
+      expect(result.healed).toBe(1);
+    });
+
+    test('attaching a parked appointment flagged acceptTrusteeAppointmentFromAcms keeps the flag and opens no task', async () => {
+      caseAppointmentsRepo.findParkedFiledOnOrAfter.mockResolvedValue([
+        makeParkedAppointment({
+          checks: {
+            matchedCase: true,
+            matchedTrustee: true,
+            matchedTrusteeAppointment: false,
+            matchedBy: 'professional-id',
+            acceptTrusteeAppointmentFromAcms: true,
+          },
+        }),
+      ]);
+
+      const result = await run();
+
+      expect(caseAppointmentsRepo.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          checks: expect.objectContaining({
+            matchedTrusteeAppointment: false,
+            acceptTrusteeAppointmentFromAcms: true,
+          }),
+        }),
+      );
+      expect(openOrJoin).not.toHaveBeenCalled();
       expect(result.healed).toBe(1);
     });
 
@@ -645,6 +682,18 @@ describe('heal-parked-case-appointments', () => {
               matchedTrustee: true,
               matchedTrusteeAppointment: true,
               matchedBy: 'professional-id',
+            },
+          },
+        ],
+        [
+          'uncovered but flagged acceptTrusteeAppointmentFromAcms',
+          {
+            checks: {
+              matchedCase: true,
+              matchedTrustee: true,
+              matchedTrusteeAppointment: false,
+              matchedBy: 'professional-id',
+              acceptTrusteeAppointmentFromAcms: true,
             },
           },
         ],
