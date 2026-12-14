@@ -9,7 +9,7 @@ export type IgnoredFailureQueue = FailureQueue & {
 
 const DRAINED_BY_RETRY = 'drained: handleError routes to a retry queue, so this is not a dead end';
 const HANDLED_BY_POISON_HANDLER = 'handled: poison handler forwards to the DLQ';
-const LOG_ONLY_POISON = 'log-only poison handler (#3242)';
+const LOG_ONLY_POISON = 'log-only poison handler (CAMS-968)';
 const MIGRATE_TRUSTEES_EXCLUDED = 'MIGRATE-TRUSTEES excluded (Q2)';
 
 export const UNCONSUMED_FAILURE_QUEUES: readonly FailureQueue[] = [
@@ -190,6 +190,7 @@ export const UNCONSUMED_FAILURE_QUEUES: readonly FailureQueue[] = [
   },
 ];
 
+// Open for team discussion: no test checks that each ignored entry has a non-empty reason.
 export const IGNORED_FAILURE_QUEUES: readonly IgnoredFailureQueue[] = [
   {
     dataflow: 'BACKFILL-CASE-APPOINTMENT-DATES',

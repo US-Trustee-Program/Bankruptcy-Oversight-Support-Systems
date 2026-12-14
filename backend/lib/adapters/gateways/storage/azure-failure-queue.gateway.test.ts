@@ -38,10 +38,16 @@ describe('AzureFailureQueueGateway', () => {
   let updateMessage: ReturnType<typeof spyOnQueueClient>['updateMessage'];
   let clearMessages: ReturnType<typeof spyOnQueueClient>['clearMessages'];
 
+  // Open for team discussion: each test scripts its own empty terminating batch, which repeats the paging protocol in every test.
   beforeEach(() => {
     ({ receiveMessages, deleteMessage, updateMessage, clearMessages } = spyOnQueueClient());
+    receiveMessages.mockRejectedValue(new Error('unexpected receiveMessages call'));
+    deleteMessage.mockRejectedValue(new Error('unexpected deleteMessage call'));
+    updateMessage.mockRejectedValue(new Error('unexpected updateMessage call'));
+    clearMessages.mockRejectedValue(new Error('unexpected clearMessages call'));
   });
 
+  // Open for team discussion: the queue name passed in is not asserted to reach the SDK client.
   test('returns the insertion time of every message and reads with a 60 second visibility timeout', async () => {
     receiveMessages
       .mockResolvedValueOnce(
@@ -56,6 +62,7 @@ describe('AzureFailureQueueGateway', () => {
     expect(receiveMessages).toHaveBeenCalledWith({ numberOfMessages: 32, visibilityTimeout: 60 });
   });
 
+  // Open for team discussion: asserts exact receive counts, which pins the paging loop rather than only the result.
   test('keeps receiving until a batch is empty, across several batches', async () => {
     receiveMessages
       .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
@@ -64,10 +71,12 @@ describe('AzureFailureQueueGateway', () => {
 
     const times = await new AzureFailureQueueGateway(CONNECTION_STRING).listInsertionTimes(QUEUE);
 
-    expect(times).toHaveLength(2);
+    expect(times).toEqual([new Date('2026-12-08T00:00:00Z'), new Date('2026-12-09T00:00:00Z')]);
     expect(receiveMessages).toHaveBeenCalledTimes(3);
   });
 
+  // Open for team discussion: asserts exact receive counts, which pins the paging loop rather than only the result.
+  // Open for team discussion: no test covers a duplicate messageId within a single batch.
   test('counts a message once when it is received again after its visibility timeout', async () => {
     receiveMessages
       .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
@@ -107,6 +116,7 @@ describe('AzureFailureQueueGateway', () => {
     expect(times).toEqual([]);
   });
 
+  // Open for team discussion: no test covers a non-RestError failure, such as a network error, reaching the rethrow path.
   test('rethrows other storage errors', async () => {
     const error = new RestError('Server busy', { statusCode: 503 });
     receiveMessages.mockRejectedValueOnce(error);
@@ -128,6 +138,7 @@ describe('AzureFailureQueueGateway', () => {
     expect(clearMessages).not.toHaveBeenCalled();
   });
 
+  // Open for team discussion: the instanceof and JSON checks overlap with the toEqual assertion in the first test.
   test('returns only insertion times, so no message body reaches the caller', async () => {
     receiveMessages
       .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))

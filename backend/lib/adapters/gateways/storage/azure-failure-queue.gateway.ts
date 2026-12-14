@@ -42,6 +42,7 @@ export class AzureFailureQueueGateway implements FailureQueueGateway {
         response = await receive();
       }
     } catch (error) {
+      // Open for team discussion: a 404 after some batches were read returns [], discarding the times already collected.
       if (error instanceof RestError && error.statusCode === 404) {
         return [];
       }
