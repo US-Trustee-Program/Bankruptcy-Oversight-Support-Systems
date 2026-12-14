@@ -17,6 +17,7 @@ import { UstpOfficeDetails } from '@common/cams/offices';
 import {
   ALL_SCOPE,
   isUnscopedRole,
+  NO_REGION,
   PermissionScope,
   RoleAssignmentGrantRequest,
   scopeLabel,
@@ -78,9 +79,12 @@ export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissio
       [offices],
     );
     const unscoped = isUnscopedRole(role);
+    // A blank Region and Office is No Region, never All Regions, which is an option of its own.
     const scope = unscoped
       ? { regionId: ALL_SCOPE, officeCode: ALL_SCOPE }
-      : scopeOptions.find((option) => option.value === scopeValue)?.scope;
+      : scopeValue === null
+        ? { regionId: NO_REGION, officeCode: NO_REGION }
+        : scopeOptions.find((option) => option.value === scopeValue)?.scope;
     const pending =
       user && role && scope
         ? {
@@ -199,7 +203,6 @@ export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissio
                 id={`${modalId}-office`}
                 ref={officeRef}
                 label="Region and Office"
-                required
                 options={scopeOptions}
                 multiSelect={false}
                 onUpdateSelection={(selections) => setScopeValue(selections[0]?.value ?? null)}

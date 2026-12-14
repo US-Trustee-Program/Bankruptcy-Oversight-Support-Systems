@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { CamsRole } from '@common/cams/roles';
+import { NO_REGION } from '@common/cams/user-access';
 import MockApi2 from './mock-api2';
 
 // The fake API keeps a simplified copy of the server's grant rules. These tests keep it from
@@ -26,6 +27,59 @@ describe('MockApi2.grantPermission', () => {
       expect.objectContaining({ email: 'gray.baker@example.com', regionId: '2', officeCode: null }),
     );
     expect(data.permission.assignedAt >= before).toBe(true);
+  });
+
+  test('should grant No Region for any role but Super User', async () => {
+    const { data } = await MockApi2.grantPermission({
+      ...grant,
+      regionId: NO_REGION,
+      officeCode: NO_REGION,
+    });
+
+    expect(data.permission).toEqual(
+      expect.objectContaining({
+        regionId: NO_REGION,
+        officeCode: NO_REGION,
+        activeKey: `${CamsRole.DataVerifier}|none|none`,
+      }),
+    );
+    expect(data.replaced).toEqual([]);
+  });
+
+  test.each([
+    {
+      case: 'Super User with No Region',
+      change: { role: CamsRole.SuperUser, regionId: NO_REGION, officeCode: NO_REGION },
+      message: 'Invalid scope for this role.',
+    },
+    {
+      case: 'No Region with an office',
+      change: { regionId: NO_REGION, officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' },
+      message: 'No Region has no office.',
+    },
+    {
+      case: 'a region with no office',
+      change: { regionId: '2', officeCode: NO_REGION },
+      message: 'No Region has no office.',
+    },
+  ])('should reject $case', async ({ change, message }) => {
+    await expect(MockApi2.grantPermission({ ...grant, ...change })).rejects.toThrow(message);
+  });
+
+  test('should neither replace nor be replaced by No Region for the same role', async () => {
+    const noRegion = await MockApi2.grantPermission({
+      ...grant,
+      regionId: NO_REGION,
+      officeCode: NO_REGION,
+    });
+
+    const { data } = await MockApi2.grantPermission({
+      ...grant,
+      regionId: 'all',
+      officeCode: 'all',
+    });
+
+    expect(data.replaced.map((p) => p.id)).not.toContain(noRegion.data.permission.id);
   });
 });
 

@@ -71,6 +71,7 @@ import { CamsRole, CamsRoleType, OversightRoleType } from '@common/cams/roles';
 import {
   activeKeyFor,
   ALL_SCOPE,
+  NO_REGION,
   inactiveKeyFor,
   CamsUsersPredicate,
   PermissionScope,
@@ -3733,6 +3734,12 @@ function mockScope(request: RoleAssignmentGrantRequest): PermissionScope {
   if (request.role === CamsRole.SuperUser || everyRegion) {
     if (!everyRegion || !everyOffice) throw new Error('Invalid scope for this role.');
     return { regionId: null, officeCode: null };
+  }
+  const noRegion = request.regionId === NO_REGION;
+  const noOffice = request.officeCode === NO_REGION;
+  if (noRegion || noOffice) {
+    if (!noRegion || !noOffice) throw new Error('No Region has no office.');
+    return { regionId: NO_REGION, officeCode: NO_REGION };
   }
   if (everyOffice) {
     if (!MOCKED_USTP_OFFICES_ARRAY.some((o) => o.regionId === request.regionId)) {

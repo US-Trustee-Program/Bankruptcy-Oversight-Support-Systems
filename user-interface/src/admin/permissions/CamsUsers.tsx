@@ -23,7 +23,7 @@ import { UstpOfficeDetails } from '@common/cams/offices';
 import {
   CamsUsersPredicate,
   CamsUserWithPermissions,
-  isUnscopedRole,
+  hasNoScopeToName,
   scopeLabel,
   UserRoleAssignment,
 } from '@common/cams/user-access';
@@ -148,7 +148,14 @@ export function CamsUsers() {
     return officeNames.get(officeCode) ?? officeCode;
   }
 
+  // Super User and No Region have no scope to name, so both cells stay empty.
+  function regionLabel(permission: UserRoleAssignment) {
+    if (hasNoScopeToName(permission)) return '';
+    return permission.regionId ?? ALL;
+  }
+
   function officeLabel(permission: UserRoleAssignment) {
+    if (hasNoScopeToName(permission)) return '';
     return permission.officeCode === null ? ALL : officeName(permission.officeCode);
   }
 
@@ -157,7 +164,7 @@ export function CamsUsers() {
   function removeLabel(user: CamsUserReference, permission: UserRoleAssignment) {
     const role = CamsRoleLabels[permission.role];
     const name = `Remove Permission from ${user.name}: ${role}`;
-    if (isUnscopedRole(permission.role)) return name;
+    if (hasNoScopeToName(permission)) return name;
     const office = permission.officeCode ? officeNames.get(permission.officeCode) : undefined;
     return `${name}, ${scopeLabel(permission, office)}`;
   }
@@ -342,7 +349,7 @@ export function CamsUsers() {
                         {permission ? CamsRoleLabels[permission.role] : ''}
                       </CamsTableCell>
                       <CamsTableCell className="col-region" data-cell="Region">
-                        {permission ? (permission.regionId ?? ALL) : ''}
+                        {permission ? regionLabel(permission) : ''}
                       </CamsTableCell>
                       <CamsTableCell className="col-office" data-cell="Office">
                         {permission ? officeLabel(permission) : ''}

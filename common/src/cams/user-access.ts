@@ -258,6 +258,11 @@ export function isNoRegion(scope: PermissionScope): boolean {
   return scope.regionId === NO_REGION && scope.officeCode === NO_REGION;
 }
 
+/** Whether screens show a permission as its role alone: Super User, or No Region. */
+export function hasNoScopeToName(permission: PermissionSnapshot): boolean {
+  return isUnscopedRole(permission.role) || isNoRegion(permission);
+}
+
 /**
  * Whether `outer` covers `inner` in the office -> region -> All Regions tree. No Region sits outside
  * the tree: it contains, and is contained by, only No Region.

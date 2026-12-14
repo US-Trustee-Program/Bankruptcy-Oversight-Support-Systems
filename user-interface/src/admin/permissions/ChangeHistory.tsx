@@ -19,7 +19,7 @@ import { Pagination as PaginationModel } from '@common/api/pagination';
 import { CamsRoleLabels } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import {
-  isUnscopedRole,
+  hasNoScopeToName,
   PermissionChange,
   PermissionChangesPredicate,
   PermissionSnapshot,
@@ -164,7 +164,7 @@ export function ChangeHistory() {
   // per piece, so a screen reader reads it as one line. Super User has no scope.
   function permissionText(permission: PermissionSnapshot): string {
     const role = CamsRoleLabels[permission.role];
-    if (isUnscopedRole(permission.role)) return keepTogether(role);
+    if (hasNoScopeToName(permission)) return keepTogether(role);
     const office = permission.officeCode ? officeNames.get(permission.officeCode) : undefined;
     return [`${role},`, ...scopeLabel(permission, office).split(/(?<= -) /)]
       .map(keepTogether)

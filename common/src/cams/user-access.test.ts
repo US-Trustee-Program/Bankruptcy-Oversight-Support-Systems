@@ -6,6 +6,7 @@ import {
   ALL_SCOPE,
   filterScope,
   formatScopeFilters,
+  hasNoScopeToName,
   inactiveKeyFor,
   isNoRegion,
   isUnscopedRole,
@@ -408,6 +409,48 @@ describe('user-access', () => {
         });
       },
     );
+  });
+
+  describe('hasNoScopeToName', () => {
+    test.each([
+      {
+        name: 'Super User',
+        role: CamsRole.SuperUser,
+        regionId: null,
+        officeCode: null,
+        expected: true,
+      },
+      {
+        name: 'No Region',
+        role: CamsRole.TrusteeAdmin,
+        regionId: NO_REGION,
+        officeCode: NO_REGION,
+        expected: true,
+      },
+      {
+        name: 'All Regions',
+        role: CamsRole.TrialAttorney,
+        regionId: null,
+        officeCode: null,
+        expected: false,
+      },
+      {
+        name: 'a region',
+        role: CamsRole.TrialAttorney,
+        regionId: '2',
+        officeCode: null,
+        expected: false,
+      },
+      {
+        name: 'an office',
+        role: CamsRole.TrialAttorney,
+        regionId: '2',
+        officeCode: 'X',
+        expected: false,
+      },
+    ])('should say $name has no scope to name: $expected', ({ expected, ...permission }) => {
+      expect(hasNoScopeToName(permission)).toBe(expected);
+    });
   });
 
   describe('isUnscopedRole', () => {

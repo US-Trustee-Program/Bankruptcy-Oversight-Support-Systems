@@ -6,7 +6,7 @@ import LocalStorage from '@/lib/utils/local-storage';
 import MockData from '@common/cams/test-utilities/mock-data';
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
-import { CamsUserWithPermissions, UserRoleAssignment } from '@common/cams/user-access';
+import { CamsUserWithPermissions, NO_REGION, UserRoleAssignment } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
 import { CamsUsers } from './CamsUsers';
 import type { AddPermissionModalProps } from './AddPermissionModal';
@@ -186,7 +186,7 @@ describe('CamsUsers', () => {
     expect(spinner()).toBeInTheDocument();
     expect(table()).not.toBeInTheDocument();
     await act(async () => offices.resolve({ data: [MANHATTAN, BUFFALO] }));
-    expect(lines(SARAH, 'Office')).toEqual(['Buffalo', 'Manhattan', 'All']);
+    expect(lines(SARAH, 'Office')).toEqual(['Buffalo', 'Manhattan']);
   });
 
   test.each([
@@ -231,8 +231,48 @@ describe('CamsUsers', () => {
     expect(cellValue(rows[0].querySelector('.col-name'))).toEqual(SARAH.name);
     expect(cellValue(rows[0].querySelector('.col-email'))).toEqual(SARAH.email);
     expect(lines(SARAH, 'Role')).toEqual(['Auditor', 'Trial Attorney', 'Super User']);
-    expect(lines(SARAH, 'Region')).toEqual(['2', '2', 'All']);
-    expect(lines(SARAH, 'Office')).toEqual(['Buffalo', 'Manhattan', 'All']);
+    expect(lines(SARAH, 'Region')).toEqual(['2', '2']);
+    expect(lines(SARAH, 'Office')).toEqual(['Buffalo', 'Manhattan']);
+  });
+
+  test('should show each scope in the Region and Office cells, leaving them empty for No Region and Super User', async () => {
+    const noRegion = { regionId: NO_REGION, officeCode: NO_REGION };
+    const scoped: CamsUserWithPermissions = {
+      ...SARAH,
+      permissions: [
+        permission(MANHATTAN),
+        { ...permission(null), id: 'region-2', regionId: '2' },
+        { ...permission(null), id: 'all-regions' },
+        { ...permission(null, CamsRole.TrusteeAdmin), id: 'no-region', ...noRegion },
+        permission(null, CamsRole.SuperUser),
+      ],
+    };
+    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([scoped]));
+
+    render(<CamsUsers />);
+
+    await waitFor(() => expect(table()).toBeInTheDocument());
+    const cells = (column: string) =>
+      userRows(scoped).map((r) => cellValue(r.querySelector(`.col-${column}`)));
+    expect(cells('region')).toEqual(['2', '2', 'All', '', '']);
+    expect(cells('office')).toEqual(['Manhattan', 'All', 'All', '', '']);
+  });
+
+  test('should name only the role in the Remove Permission label for a No Region permission', async () => {
+    const withNoRegion: CamsUserWithPermissions = {
+      ...SARAH,
+      permissions: [
+        { ...permission(null, CamsRole.TrusteeAdmin), regionId: NO_REGION, officeCode: NO_REGION },
+      ],
+    };
+    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([withNoRegion]));
+
+    render(<CamsUsers />);
+
+    await waitFor(() => expect(table()).toBeInTheDocument());
+    expect(
+      row(withNoRegion).querySelector('.cams-users__remove-permission')!.getAttribute('aria-label'),
+    ).toEqual('Remove Permission from Sarah Williams: Trustee Admin');
   });
 
   test("should show a user's name and email on their first row only, naming them on later rows for screen readers alone", async () => {
@@ -423,7 +463,7 @@ describe('CamsUsers', () => {
     await act(async () => removeModalProps!.onSuccess(pageTwoSarah.id));
 
     expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 });
-    expect(lines(pageTwoSarah, 'Office')).toEqual(['Buffalo', 'All']);
+    expect(lines(pageTwoSarah, 'Office')).toEqual(['Buffalo']);
     expect(document.querySelector(`#add-permission-${pageTwoSarah.id}`)).toHaveFocus();
   });
 
@@ -682,7 +722,7 @@ describe('CamsUsers', () => {
     expect(document.querySelector('#cams-users-offices-error')).toHaveTextContent(
       'Unable to load office names.',
     );
-    expect(lines(SARAH, 'Office')).toEqual([BUFFALO.officeCode, MANHATTAN.officeCode, 'All']);
+    expect(lines(SARAH, 'Office')).toEqual([BUFFALO.officeCode, MANHATTAN.officeCode]);
     await waitFor(() =>
       expect(document.querySelector(`#add-permission-${SARAH.id}`)).toBeDisabled(),
     );
