@@ -503,6 +503,31 @@ describe('UserAccessUseCase', () => {
         change: { role: CamsRole.SuperUser, officeCode: 'all' },
         message: /^Super User has no region or office\.$/,
       },
+      {
+        case: 'a Super User grant for No Region',
+        change: { role: CamsRole.SuperUser, regionId: 'none', officeCode: 'none' },
+        message: /^Super User has no region or office\.$/,
+      },
+      {
+        case: 'No Region with an office',
+        change: { regionId: 'none' },
+        message: /^No Region has no office\.$/,
+      },
+      {
+        case: 'No Region with every office',
+        change: { regionId: 'none', officeCode: 'all' },
+        message: /^No Region has no office\.$/,
+      },
+      {
+        case: 'no office in a region',
+        change: { officeCode: 'none' },
+        message: /^No Region has no office\.$/,
+      },
+      {
+        case: 'no office in every region',
+        change: { regionId: 'all', officeCode: 'none' },
+        message: /^No Region has no office\.$/,
+      },
     ])('should reject $case with a 400 and write nothing', async ({ change, message }) => {
       spyOnMembers();
       spyOnHeld();
@@ -653,6 +678,18 @@ describe('UserAccessUseCase', () => {
           change: { regionId: 'all', officeCode: 'all' },
           role: CamsRole.SuperUser,
           expected: { regionId: null, officeCode: null },
+        },
+        {
+          scope: 'No Region',
+          change: { regionId: 'none', officeCode: 'none' },
+          role: CamsRole.TrialAttorney,
+          expected: { regionId: 'none', officeCode: 'none' },
+        },
+        {
+          scope: 'No Region for another role',
+          change: { regionId: 'none', officeCode: 'none' },
+          role: CamsRole.TrusteeAdmin,
+          expected: { regionId: 'none', officeCode: 'none' },
         },
       ])('should grant $scope', async ({ change, role, expected }) => {
         spyOnMembers();
@@ -876,6 +913,48 @@ describe('UserAccessUseCase', () => {
         const deactivateSpy = spyOnDeactivate();
 
         const { result, created } = await useCase.grantPermission(context, request);
+
+        expect(created).toBe(true);
+        expect(result.replaced).toEqual([]);
+        expect(deactivateSpy).not.toHaveBeenCalled();
+      });
+
+      const NO_REGION = { regionId: 'none', officeCode: 'none' };
+
+      test.each([
+        { held: 'one office', permission: () => assignmentFor('user-a', MANHATTAN) },
+        { held: 'a whole region', permission: () => scopedAssignmentFor('user-a', '2') },
+        { held: 'every region', permission: () => scopedAssignmentFor('user-a', null) },
+      ])('should keep a $held permission when granting No Region', async ({ permission }) => {
+        spyOnMembers();
+        spyOnHeld([permission()]);
+        spyOnWrites();
+        const deactivateSpy = spyOnDeactivate();
+
+        const { result, created } = await useCase.grantPermission(context, {
+          ...request,
+          ...NO_REGION,
+        });
+
+        expect(created).toBe(true);
+        expect(result.replaced).toEqual([]);
+        expect(deactivateSpy).not.toHaveBeenCalled();
+      });
+
+      test.each([
+        { grant: 'one office', scope: {} },
+        { grant: 'a whole region', scope: REGION_2 },
+        { grant: 'every region', scope: NATIONAL },
+      ])('should not replace a No Region permission when granting $grant', async ({ scope }) => {
+        spyOnMembers();
+        spyOnHeld([assignmentFor('user-a', NO_REGION)]);
+        spyOnWrites();
+        const deactivateSpy = spyOnDeactivate();
+
+        const { result, created } = await useCase.grantPermission(context, {
+          ...request,
+          ...scope,
+        });
 
         expect(created).toBe(true);
         expect(result.replaced).toEqual([]);

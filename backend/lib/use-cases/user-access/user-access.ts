@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import {
   activeKeyFor,
   ALL_SCOPE,
+  NO_REGION,
   filterScope,
   PermissionChange,
   PermissionScope,
@@ -74,7 +75,8 @@ function validateRequest<T extends object>(spec: ValidationSpec<T>, request: T) 
 
 /**
  * Turns the path's region and office into a scope, checking them against the office list. Super
- * User has no region or office; 'all' means every region or every office in the region.
+ * User has no region or office; 'all' means every region or every office in the region; 'none' for
+ * both means No Region, a role not tied to any office.
  */
 function resolveScope(
   request: RoleAssignmentGrantRequest,
@@ -85,6 +87,12 @@ function resolveScope(
   if (isUnscopedRole(request.role)) {
     if (!everyRegion || !everyOffice) throw badRequest('Super User has no region or office.');
     return { regionId: null, officeCode: null };
+  }
+  const noRegion = request.regionId === NO_REGION;
+  const noOffice = request.officeCode === NO_REGION;
+  if (noRegion || noOffice) {
+    if (!noRegion || !noOffice) throw badRequest('No Region has no office.');
+    return { regionId: NO_REGION, officeCode: NO_REGION };
   }
   if (everyRegion) {
     if (!everyOffice) throw badRequest('An office needs its region.');

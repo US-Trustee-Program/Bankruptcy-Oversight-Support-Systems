@@ -1,6 +1,6 @@
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
-import { UserRoleAssignment } from '@common/cams/user-access';
+import { NO_REGION, UserRoleAssignment } from '@common/cams/user-access';
 import MockData from '@common/cams/test-utilities/mock-data';
 import {
   elevationHoldings,
@@ -63,6 +63,37 @@ describe('holdersOfRole', () => {
     expect(holdersOfRole(CamsRole.TrialAttorney, MANHATTAN, permissions)).toEqual([
       { id: SARAH.userId, name: SARAH.userName, email: SARAH.email },
     ]);
+  });
+
+  test.each([MANHATTAN, BUFFALO, PHILADELPHIA])(
+    'should include a user who holds the role with No Region for $officeName',
+    (target) => {
+      const permissions = [permission(SARAH, CamsRole.TrialAttorney, NO_REGION, NO_REGION)];
+
+      expect(holdersOfRole(CamsRole.TrialAttorney, target, permissions)).toEqual([
+        { id: SARAH.userId, name: SARAH.userName, email: SARAH.email },
+      ]);
+    },
+  );
+
+  test('should include a user with No Region and another office for the same role in every office', () => {
+    const permissions = [
+      permission(SARAH, CamsRole.TrialAttorney, NO_REGION, NO_REGION),
+      permission(SARAH, CamsRole.TrialAttorney, '2', MANHATTAN.officeCode),
+    ];
+
+    expect(ids(holdersOfRole(CamsRole.TrialAttorney, BUFFALO, permissions))).toEqual([
+      SARAH.userId,
+    ]);
+    expect(ids(holdersOfRole(CamsRole.TrialAttorney, PHILADELPHIA, permissions))).toEqual([
+      SARAH.userId,
+    ]);
+  });
+
+  test('should exclude a user who holds a different role with No Region', () => {
+    const permissions = [permission(SARAH, CamsRole.Paralegal, NO_REGION, NO_REGION)];
+
+    expect(holdersOfRole(CamsRole.TrialAttorney, MANHATTAN, permissions)).toEqual([]);
   });
 
   test('should exclude a user whose permission is for another office in the region', () => {

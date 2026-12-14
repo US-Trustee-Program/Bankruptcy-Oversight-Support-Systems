@@ -19,7 +19,7 @@ import { MANHATTAN } from '@common/cams/test-utilities/courts.mock';
 import { OfficeUserRolesPredicate } from '@common/api/search';
 import { delay } from '@common/delay';
 import { OfficesRepository } from '../../use-cases/gateways.types';
-import { UserRoleAssignment } from '@common/cams/user-access';
+import { NO_REGION, UserRoleAssignment } from '@common/cams/user-access';
 
 const randomId = () => {
   return '' + Math.random() * 99999999;
@@ -746,6 +746,19 @@ describe('Case assignment tests', () => {
         );
         expect(permissionsSpy).toHaveBeenCalledTimes(1);
       });
+
+      test.each([CamsRole.TrialAttorney, CamsRole.LeadTrialAttorney])(
+        'should assign a %s whose Trial Attorney permission is No Region',
+        async (assignRole) => {
+          holdingTrialAttorney([trialAttorneyPermission(attorneyJaneSmith, NO_REGION, NO_REGION)]);
+
+          await assign([attorneyJaneSmith], assignRole);
+
+          expect(createAssignment).toHaveBeenCalledWith(
+            expect.objectContaining({ userId: attorneyJaneSmith.id, role: assignRole }),
+          );
+        },
+      );
 
       test("should reject the request when an assignee's Trial Attorney permission is for another office", async () => {
         await expect(assign([attorneyJaneSmith, attorneyJoeNobel])).rejects.toThrow(
