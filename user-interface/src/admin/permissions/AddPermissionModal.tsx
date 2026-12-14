@@ -50,18 +50,17 @@ function successMessage(
 ) {
   const label = (scope: PermissionScope) =>
     scopeLabel(scope, scope.officeCode ? officeNames.get(scope.officeCode) : undefined);
-  const added = `New permission successfully added to ${userName}`;
+  // Super User has no scope to name, so the role alone says what was granted.
+  const named = isUnscopedRole(role)
+    ? CamsRoleLabels[role]
+    : `${CamsRoleLabels[role]}, ${label(permission)}`;
+  const granted = `New permission successfully added to ${userName}: ${named}.`;
   if (replaced.length === 0) {
-    // Super User has no scope to name, so the role alone says what was granted.
-    const named = isUnscopedRole(role)
-      ? CamsRoleLabels[role]
-      : `${CamsRoleLabels[role]}, ${label(permission)}`;
-    return `${added}: ${named}.`;
+    return granted;
   }
-  // The replacement sentence already names the new scope, so the role and scope are not repeated.
   const list = new Intl.ListFormat('en-US', { type: 'conjunction' }).format(replaced.map(label));
   const noun = replaced.length === 1 ? 'permission was' : 'permissions were';
-  return `${added}. Their existing ${list} ${noun} replaced by ${label(permission)}.`;
+  return `${granted} Their existing ${list} ${noun} replaced.`;
 }
 
 export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissionModalProps>(

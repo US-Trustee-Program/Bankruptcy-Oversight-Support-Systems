@@ -571,7 +571,7 @@ describe('AddPermissionModal', () => {
       {
         replaced: [{ regionId: '2', officeCode: MANHATTAN.officeCode }],
         message:
-          'New permission successfully added to Sarah Williams. Their existing Region 2 - Manhattan permission was replaced by Region 2 - All Offices.',
+          'New permission successfully added to Sarah Williams: Trial Attorney, Region 2 - All Offices. Their existing Region 2 - Manhattan permission was replaced.',
       },
       {
         replaced: [
@@ -579,7 +579,7 @@ describe('AddPermissionModal', () => {
           { regionId: '2', officeCode: MANHATTAN.officeCode },
         ],
         message:
-          'New permission successfully added to Sarah Williams. Their existing Region 2 - Buffalo and Region 2 - Manhattan permissions were replaced by Region 2 - All Offices.',
+          'New permission successfully added to Sarah Williams: Trial Attorney, Region 2 - All Offices. Their existing Region 2 - Buffalo and Region 2 - Manhattan permissions were replaced.',
       },
       {
         // UX-confirmed wording for three or more, 2026-11-09: the same conjunction list.
@@ -589,7 +589,7 @@ describe('AddPermissionModal', () => {
           { regionId: '18', officeCode: SEATTLE.officeCode },
         ],
         message:
-          'New permission successfully added to Sarah Williams. Their existing Region 2 - Buffalo, Region 2 - Manhattan, and Region 18 - Seattle permissions were replaced by Region 2 - All Offices.',
+          'New permission successfully added to Sarah Williams: Trial Attorney, Region 2 - All Offices. Their existing Region 2 - Buffalo, Region 2 - Manhattan, and Region 18 - Seattle permissions were replaced.',
       },
     ])(
       'should name $replaced.length replaced permissions in the alert',
