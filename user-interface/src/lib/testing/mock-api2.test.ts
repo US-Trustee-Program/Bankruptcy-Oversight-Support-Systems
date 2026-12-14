@@ -1,7 +1,18 @@
-import { describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test } from 'vitest';
 import { CamsRole } from '@common/cams/roles';
 import { ALL_SCOPE, NO_REGION } from '@common/cams/user-access';
 import MockApi2 from './mock-api2';
+
+const GRAY_BAKER_ID = 'mock-cams-user-gray-baker';
+
+// Grants and removals change the fake API's shared users, and every test here uses Gray Baker. The
+// seed gives Gray Baker no permissions, so each test starts by removing whatever the last one left.
+beforeEach(async () => {
+  const { data } = await MockApi2.getCamsUsers({ name: 'Gray Baker', limit: 20, offset: 0 });
+  for (const permission of data[0].permissions) {
+    await MockApi2.removePermission({ userId: GRAY_BAKER_ID, permissionId: permission.id });
+  }
+});
 
 // The fake API keeps a simplified copy of the server's grant rules. These tests keep it from
 // accepting grants the server rejects, and keep its permissions the same shape as the server's.
@@ -67,11 +78,7 @@ describe('MockApi2.grantPermission', () => {
   });
 
   test('should not replace a No Region permission when granting All Regions', async () => {
-    const noRegion = await MockApi2.grantPermission({
-      ...grant,
-      regionId: NO_REGION,
-      officeCode: NO_REGION,
-    });
+    await MockApi2.grantPermission({ ...grant, regionId: NO_REGION, officeCode: NO_REGION });
 
     const { data } = await MockApi2.grantPermission({
       ...grant,
@@ -79,7 +86,7 @@ describe('MockApi2.grantPermission', () => {
       officeCode: ALL_SCOPE,
     });
 
-    expect(data.replaced.map((p) => p.id)).not.toContain(noRegion.data.permission.id);
+    expect(data.replaced).toEqual([]);
   });
 });
 

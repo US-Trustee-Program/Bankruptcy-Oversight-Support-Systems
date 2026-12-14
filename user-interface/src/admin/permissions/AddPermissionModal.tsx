@@ -43,17 +43,25 @@ const ROLE_OPTIONS: ComboOption[] = CamsRoles.map((role) => ({
 
 function successMessage(
   userName: string,
+  role: CamsRoleType,
   permission: PermissionScope,
   replaced: UserRoleAssignment[],
   officeNames: Map<string, string>,
 ) {
-  const added = `New permission successfully added to ${userName}.`;
-  if (replaced.length === 0) return added;
   const label = (scope: PermissionScope) =>
     scopeLabel(scope, scope.officeCode ? officeNames.get(scope.officeCode) : undefined);
+  const added = `New permission successfully added to ${userName}`;
+  if (replaced.length === 0) {
+    // Super User has no scope to name, so the role alone says what was granted.
+    const named = isUnscopedRole(role)
+      ? CamsRoleLabels[role]
+      : `${CamsRoleLabels[role]}, ${label(permission)}`;
+    return `${added}: ${named}.`;
+  }
+  // The replacement sentence already names the new scope, so the role and scope are not repeated.
   const list = new Intl.ListFormat('en-US', { type: 'conjunction' }).format(replaced.map(label));
   const noun = replaced.length === 1 ? 'permission was' : 'permissions were';
-  return `${added} Their existing ${list} ${noun} replaced by ${label(permission)}.`;
+  return `${added}. Their existing ${list} ${noun} replaced by ${label(permission)}.`;
 }
 
 export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissionModalProps>(
@@ -129,7 +137,9 @@ export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissio
           modalRef.current?.hide();
         }
         const { permission, replaced } = response.data;
-        globalAlert?.success(successMessage(grantee.name, permission, replaced, officeNames));
+        globalAlert?.success(
+          successMessage(grantee.name, request.role, permission, replaced, officeNames),
+        );
         onSuccess(grantee.id);
       } catch (error) {
         getAppInsights()?.appInsights?.trackException({ exception: error as Error });

@@ -200,7 +200,7 @@ describe('AddPermissionModal', () => {
       officeCode: MANHATTAN.officeCode,
     });
     expect(globalAlert.success).toHaveBeenCalledWith(
-      'New permission successfully added to Sarah Williams.',
+      'New permission successfully added to Sarah Williams: Trial Attorney, Region 2 - Manhattan.',
     );
     expect(onSuccess).toHaveBeenCalledExactlyOnceWith(SARAH.id);
   });
@@ -391,7 +391,7 @@ describe('AddPermissionModal', () => {
       await act(async () => settle.resolve());
 
       expect(globalAlert.success).toHaveBeenCalledWith(
-        'New permission successfully added to Sarah Williams.',
+        'New permission successfully added to Sarah Williams: Trial Attorney, Region 2 - Manhattan.',
       );
       // Sarah's, not Alex's: the caller refreshes the user the permission was added to.
       expect(onSuccess).toHaveBeenCalledExactlyOnceWith(SARAH.id);
@@ -452,9 +452,18 @@ describe('AddPermissionModal', () => {
         index: REGION_2_INDEX,
         regionId: '2',
         officeCode: 'all',
+        message:
+          'New permission successfully added to Sarah Williams: Trial Attorney, Region 2 - All Offices.',
       },
-      { scope: 'every region', index: NATIONAL_INDEX, regionId: 'all', officeCode: 'all' },
-    ])('should grant $scope', async ({ index, regionId, officeCode }) => {
+      {
+        scope: 'every region',
+        index: NATIONAL_INDEX,
+        regionId: 'all',
+        officeCode: 'all',
+        message:
+          'New permission successfully added to Sarah Williams: Trial Attorney, All Regions.',
+      },
+    ])('should grant $scope', async ({ index, regionId, officeCode, message }) => {
       const spy = grantSucceeds();
       await openFor();
       await TestingUtilities.toggleComboBoxItemSelection(ROLE_ID, TRIAL_ATTORNEY_INDEX);
@@ -465,6 +474,7 @@ describe('AddPermissionModal', () => {
       expect(spy).toHaveBeenCalledWith(
         expect.objectContaining({ role: CamsRole.TrialAttorney, regionId, officeCode }),
       );
+      expect(globalAlert.success).toHaveBeenCalledWith(message);
     });
 
     test('should grant No Region when Region and Office is left blank', async () => {
@@ -481,7 +491,7 @@ describe('AddPermissionModal', () => {
         officeCode: NO_REGION,
       });
       expect(globalAlert.success).toHaveBeenCalledWith(
-        'New permission successfully added to Sarah Williams.',
+        'New permission successfully added to Sarah Williams: Trial Attorney, No Region.',
       );
     });
 
@@ -515,6 +525,10 @@ describe('AddPermissionModal', () => {
         regionId: 'all',
         officeCode: 'all',
       });
+      // Super User has no scope to name, so the message names the role alone.
+      expect(globalAlert.success).toHaveBeenCalledWith(
+        'New permission successfully added to Sarah Williams: Super User.',
+      );
     });
 
     test('should show Region and Office again when Super User is cleared', async () => {
@@ -527,7 +541,8 @@ describe('AddPermissionModal', () => {
       expect(submitButton()).toBeDisabled();
     });
 
-    test('should show an empty Region and Office again after switching away from Super User', async () => {
+    test('should show an empty Region and Office again after switching away from Super User, and grant No Region', async () => {
+      const spy = grantSucceeds();
       await openFor();
       await TestingUtilities.toggleComboBoxItemSelection(OFFICE_ID, MANHATTAN_INDEX);
       await TestingUtilities.toggleComboBoxItemSelection(ROLE_ID, SUPER_USER_INDEX);
@@ -537,10 +552,22 @@ describe('AddPermissionModal', () => {
       expect(officeField()).toBeInTheDocument();
       expect(officeInput()).toHaveValue('');
       expect(submitButton()).toBeEnabled();
+      // The Manhattan picked before Super User must not survive into the grant.
+      await save();
+      expect(spy).toHaveBeenCalledExactlyOnceWith({
+        userId: SARAH.id,
+        role: CamsRole.TrialAttorney,
+        regionId: NO_REGION,
+        officeCode: NO_REGION,
+      });
     });
 
     test.each([
-      { replaced: [], message: 'New permission successfully added to Sarah Williams.' },
+      {
+        replaced: [],
+        message:
+          'New permission successfully added to Sarah Williams: Trial Attorney, Region 2 - All Offices.',
+      },
       {
         replaced: [{ regionId: '2', officeCode: MANHATTAN.officeCode }],
         message:

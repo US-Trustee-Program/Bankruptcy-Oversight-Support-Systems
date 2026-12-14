@@ -189,9 +189,11 @@ test.describe('Administration > Permissions', () => {
     const user = userWithoutPermissions(users);
     const { roleLabel, regionId, officeName } = await grantTrialAttorneyInAnOffice(page, user);
 
-    await expect(page.getByText(`New permission successfully added to ${user.name}.`)).toBeVisible(
-      timeoutOption,
-    );
+    await expect(
+      page.getByText(
+        `New permission successfully added to ${user.name}: ${roleLabel}, Region ${regionId} - ${officeName}.`,
+      ),
+    ).toBeVisible(timeoutOption);
     const innerText = { useInnerText: true };
     await expect(permissionCells(page, user.id, 'role')).toHaveText([roleLabel], innerText);
     await expect(permissionCells(page, user.id, 'region')).toHaveText([regionId], innerText);

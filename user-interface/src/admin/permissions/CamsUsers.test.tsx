@@ -279,7 +279,7 @@ describe('CamsUsers', () => {
     await waitFor(() => expect(table()).toBeInTheDocument());
     const [noRegionRow, superUserRow] = userRows(scoped);
     const noRegionRegion = noRegionRow.querySelector('.col-region')!;
-    expect(noRegionRegion.querySelector('.usa-sr-only')).toHaveTextContent('No Region');
+    expect(noRegionRegion.querySelector('.usa-sr-only')).toHaveTextContent(/^No Region$/);
     expect(visibleValue(noRegionRegion)).toEqual('');
     expect(visibleValue(noRegionRow.querySelector('.col-office'))).toEqual('');
     expect(superUserRow.querySelector('.col-region .usa-sr-only')).toBeNull();
