@@ -144,7 +144,8 @@ is sent for new trustees and 2 email outcome not available.
 Seeded by `trial-attorney-permissions.ts` into CAMS (`user-role-assignments`). With
 `cams-role-assignments` on, the attorneys offered when assigning a case are the users holding Trial
 Attorney for the case's office, its region, or all regions. The users are fake (`seed-user-*`); case
-assignment does not look them up in Okta, so they can be assigned.
+assignment does not look them up in Okta, so they can be assigned. A No Region holder is offered in
+every office, though No Region gives its holder's own session no offices (CAMS-943).
 
 With the flag on, your own roles and offices also come only from your CAMS permissions, not your
 login groups (mock login included), and none is seeded for you. First grant yourself Case Assignment
@@ -157,6 +158,7 @@ Attorney modal on any Manhattan (division 081) case.
 | **Seed Manhattan Attorney**   | Trial Attorney, Region 2 - Manhattan   | Yes                          |
 | **Seed Region 2 Attorney**    | Trial Attorney, Region 2 - All Offices | Yes (also for Buffalo)       |
 | **Seed All Regions Attorney** | Trial Attorney, All Regions            | Yes (every office)           |
+| **Seed No Region Attorney**   | Trial Attorney, No Region              | Yes (every office)           |
 | **Seed Buffalo Attorney**     | Trial Attorney, Region 2 - Buffalo     | No                           |
 | **Seed Manhattan Paralegal**  | Paralegal, Region 2 - Manhattan        | No                           |
 
