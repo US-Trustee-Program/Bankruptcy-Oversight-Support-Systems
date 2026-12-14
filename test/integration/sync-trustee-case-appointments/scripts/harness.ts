@@ -891,7 +891,11 @@ type AppointmentDoc = {
   closedDate?: string;
   reopenedDate?: string;
   updatedOn?: string;
-  checks?: { matchedBy?: string; matchedTrusteeAppointment?: boolean };
+  checks?: {
+    matchedBy?: string;
+    matchedTrusteeAppointment?: boolean;
+    acceptTrusteeAppointmentFromAcms?: boolean;
+  };
 };
 
 function describeAppointment(a: AppointmentDoc): string {
@@ -934,6 +938,15 @@ function matchesExpected(a: AppointmentDoc, e: ExpectedAppointment): string[] {
     problems.push(
       `matchedTrusteeAppointment ${a.checks?.matchedTrusteeAppointment} ≠ ${e.matchedTrusteeAppointment}`,
     );
+  }
+  if (e.acceptTrusteeAppointmentFromAcms !== undefined) {
+    // 'absent' means the property is not stored at all, so a stored `false` is a mismatch too.
+    const present = Boolean(a.checks) && 'acceptTrusteeAppointmentFromAcms' in a.checks!;
+    const actual = present ? String(a.checks!.acceptTrusteeAppointmentFromAcms) : 'absent';
+    const expected = e.acceptTrusteeAppointmentFromAcms ? 'true' : 'absent';
+    if (actual !== expected) {
+      problems.push(`acceptTrusteeAppointmentFromAcms ${actual} ≠ ${expected}`);
+    }
   }
   if (e.chapter !== undefined && a.chapter !== e.chapter)
     problems.push(`chapter ${a.chapter} ≠ ${e.chapter}`);
@@ -1104,6 +1117,15 @@ async function assertExpect(
   }
   await assertUntouched(r, db, expect.untouched ?? []);
   await assertTasks(r, db, expect.tasks ?? [], expect.tasksTotal);
+  if (expect.appointmentTasks !== undefined) {
+    const found = await db.collection('trustee-appointment-verification').countDocuments();
+    r.step('Then', `${expect.appointmentTasks} trustee appointment task(s) exist in total`);
+    r.check(
+      found === expect.appointmentTasks,
+      `${found} trustee appointment task(s)`,
+      `found ${found} trustee appointment task(s), expected ${expect.appointmentTasks}`,
+    );
+  }
   if (expect.historyRead) {
     const { caseId, expectedLength, expectedFirstTrusteeName } = expect.historyRead;
     r.step('Then', `getCaseTrusteeAppointmentHistory(${caseId}) returns ${expectedLength} item(s)`);

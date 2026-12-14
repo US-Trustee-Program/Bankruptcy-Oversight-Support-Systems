@@ -330,7 +330,7 @@ describe('SyncTrusteeCaseAppointments', () => {
 
         await SyncTrusteeCaseAppointments.processAppointments(
           SyncTrusteeCaseAppointments.createDeps(context),
-          [{ ...makeEvent('case-001', 'John Doe'), source: 'ACMS', dateFiled: '2026-10-30' }],
+          [{ ...makeEvent('case-001', 'John Doe'), source: 'DXTR', dateFiled: '2026-10-30' }],
         );
 
         expect(mockTrusteeCaseAppointmentsRepo.upsert).toHaveBeenCalledWith(
@@ -926,6 +926,7 @@ describe('SyncTrusteeCaseAppointments', () => {
               matchedTrustee: true,
               matchedTrusteeAppointment: true,
               matchedBy: 'resolveByPhone',
+              acceptTrusteeAppointmentFromAcms: true,
             },
           },
           'CASE_APPOINTMENT_UNATTACHED',
@@ -3100,6 +3101,101 @@ describe('SyncTrusteeCaseAppointments', () => {
       expect(dlqMessages).toHaveLength(0);
       expect(scenarioDistribution.autoMatchCount).toBe(1);
       expect(scenarioDistribution.autoMatchUncoveredCount).toBe(0);
+    });
+
+    test('should flag an ACMS-sourced auto-link acceptTrusteeAppointmentFromAcms, record the honest coverage result and open no appointment task', async () => {
+      (
+        pipelineOrchestrator.runTrusteeMatchPipeline as ReturnType<typeof vi.fn>
+      ).mockResolvedValueOnce(makeResolvedState('t-1', 'resolveByAddress'));
+      (mockAppointmentsRepo.getTrusteeAppointments as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { ...coveringAppointment(), trusteeId: 't-1', divisionCodes: ['082'] },
+      ]);
+
+      await SyncTrusteeCaseAppointments.processAppointments(
+        SyncTrusteeCaseAppointments.createDeps(context),
+        [{ ...makeEvent('case-001', 'Common Name'), source: 'ACMS' }],
+      );
+
+      expect(mockTrusteeCaseAppointmentsRepo.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          caseId: 'case-001',
+          checks: expect.objectContaining({
+            matchedTrusteeAppointment: false,
+            acceptTrusteeAppointmentFromAcms: true,
+          }),
+        }),
+      );
+      expect(mockAppointmentVerificationRepo.openOrJoin).not.toHaveBeenCalled();
+      expect(mockVerificationRepo.upsertVerification).not.toHaveBeenCalled();
+    });
+
+    test('should still open an appointment task for a DXTR event on the same trustee and date as a stored ACMS-flagged row', async () => {
+      (
+        pipelineOrchestrator.runTrusteeMatchPipeline as ReturnType<typeof vi.fn>
+      ).mockResolvedValueOnce(makeResolvedState('t-1', 'resolveByAddress'));
+      (mockAppointmentsRepo.getTrusteeAppointments as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { ...coveringAppointment(), trusteeId: 't-1', divisionCodes: ['082'] },
+      ]);
+      (
+        mockTrusteeCaseAppointmentsRepo.getActiveByCaseId as ReturnType<typeof vi.fn>
+      ).mockResolvedValue({
+        id: 'ca-1',
+        caseId: 'case-001',
+        trusteeId: 't-1',
+        assignedOn: '2024-01-15',
+        createdOn: '2024-01-01T00:00:00Z',
+        createdBy: { id: 'system', name: 'System' },
+        updatedOn: '2024-01-01T00:00:00Z',
+        updatedBy: { id: 'system', name: 'System' },
+        checks: {
+          matchedCase: true,
+          matchedTrustee: true,
+          matchedTrusteeAppointment: false,
+          matchedBy: 'resolveByAddress',
+          acceptTrusteeAppointmentFromAcms: true,
+        },
+      });
+      (
+        mockTrusteeCaseAppointmentsRepo.existsInTrusteePartition as ReturnType<typeof vi.fn>
+      ).mockResolvedValue(true);
+
+      await SyncTrusteeCaseAppointments.processAppointments(
+        SyncTrusteeCaseAppointments.createDeps(context),
+        [makeEvent('case-001', 'Common Name')],
+      );
+
+      // The same-trustee, same-date early return leaves the stored row untouched, but the task
+      // decision uses this DXTR event's own unflagged checks, so DXTR is still verified.
+      expect(mockTrusteeCaseAppointmentsRepo.upsert).not.toHaveBeenCalled();
+      expect(mockAppointmentVerificationRepo.openOrJoin).toHaveBeenCalledWith(
+        expect.anything(),
+        'case-001',
+        'no-appointment',
+        SYSTEM_USER_REFERENCE,
+      );
+    });
+
+    test('should write a DXTR-sourced auto-link with exactly the evidence checked, and no acceptTrusteeAppointmentFromAcms', async () => {
+      (
+        pipelineOrchestrator.runTrusteeMatchPipeline as ReturnType<typeof vi.fn>
+      ).mockResolvedValueOnce(makeResolvedState('t-1', 'resolveByAddress'));
+
+      await SyncTrusteeCaseAppointments.processAppointments(
+        SyncTrusteeCaseAppointments.createDeps(context),
+        [makeEvent('case-001', 'Common Name')],
+      );
+
+      expect(mockTrusteeCaseAppointmentsRepo.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          caseId: 'case-001',
+          checks: {
+            matchedCase: true,
+            matchedTrustee: true,
+            matchedTrusteeAppointment: true,
+            matchedBy: 'resolveByAddress',
+          },
+        }),
+      );
     });
 
     test('should still auto-link a pipeline-resolved trustee whose appointment does not cover court/division/chapter (decision 1a: no coverage gate)', async () => {

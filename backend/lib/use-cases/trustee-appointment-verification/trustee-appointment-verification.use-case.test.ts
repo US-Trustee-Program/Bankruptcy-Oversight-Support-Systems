@@ -112,6 +112,10 @@ describe('openOrJoinAppointmentTask', () => {
       'a covered appointment (matchedTrusteeAppointment true)',
       { checks: { ...uncoveredChecks, matchedTrusteeAppointment: true } },
     ],
+    [
+      'an ACMS-sourced appointment accepted as-is (acceptTrusteeAppointmentFromAcms)',
+      { checks: { ...uncoveredChecks, acceptTrusteeAppointmentFromAcms: true } },
+    ],
     ['a missing courtId', { courtId: undefined }],
     ['a missing courtDivisionCode', { courtDivisionCode: undefined }],
     ['a missing chapter', { chapter: undefined }],
