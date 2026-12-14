@@ -78,6 +78,7 @@
   },
   "overrides": {
     "dompurify": "3.5.0",
+    "cross-spawn": "7.1.2",
     "eslint-plugin-jsx-a11y": {
       "eslint": "$eslint"
     },
