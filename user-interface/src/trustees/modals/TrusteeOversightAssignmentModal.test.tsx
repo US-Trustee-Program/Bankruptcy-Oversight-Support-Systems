@@ -337,7 +337,7 @@ describe('TrusteeOversightAssignmentModal', () => {
       { role: CamsRole.OversightParalegal, placeholder: 'Search for a paralegal...' },
     ])('should show search placeholder "$placeholder" for $role', async ({ role, placeholder }) => {
       const ref = React.createRef<TrusteeOversightAssignmentModalRef>();
-      renderWithProps(role as OversightRoleType, { ref });
+      renderWithProps(role, { ref });
 
       act(() => ref.current!.show());
 
