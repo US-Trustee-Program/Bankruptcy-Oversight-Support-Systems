@@ -203,6 +203,7 @@ export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissio
                 id={`${modalId}-office`}
                 ref={officeRef}
                 label="Region and Office"
+                ariaDescription="Leave blank to grant the role with No Region: it applies to no office."
                 options={scopeOptions}
                 multiSelect={false}
                 onUpdateSelection={(selections) => setScopeValue(selections[0]?.value ?? null)}

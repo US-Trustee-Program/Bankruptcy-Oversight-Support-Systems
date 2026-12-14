@@ -154,6 +154,17 @@ describe('AddPermissionModal', () => {
     expect(marker !== null).toBe(required);
   });
 
+  test('should say that a blank Region and Office grants No Region, linked to the field', async () => {
+    await openFor();
+
+    const hint = document.querySelector(`#${OFFICE_ID}-hint`);
+    expect(hint).toHaveTextContent(
+      'Leave blank to grant the role with No Region: it applies to no office.',
+    );
+    const describedBy = officeInput()?.getAttribute('aria-describedby')?.split(' ') ?? [];
+    expect(describedBy).toContain(`${OFFICE_ID}-hint`);
+  });
+
   test('should disable Save again when the role is cleared', async () => {
     await openFor();
     await fillIn();

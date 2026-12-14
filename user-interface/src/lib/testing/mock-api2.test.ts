@@ -66,7 +66,7 @@ describe('MockApi2.grantPermission', () => {
     await expect(MockApi2.grantPermission({ ...grant, ...change })).rejects.toThrow(message);
   });
 
-  test('should neither replace nor be replaced by No Region for the same role', async () => {
+  test('should not replace a No Region permission when granting All Regions', async () => {
     const noRegion = await MockApi2.grantPermission({
       ...grant,
       regionId: NO_REGION,
