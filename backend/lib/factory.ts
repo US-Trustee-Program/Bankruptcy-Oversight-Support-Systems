@@ -105,6 +105,7 @@ import {
   TrusteeDataReportRepository,
   NotificationRoutingRepository,
   ObjectStorageGateway,
+  FailureQueueGateway,
   ObservabilityGateway,
   TrusteeMatchVerificationRepository,
   TrusteeAppointmentVerificationRepository,
@@ -112,6 +113,7 @@ import {
 } from './use-cases/gateways.types';
 import { ApiToDataflowsGatewayImpl } from './adapters/gateways/api-to-dataflows/api-to-dataflows.gateway';
 import { AzureBlobObjectStorageGateway } from './adapters/gateways/storage/azure-blob-object-storage.gateway';
+import { AzureFailureQueueGateway } from './adapters/gateways/storage/azure-failure-queue.gateway';
 import { NotificationRoutingMongoRepository } from './adapters/gateways/mongo/notification-routing.mongo.repository';
 import { EmailNotificationArchiveMongoRepository } from './adapters/gateways/mongo/email-notification-archive.mongo.repository';
 import { TrusteeDataReportMongoRepository } from './adapters/gateways/mongo/trustee-data-report.mongo.repository';
@@ -131,6 +133,7 @@ let casesGateway: CasesInterface;
 let ordersGateway: OrdersGateway;
 let storageGateway: StorageGateway;
 let objectStorageGateway: ObjectStorageGateway;
+let failureQueueGateway: FailureQueueGateway;
 let acmsGateway: AcmsGateway;
 let atsGateway: AtsGateway;
 let idpApiGateway: UserGroupGateway & Initializer<UserGroupGatewayConfig | ApplicationContext>;
@@ -448,6 +451,13 @@ const getObjectStorageGateway = (_context: ApplicationContext): ObjectStorageGat
   return objectStorageGateway;
 };
 
+const getFailureQueueGateway = (_context: ApplicationContext): FailureQueueGateway => {
+  if (!failureQueueGateway) {
+    failureQueueGateway = new AzureFailureQueueGateway(process.env.AzureWebJobsDataflowsStorage);
+  }
+  return failureQueueGateway;
+};
+
 const getUserGroupGateway = async (context: ApplicationContext): Promise<UserGroupGateway> => {
   if (context.config.authConfig.provider === 'mock') {
     return new MockUserGroupGateway();
@@ -748,6 +758,7 @@ const factory = {
   getUserSessionCacheRepository,
   getStorageGateway,
   getObjectStorageGateway,
+  getFailureQueueGateway,
   getUserGroupGateway,
   getUsersRepository,
   getTrusteesRepository,
