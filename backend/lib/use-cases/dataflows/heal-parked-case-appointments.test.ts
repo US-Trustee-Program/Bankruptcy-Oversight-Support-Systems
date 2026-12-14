@@ -500,6 +500,16 @@ describe('heal-parked-case-appointments', () => {
         'no-appointment',
         SYSTEM,
       );
+      expect(caseAppointmentsRepo.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          checks: {
+            matchedCase: true,
+            matchedTrustee: true,
+            matchedTrusteeAppointment: false,
+            matchedBy: 'professional-id',
+          },
+        }),
+      );
       expect(result.healed).toBe(1);
     });
 
@@ -672,6 +682,18 @@ describe('heal-parked-case-appointments', () => {
               matchedTrustee: true,
               matchedTrusteeAppointment: true,
               matchedBy: 'professional-id',
+            },
+          },
+        ],
+        [
+          'uncovered but flagged acceptTrusteeAppointmentFromAcms',
+          {
+            checks: {
+              matchedCase: true,
+              matchedTrustee: true,
+              matchedTrusteeAppointment: false,
+              matchedBy: 'professional-id',
+              acceptTrusteeAppointmentFromAcms: true,
             },
           },
         ],
