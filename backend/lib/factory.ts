@@ -106,6 +106,7 @@ import {
   NotificationRoutingRepository,
   ObjectStorageGateway,
   FailureQueueGateway,
+  FailureNoticeGateway,
   ObservabilityGateway,
   TrusteeMatchVerificationRepository,
   TrusteeAppointmentVerificationRepository,
@@ -114,6 +115,7 @@ import {
 import { ApiToDataflowsGatewayImpl } from './adapters/gateways/api-to-dataflows/api-to-dataflows.gateway';
 import { AzureBlobObjectStorageGateway } from './adapters/gateways/storage/azure-blob-object-storage.gateway';
 import { AzureFailureQueueGateway } from './adapters/gateways/storage/azure-failure-queue.gateway';
+import { SlackWebhookFailureNoticeGateway } from './adapters/gateways/notifications/slack-webhook.gateway';
 import { NotificationRoutingMongoRepository } from './adapters/gateways/mongo/notification-routing.mongo.repository';
 import { EmailNotificationArchiveMongoRepository } from './adapters/gateways/mongo/email-notification-archive.mongo.repository';
 import { TrusteeDataReportMongoRepository } from './adapters/gateways/mongo/trustee-data-report.mongo.repository';
@@ -134,6 +136,7 @@ let ordersGateway: OrdersGateway;
 let storageGateway: StorageGateway;
 let objectStorageGateway: ObjectStorageGateway;
 let failureQueueGateway: FailureQueueGateway;
+let failureNoticeGateway: FailureNoticeGateway;
 let acmsGateway: AcmsGateway;
 let atsGateway: AtsGateway;
 let idpApiGateway: UserGroupGateway & Initializer<UserGroupGatewayConfig | ApplicationContext>;
@@ -458,6 +461,15 @@ const getFailureQueueGateway = (_context: ApplicationContext): FailureQueueGatew
   return failureQueueGateway;
 };
 
+const getFailureNoticeGateway = (_context: ApplicationContext): FailureNoticeGateway => {
+  if (!failureNoticeGateway) {
+    failureNoticeGateway = new SlackWebhookFailureNoticeGateway(
+      process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL,
+    );
+  }
+  return failureNoticeGateway;
+};
+
 const getUserGroupGateway = async (context: ApplicationContext): Promise<UserGroupGateway> => {
   if (context.config.authConfig.provider === 'mock') {
     return new MockUserGroupGateway();
@@ -759,6 +771,7 @@ const factory = {
   getStorageGateway,
   getObjectStorageGateway,
   getFailureQueueGateway,
+  getFailureNoticeGateway,
   getUserGroupGateway,
   getUsersRepository,
   getTrusteesRepository,
