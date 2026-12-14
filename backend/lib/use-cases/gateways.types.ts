@@ -1337,3 +1337,7 @@ export type ObjectStorageGateway = {
   readObject(containerName: string, objectName: string): Promise<string | null>;
   writeObject(containerName: string, objectName: string, content: string): Promise<void>;
 };
+
+export type FailureQueueGateway = {
+  listInsertionTimes(queueName: string): Promise<Date[]>;
+};
