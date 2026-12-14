@@ -93,6 +93,7 @@ Feature: Grant a role with no region or office
     Given "Fran" holds no permissions
     When I grant "Fran" the role "Super User"
     Then "Fran" holds the permission "Super User" as on main 2026-12-11
+    And the CAMS users list shows "Fran" with the role "Super User" and empty Region and Office
     And when "Fran" signs in the session roles are "Super User" and the session has no offices
 
   # ---------------------------------------------------------------------------
