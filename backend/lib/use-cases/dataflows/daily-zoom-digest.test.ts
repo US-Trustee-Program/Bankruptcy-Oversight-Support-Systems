@@ -150,8 +150,12 @@ describe('DailyZoomDigestUseCase', () => {
       },
     );
 
+    // Every record filed under any day, filtered to the requested range like the repository.
     vi.spyOn(MockMongoRepository.prototype, 'listDigestHistoryBetween').mockImplementation(
-      async (start: string) => historyByDayStart[start] ?? [],
+      async (start: string, end: string) =>
+        Object.values(historyByDayStart)
+          .flat()
+          .filter((record) => record.updatedOn >= start && record.updatedOn < end),
     );
     vi.spyOn(MockMongoRepository.prototype, 'findTrusteesByIds').mockImplementation(
       async (ids: string[]) => trustees.filter((trustee) => ids.includes(trustee.trusteeId)),
@@ -989,7 +993,7 @@ describe('DailyZoomDigestUseCase', () => {
       ]);
     });
 
-    test('a group with no history that day shows its current values and nothing as changed', async () => {
+    test('a group with no history that day or since shows its live values and nothing as changed', async () => {
       const contactAfter = { ...contactA, email: 'gray@example.test' };
       trustees = [
         MockData.getTrustee({
@@ -1065,6 +1069,135 @@ describe('DailyZoomDigestUseCase', () => {
       expect(sentChangeSets()[0].digest!.publicContact).toContainEqual({
         label: 'Phone',
         current: '555-555-0001',
+      });
+    });
+  });
+
+  describe('end-of-day values for item groups with no change that day (CAMS-990 Slice 2)', () => {
+    // Edits made after midnight Eastern, before the digest ran at 00:30.
+    const AFTER_MIDNIGHT = at(DEC_7.end, 0.25);
+
+    function item(changeSet: TrusteeChangeSet, label: string) {
+      return [...changeSet.digest!.publicContact, ...changeSet.digest!.zoom].find(
+        (digestItem) => digestItem.label === label,
+      );
+    }
+
+    test('an unchanged public contact item shows its end-of-day value, not a later edit', async () => {
+      const zoomAfter = { ...zoomA, meetingId: '222222222' };
+      const laterContact = { ...contactA, email: 'later@example.test' };
+      trustees = [
+        MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomAfter, public: laterContact }),
+      ];
+      historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 3), zoomA, zoomAfter)];
+      historyByDayStart[DEC_7.end] = [contactRecord('t-1', AFTER_MIDNIGHT, contactA, laterContact)];
+
+      await run();
+
+      expect(MockMongoRepository.prototype.listDigestHistoryBetween).toHaveBeenCalledWith(
+        DEC_7.end,
+        NOW.toISOString(),
+      );
+      expect(item(sentChangeSets()[0], 'Email')).toEqual({
+        label: 'Email',
+        current: contactA.email,
+      });
+    });
+
+    test('an unchanged Zoom item shows its end-of-day value, not a later edit', async () => {
+      const contactAfter = {
+        ...contactA,
+        address: { ...contactA.address, address1: '2 Elm St' },
+      };
+      const laterZoom = { ...zoomA, link: 'https://zoom.us/j/9999999999' };
+      trustees = [
+        MockData.getTrustee({ trusteeId: 't-1', zoomInfo: laterZoom, public: contactAfter }),
+      ];
+      historyByDayStart[DEC_7.start] = [
+        contactRecord('t-1', at(DEC_7.start, 3), contactA, contactAfter),
+      ];
+      historyByDayStart[DEC_7.end] = [zoomRecord('t-1', AFTER_MIDNIGHT, zoomA, laterZoom)];
+
+      await run();
+
+      expect(item(sentChangeSets()[0], 'Link')).toEqual({
+        label: 'Link',
+        current: zoomA.link,
+      });
+    });
+
+    test('an unchanged name shows its end-of-day value, not a later rename', async () => {
+      const zoomAfter = { ...zoomA, passcode: '2222222222' };
+      trustees = [
+        MockData.getTrustee({ trusteeId: 't-1', name: 'Henry Brown', zoomInfo: zoomAfter }),
+      ];
+      historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 3), zoomA, zoomAfter)];
+      historyByDayStart[DEC_7.end] = [
+        nameRecord('t-1', AFTER_MIDNIGHT, 'Henry Green', 'Henry Brown'),
+      ];
+
+      await run();
+
+      expect(item(sentChangeSets()[0], 'Name')).toEqual({ label: 'Name', current: 'Henry Green' });
+    });
+
+    test('with several later edits, the value the first one replaced is the end-of-day value', async () => {
+      const zoomAfter = { ...zoomA, meetingId: '222222222' };
+      trustees = [
+        MockData.getTrustee({
+          trusteeId: 't-1',
+          zoomInfo: zoomAfter,
+          public: { ...contactA, email: 'third@example.test' },
+        }),
+      ];
+      historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 3), zoomA, zoomAfter)];
+      // Out of order on purpose: the repository does not sort.
+      historyByDayStart[DEC_7.end] = [
+        contactRecord(
+          't-1',
+          at(DEC_7.end, 0.4),
+          { ...contactA, email: 'second@example.test' },
+          { ...contactA, email: 'third@example.test' },
+        ),
+        contactRecord('t-1', AFTER_MIDNIGHT, contactA, {
+          ...contactA,
+          email: 'second@example.test',
+        }),
+      ];
+
+      await run();
+
+      expect(item(sentChangeSets()[0], 'Email')).toEqual({
+        label: 'Email',
+        current: contactA.email,
+      });
+    });
+
+    test("when catching up, an earlier day's unchanged group shows the value before a later day's change", async () => {
+      state = { documentType: 'DAILY_ZOOM_DIGEST_STATE', lastProcessedDay: '2026-12-05' };
+      const zoomDec7 = { ...zoomA, meetingId: '777777777' };
+      trustees = [
+        MockData.getTrustee({
+          trusteeId: 't-1',
+          name: 'Henry Gray',
+          zoomInfo: zoomDec7,
+          public: contactA,
+        }),
+      ];
+      historyByDayStart[DEC_6.start] = [
+        nameRecord('t-1', at(DEC_6.start, 2), 'Henry Green', 'Henry Gray'),
+      ];
+      historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 2), zoomA, zoomDec7)];
+
+      await run();
+
+      const [dec6, dec7] = sentChangeSets();
+      expect(dec6.digest!.day).toBe('2026-12-06');
+      expect(item(dec6, 'Meeting ID')).toEqual({ label: 'Meeting ID', current: zoomA.meetingId });
+      expect(item(dec7, 'Meeting ID')).toEqual({
+        label: 'Meeting ID',
+        current: zoomDec7.meetingId,
+        previous: zoomA.meetingId,
       });
     });
   });

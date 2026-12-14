@@ -9,6 +9,7 @@ import {
   TrusteeNameHistory,
   TrusteePublicContactHistory,
   TrusteeZoomInfoHistory,
+  ZoomInfo,
 } from '@common/cams/trustees';
 import { ContactInformation } from '@common/cams/contact';
 import { ApplicationContext } from '../../adapters/types/basic';
@@ -43,7 +44,7 @@ export type DailyZoomDigestSummary = {
 /**
  * CAMS-989 and CAMS-990: one email per trustee per Eastern calendar day in which the trustee's
  * name, public contact information or Zoom information changed, showing the whole name, public
- * contact and Zoom entry. Each run
+ * contact and Zoom entry as it stood at the end of that day. Each run
  * handles every complete Eastern day not yet processed, oldest first, so re-fires and late
  * starts neither skip nor repeat a day.
  */
@@ -79,6 +80,7 @@ export class DailyZoomDigestUseCase {
         window,
         alreadySent,
         officesByDivision,
+        now,
       );
       summary.sent += outcome.sent;
       summary.failed += outcome.failed;
@@ -97,6 +99,7 @@ export class DailyZoomDigestUseCase {
     window: EasternDayWindow,
     alreadySent: string[],
     officesByDivision: Map<string, UstpOfficeDetails>,
+    now: Date,
   ): Promise<{ sent: number; failed: number }> {
     const trusteesRepo = factory.getTrusteesRepository(context);
     const notifier = new TrusteeChangeNotificationUseCase(context);
@@ -107,6 +110,9 @@ export class DailyZoomDigestUseCase {
     const pendingIds = [...historyByTrustee.keys()].filter((id) => !sentIds.includes(id));
     if (pendingIds.length === 0) return { sent: 0, failed: 0 };
 
+    // Edits made after the day show what each unchanged group held when the day ended.
+    const laterHistory = await trusteesRepo.listDigestHistoryBetween(window.end, now.toISOString());
+    const laterHistoryByTrustee = groupByTrustee(laterHistory);
     const trustees = await trusteesRepo.findTrusteesByIds(pendingIds);
     const trusteesById = new Map(trustees.map((trustee) => [trustee.trusteeId, trustee]));
     const appointments = await factory
@@ -132,6 +138,7 @@ export class DailyZoomDigestUseCase {
           context,
           trustee,
           historyByTrustee.get(trusteeId)!,
+          laterHistoryByTrustee.get(trusteeId) ?? [],
           appointmentsByTrustee.get(trusteeId) ?? [],
           window.day,
           officesByDivision,
@@ -186,17 +193,25 @@ export class DailyZoomDigestUseCase {
     context: ApplicationContext,
     trustee: Trustee,
     dayHistory: TrusteeDigestHistory[],
+    laterHistory: TrusteeDigestHistory[],
     appointments: TrusteeAppointment[],
     day: string,
     officesByDivision: Map<string, UstpOfficeDetails>,
   ): TrusteeChangeSet | undefined {
     const { trusteeId } = trustee;
     const zoomHistory = ofType(dayHistory, 'AUDIT_ZOOM_INFO');
-    const zoom = zoomHistory.length ? buildZoomItems(zoomHistory) : buildLiveZoomItems(trustee);
+    const zoom = zoomHistory.length
+      ? buildZoomItems(zoomHistory)
+      : buildUnchangedZoomItems(
+          endOfDayValue(ofType(laterHistory, 'AUDIT_ZOOM_INFO'), trustee.zoomInfo),
+        );
     const publicContact = buildPublicContactItems(
       trustee,
-      ofType(dayHistory, 'AUDIT_NAME'),
-      ofType(dayHistory, 'AUDIT_PUBLIC_CONTACT'),
+      { day: ofType(dayHistory, 'AUDIT_NAME'), later: ofType(laterHistory, 'AUDIT_NAME') },
+      {
+        day: ofType(dayHistory, 'AUDIT_PUBLIC_CONTACT'),
+        later: ofType(laterHistory, 'AUDIT_PUBLIC_CONTACT'),
+      },
     );
     if (![...publicContact, ...zoom].some((item) => item.previous !== undefined)) {
       context.logger.info(
@@ -287,10 +302,20 @@ function buildZoomItems(dayHistory: TrusteeZoomInfoHistory[]): TrusteeDigestItem
   });
 }
 
-/** Zoom items with no history that day: the trustee's current values, none marked changed. */
-function buildLiveZoomItems(trustee: Trustee): TrusteeDigestItem[] {
-  return ZOOM_ITEMS.map(({ key, label }) => ({ label, current: trustee.zoomInfo?.[key] ?? '' }));
+/** Zoom items with no history that day: their end-of-day values, none marked changed. */
+function buildUnchangedZoomItems(zoomInfo: ZoomInfo | undefined): TrusteeDigestItem[] {
+  return ZOOM_ITEMS.map(({ key, label }) => ({ label, current: zoomInfo?.[key] ?? '' }));
 }
+
+/**
+ * The end-of-day value of a group with no history that day: the value its first later change
+ * (oldest first) replaced, or the live value if it has not changed since.
+ */
+function endOfDayValue<T>(laterHistory: { before?: T }[], live: T): T | undefined {
+  return laterHistory.length ? laterHistory[0].before : live;
+}
+
+type GroupHistory<T> = { day: T[]; later: T[] };
 
 const PUBLIC_CONTACT_ITEMS: {
   label: string;
@@ -306,27 +331,29 @@ const PUBLIC_CONTACT_ITEMS: {
 /**
  * Name first, then the public contact card. A group with history that day (oldest first) shows
  * its end-of-day value and, if different, its value before the day's first change, as Zoom
- * items do. A group with no history that day shows the trustee's current values.
+ * items do. A group with no history that day shows its end-of-day value, unchanged.
  */
 function buildPublicContactItems(
   trustee: Trustee,
-  nameHistory: TrusteeNameHistory[],
-  contactHistory: TrusteePublicContactHistory[],
+  name: GroupHistory<TrusteeNameHistory>,
+  contact: GroupHistory<TrusteePublicContactHistory>,
 ): TrusteeDigestItem[] {
-  const name = nameHistory.length
-    ? dayItem('Name', nameHistory[0].before ?? '', nameHistory[nameHistory.length - 1].after ?? '')
-    : { label: 'Name', current: trustee.name };
+  const nameItem = name.day.length
+    ? dayItem('Name', name.day[0].before ?? '', name.day[name.day.length - 1].after ?? '')
+    : { label: 'Name', current: endOfDayValue(name.later, trustee.name) ?? '' };
 
+  // The live card is used as is: a trustee always has one.
+  const unchangedContact = contact.later.length ? (contact.later[0].before ?? {}) : trustee.public;
   const contactItems = PUBLIC_CONTACT_ITEMS.map(({ label, format }) =>
-    contactHistory.length
+    contact.day.length
       ? dayItem(
           label,
-          format(contactHistory[0].before ?? {}),
-          format(contactHistory[contactHistory.length - 1].after ?? {}),
+          format(contact.day[0].before ?? {}),
+          format(contact.day[contact.day.length - 1].after ?? {}),
         )
-      : { label, current: format(trustee.public) },
+      : { label, current: format(unchangedContact) },
   );
-  return [name, ...contactItems];
+  return [nameItem, ...contactItems];
 }
 
 function dayItem(label: string, startOfDay: string, endOfDay: string): TrusteeDigestItem {

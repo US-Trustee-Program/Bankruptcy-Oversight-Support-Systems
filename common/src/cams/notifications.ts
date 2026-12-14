@@ -115,9 +115,8 @@ export type TrusteeChangeField = {
 export type TrusteeDigestItem = {
   label: string;
   /**
-   * Items in a group (name, public contact or Zoom) with history on the digest day: value at
-   * the end of that day. Items in a group with no history that day: value when sent.
-   * Empty string when the item was removed.
+   * Value at the end of the digest day, even if the item was edited again before the digest
+   * ran. Empty string when the item was removed.
    */
   current: string;
   /** Value before the day's first change. Present only when the item changed that day. */

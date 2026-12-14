@@ -62,6 +62,7 @@ describe('daily-zoom-digest scenario', () => {
       'seed-daily-zoom-added': 1,
       'seed-daily-zoom-contact-and-zoom': 1,
       'seed-daily-zoom-contact-back-zoom-passcode': 1,
+      'seed-daily-zoom-email-after-midnight': 1,
     });
   });
 
@@ -93,12 +94,14 @@ describe('daily-zoom-digest scenario', () => {
       'seed-daily-zoom-changed-back',
       'seed-daily-zoom-contact-and-zoom',
       'seed-daily-zoom-contact-back-zoom-passcode',
+      'seed-daily-zoom-email-after-midnight',
       'seed-daily-zoom-mixed-status',
       'seed-daily-zoom-older',
       'seed-daily-zoom-one-change',
       'seed-daily-zoom-partly-cancels',
       'seed-daily-zoom-second-trustee',
       'seed-daily-zoom-two-changes',
+      'seed-daily-zoom-zoom-link-after-midnight',
     ]);
     for (const trustee of withZoomHistory) {
       const history = docs
@@ -231,6 +234,8 @@ describe('daily-zoom-digest scenario', () => {
       'seed-daily-zoom-contact-back-zoom-passcode',
       'seed-daily-zoom-contact-after-midnight',
       'seed-daily-zoom-contact-internal-only',
+      'seed-daily-zoom-email-after-midnight',
+      'seed-daily-zoom-zoom-link-after-midnight',
     ];
 
     function historyOf(docs: Doc[], trusteeId: string, documentType: string): Doc[] {
@@ -399,6 +404,36 @@ describe('daily-zoom-digest scenario', () => {
       expect(netChangedCardItems(docs, 'seed-daily-zoom-contact-after-midnight')).toEqual([
         'phone',
       ]);
+    });
+
+    const ONE_HOUR_AFTER_DAY = new Date(
+      Date.parse(PREVIOUS_DAY.end) + 60 * 60 * 1000,
+    ).toISOString();
+
+    test('a Zoom meeting ID changed that day and the public email changed only after it ended', async () => {
+      const docs = docsOf(await generate(undefined, NOW));
+      const trusteeId = 'seed-daily-zoom-email-after-midnight';
+      const [contactChange] = historyOf(docs, trusteeId, 'AUDIT_PUBLIC_CONTACT');
+
+      expect(netChangedItems(docs, trusteeId)).toEqual(['meetingId']);
+      expect(historyOf(docs, trusteeId, 'AUDIT_PUBLIC_CONTACT')).toHaveLength(1);
+      expect(contactChange.updatedOn).toBe(ONE_HOUR_AFTER_DAY);
+      expect((contactChange.before as Record<string, unknown>).email).not.toEqual(
+        (contactChange.after as Record<string, unknown>).email,
+      );
+    });
+
+    test('a public address changed that day and the Zoom link changed only after it ended', async () => {
+      const docs = docsOf(await generate(undefined, NOW));
+      const trusteeId = 'seed-daily-zoom-zoom-link-after-midnight';
+      const [zoomChange] = historyOf(docs, trusteeId, 'AUDIT_ZOOM_INFO');
+
+      expect(netChangedCardItems(docs, trusteeId)).toEqual(['address']);
+      expect(historyOf(docs, trusteeId, 'AUDIT_ZOOM_INFO')).toHaveLength(1);
+      expect(zoomChange.updatedOn).toBe(ONE_HOUR_AFTER_DAY);
+      expect((zoomChange.before as Record<string, unknown>).link).not.toEqual(
+        (zoomChange.after as Record<string, unknown>).link,
+      );
     });
 
     test('an internal contact change that day is the only history for its trustee', async () => {

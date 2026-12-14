@@ -53,6 +53,18 @@
  *   - seed-daily-zoom-contact-internal-only     internal contact change only (must not be
  *                                               emailed)
  *
+ * End-of-day values for groups with no change that day (CAMS-990 Slice 2), same appointment:
+ *
+ *   - seed-daily-zoom-email-after-midnight      Zoom meeting ID changed that day; public email
+ *                                               changed an hour after it ended (the email shows
+ *                                               the earlier public email, not as changed)
+ *   - seed-daily-zoom-zoom-link-after-midnight  public address changed that day; Zoom link
+ *                                               changed an hour after it ended (the email shows
+ *                                               the earlier Zoom link, not as changed)
+ *
+ * The after-midnight changes are dated 01:00 Eastern today. Run the digest after 01:00, or it
+ * reads them as not yet made and shows the live values.
+ *
  * Division codes '081' and '087' (Manhattan), '091' (Buffalo) and '111' (Wilmington) are the
  * real ACMS codes in USTP_OFFICE_NAME_MAP (backend dxtr.constants.ts); dev offices come from
  * DXTR, not the backend mock.
@@ -304,6 +316,16 @@ export async function generate(
   const midnightA = contact('8');
   const midnightB = withPhone(midnightA, '202-555-0289');
   const midnightC = withPhone(midnightA, '202-555-0290');
+  // CAMS-990 Slice 2: one group changed that day, another only after the day ended.
+  const emailLaterZoomEnd = { ...zoom('2'), meetingId: '2323232323' };
+  const emailLaterStart = contact('6');
+  const emailLaterEnd = { ...emailLaterStart, email: 'contact-6-later@example.com' };
+  const linkLaterAddressStart = contact('6');
+  const linkLaterAddressEnd = {
+    ...linkLaterAddressStart,
+    address: { ...linkLaterAddressStart.address, address1: '601 Moved Ave' },
+  };
+  const linkLaterZoomEnd = { ...zoom('3'), link: 'https://us02web.zoom.us/j/3434343434' };
   const internalStart = { email: 'internal-9@example.com' };
   const internalEnd = { email: 'internal-9-new@example.com' };
   const cardSlugs = [
@@ -316,6 +338,8 @@ export async function generate(
     'contact-back-zoom-passcode',
     'contact-after-midnight',
     'contact-internal-only',
+    'email-after-midnight',
+    'zoom-link-after-midnight',
   ];
 
   return [
@@ -344,6 +368,14 @@ export async function generate(
           zoomInfo: passcodeEnd,
         }),
         cardTrustee('contact-after-midnight', 'Milo', { public: midnightC }),
+        cardTrustee('email-after-midnight', 'Ezra', {
+          public: emailLaterEnd,
+          zoomInfo: emailLaterZoomEnd,
+        }),
+        cardTrustee('zoom-link-after-midnight', 'Lena', {
+          public: linkLaterAddressEnd,
+          zoomInfo: linkLaterZoomEnd,
+        }),
         cardTrustee('contact-internal-only', 'Ivy', {
           public: contact('9'),
           internal: internalEnd,
@@ -466,6 +498,32 @@ export async function generate(
           midnightB,
           midnightC,
         ),
+        zoomHistory(
+          'email-after-midnight',
+          1,
+          after(start, 9 * HOUR),
+          zoom('2'),
+          emailLaterZoomEnd,
+        ),
+        // One hour after the day ends: the email shows the public email before this change.
+        cardHistory(
+          'email-after-midnight',
+          'AUDIT_PUBLIC_CONTACT',
+          1,
+          after(end, HOUR),
+          emailLaterStart,
+          emailLaterEnd,
+        ),
+        cardHistory(
+          'zoom-link-after-midnight',
+          'AUDIT_PUBLIC_CONTACT',
+          1,
+          after(start, 10 * HOUR),
+          linkLaterAddressStart,
+          linkLaterAddressEnd,
+        ),
+        // One hour after the day ends: the email shows the Zoom link before this change.
+        zoomHistory('zoom-link-after-midnight', 1, after(end, HOUR), zoom('3'), linkLaterZoomEnd),
         cardHistory(
           'contact-internal-only',
           'AUDIT_INTERNAL_CONTACT',
