@@ -4,7 +4,12 @@ import { userEvent } from '@testing-library/user-event';
 import Api2 from '@/lib/models/api2';
 import TestingUtilities from '@/lib/testing/testing-utilities';
 import { CamsRole } from '@common/cams/roles';
-import { RoleAssignmentGrantResult, UserRoleAssignment } from '@common/cams/user-access';
+import {
+  ALL_SCOPE,
+  NO_REGION,
+  RoleAssignmentGrantResult,
+  UserRoleAssignment,
+} from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
 import { AddPermissionModal, AddPermissionModalRef } from './AddPermissionModal';
 import { toScopeOptions } from './scope-options';
@@ -115,25 +120,22 @@ describe('AddPermissionModal', () => {
     expect(optionLabels(OFFICE_ID)).toEqual(SCOPE_LABELS_IN_ORDER);
   });
 
-  test.each([
-    {
-      case: 'no role',
-      fields: { role: false },
-      complete: () => TestingUtilities.toggleComboBoxItemSelection(ROLE_ID, TRIAL_ATTORNEY_INDEX),
-    },
-    {
-      case: 'no region and office',
-      fields: { office: false },
-      complete: () => TestingUtilities.toggleComboBoxItemSelection(OFFICE_ID, MANHATTAN_INDEX),
-    },
-  ])('should keep Save disabled with $case until it is filled in', async ({ fields, complete }) => {
+  test('should keep Save disabled with a region and office but no role until a role is chosen', async () => {
     await openFor();
 
-    await fillIn(fields);
+    await fillIn({ role: false });
     expect(submitButton()).toBeDisabled();
 
-    await complete();
+    await TestingUtilities.toggleComboBoxItemSelection(ROLE_ID, TRIAL_ATTORNEY_INDEX);
     await waitFor(() => expect(submitButton()).toBeEnabled());
+  });
+
+  test('should enable Save once a role is chosen, with Region and Office left blank', async () => {
+    await openFor();
+
+    await fillIn({ office: false });
+
+    expect(submitButton()).toBeEnabled();
   });
 
   test('should say which fields are required', async () => {
@@ -143,16 +145,44 @@ describe('AddPermissionModal', () => {
   });
 
   test.each([
-    { field: 'the role', index: TRIAL_ATTORNEY_INDEX, comboBoxId: ROLE_ID },
-    { field: 'the region and office', index: MANHATTAN_INDEX, comboBoxId: OFFICE_ID },
-  ])('should disable Save again when $field is cleared', async ({ comboBoxId, index }) => {
+    { field: 'Role', comboBoxId: ROLE_ID, required: true },
+    { field: 'Region and Office', comboBoxId: OFFICE_ID, required: false },
+  ])('should mark $field required: $required', async ({ comboBoxId, required }) => {
+    await openFor();
+
+    const marker = document.querySelector(`#${comboBoxId}-label .required-form-field`);
+    expect(marker !== null).toBe(required);
+  });
+
+  test('should say that a blank Region and Office grants No Region, linked to the field', async () => {
+    await openFor();
+
+    const hint = document.querySelector(`#${OFFICE_ID}-hint`);
+    expect(hint).toHaveTextContent(
+      'Leave blank to grant the role with No Region: it applies to no office.',
+    );
+    const describedBy = officeInput()?.getAttribute('aria-describedby')?.split(' ') ?? [];
+    expect(describedBy).toContain(`${OFFICE_ID}-hint`);
+  });
+
+  test('should disable Save again when the role is cleared', async () => {
     await openFor();
     await fillIn();
     expect(submitButton()).toBeEnabled();
 
-    await TestingUtilities.toggleComboBoxItemSelection(comboBoxId, index, false);
+    await TestingUtilities.toggleComboBoxItemSelection(ROLE_ID, TRIAL_ATTORNEY_INDEX, false);
 
     await waitFor(() => expect(submitButton()).toBeDisabled());
+  });
+
+  test('should keep Save enabled when the region and office is cleared', async () => {
+    await openFor();
+    await fillIn();
+
+    await TestingUtilities.toggleComboBoxItemSelection(OFFICE_ID, MANHATTAN_INDEX, false);
+
+    await waitFor(() => expect(officeInput()).toHaveValue(''));
+    expect(submitButton()).toBeEnabled();
   });
 
   test('should save the grant, close, announce success and tell the caller', async () => {
@@ -170,7 +200,7 @@ describe('AddPermissionModal', () => {
       officeCode: MANHATTAN.officeCode,
     });
     expect(globalAlert.success).toHaveBeenCalledWith(
-      'New permission successfully added to Sarah Williams.',
+      'New permission successfully added to Sarah Williams: Trial Attorney, Region 2 - Manhattan.',
     );
     expect(onSuccess).toHaveBeenCalledExactlyOnceWith(SARAH.id);
   });
@@ -361,7 +391,7 @@ describe('AddPermissionModal', () => {
       await act(async () => settle.resolve());
 
       expect(globalAlert.success).toHaveBeenCalledWith(
-        'New permission successfully added to Sarah Williams.',
+        'New permission successfully added to Sarah Williams: Trial Attorney, Region 2 - Manhattan.',
       );
       // Sarah's, not Alex's: the caller refreshes the user the permission was added to.
       expect(onSuccess).toHaveBeenCalledExactlyOnceWith(SARAH.id);
@@ -399,7 +429,7 @@ describe('AddPermissionModal', () => {
 
     // Answers with the permission the request asked for, as the server does.
     function grantSucceeds(replaced: Partial<UserRoleAssignment>[] = []) {
-      const scopeValue = (value: string) => (value === 'all' ? null : value);
+      const scopeValue = (value: string) => (value === ALL_SCOPE ? null : value);
       return vi.spyOn(Api2, 'grantPermission').mockImplementation(async (request) => ({
         data: {
           permission: {
@@ -422,9 +452,18 @@ describe('AddPermissionModal', () => {
         index: REGION_2_INDEX,
         regionId: '2',
         officeCode: 'all',
+        message:
+          'New permission successfully added to Sarah Williams: Trial Attorney, Region 2 - All Offices.',
       },
-      { scope: 'every region', index: NATIONAL_INDEX, regionId: 'all', officeCode: 'all' },
-    ])('should grant $scope', async ({ index, regionId, officeCode }) => {
+      {
+        scope: 'every region',
+        index: NATIONAL_INDEX,
+        regionId: 'all',
+        officeCode: 'all',
+        message:
+          'New permission successfully added to Sarah Williams: Trial Attorney, All Regions.',
+      },
+    ])('should grant $scope', async ({ index, regionId, officeCode, message }) => {
       const spy = grantSucceeds();
       await openFor();
       await TestingUtilities.toggleComboBoxItemSelection(ROLE_ID, TRIAL_ATTORNEY_INDEX);
@@ -434,6 +473,39 @@ describe('AddPermissionModal', () => {
 
       expect(spy).toHaveBeenCalledWith(
         expect.objectContaining({ role: CamsRole.TrialAttorney, regionId, officeCode }),
+      );
+      expect(globalAlert.success).toHaveBeenCalledWith(message);
+    });
+
+    test('should grant No Region when Region and Office is left blank', async () => {
+      const spy = grantSucceeds();
+      await openFor();
+      await TestingUtilities.toggleComboBoxItemSelection(ROLE_ID, TRIAL_ATTORNEY_INDEX);
+
+      await save();
+
+      expect(spy).toHaveBeenCalledWith({
+        userId: SARAH.id,
+        role: CamsRole.TrialAttorney,
+        regionId: NO_REGION,
+        officeCode: NO_REGION,
+      });
+      expect(globalAlert.success).toHaveBeenCalledWith(
+        'New permission successfully added to Sarah Williams: Trial Attorney, No Region.',
+      );
+    });
+
+    test('should grant No Region after the region and office is cleared', async () => {
+      const spy = grantSucceeds();
+      await openFor();
+      await fillIn();
+      await TestingUtilities.toggleComboBoxItemSelection(OFFICE_ID, MANHATTAN_INDEX, false);
+      await waitFor(() => expect(officeInput()).toHaveValue(''));
+
+      await save();
+
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({ regionId: NO_REGION, officeCode: NO_REGION }),
       );
     });
 
@@ -453,6 +525,10 @@ describe('AddPermissionModal', () => {
         regionId: 'all',
         officeCode: 'all',
       });
+      // Super User has no scope to name, so the message names the role alone.
+      expect(globalAlert.success).toHaveBeenCalledWith(
+        'New permission successfully added to Sarah Williams: Super User.',
+      );
     });
 
     test('should show Region and Office again when Super User is cleared', async () => {
@@ -465,7 +541,8 @@ describe('AddPermissionModal', () => {
       expect(submitButton()).toBeDisabled();
     });
 
-    test('should show an empty Region and Office again after switching away from Super User', async () => {
+    test('should show an empty Region and Office again after switching away from Super User, and grant No Region', async () => {
+      const spy = grantSucceeds();
       await openFor();
       await TestingUtilities.toggleComboBoxItemSelection(OFFICE_ID, MANHATTAN_INDEX);
       await TestingUtilities.toggleComboBoxItemSelection(ROLE_ID, SUPER_USER_INDEX);
@@ -474,15 +551,27 @@ describe('AddPermissionModal', () => {
 
       expect(officeField()).toBeInTheDocument();
       expect(officeInput()).toHaveValue('');
-      expect(submitButton()).toBeDisabled();
+      expect(submitButton()).toBeEnabled();
+      // The Manhattan picked before Super User must not survive into the grant.
+      await save();
+      expect(spy).toHaveBeenCalledExactlyOnceWith({
+        userId: SARAH.id,
+        role: CamsRole.TrialAttorney,
+        regionId: NO_REGION,
+        officeCode: NO_REGION,
+      });
     });
 
     test.each([
-      { replaced: [], message: 'New permission successfully added to Sarah Williams.' },
+      {
+        replaced: [],
+        message:
+          'New permission successfully added to Sarah Williams: Trial Attorney, Region 2 - All Offices.',
+      },
       {
         replaced: [{ regionId: '2', officeCode: MANHATTAN.officeCode }],
         message:
-          'New permission successfully added to Sarah Williams. Their existing Region 2 - Manhattan permission was replaced by Region 2 - All Offices.',
+          'New permission successfully added to Sarah Williams: Trial Attorney, Region 2 - All Offices. Their existing Region 2 - Manhattan permission was replaced.',
       },
       {
         replaced: [
@@ -490,7 +579,7 @@ describe('AddPermissionModal', () => {
           { regionId: '2', officeCode: MANHATTAN.officeCode },
         ],
         message:
-          'New permission successfully added to Sarah Williams. Their existing Region 2 - Buffalo and Region 2 - Manhattan permissions were replaced by Region 2 - All Offices.',
+          'New permission successfully added to Sarah Williams: Trial Attorney, Region 2 - All Offices. Their existing Region 2 - Buffalo and Region 2 - Manhattan permissions were replaced.',
       },
       {
         // UX-confirmed wording for three or more, 2026-11-09: the same conjunction list.
@@ -500,7 +589,7 @@ describe('AddPermissionModal', () => {
           { regionId: '18', officeCode: SEATTLE.officeCode },
         ],
         message:
-          'New permission successfully added to Sarah Williams. Their existing Region 2 - Buffalo, Region 2 - Manhattan, and Region 18 - Seattle permissions were replaced by Region 2 - All Offices.',
+          'New permission successfully added to Sarah Williams: Trial Attorney, Region 2 - All Offices. Their existing Region 2 - Buffalo, Region 2 - Manhattan, and Region 18 - Seattle permissions were replaced.',
       },
     ])(
       'should name $replaced.length replaced permissions in the alert',

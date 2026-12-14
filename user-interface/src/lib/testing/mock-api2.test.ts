@@ -1,6 +1,18 @@
-import { describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test } from 'vitest';
 import { CamsRole } from '@common/cams/roles';
+import { ALL_SCOPE, NO_REGION } from '@common/cams/user-access';
 import MockApi2 from './mock-api2';
+
+const GRAY_BAKER_ID = 'mock-cams-user-gray-baker';
+
+// Grants and removals change the fake API's shared users, and every test here uses Gray Baker. The
+// seed gives Gray Baker no permissions, so each test starts by removing whatever the last one left.
+beforeEach(async () => {
+  const { data } = await MockApi2.getCamsUsers({ name: 'Gray Baker', limit: 20, offset: 0 });
+  for (const permission of data[0].permissions) {
+    await MockApi2.removePermission({ userId: GRAY_BAKER_ID, permissionId: permission.id });
+  }
+});
 
 // The fake API keeps a simplified copy of the server's grant rules. These tests keep it from
 // accepting grants the server rejects, and keep its permissions the same shape as the server's.
@@ -26,6 +38,55 @@ describe('MockApi2.grantPermission', () => {
       expect.objectContaining({ email: 'gray.baker@example.com', regionId: '2', officeCode: null }),
     );
     expect(data.permission.assignedAt >= before).toBe(true);
+  });
+
+  test('should grant No Region for any role but Super User', async () => {
+    const { data } = await MockApi2.grantPermission({
+      ...grant,
+      regionId: NO_REGION,
+      officeCode: NO_REGION,
+    });
+
+    expect(data.permission).toEqual(
+      expect.objectContaining({
+        regionId: NO_REGION,
+        officeCode: NO_REGION,
+        activeKey: `${CamsRole.DataVerifier}|none|none`,
+      }),
+    );
+    expect(data.replaced).toEqual([]);
+  });
+
+  test.each([
+    {
+      case: 'Super User with No Region',
+      change: { role: CamsRole.SuperUser, regionId: NO_REGION, officeCode: NO_REGION },
+      message: 'Invalid scope for this role.',
+    },
+    {
+      case: 'No Region with an office',
+      change: { regionId: NO_REGION, officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' },
+      message: 'No Region has no office.',
+    },
+    {
+      case: 'a region with no office',
+      change: { regionId: '2', officeCode: NO_REGION },
+      message: 'No Region has no office.',
+    },
+  ])('should reject $case', async ({ change, message }) => {
+    await expect(MockApi2.grantPermission({ ...grant, ...change })).rejects.toThrow(message);
+  });
+
+  test('should not replace a No Region permission when granting All Regions', async () => {
+    await MockApi2.grantPermission({ ...grant, regionId: NO_REGION, officeCode: NO_REGION });
+
+    const { data } = await MockApi2.grantPermission({
+      ...grant,
+      regionId: ALL_SCOPE,
+      officeCode: ALL_SCOPE,
+    });
+
+    expect(data.replaced).toEqual([]);
   });
 });
 

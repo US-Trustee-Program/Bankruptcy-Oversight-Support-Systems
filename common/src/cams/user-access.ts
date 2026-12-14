@@ -10,6 +10,7 @@ import V from './validators';
  * - one office: both set
  * - whole region: regionId set, officeCode null
  * - national or Super User: both null (told apart by the role)
+ * - No Region: both NO_REGION, a role not tied to any office
  */
 export type UserRoleAssignment = {
   documentType: 'USER_ROLE_ASSIGNMENT';
@@ -241,12 +242,33 @@ export function isUnscopedRole(role: CamsRoleType | null | undefined): boolean {
 }
 
 /**
- * Where a permission applies: one office (both set), a whole region (office null), or every region
- * (both null). Super User permissions are always every region.
+ * Where a permission applies: one office (both set), a whole region (office null), every region
+ * (both null), or No Region (both NO_REGION). Super User permissions are always every region.
  */
 export type PermissionScope = { regionId: string | null; officeCode: string | null };
 
+/**
+ * The value stored in both regionId and officeCode, and sent as both grant path segments, for a
+ * role not tied to any office ("No Region"). It does not mean every office: a No Region session
+ * gets the role and no offices.
+ */
+export const NO_REGION = 'none';
+
+export function isNoRegion(scope: PermissionScope): boolean {
+  return scope.regionId === NO_REGION && scope.officeCode === NO_REGION;
+}
+
+/** Whether screens show a permission as its role alone: Super User, or No Region. */
+export function hasNoScopeToName(permission: PermissionSnapshot): boolean {
+  return isUnscopedRole(permission.role) || isNoRegion(permission);
+}
+
+/**
+ * Whether `outer` covers `inner` in the office -> region -> All Regions tree. No Region sits outside
+ * the tree: it contains, and is contained by, only No Region.
+ */
 export function scopeContains(outer: PermissionScope, inner: PermissionScope): boolean {
+  if (isNoRegion(outer) || isNoRegion(inner)) return isNoRegion(outer) && isNoRegion(inner);
   if (outer.regionId === null) return true;
   if (outer.regionId !== inner.regionId) return false;
   return outer.officeCode === null || outer.officeCode === inner.officeCode;
@@ -310,11 +332,12 @@ export function scopesOverlap(a: PermissionScope, b: PermissionScope): boolean {
 }
 
 /**
- * "All Regions", "Region 2 - All Offices" or "Region 2 - Manhattan" (the office code if the name is
- * missing or empty). Used for both the Region and Office picker and the replaced-permission alert,
- * so the two always agree (UX-confirmed wording, 2026-11-09).
+ * "No Region", "All Regions", "Region 2 - All Offices" or "Region 2 - Manhattan" (the office code if
+ * the name is missing or empty). Used for both the Region and Office picker and the
+ * replaced-permission alert, so the two always agree (UX-confirmed wording, 2026-11-09).
  */
 export function scopeLabel(scope: PermissionScope, officeName?: string): string {
+  if (isNoRegion(scope)) return 'No Region';
   if (scope.regionId === null) return 'All Regions';
   return `Region ${scope.regionId} - ${scope.officeCode === null ? 'All Offices' : officeName || scope.officeCode}`;
 }
