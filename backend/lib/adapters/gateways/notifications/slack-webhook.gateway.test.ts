@@ -200,12 +200,16 @@ describe('SlackWebhookFailureNoticeGateway', () => {
       ['the default port written out', 'https://hooks.slack.com:443/services/T000/B000/tok'],
       ['a path other than /services/', 'https://hooks.slack.com/anything'],
       ['a /services/ path with no webhook id', 'https://hooks.slack.com/services/'],
-      [
-        'an unresolved Key Vault reference',
-        '@Microsoft.KeyVault(SecretUri=https://vault/secrets/x)',
-      ],
     ])('reports a webhook URL that is %s as invalid', (_label, badUrl) => {
       expect(new SlackWebhookFailureNoticeGateway(badUrl).configStatus()).toBe('invalid');
+    });
+
+    test('reports an unresolved Key Vault reference as unresolved-reference', () => {
+      expect(
+        new SlackWebhookFailureNoticeGateway(
+          '@Microsoft.KeyVault(SecretUri=https://vault/secrets/x)',
+        ).configStatus(),
+      ).toBe('unresolved-reference');
     });
   });
 

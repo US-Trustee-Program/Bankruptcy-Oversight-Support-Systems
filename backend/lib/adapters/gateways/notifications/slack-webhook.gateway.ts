@@ -6,6 +6,7 @@ import {
 
 const SLACK_WEBHOOK_HOST = 'hooks.slack.com';
 const SLACK_WEBHOOK_PATH = /^\/services\/[^/]+/;
+const KEY_VAULT_REFERENCE_PREFIX = '@Microsoft.KeyVault';
 const EXPLICIT_PORT = /^https:\/\/hooks\.slack\.com:/i;
 const SEND_TIMEOUT_MS = 10_000;
 
@@ -56,6 +57,9 @@ export class SlackWebhookFailureNoticeGateway implements FailureNoticeGateway {
   configStatus(): FailureNoticeConfigStatus {
     if (!this.webhookUrl) {
       return 'not-configured';
+    }
+    if (this.webhookUrl.startsWith(KEY_VAULT_REFERENCE_PREFIX)) {
+      return 'unresolved-reference';
     }
     return parseSlackWebhookUrl(this.webhookUrl) ? 'configured' : 'invalid';
   }

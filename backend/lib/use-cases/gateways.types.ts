@@ -1342,7 +1342,8 @@ export type FailureQueueGateway = {
   listInsertionTimes(queueName: string): Promise<Date[]>;
 };
 
-export type FailureNoticeConfigStatus = 'configured' | 'not-configured' | 'invalid';
+export type FailureNoticeConfigStatus =
+  'configured' | 'not-configured' | 'invalid' | 'unresolved-reference';
 
 type FailureNoticeFailure =
   | { sent: false; reason: 'not-configured' | 'invalid-url' }
