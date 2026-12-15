@@ -38,7 +38,7 @@ describe('DataflowFailureNoticeUseCase', () => {
 
   test.each([
     { status: 'not-configured', outcome: 'not-configured', level: 'warn', text: 'not configured' },
-    { status: 'invalid', outcome: 'invalid-url', level: 'error', text: 'is invalid' },
+    { status: 'invalid-url', outcome: 'invalid-url', level: 'error', text: 'is invalid' },
     {
       status: 'unresolved-reference',
       outcome: 'unresolved-reference',

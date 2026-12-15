@@ -218,7 +218,7 @@ describe('SlackWebhookFailureNoticeGateway', () => {
       ['a path other than /services/', 'https://hooks.slack.com/anything'],
       ['a /services/ path with no webhook id', 'https://hooks.slack.com/services/'],
     ])('reports a webhook URL that is %s as invalid', (_label, badUrl) => {
-      expect(new SlackWebhookFailureNoticeGateway(badUrl).configStatus()).toBe('invalid');
+      expect(new SlackWebhookFailureNoticeGateway(badUrl).configStatus()).toBe('invalid-url');
     });
 
     test('reports an unresolved Key Vault reference as unresolved-reference', () => {
