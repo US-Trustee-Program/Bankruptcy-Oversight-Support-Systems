@@ -22,14 +22,24 @@ type TelemetryProcessorHost = {
   addTelemetryProcessor(processor: (envelope: TelemetryEnvelope) => boolean): void;
 };
 
+function namesSlackWebhookHost(value: string | undefined): boolean {
+  if (!value) {
+    return false;
+  }
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`;
+  try {
+    return new URL(withScheme).hostname === SLACK_WEBHOOK_HOST;
+  } catch {
+    return false;
+  }
+}
+
 export function isSlackWebhookDependency(envelope: TelemetryEnvelope): boolean {
   const data = envelope.data;
   if (data?.baseType !== 'RemoteDependencyData' || !data.baseData) {
     return false;
   }
-  return [data.baseData.name, data.baseData.data, data.baseData.target].some((value) =>
-    value?.includes(SLACK_WEBHOOK_HOST),
-  );
+  return [data.baseData.name, data.baseData.data, data.baseData.target].some(namesSlackWebhookHost);
 }
 
 const redactedClients = new WeakSet<TelemetryProcessorHost>();
