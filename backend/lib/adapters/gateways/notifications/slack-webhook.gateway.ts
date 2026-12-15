@@ -61,7 +61,7 @@ export class SlackWebhookFailureNoticeGateway implements FailureNoticeGateway {
     if (this.webhookUrl.startsWith(KEY_VAULT_REFERENCE_PREFIX)) {
       return 'unresolved-reference';
     }
-    return parseSlackWebhookUrl(this.webhookUrl) ? 'configured' : 'invalid';
+    return parseSlackWebhookUrl(this.webhookUrl) ? 'configured' : 'invalid-url';
   }
 
   async send(text: string): Promise<FailureNoticeSendResult> {

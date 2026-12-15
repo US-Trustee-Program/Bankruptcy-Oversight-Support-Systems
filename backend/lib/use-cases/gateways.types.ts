@@ -1344,7 +1344,7 @@ export type FailureQueueGateway = {
 };
 
 export type FailureNoticeConfigStatus =
-  'configured' | 'not-configured' | 'invalid' | 'unresolved-reference';
+  'configured' | 'not-configured' | 'invalid-url' | 'unresolved-reference';
 
 type FailureNoticeFailure =
   | { sent: false; reason: 'not-configured' | 'invalid-url' }
