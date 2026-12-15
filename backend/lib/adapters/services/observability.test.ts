@@ -328,6 +328,19 @@ describe('Slack webhook dependency redaction', () => {
     ).toBe(true);
   });
 
+  test.each([
+    ['a lookalike host', { target: 'evilhooks.slack.com' }],
+    ['a suffix host', { target: 'hooks.slack.com.evil.com' }],
+    ['the host in a path', { data: 'https://evil.example.com/hooks.slack.com' }],
+    ['the host in a query', { data: 'https://evil.example.com/?to=hooks.slack.com' }],
+  ])('does not flag a dependency that only mentions the Slack host as %s', (_label, fields) => {
+    expect(
+      isSlackWebhookDependency({
+        data: { baseType: 'RemoteDependencyData', baseData: { name: 'GET /cases', ...fields } },
+      }),
+    ).toBe(false);
+  });
+
   test('does not flag other dependencies, other telemetry, or empty envelopes', () => {
     expect(isSlackWebhookDependency(otherDependency)).toBe(false);
     expect(isSlackWebhookDependency(slackRequest)).toBe(false);
