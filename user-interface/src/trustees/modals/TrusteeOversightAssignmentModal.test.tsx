@@ -330,7 +330,7 @@ describe('TrusteeOversightAssignmentModal', () => {
     });
   });
 
-  describe('Common Behavior', () => {
+  describe('Search label grammar', () => {
     test.each([
       { role: CamsRole.OversightAttorney, phrase: 'an attorney' },
       { role: CamsRole.OversightAuditor, phrase: 'an auditor' },
@@ -350,7 +350,9 @@ describe('TrusteeOversightAssignmentModal', () => {
         expect(search).toHaveAttribute('placeholder', `Search for ${phrase}...`);
       },
     );
+  });
 
+  describe('Common Behavior', () => {
     test('should hide modal and reset selected staff when hide is called', async () => {
       const onAssignment = vi.fn();
       const ref = React.createRef<TrusteeOversightAssignmentModalRef>();
