@@ -512,22 +512,22 @@ describe('UserAccessUseCase', () => {
       {
         case: 'No Region with an office',
         change: { regionId: 'none' },
-        message: /^No Region has no office\.$/,
+        message: /^No Region must be none for both region and office\.$/,
       },
       {
         case: 'No Region with every office',
         change: { regionId: 'none', officeCode: 'all' },
-        message: /^No Region has no office\.$/,
+        message: /^No Region must be none for both region and office\.$/,
       },
       {
         case: 'no office in a region',
         change: { officeCode: 'none' },
-        message: /^No Region has no office\.$/,
+        message: /^No Region must be none for both region and office\.$/,
       },
       {
         case: 'no office in every region',
         change: { regionId: 'all', officeCode: 'none' },
-        message: /^No Region has no office\.$/,
+        message: /^No Region must be none for both region and office\.$/,
       },
     ])('should reject $case with a 400 and write nothing', async ({ change, message }) => {
       spyOnMembers();

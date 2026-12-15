@@ -2,7 +2,7 @@ import { CamsRole } from '@common/cams/roles';
 import {
   ALL_SCOPE,
   CamsUserWithPermissions,
-  NO_REGION,
+  isPartialNoRegion,
   parseScopeFilters,
   PermissionChange,
   RoleAssignmentGrantRequest,
@@ -55,7 +55,7 @@ function optionalScopes(value: unknown): ScopeFilter[] | undefined {
   if (text === undefined) return undefined;
   const scopes = parseScopeFilters(text);
   if (!scopes) throw badScopes('Scopes must be comma-separated regionId:officeCode pairs.');
-  if (scopes.some((scope) => (scope.regionId === NO_REGION) !== (scope.officeCode === NO_REGION))) {
+  if (scopes.some(isPartialNoRegion)) {
     throw badScopes('No Region must be none for both region and office.');
   }
   if (scopes.some((scope) => scope.regionId === ALL_SCOPE && scope.officeCode !== ALL_SCOPE)) {

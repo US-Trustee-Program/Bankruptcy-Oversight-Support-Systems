@@ -12,6 +12,8 @@ import {
   CamsUsersPredicate,
   PermissionChangesPredicate,
   CamsUserWithPermissions,
+  isNoRegion,
+  isPartialNoRegion,
   isUnscopedRole,
   RoleAssignmentAuditEntry,
   PermissionRemovalRequest,
@@ -88,12 +90,9 @@ function resolveScope(
     if (!everyRegion || !everyOffice) throw badRequest('Super User has no region or office.');
     return { regionId: null, officeCode: null };
   }
-  const noRegion = request.regionId === NO_REGION;
-  const noOffice = request.officeCode === NO_REGION;
-  if (noRegion || noOffice) {
-    if (!noRegion || !noOffice) throw badRequest('No Region has no office.');
-    return { regionId: NO_REGION, officeCode: NO_REGION };
-  }
+  if (isPartialNoRegion(request))
+    throw badRequest('No Region must be none for both region and office.');
+  if (isNoRegion(request)) return { regionId: NO_REGION, officeCode: NO_REGION };
   if (everyRegion) {
     if (!everyOffice) throw badRequest('An office needs its region.');
     return { regionId: null, officeCode: null };
