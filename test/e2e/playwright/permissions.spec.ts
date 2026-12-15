@@ -126,7 +126,13 @@ async function grantTrialAttorneyInAnOffice(
  * Grants a role with Region and Office left blank, stored as No Region (none/none), from the Add
  * Permission modal, and waits for the users list to reload.
  */
-async function grantNoRegion(page: Page, user: CamsUserWithPermissions, role: CamsRoleType) {
+async function grantNoRegion(
+  page: Page,
+  user: CamsUserWithPermissions,
+  role: CamsRoleType,
+  // 200 means the user already held it.
+  expectedStatus = 201,
+) {
   await page.locator(`#add-permission-${user.id}`).click();
   await expect(page.getByTestId('modal-content-add-permission-modal')).toBeVisible(timeoutOption);
   const save = page.getByTestId('button-add-permission-modal-submit-button');
@@ -145,7 +151,7 @@ async function grantNoRegion(page: Page, user: CamsUserWithPermissions, role: Ca
   await save.click();
 
   const grant = await grantResponse;
-  expect(grant.status()).toBe(201);
+  expect(grant.status()).toBe(expectedStatus);
   const { permission } = (await grant.json()).data as { permission: UserRoleAssignment };
   expect(permission).toEqual(
     expect.objectContaining({
@@ -190,6 +196,28 @@ async function removeFromRow(
   await reloadResponse;
 
   await expect(page.getByTestId('modal-content-remove-permission-modal')).toBeHidden(timeoutOption);
+}
+
+/** Opens the Change History tab and returns the changes it loaded, newest first. */
+async function openChangeHistory(page: Page): Promise<PermissionChange[]> {
+  const changesResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' &&
+      response.url().includes('api/user-access/changes') &&
+      response.ok(),
+    timeoutOption,
+  );
+  await page.locator('#permissions-tabs').getByRole('link', { name: 'Change History' }).click();
+  return (await (await changesResponse).json()).data as PermissionChange[];
+}
+
+/**
+ * The user's newest `count` changes on Change History. Tests reuse a user once an earlier test has
+ * removed their permissions, so older changes for the user may come from that test.
+ */
+async function newestChangesFor(page: Page, user: CamsUserWithPermissions, count: number) {
+  const changes = await openChangeHistory(page);
+  return changes.filter((change) => change.userId === user.id).slice(0, count);
 }
 
 // One row per permission (a user with none has one row); this column's cell in each of the user's
@@ -355,6 +383,87 @@ test.describe('Administration > Permissions', () => {
       timeout: timeoutOption.timeout,
     });
     await expect(row.locator('.col-new')).toContainText('(none)', innerText);
+  });
+
+  // CAMS-943 Slice 3: "Granting a role with a scope keeps the same role with No Region", for one
+  // office. Region-wide and All Regions grants, and the session offices, are covered by unit tests
+  // (user-access.test.ts "should not replace a No Region permission when granting ...",
+  // session-access.test.ts "No Region alongside ..."). Retry-safe: a retry picks another user.
+  test('keeps a No Region permission when granting the same role in an office', async ({
+    page,
+  }) => {
+    const user = userWithoutPermissions(users);
+    const noRegion = await grantNoRegion(page, user, CamsRole.TrialAttorney);
+    const office = await grantTrialAttorneyInAnOffice(page, user);
+
+    // No "replacing ..." clause: the grant took nothing away.
+    await expect(
+      page.getByText(
+        `New permission successfully added to ${user.name}: ${office.roleLabel}, Region ${office.regionId} - ${office.officeName}.`,
+        { exact: true },
+      ),
+    ).toBeVisible(timeoutOption);
+    await expect(permissionCells(page, user.id, 'role')).toHaveText(
+      [office.roleLabel, office.roleLabel],
+      { useInnerText: true },
+    );
+    await expect
+      .poll(async () => (await visibleCellText(permissionCells(page, user.id, 'office'))).sort())
+      .toEqual(['', office.officeName].sort());
+
+    // An earlier test may have used this user too, so only their newest changes are this test's.
+    const changes = await newestChangesFor(page, user, 2);
+    expect(changes).toEqual([
+      expect.objectContaining({ kind: 'granted', assignmentId: office.permission.id }),
+      expect.objectContaining({ kind: 'granted', assignmentId: noRegion.permission.id }),
+    ]);
+  });
+
+  // CAMS-943 Slice 3: "Granting No Region keeps the same role held with a scope". That the
+  // session offices stay that office is proven in session-access.test.ts ("No Region alongside one
+  // office for the same role, keeping the office").
+  test('keeps an office permission when granting the same role with No Region', async ({
+    page,
+  }) => {
+    const user = userWithoutPermissions(users);
+    const office = await grantTrialAttorneyInAnOffice(page, user);
+    const noRegion = await grantNoRegion(page, user, CamsRole.TrialAttorney);
+
+    await expect(
+      page.getByText(
+        `New permission successfully added to ${user.name}: ${noRegion.roleLabel}, No Region.`,
+        { exact: true },
+      ),
+    ).toBeVisible(timeoutOption);
+    await expect
+      .poll(async () => (await visibleCellText(permissionCells(page, user.id, 'office'))).sort())
+      .toEqual(['', office.officeName].sort());
+
+    // An earlier test may have used this user too, so only their newest changes are this test's.
+    const changes = await newestChangesFor(page, user, 2);
+    expect(changes).toEqual([
+      expect.objectContaining({ kind: 'granted', assignmentId: noRegion.permission.id }),
+      expect.objectContaining({ kind: 'granted', assignmentId: office.permission.id }),
+    ]);
+  });
+
+  // CAMS-943 Slice 3: "Granting No Region again changes nothing".
+  test('changes nothing when granting a No Region permission the user already holds', async ({
+    page,
+  }) => {
+    const user = userWithoutPermissions(users);
+    const first = await grantNoRegion(page, user, CamsRole.TrusteeAdmin);
+    const again = await grantNoRegion(page, user, CamsRole.TrusteeAdmin, 200);
+
+    expect(again.permission.id).toBe(first.permission.id);
+    await expect(permissionCells(page, user.id, 'role')).toHaveText([first.roleLabel], {
+      useInnerText: true,
+    });
+    // The newest change is still the first grant: the repeat grant added none.
+    const changes = await newestChangesFor(page, user, 1);
+    expect(changes).toEqual([
+      expect.objectContaining({ kind: 'granted', assignmentId: first.permission.id }),
+    ]);
   });
 
   // The table's container query (CamsUsers.scss) picks which Add Permission a user with several

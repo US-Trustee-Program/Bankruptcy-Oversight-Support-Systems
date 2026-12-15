@@ -962,6 +962,21 @@ describe('UserAccessUseCase', () => {
         expect(deactivateSpy).not.toHaveBeenCalled();
       });
 
+      test('should change nothing when the user already holds the role with No Region', async () => {
+        spyOnMembers();
+        const held = assignmentFor('user-a', NO_REGION_SCOPE);
+        spyOnHeld([assignmentFor('user-a', MANHATTAN), held]);
+        const { createSpy, traceSpy } = spyOnWrites();
+        const deactivateSpy = spyOnDeactivate();
+
+        const outcome = await useCase.grantPermission(context, { ...request, ...NO_REGION_SCOPE });
+
+        expect(outcome).toEqual({ result: { permission: held, replaced: [] }, created: false });
+        expect(createSpy).not.toHaveBeenCalled();
+        expect(traceSpy).not.toHaveBeenCalled();
+        expect(deactivateSpy).not.toHaveBeenCalled();
+      });
+
       test('should finish replacing overlapping permissions when the grant already exists', async () => {
         spyOnMembers();
         const regionWide = scopedAssignmentFor('user-a', MANHATTAN.regionId);
