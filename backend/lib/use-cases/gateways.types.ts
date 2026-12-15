@@ -1351,6 +1351,8 @@ type FailureNoticeFailure =
 export type FailureNoticeSendResult = { sent: true } | FailureNoticeFailure;
 
 export type FailureNoticeGateway = {
+  /** Host name only, safe to log. Never includes credentials, path or token. */
+  readonly destination: string;
   configStatus(): FailureNoticeConfigStatus;
   send(text: string): Promise<FailureNoticeSendResult>;
 };

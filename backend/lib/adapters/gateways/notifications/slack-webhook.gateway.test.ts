@@ -121,6 +121,13 @@ describe('SlackWebhookFailureNoticeGateway', () => {
     }
   });
 
+  test('names only the Slack host as its destination, never the webhook path or token', () => {
+    const gateway = new SlackWebhookFailureNoticeGateway(WEBHOOK_URL);
+
+    expect(gateway.destination).toBe('hooks.slack.com');
+    expect(gateway.destination).not.toContain('secret-token-value');
+  });
+
   describe('configStatus', () => {
     test('reports a valid webhook URL as configured without calling Slack', () => {
       expect(new SlackWebhookFailureNoticeGateway(WEBHOOK_URL).configStatus()).toBe('configured');

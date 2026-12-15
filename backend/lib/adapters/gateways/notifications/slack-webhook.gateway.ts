@@ -29,6 +29,8 @@ function parseSlackWebhookUrl(webhookUrl: string): URL | undefined {
 }
 
 export class SlackWebhookFailureNoticeGateway implements FailureNoticeGateway {
+  readonly destination = SLACK_WEBHOOK_HOST;
+
   constructor(private readonly webhookUrl: string | undefined) {}
 
   configStatus(): FailureNoticeConfigStatus {

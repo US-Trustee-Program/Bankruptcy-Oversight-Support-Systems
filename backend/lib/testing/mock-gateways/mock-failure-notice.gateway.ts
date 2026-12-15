@@ -7,6 +7,7 @@ import {
 /** Records every notice instead of posting it. */
 export class MockFailureNoticeGateway implements FailureNoticeGateway {
   readonly sent: string[] = [];
+  readonly destination = 'mock-slack';
 
   configStatus(): FailureNoticeConfigStatus {
     return 'configured';
