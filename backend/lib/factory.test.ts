@@ -390,6 +390,12 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
     expect(factory[method](context)).toBeInstanceOf(getExpectedType());
   });
 
+  test('getFailureQueueGateway returns MockFailureQueueGateway when dbMock is set', async () => {
+    const { MockFailureQueueGateway } =
+      await import('./testing/mock-gateways/mock-failure-queue.gateway');
+    expect(factory.getFailureQueueGateway(context)).toBeInstanceOf(MockFailureQueueGateway);
+  });
+
   test('getNotificationGateway returns MockNotificationGateway for mock provider', async () => {
     const { MockNotificationGateway } =
       await import('./testing/mock-gateways/mock-notification.gateway');

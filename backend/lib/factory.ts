@@ -62,6 +62,7 @@ import { CasesMongoRepository } from './adapters/gateways/mongo/cases.mongo.repo
 import ConsolidationOrdersMongoRepository from './adapters/gateways/mongo/consolidations.mongo.repository';
 import { ArchivedCasesMongoRepository } from './adapters/gateways/mongo/archived-cases.mongo.repository';
 import { MockMongoRepository } from './testing/mock-gateways/mock-mongo.repository';
+import { MockFailureQueueGateway } from './testing/mock-gateways/mock-failure-queue.gateway';
 import { RuntimeStateMongoRepository } from './adapters/gateways/mongo/runtime-state.mongo.repository';
 import { UserSessionCacheMongoRepository } from './adapters/gateways/mongo/user-session-cache.mongo.repository';
 import { AcmsGatewayImpl } from './adapters/gateways/acms/acms.gateway';
@@ -105,6 +106,7 @@ import {
   TrusteeDataReportRepository,
   NotificationRoutingRepository,
   ObjectStorageGateway,
+  FailureQueueGateway,
   ObservabilityGateway,
   TrusteeMatchVerificationRepository,
   TrusteeAppointmentVerificationRepository,
@@ -112,6 +114,7 @@ import {
 } from './use-cases/gateways.types';
 import { ApiToDataflowsGatewayImpl } from './adapters/gateways/api-to-dataflows/api-to-dataflows.gateway';
 import { AzureBlobObjectStorageGateway } from './adapters/gateways/storage/azure-blob-object-storage.gateway';
+import { AzureFailureQueueGateway } from './adapters/gateways/storage/azure-failure-queue.gateway';
 import { NotificationRoutingMongoRepository } from './adapters/gateways/mongo/notification-routing.mongo.repository';
 import { EmailNotificationArchiveMongoRepository } from './adapters/gateways/mongo/email-notification-archive.mongo.repository';
 import { TrusteeDataReportMongoRepository } from './adapters/gateways/mongo/trustee-data-report.mongo.repository';
@@ -131,6 +134,7 @@ let casesGateway: CasesInterface;
 let ordersGateway: OrdersGateway;
 let storageGateway: StorageGateway;
 let objectStorageGateway: ObjectStorageGateway;
+let failureQueueGateway: FailureQueueGateway;
 let acmsGateway: AcmsGateway;
 let atsGateway: AtsGateway;
 let idpApiGateway: UserGroupGateway & Initializer<UserGroupGatewayConfig | ApplicationContext>;
@@ -448,6 +452,15 @@ const getObjectStorageGateway = (_context: ApplicationContext): ObjectStorageGat
   return objectStorageGateway;
 };
 
+const getFailureQueueGateway = (context: ApplicationContext): FailureQueueGateway => {
+  if (!failureQueueGateway) {
+    failureQueueGateway = context.config.get('dbMock')
+      ? new MockFailureQueueGateway()
+      : new AzureFailureQueueGateway(process.env.AzureWebJobsDataflowsStorage);
+  }
+  return failureQueueGateway;
+};
+
 const getUserGroupGateway = async (context: ApplicationContext): Promise<UserGroupGateway> => {
   if (context.config.authConfig.provider === 'mock') {
     return new MockUserGroupGateway();
@@ -748,6 +761,7 @@ const factory = {
   getUserSessionCacheRepository,
   getStorageGateway,
   getObjectStorageGateway,
+  getFailureQueueGateway,
   getUserGroupGateway,
   getUsersRepository,
   getTrusteesRepository,
