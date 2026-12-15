@@ -63,6 +63,23 @@ describe('SlackWebhookFailureNoticeGateway', () => {
     expect(cancelSpy).toHaveBeenCalledTimes(1);
   });
 
+  test('still reports the post as sent when releasing the body fails', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new Error('socket reset'));
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await expect(new SlackWebhookFailureNoticeGateway(WEBHOOK_URL).send(NOTICE)).resolves.toEqual({
+      sent: true,
+    });
+  });
+
   test('reports a redirect as a network error with the redirect detail and does not follow it', async () => {
     fetchSpy.mockResolvedValueOnce(
       new Response(null, { status: 302, headers: { location: 'https://example.com/elsewhere' } }),
