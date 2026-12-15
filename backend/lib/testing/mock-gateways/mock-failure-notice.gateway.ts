@@ -1,4 +1,8 @@
-import { FailureNoticeConfigStatus, FailureNoticeGateway } from '../../use-cases/gateways.types';
+import {
+  FailureNoticeConfigStatus,
+  FailureNoticeGateway,
+  FailureNoticeSendResult,
+} from '../../use-cases/gateways.types';
 
 /** Records every notice instead of posting it. */
 export class MockFailureNoticeGateway implements FailureNoticeGateway {
@@ -8,7 +12,8 @@ export class MockFailureNoticeGateway implements FailureNoticeGateway {
     return 'configured';
   }
 
-  async send(text: string): Promise<void> {
+  async send(text: string): Promise<FailureNoticeSendResult> {
     this.sent.push(text);
+    return { sent: true };
   }
 }

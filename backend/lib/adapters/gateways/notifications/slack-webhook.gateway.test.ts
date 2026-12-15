@@ -29,6 +29,14 @@ describe('SlackWebhookFailureNoticeGateway', () => {
     expect(init?.signal).toBeInstanceOf(AbortSignal);
   });
 
+  test('reports a delivered notice as sent', async () => {
+    fetchSpy.mockResolvedValueOnce(new Response('ok', { status: 200 }));
+
+    await expect(new SlackWebhookFailureNoticeGateway(WEBHOOK_URL).send(NOTICE)).resolves.toEqual({
+      sent: true,
+    });
+  });
+
   test('aborts the post after 10 seconds', async () => {
     const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
     fetchSpy.mockResolvedValueOnce(new Response('ok', { status: 200 }));
@@ -48,19 +56,28 @@ describe('SlackWebhookFailureNoticeGateway', () => {
       new Response(new ReadableStream({ cancel: source.cancel }), { status }),
     );
 
-    await new SlackWebhookFailureNoticeGateway(WEBHOOK_URL).send(NOTICE).catch(() => {});
+    await new SlackWebhookFailureNoticeGateway(WEBHOOK_URL).send(NOTICE);
 
     expect(cancelSpy).toHaveBeenCalledTimes(1);
   });
 
-  test('reports a refused redirect as a fixed network error', async () => {
+  test('reports a refused redirect as a network error', async () => {
     fetchSpy.mockRejectedValueOnce(new TypeError('redirect mode is set to error'));
 
-    const error = await new SlackWebhookFailureNoticeGateway(WEBHOOK_URL)
-      .send(NOTICE)
-      .catch((e: Error) => e);
+    await expect(new SlackWebhookFailureNoticeGateway(WEBHOOK_URL).send(NOTICE)).resolves.toEqual({
+      sent: false,
+      reason: 'network-error',
+    });
+  });
 
-    expect((error as Error).message).toBe('Slack webhook post failed: network error');
+  test('reports a refusal by Slack with the HTTP status', async () => {
+    fetchSpy.mockResolvedValueOnce(new Response('invalid_token', { status: 403 }));
+
+    await expect(new SlackWebhookFailureNoticeGateway(WEBHOOK_URL).send(NOTICE)).resolves.toEqual({
+      sent: false,
+      reason: 'http-refused',
+      status: 403,
+    });
   });
 
   test.each([
@@ -74,15 +91,34 @@ describe('SlackWebhookFailureNoticeGateway', () => {
     ['a suffix host', 'https://hooks.slack.com.evil.com/services/T000'],
     ['the host in the path', 'https://evil.com/hooks.slack.com'],
     ['not a URL', 'not a url at all'],
-  ])('rejects a webhook URL that is %s, without echoing it', async (_label, badUrl) => {
-    const error = await new SlackWebhookFailureNoticeGateway(badUrl)
-      .send(NOTICE)
-      .catch((e: Error) => e);
+  ])(
+    'reports a webhook URL that is %s as invalid, without calling Slack',
+    async (_label, badUrl) => {
+      const result = await new SlackWebhookFailureNoticeGateway(badUrl).send(NOTICE);
 
-    expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toBe('Slack webhook URL is invalid');
-    expect((error as Error).message).not.toContain(badUrl);
+      expect(result).toEqual({ sent: false, reason: 'invalid-url' });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  test('reports an unset webhook URL as not-configured, without calling Slack', async () => {
+    const result = await new SlackWebhookFailureNoticeGateway(undefined).send(NOTICE);
+
+    expect(result).toEqual({ sent: false, reason: 'not-configured' });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  test('results never carry the webhook URL or the text of an error', async () => {
+    fetchSpy.mockRejectedValueOnce(new TypeError(`fetch failed for ${WEBHOOK_URL}`));
+    const networkResult = await new SlackWebhookFailureNoticeGateway(WEBHOOK_URL).send(NOTICE);
+
+    fetchSpy.mockResolvedValueOnce(new Response('nope', { status: 500 }));
+    const refusedResult = await new SlackWebhookFailureNoticeGateway(WEBHOOK_URL).send(NOTICE);
+
+    for (const result of [networkResult, refusedResult]) {
+      expect(JSON.stringify(result)).not.toContain('secret-token-value');
+      expect(JSON.stringify(result)).not.toContain('fetch failed');
+    }
   });
 
   describe('configStatus', () => {
@@ -108,35 +144,6 @@ describe('SlackWebhookFailureNoticeGateway', () => {
     });
   });
 
-  test('fails with a fixed message when the webhook URL is not configured', async () => {
-    await expect(new SlackWebhookFailureNoticeGateway(undefined).send(NOTICE)).rejects.toThrow(
-      'Slack webhook URL is not configured',
-    );
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  test('throws a fixed message with the HTTP status when Slack refuses the post', async () => {
-    fetchSpy.mockResolvedValueOnce(new Response('invalid_token', { status: 403 }));
-
-    const error = await new SlackWebhookFailureNoticeGateway(WEBHOOK_URL)
-      .send(NOTICE)
-      .catch((e: Error) => e);
-
-    expect((error as Error).message).toBe('Slack webhook post failed: HTTP 403');
-  });
-
-  test('throws a fixed network-error message that does not carry the URL or the cause', async () => {
-    fetchSpy.mockRejectedValueOnce(new TypeError(`fetch failed for ${WEBHOOK_URL}`));
-
-    const error = await new SlackWebhookFailureNoticeGateway(WEBHOOK_URL)
-      .send(NOTICE)
-      .catch((e: Error) => e);
-
-    expect((error as Error).message).toBe('Slack webhook post failed: network error');
-    expect((error as Error).message).not.toContain('secret-token-value');
-    expect((error as Error).cause).toBeUndefined();
-  });
-
   test('never writes the webhook URL to the console on any failure path', async () => {
     const consoleSpies = [
       vi.spyOn(console, 'log').mockImplementation(() => {}),
@@ -149,8 +156,8 @@ describe('SlackWebhookFailureNoticeGateway', () => {
     fetchSpy.mockRejectedValueOnce(new TypeError(`boom ${WEBHOOK_URL}`));
     const gateway = new SlackWebhookFailureNoticeGateway(WEBHOOK_URL);
 
-    await gateway.send(NOTICE).catch(() => {});
-    await gateway.send(NOTICE).catch(() => {});
+    await gateway.send(NOTICE);
+    await gateway.send(NOTICE);
 
     for (const spy of consoleSpies) {
       expect(JSON.stringify(spy.mock.calls)).not.toContain('secret-token-value');
