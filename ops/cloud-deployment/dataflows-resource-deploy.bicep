@@ -677,6 +677,7 @@ var dataflowsSlotBaseAppSettingsObject = union(
     ACMS_TIMEOUT_VISIBILITY_DELAY_SECONDS: acmsTimeoutVisibilityDelaySeconds
     ANALYTICS_WORKSPACE_CUSTOMER_ID: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ANALYTICS-WORKSPACE-CUSTOMER-ID-SHARED)'
     ADMIN_NOTIFICATION_EMAIL: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ADMIN-NOTIFICATION-EMAIL)'
+    DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=DATAFLOW-FAILURE-NOTICE-SLACK-WEBHOOK-URL)'
     ANALYTICS_IDENTITY_CLIENT_ID: appConfigIdentity.properties.clientId
     ACS_EMAIL_CONNECTION_STRING: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ACS-EMAIL-CONNECTION-STRING)'
     ACS_EMAIL_SENDER_ADDRESS: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ACS-EMAIL-SENDER-ADDRESS)'

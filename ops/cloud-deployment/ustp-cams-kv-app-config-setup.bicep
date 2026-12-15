@@ -139,6 +139,7 @@ var functionAppSecrets = [
   'ACS-EMAIL-SENDER-ADDRESS'
   'ANALYTICS-WORKSPACE-CUSTOMER-ID-SHARED'
   'ADMIN-NOTIFICATION-EMAIL'
+  'DATAFLOW-FAILURE-NOTICE-SLACK-WEBHOOK-URL'
 ]
 
 module appConfigIdentity './lib/identity/managed-identity.bicep' = {
