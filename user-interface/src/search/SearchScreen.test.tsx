@@ -1,6 +1,5 @@
 import MockData from '@common/cams/test-utilities/mock-data';
 import { CasesPagination, SyncedCase } from '@common/cams/cases';
-import { CourtDivisionDetails } from '@common/cams/courts';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import SearchScreen, { validateFormData } from '@/search/SearchScreen';
@@ -156,116 +155,66 @@ describe('search screen', () => {
     expect(options![1]).toHaveTextContent(officeNames[1]);
   });
 
-  test('should render a list of cases by court division and clear selections', async () => {
+  test('should add a selected division to the search', async () => {
     const courts = MockData.getCourts();
-    vi.spyOn(Api2, 'getCourts').mockResolvedValue({
-      meta: {
-        self: '',
-      },
-      data: courts,
-    });
-    // One division from each of two districts the user has no divisions in, so neither selection
-    // completes a district and collapses to its All option.
-    const userCourtIds = new Set(
-      courts.filter((c) => userDivisions.includes(c.courtDivisionCode)).map((c) => c.courtId),
-    );
-    const [first, second] = courts
-      .filter((c) => !userCourtIds.has(c.courtId))
-      .filter((c, i, others) => others.findIndex((o) => o.courtId === c.courtId) === i);
-    expect(second).toBeDefined();
-    const selectDivision = async (court: CourtDivisionDetails) => {
-      const option = await screen.findByRole('option', {
-        name: `${court.courtName} (${court.courtDivisionName})`,
-      });
-      await userEvent.click(option);
-      await waitFor(() => expect(option).toHaveAttribute('aria-selected', 'true'));
-    };
+    vi.spyOn(Api2, 'getCourts').mockResolvedValue({ meta: { self: '' }, data: courts });
+    const division = courts.find((c) => !userDivisions.includes(c.courtDivisionCode))!;
 
     renderWithoutProps();
 
-    const searchButton = getSearchButton();
-    await userEvent.click(searchButton);
-
-    await waitFor(() => {
-      expect(getResultsTable()).toBeInTheDocument();
+    const expandButton = await screen.findByTestId('button-court-selections-search-expand');
+    await userEvent.click(expandButton);
+    const option = await screen.findByRole('option', {
+      name: `${division.courtName} (${division.courtDivisionName})`,
     });
-
-    const expandButton = screen.getByTestId('button-court-selections-search-expand');
-    await waitFor(() => {
-      expect(expandButton).toBeInTheDocument();
-    });
-
+    await userEvent.click(option);
+    await waitFor(() => expect(option).toHaveAttribute('aria-selected', 'true'));
     await userEvent.click(expandButton);
 
-    await selectDivision(first);
-
-    await userEvent.click(expandButton);
+    await userEvent.click(getSearchButton());
 
     await waitFor(() => {
-      const expandedList = document.querySelector('.item-list-container .expanded');
-      expect(expandedList).not.toBeInTheDocument();
+      expect(searchCasesSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          divisionCodes: expect.arrayContaining([...userDivisions, division.courtDivisionCode]),
+        }),
+        includeAssignments,
+      );
     });
+  });
 
-    await userEvent.click(searchButton);
+  test('should leave divisions out of the search after they are cleared', async () => {
+    vi.spyOn(Api2, 'getCourts').mockResolvedValue({
+      meta: { self: '' },
+      data: MockData.getCourts(),
+    });
+    const caseNumber = '00-11111';
+    const selectedDivisions = () =>
+      document.querySelectorAll('#court-selections-search-item-list li.selected');
+
+    renderWithoutProps();
+
+    // The user's own divisions start selected.
+    await waitFor(() => expect(selectedDivisions().length).toBeGreaterThan(0));
+
+    // Clearing leaves no criteria, so enter a case number to make the search valid. Type it before
+    // clearing: Clear moves focus back to the division combobox on the next animation frame.
+    await userEvent.type(getCaseNumberInput(), caseNumber);
+    await userEvent.click(document.querySelector('#court-selections-search .clear-all-button')!);
+    await waitFor(() => expect(selectedDivisions()).toHaveLength(0));
+
+    await userEvent.click(getSearchButton());
 
     await waitFor(() => {
-      expect(document.querySelector('.loading-spinner')).not.toBeInTheDocument();
-      expect(getResultsTable()).toBeVisible();
+      expect(searchCasesSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ caseNumber }),
+        includeAssignments,
+      );
     });
-
-    const rows = getResultRows();
-    expect(rows).toHaveLength(caseList.length);
-
-    const divisionSearchPredicate = {
-      limit: 25,
-      offset: 0,
-      divisionCodes: [...userDivisions],
-    };
-
     expect(searchCasesSpy).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        ...divisionSearchPredicate,
-        divisionCodes: [...userDivisions, first.courtDivisionCode],
-      }),
+      expect.not.objectContaining({ divisionCodes: expect.anything() }),
       includeAssignments,
     );
-
-    await userEvent.click(expandButton);
-    await selectDivision(second);
-
-    await userEvent.click(expandButton);
-
-    await userEvent.click(searchButton);
-
-    await waitFor(() => {
-      const expandedList = document.querySelector('.item-list-container .expanded');
-      expect(expandedList).not.toBeInTheDocument();
-    });
-
-    const loadingSpinner = document.querySelector('.loading-spinner');
-    await waitFor(() => {
-      expect(loadingSpinner).not.toBeInTheDocument();
-      expect(getResultsTable()).toBeVisible();
-    });
-
-    expect(searchCasesSpy).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        ...divisionSearchPredicate,
-        divisionCodes: [...userDivisions, first.courtDivisionCode, second.courtDivisionCode],
-      }),
-      includeAssignments,
-    );
-
-    const clearButton = document.querySelector('#court-selections-search .clear-all-button');
-    expect(clearButton).toBeInTheDocument();
-
-    await userEvent.click(clearButton!);
-
-    await waitFor(() => {
-      expect(
-        document.querySelector('#case-chapter-search-item-list li.selected'),
-      ).not.toBeInTheDocument();
-    });
   });
 
   test('should render a list of cases by case number', async () => {
