@@ -9,4 +9,8 @@ describe('MockFailureNoticeGateway', () => {
 
     expect(gateway.sent).toEqual(['first', 'second']);
   });
+
+  test('reports itself as configured', () => {
+    expect(new MockFailureNoticeGateway().configStatus()).toBe('configured');
+  });
 });

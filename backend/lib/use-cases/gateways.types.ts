@@ -1342,6 +1342,9 @@ export type FailureQueueGateway = {
   listInsertionTimes(queueName: string): Promise<Date[]>;
 };
 
+export type FailureNoticeConfigStatus = 'configured' | 'not-configured' | 'invalid';
+
 export type FailureNoticeGateway = {
+  configStatus(): FailureNoticeConfigStatus;
   send(text: string): Promise<void>;
 };
