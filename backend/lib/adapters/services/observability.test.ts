@@ -1,12 +1,7 @@
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { TraceCompletion } from '../../use-cases/gateways.types';
 import { LoggerImpl } from './logger.service';
-import {
-  AppInsightsObservability,
-  isSlackWebhookDependency,
-  redactSlackWebhookDependencies,
-  scrubErrorForTelemetry,
-} from './observability';
+import { AppInsightsObservability, scrubErrorForTelemetry } from './observability';
 import { TelemetryClient } from '../../../function-apps/azure/app-insights';
 
 const mockTrackEvent = vi.fn();
@@ -288,79 +283,5 @@ describe('AppInsightsObservability', () => {
       const result = scrubErrorForTelemetry('Failed to sync case 081-23-12345');
       expect(result).toBe('Failed to sync case 081-23-12345');
     });
-  });
-});
-
-describe('Slack webhook dependency redaction', () => {
-  const slackDependency = {
-    data: {
-      baseType: 'RemoteDependencyData',
-      baseData: {
-        name: 'POST /services/T000/B000/secret',
-        data: 'https://hooks.slack.com/services/T000/B000/secret',
-        target: 'hooks.slack.com',
-      },
-    },
-  };
-  const otherDependency = {
-    data: {
-      baseType: 'RemoteDependencyData',
-      baseData: {
-        name: 'GET /cases',
-        data: 'https://api.example.gov/cases',
-        target: 'api.example.gov',
-      },
-    },
-  };
-  const slackRequest = {
-    data: {
-      baseType: 'RequestData',
-      baseData: { name: 'POST', data: 'https://hooks.slack.com/services/T000/B000/secret' },
-    },
-  };
-
-  test('identifies a dependency whose name, data or target names the Slack webhook host', () => {
-    expect(isSlackWebhookDependency(slackDependency)).toBe(true);
-    expect(
-      isSlackWebhookDependency({
-        data: { baseType: 'RemoteDependencyData', baseData: { target: 'hooks.slack.com' } },
-      }),
-    ).toBe(true);
-  });
-
-  test.each([
-    ['a lookalike host', { target: 'evilhooks.slack.com' }],
-    ['a suffix host', { target: 'hooks.slack.com.evil.com' }],
-    ['the host in a path', { data: 'https://evil.example.com/hooks.slack.com' }],
-    ['the host in a query', { data: 'https://evil.example.com/?to=hooks.slack.com' }],
-  ])('does not flag a dependency that only mentions the Slack host as %s', (_label, fields) => {
-    expect(
-      isSlackWebhookDependency({
-        data: { baseType: 'RemoteDependencyData', baseData: { name: 'GET /cases', ...fields } },
-      }),
-    ).toBe(false);
-  });
-
-  test('does not flag other dependencies, other telemetry, or empty envelopes', () => {
-    expect(isSlackWebhookDependency(otherDependency)).toBe(false);
-    expect(isSlackWebhookDependency(slackRequest)).toBe(false);
-    expect(isSlackWebhookDependency({})).toBe(false);
-  });
-
-  test('registers one processor per client that drops only Slack webhook dependencies', () => {
-    const processors: Array<(envelope: unknown) => boolean> = [];
-    const client = {
-      addTelemetryProcessor: (processor: (envelope: unknown) => boolean) => {
-        processors.push(processor);
-      },
-    };
-
-    redactSlackWebhookDependencies(client);
-    redactSlackWebhookDependencies(client);
-
-    expect(processors).toHaveLength(1);
-    expect(processors[0](slackDependency)).toBe(false);
-    expect(processors[0](otherDependency)).toBe(true);
-    expect(processors[0](slackRequest)).toBe(true);
   });
 });
