@@ -12,46 +12,6 @@ const mssqlConnectionStringPattern =
 
 type AppInsightsClientFactory = (logger?: LoggerImpl) => TelemetryClient | null;
 
-const SLACK_WEBHOOK_HOST = 'hooks.slack.com';
-
-type TelemetryEnvelope = {
-  data?: { baseType?: string; baseData?: { name?: string; data?: string; target?: string } };
-};
-
-type TelemetryProcessorHost = {
-  addTelemetryProcessor(processor: (envelope: TelemetryEnvelope) => boolean): void;
-};
-
-function namesSlackWebhookHost(value: string | undefined): boolean {
-  if (!value) {
-    return false;
-  }
-  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`;
-  try {
-    return new URL(withScheme).hostname === SLACK_WEBHOOK_HOST;
-  } catch {
-    return false;
-  }
-}
-
-export function isSlackWebhookDependency(envelope: TelemetryEnvelope): boolean {
-  const data = envelope.data;
-  if (data?.baseType !== 'RemoteDependencyData' || !data.baseData) {
-    return false;
-  }
-  return [data.baseData.name, data.baseData.data, data.baseData.target].some(namesSlackWebhookHost);
-}
-
-const redactedClients = new WeakSet<TelemetryProcessorHost>();
-
-export function redactSlackWebhookDependencies(client: TelemetryProcessorHost): void {
-  if (redactedClients.has(client)) {
-    return;
-  }
-  redactedClients.add(client);
-  client.addTelemetryProcessor((envelope) => !isSlackWebhookDependency(envelope));
-}
-
 export function scrubErrorForTelemetry(error: string): string {
   let scrubbed = scrubMessage(error);
   scrubbed = scrubbed.replace(mongoConnectionStringPattern, '[CONNECTION_STRING_REDACTED]');
@@ -81,7 +41,6 @@ function getOrInitializeAppInsightsClient(logger?: LoggerImpl): TelemetryClient 
 
     // If defaultClient already exists, return it
     if (appInsights.defaultClient) {
-      redactSlackWebhookDependencies(appInsights.defaultClient);
       return appInsights.defaultClient as TelemetryClient;
     }
 
@@ -106,7 +65,6 @@ function getOrInitializeAppInsightsClient(logger?: LoggerImpl): TelemetryClient 
       return null;
     }
 
-    redactSlackWebhookDependencies(appInsights.defaultClient);
     logger?.info(MODULE_NAME, 'Application Insights SDK initialized successfully');
     return appInsights.defaultClient as TelemetryClient;
   } catch (error) {
