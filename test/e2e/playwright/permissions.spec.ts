@@ -122,15 +122,61 @@ async function grantTrialAttorneyInAnOffice(
   return { permission, roleLabel, regionId, officeName };
 }
 
-/** Removes a permission from the user's row through the Remove Permission modal. */
-async function removeFromRow(page: Page, user: CamsUserWithPermissions, permissionId: string) {
+/**
+ * Grants a role with Region and Office left blank, stored as No Region (none/none), from the Add
+ * Permission modal, and waits for the users list to reload.
+ */
+async function grantNoRegion(page: Page, user: CamsUserWithPermissions, role: CamsRoleType) {
+  await page.locator(`#add-permission-${user.id}`).click();
+  await expect(page.getByTestId('modal-content-add-permission-modal')).toBeVisible(timeoutOption);
+  const save = page.getByTestId('button-add-permission-modal-submit-button');
+  await expect(save).toBeDisabled();
+  const roleLabel = await chooseRole(page, role);
+  await expect(page.locator('#add-permission-modal-office-combo-box-input')).toHaveValue('');
+
+  const grantResponse = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/permissions/${role}/${NO_REGION}/${NO_REGION}`) &&
+      response.request().method() === 'PUT',
+    timeoutOption,
+  );
+  const reloadResponse = page.waitForResponse(isUsersListResponse, timeoutOption);
+  await expect(save).toBeEnabled();
+  await save.click();
+
+  const grant = await grantResponse;
+  expect(grant.status()).toBe(201);
+  const { permission } = (await grant.json()).data as { permission: UserRoleAssignment };
+  expect(permission).toEqual(
+    expect.objectContaining({
+      userId: user.id,
+      role,
+      regionId: NO_REGION,
+      officeCode: NO_REGION,
+      active: true,
+    }),
+  );
+  await reloadResponse;
+  await expect(page.getByTestId('modal-content-add-permission-modal')).toBeHidden(timeoutOption);
+
+  return { permission, roleLabel };
+}
+
+/**
+ * Removes a permission from the user's row through the Remove Permission modal. The confirmation
+ * must contain `confirmation`, by default only its opening.
+ */
+async function removeFromRow(
+  page: Page,
+  user: CamsUserWithPermissions,
+  permissionId: string,
+  confirmation = `This will remove ${user.name}'s`,
+) {
   await page.locator(`#remove-permission-${permissionId}`).click();
   await expect(page.getByTestId('modal-content-remove-permission-modal')).toBeVisible(
     timeoutOption,
   );
-  await expect(page.getByTestId('modal-remove-permission-modal')).toContainText(
-    `This will remove ${user.name}'s`,
-  );
+  await expect(page.getByTestId('modal-remove-permission-modal')).toContainText(confirmation);
 
   const removeResponse = page.waitForResponse(
     (response) =>
@@ -207,39 +253,7 @@ test.describe('Administration > Permissions', () => {
     page,
   }) => {
     const user = userWithoutPermissions(users);
-    await page.locator(`#add-permission-${user.id}`).click();
-    await expect(page.getByTestId('modal-content-add-permission-modal')).toBeVisible(timeoutOption);
-    const save = page.getByTestId('button-add-permission-modal-submit-button');
-    await expect(save).toBeDisabled();
-    const roleLabel = await chooseRole(page, CamsRole.TrusteeAdmin);
-    await expect(page.locator('#add-permission-modal-office-combo-box-input')).toHaveValue('');
-
-    const grantResponse = page.waitForResponse(
-      (response) =>
-        response
-          .url()
-          .endsWith(`/permissions/${CamsRole.TrusteeAdmin}/${NO_REGION}/${NO_REGION}`) &&
-        response.request().method() === 'PUT',
-      timeoutOption,
-    );
-    const reloadResponse = page.waitForResponse(isUsersListResponse, timeoutOption);
-    await expect(save).toBeEnabled();
-    await save.click();
-
-    const grant = await grantResponse;
-    expect(grant.status()).toBe(201);
-    const { permission } = (await grant.json()).data as { permission: UserRoleAssignment };
-    expect(permission).toEqual(
-      expect.objectContaining({
-        userId: user.id,
-        role: CamsRole.TrusteeAdmin,
-        regionId: NO_REGION,
-        officeCode: NO_REGION,
-        active: true,
-      }),
-    );
-    await reloadResponse;
-    await expect(page.getByTestId('modal-content-add-permission-modal')).toBeHidden(timeoutOption);
+    const { permission, roleLabel } = await grantNoRegion(page, user, CamsRole.TrusteeAdmin);
 
     const innerText = { useInnerText: true };
     await expect(permissionCells(page, user.id, 'role')).toHaveText([roleLabel], innerText);
@@ -289,6 +303,58 @@ test.describe('Administration > Permissions', () => {
     );
     await expect(permissionCells(page, user.id, 'role')).toHaveText([''], { useInnerText: true });
     await expect(page.locator(`#add-permission-${user.id}`)).toBeFocused();
+  });
+
+  // CAMS-943 Slice 2: "Removing a No Region permission names only the role in the confirmation" and
+  // "A removed No Region permission no longer gives the role". That the user's next session has no
+  // roles is proven by unit tests: removePermission clears cached sessions (user-access.test.ts)
+  // and sessionAccessFrom gives no roles without permissions (session-access.test.ts). Retry-safe
+  // like the tests around it: a retry picks a user who still has no permissions.
+  test('removes a No Region permission, naming only the role, and Change History shows the role alone', async ({
+    page,
+  }) => {
+    const user = userWithoutPermissions(users);
+    const { permission, roleLabel } = await grantNoRegion(page, user, CamsRole.TrusteeAdmin);
+
+    // Ending at "permissions." proves there is no "for <scope>" clause.
+    await removeFromRow(
+      page,
+      user,
+      permission.id,
+      `This will remove ${user.name}'s ${roleLabel} permissions.`,
+    );
+
+    await expect(page.getByText(`Permission successfully removed from ${user.name}.`)).toBeVisible(
+      timeoutOption,
+    );
+    const innerText = { useInnerText: true };
+    await expect(permissionCells(page, user.id, 'role')).toHaveText([''], innerText);
+
+    const changesResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        response.url().includes('api/user-access/changes') &&
+        response.ok(),
+      timeoutOption,
+    );
+    await page.locator('#permissions-tabs').getByRole('link', { name: 'Change History' }).click();
+    const [removal] = (await (await changesResponse).json()).data as PermissionChange[];
+    expect(removal).toEqual(
+      expect.objectContaining({
+        kind: 'removed',
+        assignmentId: permission.id,
+        userId: user.id,
+        previous: { role: CamsRole.TrusteeAdmin, regionId: NO_REGION, officeCode: NO_REGION },
+        next: null,
+        performedBy: SUPERUSER_OKTA_USER_ID,
+      }),
+    );
+    const row = page.getByTestId(`change-row-${removal.auditId}`);
+    await expect(row.locator('.col-previous')).toHaveText(roleLabel, {
+      ...innerText,
+      timeout: timeoutOption.timeout,
+    });
+    await expect(row.locator('.col-new')).toContainText('(none)', innerText);
   });
 
   // The table's container query (CamsUsers.scss) picks which Add Permission a user with several
