@@ -1,6 +1,6 @@
 import { SlackWebhookFailureNoticeGateway } from './slack-webhook.gateway';
 
-const WEBHOOK_URL = 'https://hooks.slack.com/services/T000/B000/secret-token-value';
+const WEBHOOK_URL = 'https://hooks.slack.com/services/T000/B000/secret-token-value'; // pragma: allowlist secret
 const NOTICE = 'Failed production dataflow work (times UTC):';
 
 function spyOnFetch() {
