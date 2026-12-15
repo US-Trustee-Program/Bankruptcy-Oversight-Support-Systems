@@ -1697,37 +1697,43 @@ describe('UserAccessUseCase', () => {
       ]);
     });
 
-    // CAMS-943 Slice 4: "Filtering by No Region keeps only changes to No Region permissions".
-    test('should list only the changes to No Region permissions when filtered by No Region', async () => {
-      spyOnMembers();
-      await useCase.grantPermission(context, {
-        userId: 'user-a',
-        role: CamsRole.TrusteeAdmin,
-        regionId: NO_REGION,
-        officeCode: NO_REGION,
-      });
-      await useCase.grantPermission(context, {
-        userId: 'user-b',
-        role: CamsRole.TrialAttorney,
-        regionId: MANHATTAN.regionId,
-        officeCode: MANHATTAN.officeCode,
-      });
+    // No Region ('none') must never be read as All Regions (null) or the reverse: each filter keeps
+    // only its own changes. The Manhattan grant shows an office is left out of both.
+    const NO_REGION_SCOPE = { regionId: NO_REGION, officeCode: NO_REGION };
+    test.each([
+      { filter: 'No Region', scope: NO_REGION_SCOPE, kept: NO_REGION_SCOPE },
+      {
+        filter: 'All Regions',
+        scope: { regionId: 'all', officeCode: 'all' },
+        kept: { regionId: null, officeCode: null },
+      },
+    ])(
+      'should list only the changes to $filter permissions when filtered by $filter',
+      async ({ scope, kept }) => {
+        spyOnMembers();
+        const grant = (userId: string, regionId: string, officeCode: string) =>
+          useCase.grantPermission(context, {
+            userId,
+            role: CamsRole.TrialAttorney,
+            regionId,
+            officeCode,
+          });
+        await grant('user-a', NO_REGION, NO_REGION);
+        await grant('user-a', MANHATTAN.regionId, MANHATTAN.officeCode);
+        await grant('user-b', 'all', 'all');
 
-      const { data, totalCount } = await useCase.getPermissionChanges(context, {
-        limit: 20,
-        offset: 0,
-        scopes: [{ regionId: NO_REGION, officeCode: NO_REGION }],
-      });
+        const { data, totalCount } = await useCase.getPermissionChanges(context, {
+          limit: 20,
+          offset: 0,
+          scopes: [scope],
+        });
 
-      expect(totalCount).toEqual(1);
-      expect(data.map(({ kind, userId, next }) => ({ kind, userId, next }))).toEqual([
-        {
-          kind: 'granted',
-          userId: 'user-a',
-          next: { role: CamsRole.TrusteeAdmin, regionId: NO_REGION, officeCode: NO_REGION },
-        },
-      ]);
-    });
+        expect(totalCount).toEqual(1);
+        expect(data.map(({ kind, next }) => ({ kind, next }))).toEqual([
+          { kind: 'granted', next: { role: CamsRole.TrialAttorney, ...kept } },
+        ]);
+      },
+    );
 
     test('should grant a permission, list it, and treat a repeat grant as already held', async () => {
       spyOnMembers();

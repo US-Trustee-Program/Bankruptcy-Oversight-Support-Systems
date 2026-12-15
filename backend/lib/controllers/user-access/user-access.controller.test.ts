@@ -376,8 +376,10 @@ describe('UserAccessController', () => {
       });
     });
 
-    // Half a No Region pair names no permission, so it could match nothing.
-    test.each(['none:all', 'none:USTP_CAMS_Region_2_Office_Manhattan', '2:none', 'all:none'])(
+    // Half a No Region pair names no permission, so it could match nothing. Any pair in the list
+    // counts, not just the first. all:none also breaks "An office needs its region."; this check
+    // runs first because its message says what is wrong.
+    test.each(['2:all,none:all', 'none:USTP_CAMS_Region_2_Office_Manhattan', '2:none', 'all:none'])(
       'should return 400 for a selection that is No Region on one side only: %j',
       async (scopes) => {
         context.request.query = { scopes };
