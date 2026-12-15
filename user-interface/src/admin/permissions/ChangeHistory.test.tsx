@@ -659,6 +659,23 @@ describe('ChangeHistory', () => {
       expect(filters.compareDocumentPosition(pillRow()!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
+    // CAMS-943 Slice 4: "Filtering by No Region keeps only changes to No Region permissions". The
+    // server does the matching (exact scope, as for every other selection).
+    test('should load the changes to No Region permissions when No Region is selected', async () => {
+      const spy = await showScopeFilterable();
+
+      await pick(NO_REGION);
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({
+          limit: 20,
+          offset: 0,
+          scopes: [{ regionId: NO_REGION, officeCode: NO_REGION }],
+        }),
+      );
+      expect(pills()).toEqual(['No Region']);
+    });
+
     test('should send every selection, and keep them while paging', async () => {
       const spy = await showScopeFilterable(45);
 

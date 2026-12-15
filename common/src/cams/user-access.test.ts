@@ -9,6 +9,7 @@ import {
   hasNoScopeToName,
   inactiveKeyFor,
   isNoRegion,
+  isPartialNoRegion,
   isUnscopedRole,
   matchesScopeFilter,
   NO_REGION,
@@ -224,6 +225,29 @@ describe('user-access', () => {
       },
     ])('should say $name is No Region: $expected', ({ scope, expected }) => {
       expect(isNoRegion(scope)).toBe(expected);
+    });
+
+    test.each([
+      { name: 'No Region', scope: NO_REGION_SCOPE, expected: false },
+      { name: 'national', scope: NATIONAL, expected: false },
+      { name: 'an office', scope: MANHATTAN, expected: false },
+      {
+        name: 'No Region with an office',
+        scope: { regionId: NO_REGION, officeCode: 'X' },
+        expected: true,
+      },
+      {
+        name: 'a region with no office',
+        scope: { regionId: '2', officeCode: NO_REGION },
+        expected: true,
+      },
+      {
+        name: 'no office with no region',
+        scope: { regionId: null, officeCode: NO_REGION },
+        expected: true,
+      },
+    ])('should say $name is half No Region: $expected', ({ scope, expected }) => {
+      expect(isPartialNoRegion(scope)).toBe(expected);
     });
 
     test.each([

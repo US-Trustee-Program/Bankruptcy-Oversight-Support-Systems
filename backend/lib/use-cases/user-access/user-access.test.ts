@@ -512,22 +512,22 @@ describe('UserAccessUseCase', () => {
       {
         case: 'No Region with an office',
         change: { regionId: 'none' },
-        message: /^No Region has no office\.$/,
+        message: /^No Region must be none for both region and office\.$/,
       },
       {
         case: 'No Region with every office',
         change: { regionId: 'none', officeCode: 'all' },
-        message: /^No Region has no office\.$/,
+        message: /^No Region must be none for both region and office\.$/,
       },
       {
         case: 'no office in a region',
         change: { officeCode: 'none' },
-        message: /^No Region has no office\.$/,
+        message: /^No Region must be none for both region and office\.$/,
       },
       {
         case: 'no office in every region',
         change: { regionId: 'all', officeCode: 'none' },
-        message: /^No Region has no office\.$/,
+        message: /^No Region must be none for both region and office\.$/,
       },
     ])('should reject $case with a 400 and write nothing', async ({ change, message }) => {
       spyOnMembers();
@@ -959,6 +959,21 @@ describe('UserAccessUseCase', () => {
 
         expect(created).toBe(true);
         expect(result.replaced).toEqual([]);
+        expect(deactivateSpy).not.toHaveBeenCalled();
+      });
+
+      test('should change nothing when the user already holds the role with No Region', async () => {
+        spyOnMembers();
+        const held = assignmentFor('user-a', NO_REGION_SCOPE);
+        spyOnHeld([assignmentFor('user-a', MANHATTAN), held]);
+        const { createSpy, traceSpy } = spyOnWrites();
+        const deactivateSpy = spyOnDeactivate();
+
+        const outcome = await useCase.grantPermission(context, { ...request, ...NO_REGION_SCOPE });
+
+        expect(outcome).toEqual({ result: { permission: held, replaced: [] }, created: false });
+        expect(createSpy).not.toHaveBeenCalled();
+        expect(traceSpy).not.toHaveBeenCalled();
         expect(deactivateSpy).not.toHaveBeenCalled();
       });
 
@@ -1681,6 +1696,44 @@ describe('UserAccessUseCase', () => {
         },
       ]);
     });
+
+    // No Region ('none') must never be read as All Regions (null) or the reverse: each filter keeps
+    // only its own changes. The Manhattan grant shows an office is left out of both.
+    const NO_REGION_SCOPE = { regionId: NO_REGION, officeCode: NO_REGION };
+    test.each([
+      { filter: 'No Region', scope: NO_REGION_SCOPE, kept: NO_REGION_SCOPE },
+      {
+        filter: 'All Regions',
+        scope: { regionId: 'all', officeCode: 'all' },
+        kept: { regionId: null, officeCode: null },
+      },
+    ])(
+      'should list only the changes to $filter permissions when filtered by $filter',
+      async ({ scope, kept }) => {
+        spyOnMembers();
+        const grant = (userId: string, regionId: string, officeCode: string) =>
+          useCase.grantPermission(context, {
+            userId,
+            role: CamsRole.TrialAttorney,
+            regionId,
+            officeCode,
+          });
+        await grant('user-a', NO_REGION, NO_REGION);
+        await grant('user-a', MANHATTAN.regionId, MANHATTAN.officeCode);
+        await grant('user-b', 'all', 'all');
+
+        const { data, totalCount } = await useCase.getPermissionChanges(context, {
+          limit: 20,
+          offset: 0,
+          scopes: [scope],
+        });
+
+        expect(totalCount).toEqual(1);
+        expect(data.map(({ kind, next }) => ({ kind, next }))).toEqual([
+          { kind: 'granted', next: { role: CamsRole.TrialAttorney, ...kept } },
+        ]);
+      },
+    );
 
     test('should grant a permission, list it, and treat a repeat grant as already held', async () => {
       spyOnMembers();

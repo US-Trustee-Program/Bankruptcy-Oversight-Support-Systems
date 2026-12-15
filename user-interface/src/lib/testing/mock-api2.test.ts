@@ -66,12 +66,12 @@ describe('MockApi2.grantPermission', () => {
     {
       case: 'No Region with an office',
       change: { regionId: NO_REGION, officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' },
-      message: 'No Region has no office.',
+      message: 'No Region must be none for both region and office.',
     },
     {
       case: 'a region with no office',
       change: { regionId: '2', officeCode: NO_REGION },
-      message: 'No Region has no office.',
+      message: 'No Region must be none for both region and office.',
     },
   ])('should reject $case', async ({ change, message }) => {
     await expect(MockApi2.grantPermission({ ...grant, ...change })).rejects.toThrow(message);
