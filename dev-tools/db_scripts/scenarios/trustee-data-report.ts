@@ -387,6 +387,8 @@ const LINKED: {
   {
     // [S27] The load kept the contact of the record it processed last, here the less complete
     // one. The report compares against the linked record CAMS matches, so nothing is reported.
+    // The harness makes the second record more complete with address line 2 and ZIP+4; this
+    // seed's TOD rows have neither column, so a company name does it instead.
     slug: 'merged-less-complete',
     tod: linkedTod(41, 'Vale', 'Pageorder', {
       street: '4100 Merge St',
