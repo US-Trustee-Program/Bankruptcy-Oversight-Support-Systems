@@ -1,64 +1,81 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe } from 'vitest';
 import { SessionEnd } from './SessionEnd';
-import { BrowserRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import LocalStorage from '@/lib/utils/local-storage';
-import * as useCamsNavigatorModule from '@/lib/hooks/UseCamsNavigator';
+import LocalCache from '@/lib/utils/local-cache';
+import { API_CACHE_NAMESPACE } from '@/lib/models/api2';
 import * as applicationInsights from '@/lib/hooks/UseApplicationInsights';
+import * as broadcastLogoutModule from '@/login/broadcast-logout';
+import { LOGIN_PATH, LOGOUT_SESSION_END_PATH } from './login-library';
 
 describe('SessionEnd', () => {
-  const navigateTo = vi.fn();
-  const navigatorMock = {
-    navigateTo,
-    redirectTo: vi.fn(),
-  };
+  function CurrentPath() {
+    return <span data-testid="current-path">{useLocation().pathname}</span>;
+  }
+
+  function renderAtPath(path: string = LOGOUT_SESSION_END_PATH) {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <SessionEnd />
+        <CurrentPath />
+      </MemoryRouter>,
+    );
+  }
+
+  function currentPath() {
+    return screen.getByTestId('current-path').textContent;
+  }
 
   beforeEach(() => {
-    vi.spyOn(useCamsNavigatorModule, 'default').mockReturnValue(navigatorMock);
     vi.restoreAllMocks();
   });
 
   test('should render alert', () => {
-    render(
-      <BrowserRouter>
-        <SessionEnd></SessionEnd>
-      </BrowserRouter>,
-    );
+    renderAtPath();
     expect(screen.getByTestId('alert-container')).toBeInTheDocument();
   });
 
   test('should clear session from local storage', () => {
     const removeSession = vi.spyOn(LocalStorage, 'removeSession');
     const removeAck = vi.spyOn(LocalStorage, 'removeAck');
-    render(
-      <BrowserRouter>
-        <SessionEnd></SessionEnd>
-      </BrowserRouter>,
-    );
+    renderAtPath();
     expect(removeSession).toHaveBeenCalled();
     expect(removeAck).toHaveBeenCalled();
   });
 
   test('should stop tagging telemetry with the user id', () => {
     const clearTelemetryUser = vi.spyOn(applicationInsights, 'clearTelemetryUser');
-    render(
-      <BrowserRouter>
-        <SessionEnd></SessionEnd>
-      </BrowserRouter>,
-    );
+    renderAtPath();
     expect(clearTelemetryUser).toHaveBeenCalled();
   });
 
-  test('should have a login button that can be clicked', () => {
-    render(
-      <BrowserRouter>
-        <SessionEnd></SessionEnd>
-      </BrowserRouter>,
-    );
-    const loginRedirectButton = screen.queryByTestId('button-login');
-    expect(loginRedirectButton).toBeInTheDocument();
+  test('should clear the API cache', () => {
+    const removeNamespace = vi.spyOn(LocalCache, 'removeNamespace');
+    renderAtPath();
+    expect(removeNamespace).toHaveBeenCalledWith(API_CACHE_NAMESPACE);
+  });
 
-    // We can't effectively test the click handler in React 19 without complex setup,
-    // so we'll just verify the button exists
+  test('should tell other windows to log out', () => {
+    const broadcastLogout = vi.spyOn(broadcastLogoutModule, 'broadcastLogout');
+    renderAtPath();
+    expect(broadcastLogout).toHaveBeenCalled();
+  });
+
+  test('should redirect to the session end path from any other path', () => {
+    renderAtPath('/my-cases');
+    expect(currentPath()).toEqual(LOGOUT_SESSION_END_PATH);
+  });
+
+  test('should stay on the session end path', () => {
+    renderAtPath(LOGOUT_SESSION_END_PATH);
+    expect(currentPath()).toEqual(LOGOUT_SESSION_END_PATH);
+  });
+
+  test('should go to the login page when the login button is clicked', async () => {
+    renderAtPath();
+    await userEvent.click(screen.getByTestId('button-login'));
+    expect(currentPath()).toEqual(LOGIN_PATH);
   });
 });
