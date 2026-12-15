@@ -37,7 +37,7 @@ export class DataflowFailureNoticeUseCase {
       context.logger.error(MODULE_NAME, 'Key Vault reference unresolved; no notice sent.');
       return { outcome: 'unresolved-reference', messages: 0 };
     }
-    if (configStatus === 'invalid') {
+    if (configStatus === 'invalid-url') {
       context.logger.error(MODULE_NAME, 'Slack webhook URL is invalid; no notice sent.');
       return { outcome: 'invalid-url', messages: 0 };
     }
