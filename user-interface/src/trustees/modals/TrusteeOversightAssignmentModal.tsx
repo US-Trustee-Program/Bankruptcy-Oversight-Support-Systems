@@ -50,7 +50,8 @@ const TrusteeOversightAssignmentModal = forwardRef<
   const globalAlert = useGlobalAlert();
 
   const roleLabel = ROLE_LABELS[role] ?? 'staff member';
-  const roleLabelArticle = /^[aeiou]/i.test(roleLabel) ? 'an' : 'a';
+  const roleWithArticle = `${/^[aeiou]/i.test(roleLabel) ? 'an' : 'a'} ${roleLabel}`;
+  const capitalizedRoleLabel = roleLabel.charAt(0).toUpperCase() + roleLabel.slice(1);
 
   const loadStaff = useCallback(
     async (assignment?: TrusteeOversightAssignment | null) => {
@@ -109,9 +110,7 @@ const TrusteeOversightAssignmentModal = forwardRef<
       try {
         await Api2.createTrusteeOversightAssignment(trusteeId, selectedStaff.id, role);
         onAssignment(true);
-        globalAlert?.success(
-          `${roleLabel.charAt(0).toUpperCase() + roleLabel.slice(1)} assigned successfully`,
-        );
+        globalAlert?.success(`${capitalizedRoleLabel} assigned successfully`);
         modalRef.current?.hide();
       } catch (err) {
         globalAlert?.error(err instanceof Error ? err.message : `Failed to assign ${roleLabel}`);
@@ -119,7 +118,16 @@ const TrusteeOversightAssignmentModal = forwardRef<
         setIsAssigning(false);
       }
     }
-  }, [selectedStaff, currentAssignment, trusteeId, role, onAssignment, globalAlert, roleLabel]);
+  }, [
+    selectedStaff,
+    currentAssignment,
+    trusteeId,
+    role,
+    onAssignment,
+    globalAlert,
+    roleLabel,
+    capitalizedRoleLabel,
+  ]);
 
   const modalContent = (
     <div
@@ -137,7 +145,7 @@ const TrusteeOversightAssignmentModal = forwardRef<
           <ComboBox
             id="staff-search"
             name="staff-search"
-            label={`Search for ${roleLabel} to assign to this Trustee`}
+            label={`Search for ${roleWithArticle} to assign to this trustee`}
             options={staff.map((member) => ({
               value: member.id,
               label: member.name,
@@ -154,7 +162,7 @@ const TrusteeOversightAssignmentModal = forwardRef<
                 setSelectedStaff(null);
               }
             }}
-            placeholder={`Search for ${roleLabelArticle} ${roleLabel}...`}
+            placeholder={`Search for ${roleWithArticle}...`}
             required
           />
         </div>
@@ -167,9 +175,7 @@ const TrusteeOversightAssignmentModal = forwardRef<
     modalId: modalId,
     modalRef: modalRef,
     submitButton: {
-      label: isEditMode
-        ? `Edit ${roleLabel.charAt(0).toUpperCase() + roleLabel.slice(1)}`
-        : `Add ${roleLabel.charAt(0).toUpperCase() + roleLabel.slice(1)}`,
+      label: isEditMode ? `Edit ${capitalizedRoleLabel}` : `Add ${capitalizedRoleLabel}`,
       disabled: !selectedStaff || isAssigning,
       onClick: handleAssignStaff,
       closeOnClick: false,
@@ -186,11 +192,7 @@ const TrusteeOversightAssignmentModal = forwardRef<
       ref={modalRef}
       modalId={modalId}
       className="trustee-oversight-assignment-modal"
-      heading={
-        isEditMode
-          ? `Edit ${roleLabel.charAt(0).toUpperCase() + roleLabel.slice(1)}`
-          : `Add ${roleLabel.charAt(0).toUpperCase() + roleLabel.slice(1)}`
-      }
+      heading={isEditMode ? `Edit ${capitalizedRoleLabel}` : `Add ${capitalizedRoleLabel}`}
       content={modalContent}
       actionButtonGroup={actionButtonGroup}
     />

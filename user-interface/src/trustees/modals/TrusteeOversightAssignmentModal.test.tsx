@@ -332,17 +332,24 @@ describe('TrusteeOversightAssignmentModal', () => {
 
   describe('Common Behavior', () => {
     test.each([
-      { role: CamsRole.OversightAttorney, placeholder: 'Search for an attorney...' },
-      { role: CamsRole.OversightAuditor, placeholder: 'Search for an auditor...' },
-      { role: CamsRole.OversightParalegal, placeholder: 'Search for a paralegal...' },
-    ])('should show search placeholder "$placeholder" for $role', async ({ role, placeholder }) => {
-      const ref = React.createRef<TrusteeOversightAssignmentModalRef>();
-      renderWithProps(role, { ref });
+      { role: CamsRole.OversightAttorney, phrase: 'an attorney' },
+      { role: CamsRole.OversightAuditor, phrase: 'an auditor' },
+      { role: CamsRole.OversightParalegal, phrase: 'a paralegal' },
+    ])(
+      'should use "$phrase" in the search label and placeholder for $role',
+      async ({ role, phrase }) => {
+        const ref = React.createRef<TrusteeOversightAssignmentModalRef>();
+        renderWithProps(role, { ref });
 
-      act(() => ref.current!.show());
+        act(() => ref.current!.show());
 
-      expect(await screen.findByPlaceholderText(placeholder)).toBeInTheDocument();
-    });
+        // The trailing " *" is the required-field marker, part of the accessible name.
+        const search = await screen.findByRole('combobox', {
+          name: `Search for ${phrase} to assign to this trustee *`,
+        });
+        expect(search).toHaveAttribute('placeholder', `Search for ${phrase}...`);
+      },
+    );
 
     test('should hide modal and reset selected staff when hide is called', async () => {
       const onAssignment = vi.fn();
