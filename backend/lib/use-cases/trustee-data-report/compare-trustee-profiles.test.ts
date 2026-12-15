@@ -305,6 +305,91 @@ describe('compareTrusteeProfile', () => {
       }),
     ]);
   });
+
+  test('should report no differences when CAMS matches a linked record that is not the primary one', () => {
+    const incomplete = todRecord({ ID: 101, STREET1: undefined, EMAIL_ADDRESS: 'old@example.com' });
+    const complete = todRecord({ ID: 102 });
+    const cams = migratedTrustee(incomplete, ['101', '102']);
+
+    expect(compareTrusteeProfile(cams, [incomplete, complete])).toEqual([]);
+  });
+
+  test('should report differences against the linked record closest to CAMS when none matches', () => {
+    const incomplete = todRecord({ ID: 101, STREET1: undefined, EMAIL_ADDRESS: 'old@example.com' });
+    const complete = todRecord({ ID: 102 });
+    const base = migratedTrustee(incomplete, ['101', '102']);
+    const cams = { ...base, public: { ...base.public, phone: { number: '555-010-0199' } } };
+
+    expect(compareTrusteeProfile(cams, [incomplete, complete])).toEqual([
+      expect.objectContaining({
+        field: 'phone',
+        todIds: ['101', '102'],
+        camsValue: '555-010-0199',
+        todValue: '555-010-0100',
+      }),
+    ]);
+  });
+
+  test('should break a tie between equally close linked records the same way whatever their order', () => {
+    const first = todRecord({
+      ID: 101,
+      EMAIL_ADDRESS: 'first@example.com',
+      TELEPHONE: '555-010-0101',
+    });
+    const second = todRecord({
+      ID: 102,
+      EMAIL_ADDRESS: 'second@example.com',
+      TELEPHONE: '555-010-0102',
+    });
+    const base = migratedTrustee(first, ['101', '102']);
+    const cams = { ...base, public: { ...base.public, email: 'second@example.com' } };
+
+    const expected = [
+      expect.objectContaining({
+        field: 'email',
+        camsValue: 'second@example.com',
+        todValue: 'first@example.com',
+      }),
+    ];
+    expect(compareTrusteeProfile(cams, [first, second])).toEqual(expected);
+    expect(compareTrusteeProfile(cams, [second, first])).toEqual(expected);
+  });
+
+  test('should accept an internal address from another linked record when the closest record has none', () => {
+    const withA2 = todRecord({ ID: 101, EMAIL_ADDRESS: 'old@example.com' });
+    const withoutA2 = todRecord({
+      ID: 102,
+      STREET_A2: undefined,
+      CITY_A2: undefined,
+      STATE_A2: undefined,
+      ZIP_A2: undefined,
+    });
+    const cams = migratedTrustee(withoutA2, ['101', '102'], {
+      internal: transformTrusteeRecord(withA2).internal,
+    });
+
+    expect(compareTrusteeProfile(cams, [withA2, withoutA2])).toEqual([]);
+  });
+
+  test('should still report an internal address that matches no linked record', () => {
+    const withA2 = todRecord({ ID: 101, EMAIL_ADDRESS: 'old@example.com' });
+    const withoutA2 = todRecord({
+      ID: 102,
+      STREET_A2: undefined,
+      CITY_A2: undefined,
+      STATE_A2: undefined,
+      ZIP_A2: undefined,
+    });
+    const cams = migratedTrustee(withoutA2, ['101', '102'], {
+      internal: {
+        address: { ...transformTrusteeRecord(withA2).internal!.address, city: 'Elsewhere' },
+      },
+    });
+
+    expect(compareTrusteeProfile(cams, [withA2, withoutA2])).toEqual([
+      expect.objectContaining({ field: 'internalAddress', todValue: undefined }),
+    ]);
+  });
 });
 
 describe('normalizeForComparison', () => {

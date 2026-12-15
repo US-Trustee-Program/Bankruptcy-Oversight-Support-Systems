@@ -82,6 +82,20 @@ function calculateAddressScore(atsTrustee: AtsTrusteeRecord): number {
 }
 
 /**
+ * Order records (same person, different TOD IDs) from most to least complete address data, using
+ * ID ascending as a tiebreaker for consistent ordering. The first record is the primary one.
+ *
+ * @param records - Array of ATS trustee records (same person, different TOD IDs)
+ * @returns A new array, primary record first
+ */
+export function orderByPrimary(records: AtsTrusteeRecord[]): AtsTrusteeRecord[] {
+  return records
+    .map((record) => ({ record, score: calculateAddressScore(record) }))
+    .sort((a, b) => b.score - a.score || a.record.ID - b.record.ID)
+    .map(({ record }) => record);
+}
+
+/**
  * Select the primary record from multiple trustee records based on address completeness.
  * Chooses the record with the most complete address data.
  * Uses ID as a tiebreaker for consistent selection.
@@ -93,24 +107,5 @@ export function selectPrimaryRecord(records: AtsTrusteeRecord[]): AtsTrusteeReco
   if (records.length === 0) {
     throw new Error('Cannot select primary record from empty array');
   }
-
-  if (records.length === 1) {
-    return records[0];
-  }
-
-  // Score each record and select the one with highest score
-  const scoredRecords = records.map((record) => ({
-    record,
-    score: calculateAddressScore(record),
-  }));
-
-  // Sort by score descending (highest first), then by ID ascending for consistency
-  scoredRecords.sort((a, b) => {
-    if (b.score !== a.score) {
-      return b.score - a.score;
-    }
-    return a.record.ID - b.record.ID;
-  });
-
-  return scoredRecords[0].record;
+  return orderByPrimary(records)[0];
 }

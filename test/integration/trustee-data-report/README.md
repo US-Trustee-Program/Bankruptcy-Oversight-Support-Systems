@@ -106,8 +106,9 @@ ones with their values.
 | S24 | An unlinked TOD record for a person CAMS links to a different TOD record          | The unlinked record is TOD only; the linked one matches                     | Pass            |
 | S25 | Unlinked TOD trustee active through a converted-case (`O`) appointment            | TOD only                                                                    | Pass            |
 | S26 | Merged trustee, TOD records on pages 1 and 2, CAMS holds the most complete record | Nothing reported; compared once                                             | Pass            |
-| S27 | Merged trustee across pages, CAMS holds the less complete record                  | `publicAddress` difference against the most complete record (caveat)        | Pass            |
+| S27 | Merged trustee across pages, CAMS holds the less complete record                  | Nothing reported: compared against the linked record it matches             | Pass            |
 | S28 | Merged trustee, both records on page 1, CAMS holds the more complete record       | Nothing reported                                                            | Pass            |
+| S74 | Merged trustee: CAMS holds one record's public contact, the other's A2 address    | Nothing reported                                                            | Pass            |
 | S29 | CAMS-native trustee with no TOD IDs                                               | CAMS only                                                                   | Pass            |
 | S30 | CAMS trustee whose only TOD ID no longer exists                                   | CAMS only                                                                   | Pass            |
 | S31 | CAMS trustee whose only TOD ID is not a number (none in CAMS today)               | CAMS only                                                                   | Pass            |
@@ -184,10 +185,12 @@ ones with their values.
   (`CBC_STATUS_MAP`); ATS_SUB has 3 such appointment rows. An unlinked TOD trustee with no active
   status and an empty status is reported as TOD only and flagged for review (`todStatusMissing`);
   ATS_SUB has 10 empty-status appointment rows.
-- **S27 (caveat, passing).** The migration read TOD 50 trustees at a time, so a trustee merged from
-  records on different migration pages can hold a record that is not the most complete one. The
-  report compares against the most complete record and reports the difference. This is the behavior
-  today, pinned so a change is deliberate.
+- **S27 and S74 (merged trustees, passing since 2026-12-14).** The migration read TOD 50 trustees at
+  a time and, for a trustee merged from several TOD records, kept the contact of whichever record it
+  processed last, not the most complete one. When the later record had no A2 address it kept the
+  earlier record's internal address. So the report compares a merged trustee against the linked
+  record it matches best, and accepts an internal address from any linked record when that record
+  has none. Before then S27 reported a false `publicAddress` difference.
 - **S07 and S29 (product decisions, passing).** Confirmed by the product owner (2026-11-18): a
   linked TOD record with no name (3 in ATS_SUB) is compared as "Unknown" and flagged with a `name`
   difference, and a CAMS-native trustee with no TOD IDs is reported as CAMS only.

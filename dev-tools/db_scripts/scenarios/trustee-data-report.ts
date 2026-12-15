@@ -9,10 +9,12 @@
  *
  * Expected results from these trustees alone (other TOD and CAMS trustees in the environment add
  * to the counts):
- *   - 9 trustees compared: 1 exact match [S01], 1 merged from two TOD records with no difference
- *     [S57], 1 whose street is on one line in TOD (joined by a comma) and on two in CAMS, which is
- *     not a difference, and 6 that each differ in one field: name [S12], company name [S13],
- *     public address [S14], internal address [S15], phone [S16], email [S17]
+ *   - 11 trustees compared: 1 exact match [S01], 3 merged from two TOD records with no
+ *     difference (one [S57]; one holding the less complete record's contact [S27]; one holding
+ *     one record's public contact and the other's internal address [S74]), 1 whose street is on
+ *     one line in TOD (joined by a comma) and on two in CAMS, which is not a difference, and 6
+ *     that each differ in one field: name [S12], company name [S13], public address [S14],
+ *     internal address [S15], phone [S16], email [S17]
  *   - 3 in TOD only: active [S20], active only through 12CBC status 2 [S44], and an empty status,
  *     flagged "Status missing, needs review" [S41]
  *   - 1 in CAMS only: a CAMS trustee whose TOD ID does not exist in TOD
@@ -31,6 +33,7 @@
  *   - merged [S57]: linked to two TOD records that both have chapter 7 panel. CAMS holds the
  *     first's (in truIds order), as the load kept it, so nothing is reported; comparing with the
  *     second's would report status and both dates. Chapter 13 standing comes from the second.
+ *   - merged-less-complete [S27], merged-internal-address [S74]: chapter 7 panel matches exactly
  * Totals: 2 appointments in TOD only, 2 in CAMS only, 3 field differences, 1 divisions narrowed,
  * 1 TOD appointment not translated. If dev's DXTR lists other divisions for 0208, the seeded
  * full-district appointments are also noted as narrowed.
@@ -380,6 +383,66 @@ const LINKED: {
       camsCh7Panel({ appointedDate: '2019-01-01', effectiveDate: '2019-01-01' }),
       camsCh13Standing(),
     ],
+  },
+  {
+    // [S27] The load kept the contact of the record it processed last, here the less complete
+    // one. The report compares against the linked record CAMS matches, so nothing is reported.
+    slug: 'merged-less-complete',
+    tod: linkedTod(41, 'Vale', 'Pageorder', {
+      street: '4100 Merge St',
+      phone: '217-555-0141',
+      email: 'vale.pageorder@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    alsoLinkedTo: linkedTod(501, 'Vale', 'Pageorder', {
+      company: 'Pageorder Trustee LLC',
+      street: '4100 Merge St',
+      phone: '217-555-0141',
+      email: 'vale.pageorder@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    cams: {
+      name: 'Vale Pageorder',
+      firstName: 'Vale',
+      lastName: 'Pageorder',
+      public: {
+        address: springfield('4100 Merge St'),
+        phone: { number: '217-555-0141' },
+        email: 'vale.pageorder@example.com',
+      },
+    },
+    camsAppointments: [camsCh7Panel()],
+  },
+  {
+    // [S74] The later record has no A2 address, so the load kept the earlier record's internal
+    // address beside the later record's public contact. Nothing is reported.
+    slug: 'merged-internal-address',
+    tod: linkedTod(55, 'Lark', 'Mixed', {
+      street: '5500 Merge St',
+      internalStreet: '5501 Back St',
+      internalZip: '62702',
+      phone: '217-555-0156',
+      email: 'lark.old@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    alsoLinkedTo: linkedTod(56, 'Lark', 'Mixed', {
+      street: '5500 Merge St',
+      phone: '217-555-0156',
+      email: 'lark.mixed@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    cams: {
+      name: 'Lark Mixed',
+      firstName: 'Lark',
+      lastName: 'Mixed',
+      public: {
+        address: springfield('5500 Merge St'),
+        phone: { number: '217-555-0156' },
+        email: 'lark.mixed@example.com',
+      },
+      internal: { address: springfield('5501 Back St', '62702') },
+    },
+    camsAppointments: [camsCh7Panel()],
   },
 ];
 

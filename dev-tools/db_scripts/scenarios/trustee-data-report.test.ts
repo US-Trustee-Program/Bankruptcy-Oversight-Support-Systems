@@ -124,6 +124,8 @@ describe('trustee-data-report scenario', () => {
       ['email', ['effectiveDate']],
       ['split-street', []],
       ['merged', []],
+      ['merged-less-complete', []],
+      ['merged-internal-address', []],
     ])('should give the %s trustee exactly the findings %j', async (slug, expected) => {
       expect(await findings(slug)).toEqual(expected);
     });
@@ -149,7 +151,42 @@ describe('trustee-data-report scenario', () => {
     });
   });
 
-  test('should link 9 CAMS trustees to TOD, leave 3 TOD trustees unlinked, and add 1 CAMS-only trustee', async () => {
+  describe('merged trustees whose CAMS contact is not the most complete record', () => {
+    type Profile = {
+      trusteeId: string;
+      legacy: { truIds: string[] };
+      public: { companyName?: string; email?: string };
+      internal?: { address: { address1: string } };
+    };
+
+    async function seeded(slug: string) {
+      const ops = await generate();
+      const trustee = (trusteesOf(ops) as unknown as Profile[]).find(
+        (t) => t.trusteeId === `seed-trustee-data-report-${slug}`,
+      )!;
+      const [first, second] = trustee.legacy.truIds.map((id) =>
+        rowsOf(ops, 'TRUSTEES').find((row) => String(row.ID) === id)!,
+      );
+      return { trustee, first, second };
+    }
+
+    test('should hold the less complete record: the other record has a company, CAMS has none', async () => {
+      const { trustee, first, second } = await seeded('merged-less-complete');
+      expect(first.COMPANY).toBeNull();
+      expect(second.COMPANY).toBeTruthy();
+      expect(trustee.public.companyName).toBeUndefined();
+    });
+
+    test("should hold the second record's public email and the first record's internal address", async () => {
+      const { trustee, first, second } = await seeded('merged-internal-address');
+      expect(trustee.public.email).toBe(second.EMAIL_ADDRESS);
+      expect(trustee.public.email).not.toBe(first.EMAIL_ADDRESS);
+      expect(second.STREET_A2).toBeNull();
+      expect(trustee.internal?.address.address1).toBe(first.STREET_A2);
+    });
+  });
+
+  test('should link 11 CAMS trustees to TOD, leave 3 TOD trustees unlinked, and add 1 CAMS-only trustee', async () => {
     const ops = await generate();
     const todIds = new Set(rowsOf(ops, 'TRUSTEES').map((row) => String(row.ID)));
     const cams = trusteesOf(ops);
@@ -157,7 +194,7 @@ describe('trustee-data-report scenario', () => {
     const camsOnly = cams.filter((trustee) => !linked.includes(trustee));
     const linkedTodIds = new Set(linked.flatMap((trustee) => trustee.legacy.truIds));
 
-    expect(linked).toHaveLength(9);
+    expect(linked).toHaveLength(11);
     expect([...todIds].filter((id) => !linkedTodIds.has(id))).toHaveLength(3);
     expect(camsOnly.map((trustee) => trustee.legacy.truIds)).toEqual([[String(MISSING_TOD_ID)]]);
   });

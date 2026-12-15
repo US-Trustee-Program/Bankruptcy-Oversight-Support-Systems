@@ -581,22 +581,14 @@ export const SCENARIOS: Scenario[] = [
   {
     id: 'S27',
     title:
-      'A trustee merged across pages that holds the less complete record is reported against the most complete one (known caveat: migration page order)',
+      'A trustee merged across pages that holds the less complete record matches that record and reports nothing',
     cams: linked('S27', 'Vale', 'Pageorder', ['41', '501'], {
       address: springfield('4100 Merge St'),
       phone: { number: '217-555-0141' },
       email: 'vale.pageorder@example.com',
     }),
     compared: true,
-    expected: [
-      {
-        kind: 'field',
-        field: 'publicAddress',
-        camsValue: '4100 Merge St\nSpringfield, IL 62701',
-        todValue: '4100 Merge St\nFloor 4\nSpringfield, IL 62701-4100',
-        todIds: ['41', '501'],
-      },
-    ],
+    expected: [],
   },
   {
     id: 'S28',
@@ -620,6 +612,26 @@ export const SCENARIOS: Scenario[] = [
       phone: { number: '217-555-0152' },
       email: 'iris.triple@example.com',
     }),
+    compared: true,
+    expected: [],
+  },
+
+  {
+    id: 'S74',
+    title:
+      "A merged trustee holding one record's public contact and the other record's internal address reports nothing",
+    cams: linked(
+      'S74',
+      'Lark',
+      'Mixed',
+      ['55', '56'],
+      {
+        address: springfield('5500 Merge St'),
+        phone: { number: '217-555-0156' },
+        email: 'lark.mixed@example.com',
+      },
+      { internal: { address: springfield('5501 Back St', '62702') } },
+    ),
     compared: true,
     expected: [],
   },
