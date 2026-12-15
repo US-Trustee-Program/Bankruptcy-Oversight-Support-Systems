@@ -85,6 +85,29 @@ describe('SlackWebhookFailureNoticeGateway', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  describe('configStatus', () => {
+    test('reports a valid webhook URL as configured without calling Slack', () => {
+      expect(new SlackWebhookFailureNoticeGateway(WEBHOOK_URL).configStatus()).toBe('configured');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    test('reports a missing webhook URL as not-configured', () => {
+      expect(new SlackWebhookFailureNoticeGateway(undefined).configStatus()).toBe('not-configured');
+    });
+
+    test.each([
+      ['not https', 'http://hooks.slack.com/services/T000'],
+      ['credentials', 'https://user:pass@hooks.slack.com/services/T000'], // pragma: allowlist secret
+      ['a lookalike host', 'https://evilhooks.slack.com/services/T000'],
+      [
+        'an unresolved Key Vault reference',
+        '@Microsoft.KeyVault(SecretUri=https://vault/secrets/x)',
+      ],
+    ])('reports a webhook URL that is %s as invalid', (_label, badUrl) => {
+      expect(new SlackWebhookFailureNoticeGateway(badUrl).configStatus()).toBe('invalid');
+    });
+  });
+
   test('fails with a fixed message when the webhook URL is not configured', async () => {
     await expect(new SlackWebhookFailureNoticeGateway(undefined).send(NOTICE)).rejects.toThrow(
       'Slack webhook URL is not configured',
