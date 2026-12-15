@@ -1,4 +1,4 @@
-import { FailureNoticeGateway } from '../../../use-cases/gateways.types';
+import { FailureNoticeConfigStatus, FailureNoticeGateway } from '../../../use-cases/gateways.types';
 
 const SLACK_WEBHOOK_HOST = 'hooks.slack.com';
 const SEND_TIMEOUT_MS = 10_000;
@@ -31,6 +31,18 @@ function parseSlackWebhookUrl(webhookUrl: string | undefined): URL {
 
 export class SlackWebhookFailureNoticeGateway implements FailureNoticeGateway {
   constructor(private readonly webhookUrl: string | undefined) {}
+
+  configStatus(): FailureNoticeConfigStatus {
+    if (!this.webhookUrl) {
+      return 'not-configured';
+    }
+    try {
+      parseSlackWebhookUrl(this.webhookUrl);
+      return 'configured';
+    } catch {
+      return 'invalid';
+    }
+  }
 
   async send(text: string): Promise<void> {
     const url = parseSlackWebhookUrl(this.webhookUrl);
