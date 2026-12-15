@@ -270,6 +270,43 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
     });
   });
 
+  describe('getFailureNoticeGateway', () => {
+    const originalWebhookUrl = process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL;
+    const webhookUrl = 'https://hooks.slack.com/services/T000/B000/factory-test-token'; // pragma: allowlist secret
+
+    afterEach(() => {
+      if (originalWebhookUrl === undefined) {
+        delete process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL;
+      } else {
+        process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL = originalWebhookUrl;
+      }
+    });
+
+    test('returns a SlackWebhookFailureNoticeGateway', async () => {
+      const { SlackWebhookFailureNoticeGateway } =
+        await import('./adapters/gateways/notifications/slack-webhook.gateway');
+
+      expect(factory.getFailureNoticeGateway(context)).toBeInstanceOf(
+        SlackWebhookFailureNoticeGateway,
+      );
+    });
+
+    test('sends notices to the URL in DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL', async () => {
+      process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL = webhookUrl;
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+
+      await factory.getFailureNoticeGateway(context).send('notice text');
+
+      expect(String(fetchSpy.mock.calls[0][0])).toBe(webhookUrl);
+    });
+
+    test('returns the same instance on each call', () => {
+      expect(factory.getFailureNoticeGateway(context)).toBe(
+        factory.getFailureNoticeGateway(context),
+      );
+    });
+  });
+
   test('getEmailBounceQueryGateway returns a new instance on each call so each invocation gets the correct logger', () => {
     const first = factory.getEmailBounceQueryGateway(context);
     const second = factory.getEmailBounceQueryGateway(context);
@@ -541,3 +578,36 @@ describe('Factory getObservability', () => {
     expect(factory.getObservability()).toBeInstanceOf(AppInsightsObservability);
   });
 });
+
+describe('Factory getFailureNoticeGateway in mock mode', () => {
+  const originalDatabaseMock = process.env.DATABASE_MOCK;
+  const originalWebhookUrl = process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL;
+
+  afterEach(() => {
+    restoreEnv('DATABASE_MOCK', originalDatabaseMock);
+    restoreEnv('DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL', originalWebhookUrl);
+  });
+
+  test('never posts a notice to Slack, even when the webhook URL is set', async () => {
+    process.env.DATABASE_MOCK = 'true';
+    process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL =
+      'https://hooks.slack.com/services/T000/B000/factory-test-token'; // pragma: allowlist secret
+    vi.resetModules();
+    const factory = (await import('./factory')).default;
+    const context = await createMockApplicationContext();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+
+    const result = await factory.getFailureNoticeGateway(context).send('notice text');
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(result).toEqual({ sent: false, reason: 'not-configured' });
+  });
+});
+
+function restoreEnv(name: string, value: string | undefined) {
+  if (value === undefined) {
+    delete process.env[name];
+  } else {
+    process.env[name] = value;
+  }
+}
