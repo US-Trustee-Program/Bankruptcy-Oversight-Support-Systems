@@ -13,8 +13,6 @@ export type FailureGroup = FailureQueue & {
 
 export type Watermarks = Record<string, Date>;
 
-const MAX_LINES = 20;
-
 const allowList = new Map(UNCONSUMED_FAILURE_QUEUES.map((entry) => [entry.queue, entry]));
 
 function earliestOf(times: number[]): number {
@@ -62,17 +60,10 @@ export function formatFailureNotice(groups: FailureGroup[]): string {
     return '';
   }
 
-  const lines = listed
-    .slice(0, MAX_LINES)
-    .map(
-      (group) =>
-        `${group.dataflow} / ${group.queue}: ${group.count} failed messages, earliest ${group.earliest.toISOString()}, latest ${group.latest.toISOString()}`,
-    );
-
-  const hidden = listed.length - lines.length;
-  if (hidden > 0) {
-    lines.push(`...and ${hidden} more`);
-  }
+  const lines = listed.map(
+    (group) =>
+      `${group.dataflow} / ${group.queue}: ${group.count} failed messages, earliest ${group.earliest.toISOString()}, latest ${group.latest.toISOString()}`,
+  );
 
   return ['Failed production dataflow work (times UTC):', ...lines].join('\n');
 }
