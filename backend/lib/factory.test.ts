@@ -578,3 +578,36 @@ describe('Factory getObservability', () => {
     expect(factory.getObservability()).toBeInstanceOf(AppInsightsObservability);
   });
 });
+
+describe('Factory getFailureNoticeGateway in mock mode', () => {
+  const originalDatabaseMock = process.env.DATABASE_MOCK;
+  const originalWebhookUrl = process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL;
+
+  afterEach(() => {
+    restoreEnv('DATABASE_MOCK', originalDatabaseMock);
+    restoreEnv('DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL', originalWebhookUrl);
+  });
+
+  test('never posts a notice to Slack, even when the webhook URL is set', async () => {
+    process.env.DATABASE_MOCK = 'true';
+    process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL =
+      'https://hooks.slack.com/services/T000/B000/factory-test-token'; // pragma: allowlist secret
+    vi.resetModules();
+    const factory = (await import('./factory')).default;
+    const context = await createMockApplicationContext();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+
+    const result = await factory.getFailureNoticeGateway(context).send('notice text');
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(result).toEqual({ sent: false, reason: 'not-configured' });
+  });
+});
+
+function restoreEnv(name: string, value: string | undefined) {
+  if (value === undefined) {
+    delete process.env[name];
+  } else {
+    process.env[name] = value;
+  }
+}

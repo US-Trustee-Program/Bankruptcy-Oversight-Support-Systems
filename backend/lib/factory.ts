@@ -466,9 +466,11 @@ const getFailureQueueGateway = (context: ApplicationContext): FailureQueueGatewa
 
 const getFailureNoticeGateway = (_context: ApplicationContext): FailureNoticeGateway => {
   if (!failureNoticeGateway) {
-    failureNoticeGateway = new SlackWebhookFailureNoticeGateway(
-      process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL,
-    );
+    const webhookUrl =
+      process.env.DATABASE_MOCK?.toLowerCase() === 'true'
+        ? undefined
+        : process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL;
+    failureNoticeGateway = new SlackWebhookFailureNoticeGateway(webhookUrl);
   }
   return failureNoticeGateway;
 };
