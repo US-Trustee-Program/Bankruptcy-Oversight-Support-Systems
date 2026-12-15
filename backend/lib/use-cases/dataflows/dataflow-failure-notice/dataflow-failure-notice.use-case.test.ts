@@ -190,4 +190,25 @@ describe('DataflowFailureNoticeUseCase', () => {
       expect(JSON.stringify(spy.mock.calls)).not.toContain('secret-token-value');
     }
   });
+
+  test('logs the network error detail when the post timed out', async () => {
+    store.set('DATAFLOW_FAILURE_NOTICE_STATE', {
+      documentType: 'DATAFLOW_FAILURE_NOTICE_STATE',
+      watermarks: { [SYNC_CASES_DLQ]: '2026-12-10T00:00:00.000Z' },
+    });
+    queues.seed(SYNC_CASES_DLQ, [new Date('2026-12-11T00:00:00Z')]);
+    vi.spyOn(notices, 'send').mockResolvedValueOnce({
+      sent: false,
+      reason: 'network-error',
+      detail: 'timeout',
+    });
+    const errorSpy = vi.spyOn(context.logger, 'error');
+
+    await new DataflowFailureNoticeUseCase().run(context, NOW);
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.stringContaining(`not sent to ${notices.destination} (network-error, timeout)`),
+    );
+  });
 });
