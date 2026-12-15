@@ -71,7 +71,11 @@ export class DataflowFailureNoticeUseCase {
     const result = await gateway.send(formatFailureNotice(groups));
     if (result.sent === false) {
       const reason =
-        result.reason === 'http-refused' ? `http-refused, HTTP ${result.status}` : result.reason;
+        result.reason === 'http-refused'
+          ? `http-refused, HTTP ${result.status}`
+          : [result.reason, result.reason === 'network-error' ? result.detail : undefined]
+              .filter(Boolean)
+              .join(', ');
       context.logger.error(
         MODULE_NAME,
         `Failure notice was not sent to ${gateway.destination} (${reason}); state is unchanged, so the next run reports these messages again.`,
