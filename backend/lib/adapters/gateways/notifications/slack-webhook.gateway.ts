@@ -48,6 +48,8 @@ export class SlackWebhookFailureNoticeGateway implements FailureNoticeGateway {
       throw new Error('Slack webhook post failed: network error');
     }
 
+    await response.body?.cancel().catch(() => {});
+
     if (!response.ok) {
       throw new Error(`Slack webhook post failed: HTTP ${response.status}`);
     }

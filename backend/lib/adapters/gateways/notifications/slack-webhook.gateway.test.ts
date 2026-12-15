@@ -24,15 +24,55 @@ describe('SlackWebhookFailureNoticeGateway', () => {
     expect(String(url)).toBe(WEBHOOK_URL);
     expect(init?.method).toBe('POST');
     expect(init?.redirect).toBe('error');
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json');
     expect(init?.body).toBe(JSON.stringify({ text: NOTICE }));
     expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  test('aborts the post after 10 seconds', async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    fetchSpy.mockResolvedValueOnce(new Response('ok', { status: 200 }));
+
+    await new SlackWebhookFailureNoticeGateway(WEBHOOK_URL).send(NOTICE);
+
+    expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+  });
+
+  test.each([
+    ['a successful', 200],
+    ['a refused', 403],
+  ])('releases the body of %s response so the connection can be reused', async (_label, status) => {
+    const source = { cancel: async () => {} };
+    const cancelSpy = vi.spyOn(source, 'cancel');
+    fetchSpy.mockResolvedValueOnce(
+      new Response(new ReadableStream({ cancel: source.cancel }), { status }),
+    );
+
+    await new SlackWebhookFailureNoticeGateway(WEBHOOK_URL).send(NOTICE).catch(() => {});
+
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test('reports a refused redirect as a fixed network error', async () => {
+    fetchSpy.mockRejectedValueOnce(new TypeError('redirect mode is set to error'));
+
+    const error = await new SlackWebhookFailureNoticeGateway(WEBHOOK_URL)
+      .send(NOTICE)
+      .catch((e: Error) => e);
+
+    expect((error as Error).message).toBe('Slack webhook post failed: network error');
   });
 
   test.each([
     ['not https', 'http://hooks.slack.com/services/T000'],
     ['another host', 'https://example.com/services/T000'],
     ['credentials', 'https://user:pass@hooks.slack.com/services/T000'], // pragma: allowlist secret
+    ['a username only', 'https://user@hooks.slack.com/services/T000'],
+    ['a password only', 'https://:pass@hooks.slack.com/services/T000'], // pragma: allowlist secret
     ['non-default port', 'https://hooks.slack.com:8443/services/T000'],
+    ['a lookalike host', 'https://evilhooks.slack.com/services/T000'],
+    ['a suffix host', 'https://hooks.slack.com.evil.com/services/T000'],
+    ['the host in the path', 'https://evil.com/hooks.slack.com'],
     ['not a URL', 'not a url at all'],
   ])('rejects a webhook URL that is %s, without echoing it', async (_label, badUrl) => {
     const error = await new SlackWebhookFailureNoticeGateway(badUrl)
@@ -80,6 +120,7 @@ describe('SlackWebhookFailureNoticeGateway', () => {
       vi.spyOn(console, 'error').mockImplementation(() => {}),
       vi.spyOn(console, 'warn').mockImplementation(() => {}),
       vi.spyOn(console, 'info').mockImplementation(() => {}),
+      vi.spyOn(console, 'debug').mockImplementation(() => {}),
     ];
     fetchSpy.mockResolvedValueOnce(new Response('nope', { status: 500 }));
     fetchSpy.mockRejectedValueOnce(new TypeError(`boom ${WEBHOOK_URL}`));
