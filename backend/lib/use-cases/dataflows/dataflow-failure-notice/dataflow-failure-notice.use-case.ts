@@ -45,7 +45,7 @@ export class DataflowFailureNoticeUseCase {
     const stateRepo = factory.getRuntimeStateRepository<FailureNoticeState>(context);
     const state = await readState(stateRepo);
 
-    if (!state?.watermarks) {
+    if (!state) {
       const watermarks = Object.fromEntries(
         UNCONSUMED_FAILURE_QUEUES.map(({ queue }) => [queue, now.toISOString()]),
       );
@@ -60,13 +60,10 @@ export class DataflowFailureNoticeUseCase {
     }
 
     const groups = groupFailures(insertions, toDates(state.watermarks));
-    const messages = groups.reduce((total, group) => total + group.count, 0);
-    const advanced = advanceWatermarks(state.watermarks, insertions);
-
     if (groups.length === 0) {
-      await saveState(stateRepo, advanced);
       return { outcome: 'empty', messages: 0 };
     }
+    const messages = groups.reduce((total, group) => total + group.count, 0);
 
     const result = await gateway.send(formatFailureNotice(groups));
     if (result.sent === false) {
@@ -76,14 +73,15 @@ export class DataflowFailureNoticeUseCase {
           : [result.reason, result.reason === 'network-error' ? result.detail : undefined]
               .filter(Boolean)
               .join(', ');
+      const earliest = new Date(Math.min(...groups.map((group) => group.earliest.getTime())));
       context.logger.error(
         MODULE_NAME,
-        `Failure notice was not sent to ${gateway.destination} (${reason}); state is unchanged, so the next run reports these messages again.`,
+        `Failure notice was not sent to ${gateway.destination} (${reason}): ${messages} messages across ${groups.length} queue(s), earliest unreported ${earliest.toISOString()}. State is unchanged, so the next run reports these messages again.`,
       );
       return { outcome: 'send-failed', messages };
     }
 
-    await saveState(stateRepo, advanced);
+    await saveState(stateRepo, advanceWatermarks(state.watermarks, insertions));
     return { outcome: 'sent', messages };
   }
 }
@@ -108,7 +106,10 @@ async function saveState(
 
 function toDates(watermarks: Record<string, string>): Watermarks {
   return Object.fromEntries(
-    Object.entries(watermarks).map(([queue, iso]) => [queue, new Date(iso)]),
+    Object.entries(watermarks).flatMap(([queue, iso]) => {
+      const time = new Date(iso);
+      return Number.isNaN(time.getTime()) ? [] : [[queue, time]];
+    }),
   );
 }
 
@@ -117,10 +118,11 @@ function advanceWatermarks(
   insertions: QueueInsertions[],
 ): Record<string, string> {
   const next = { ...previous };
+  const current = toDates(previous);
   for (const { queue, insertedOn } of insertions) {
     for (const time of insertedOn) {
-      const current = next[queue];
-      if (!current || time.getTime() > Date.parse(current)) {
+      if (!current[queue] || time > current[queue]) {
+        current[queue] = time;
         next[queue] = time.toISOString();
       }
     }
