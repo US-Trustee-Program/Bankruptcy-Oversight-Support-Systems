@@ -103,6 +103,21 @@ describe('AzureFailureQueueGateway', () => {
     expect(times).toEqual([]);
   });
 
+  test('keeps the times already read when the queue disappears mid-scan', async () => {
+    receiveMessages
+      .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
+      .mockRejectedValueOnce(
+        new RestError('The specified queue does not exist.', {
+          statusCode: 404,
+          code: 'QueueNotFound',
+        }),
+      );
+
+    const times = await new AzureFailureQueueGateway(CONNECTION_STRING).listInsertionTimes(QUEUE);
+
+    expect(times).toEqual([new Date('2026-12-08T00:00:00Z')]);
+  });
+
   test('reads a missing queue (404) as empty', async () => {
     receiveMessages.mockRejectedValueOnce(
       new RestError('The specified queue does not exist.', {

@@ -61,8 +61,8 @@ describe('dataflow failure queue lists', () => {
     }
   });
 
-  // Open for team discussion: nothing asserts that discovery found any queues, so these checks can pass on empty input.
   test('every failure queue is on exactly one list', () => {
+    expect(candidates.size).toBeGreaterThan(0);
     const listed = [...UNCONSUMED_FAILURE_QUEUES, ...IGNORED_FAILURE_QUEUES].map(
       (entry) => entry.queue,
     );
