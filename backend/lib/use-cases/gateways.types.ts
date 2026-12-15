@@ -1363,5 +1363,5 @@ export type FailureNoticeGateway = {
 export type FailureNoticeState = RuntimeState & {
   documentType: 'DATAFLOW_FAILURE_NOTICE_STATE';
   /** Per queue: ISO time of the newest message already reported. */
-  watermarks?: Record<string, string>;
+  watermarks: Record<string, string>;
 };
