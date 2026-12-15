@@ -760,6 +760,21 @@ describe('Case assignment tests', () => {
         },
       );
 
+      // CAMS-943 Slice 3: a No Region permission is not "broader" than an office permission for the
+      // same role, so holding another office never hides the attorney from this case's office.
+      test('should assign an attorney who holds Trial Attorney with No Region and for another office', async () => {
+        holdingTrialAttorney([
+          trialAttorneyPermission(attorneyJoeNobel, NO_REGION, NO_REGION),
+          trialAttorneyPermission(attorneyJoeNobel, '2', BUFFALO_OFFICE_CODE),
+        ]);
+
+        await assign([attorneyJoeNobel]);
+
+        expect(createAssignment).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: attorneyJoeNobel.id, role }),
+        );
+      });
+
       test("should reject the request when an assignee's Trial Attorney permission is for another office", async () => {
         await expect(assign([attorneyJaneSmith, attorneyJoeNobel])).rejects.toThrow(
           'Invalid assignments found.',

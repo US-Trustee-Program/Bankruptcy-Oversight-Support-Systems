@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { ALL_SCOPE } from '@common/cams/user-access';
+import { ALL_SCOPE, NO_REGION } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
 import { createRef } from 'react';
 import { pickComboOptions } from '@/lib/components/combobox/combobox-test-helpers';
@@ -15,6 +15,7 @@ const OFFICES = [SEATTLE, MANHATTAN, BUFFALO];
 const ALL_REGIONS: Scope = { regionId: ALL_SCOPE, officeCode: ALL_SCOPE };
 const REGION_2: Scope = { regionId: '2', officeCode: ALL_SCOPE };
 const MANHATTAN_SCOPE: Scope = { regionId: '2', officeCode: MANHATTAN.officeCode };
+const NO_REGION_SCOPE: Scope = { regionId: NO_REGION, officeCode: NO_REGION };
 
 const ID = 'region-office-filter';
 
@@ -83,13 +84,14 @@ describe('RegionOfficeFilter', () => {
     await waitFor(() => expect(input()).toHaveFocus());
   });
 
-  test('should offer the same options, in the same order, as the Add Permission picker', async () => {
+  test('should offer the Add Permission picker options, in the same order, with No Region after All Regions', async () => {
     renderFilter();
 
     await userEvent.click(input());
 
     expect(optionLabels()).toEqual([
       'All Regions',
+      'No Region',
       'Region 2 - All Offices',
       'Region 2 - Buffalo',
       'Region 2 - Manhattan',
@@ -103,6 +105,14 @@ describe('RegionOfficeFilter', () => {
     await pickComboOptions(ID, 'region-2');
 
     expect(onChange).toHaveBeenLastCalledWith([ALL_REGIONS, REGION_2]);
+  });
+
+  test('should report No Region when it is selected', async () => {
+    const { onChange } = renderFilter([MANHATTAN_SCOPE]);
+
+    await pickComboOptions(ID, NO_REGION);
+
+    expect(onChange).toHaveBeenLastCalledWith([MANHATTAN_SCOPE, NO_REGION_SCOPE]);
   });
 
   test('should report the remaining scopes when an option is deselected', async () => {

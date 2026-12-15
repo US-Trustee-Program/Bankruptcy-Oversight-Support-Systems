@@ -72,6 +72,8 @@ import {
   activeKeyFor,
   ALL_SCOPE,
   inactiveKeyFor,
+  isNoRegion,
+  isPartialNoRegion,
   NO_REGION,
   CamsUsersPredicate,
   PermissionScope,
@@ -3735,12 +3737,9 @@ function mockScope(request: RoleAssignmentGrantRequest): PermissionScope {
     if (!everyRegion || !everyOffice) throw new Error('Invalid scope for this role.');
     return { regionId: null, officeCode: null };
   }
-  const noRegion = request.regionId === NO_REGION;
-  const noOffice = request.officeCode === NO_REGION;
-  if (noRegion || noOffice) {
-    if (!noRegion || !noOffice) throw new Error('No Region has no office.');
-    return { regionId: NO_REGION, officeCode: NO_REGION };
-  }
+  if (isPartialNoRegion(request))
+    throw new Error('No Region must be none for both region and office.');
+  if (isNoRegion(request)) return { regionId: NO_REGION, officeCode: NO_REGION };
   if (everyOffice) {
     if (!MOCKED_USTP_OFFICES_ARRAY.some((o) => o.regionId === request.regionId)) {
       throw new Error('The region does not exist.');

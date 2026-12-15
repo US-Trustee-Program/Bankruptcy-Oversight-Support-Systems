@@ -258,6 +258,11 @@ export function isNoRegion(scope: PermissionScope): boolean {
   return scope.regionId === NO_REGION && scope.officeCode === NO_REGION;
 }
 
+/** One side No Region and the other not: it names no permission, so grants and filters reject it. */
+export function isPartialNoRegion(scope: PermissionScope): boolean {
+  return (scope.regionId === NO_REGION) !== (scope.officeCode === NO_REGION);
+}
+
 /** Whether screens show a permission as its role alone: Super User, or No Region. */
 export function hasNoScopeToName(permission: PermissionSnapshot): boolean {
   return isUnscopedRole(permission.role) || isNoRegion(permission);
