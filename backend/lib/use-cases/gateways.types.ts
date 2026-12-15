@@ -934,7 +934,8 @@ export type RuntimeStateDocumentType =
   | 'TRUSTEE_APPOINTMENT_REGION_SYNC_STATE'
   | 'TRUSTEE_APPOINTMENT_SYNC_RUN'
   | 'TRUSTEE_DATA_REPORT_RUN'
-  | 'DAILY_ZOOM_DIGEST_STATE';
+  | 'DAILY_ZOOM_DIGEST_STATE'
+  | 'DATAFLOW_FAILURE_NOTICE_STATE';
 
 export type RuntimeState = {
   id?: string;
@@ -1357,4 +1358,10 @@ export type FailureNoticeGateway = {
   readonly destination: string;
   configStatus(): FailureNoticeConfigStatus;
   send(text: string): Promise<FailureNoticeSendResult>;
+};
+
+export type FailureNoticeState = RuntimeState & {
+  documentType: 'DATAFLOW_FAILURE_NOTICE_STATE';
+  /** Per queue: ISO time of the newest message already reported. */
+  watermarks?: Record<string, string>;
 };
