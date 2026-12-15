@@ -1,8 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe } from 'vitest';
 import { SessionEnd } from './SessionEnd';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigationType } from 'react-router-dom';
 import LocalStorage from '@/lib/utils/local-storage';
 import LocalCache from '@/lib/utils/local-cache';
 import { API_CACHE_NAMESPACE } from '@/lib/models/api2';
@@ -15,11 +14,17 @@ describe('SessionEnd', () => {
     return <span data-testid="current-path">{useLocation().pathname}</span>;
   }
 
+  // A MemoryRouter reports POP until something calls navigate(), then PUSH.
+  function NavigationType() {
+    return <span data-testid="navigation-type">{useNavigationType()}</span>;
+  }
+
   function renderAtPath(path: string = LOGOUT_SESSION_END_PATH) {
     render(
       <MemoryRouter initialEntries={[path]}>
         <SessionEnd />
         <CurrentPath />
+        <NavigationType />
       </MemoryRouter>,
     );
   }
@@ -28,13 +33,19 @@ describe('SessionEnd', () => {
     return screen.getByTestId('current-path').textContent;
   }
 
+  function navigationType() {
+    return screen.getByTestId('navigation-type').textContent;
+  }
+
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  test('should render alert', () => {
+  test('should tell the user they are logged out', () => {
     renderAtPath();
-    expect(screen.getByTestId('alert-container')).toBeInTheDocument();
+    expect(screen.getByTestId('alert')).toHaveTextContent(
+      'You are now logged out of the application.',
+    );
   });
 
   test('should clear session from local storage', () => {
@@ -66,11 +77,13 @@ describe('SessionEnd', () => {
   test('should redirect to the session end path from any other path', () => {
     renderAtPath('/my-cases');
     expect(currentPath()).toEqual(LOGOUT_SESSION_END_PATH);
+    expect(navigationType()).toEqual('PUSH');
   });
 
-  test('should stay on the session end path', () => {
+  test('should not redirect when already on the session end path', () => {
     renderAtPath(LOGOUT_SESSION_END_PATH);
     expect(currentPath()).toEqual(LOGOUT_SESSION_END_PATH);
+    expect(navigationType()).toEqual('POP');
   });
 
   test('should go to the login page when the login button is clicked', async () => {
