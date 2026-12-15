@@ -359,6 +359,42 @@ describe('UserAccessController', () => {
       expect(spy).not.toHaveBeenCalled();
     });
 
+    // CAMS-943 Slice 4: the No Region option is none:none.
+    test('should pass a No Region selection to the use case', async () => {
+      context.request.query = { scopes: 'none:none,2:all' };
+      const spy = spyOnChanges();
+
+      await handle();
+
+      expect(spy).toHaveBeenCalledWith(context, {
+        limit: 20,
+        offset: 0,
+        scopes: [
+          { regionId: 'none', officeCode: 'none' },
+          { regionId: '2', officeCode: 'all' },
+        ],
+      });
+    });
+
+    // Half a No Region pair names no permission, so it could match nothing.
+    test.each(['none:all', 'none:USTP_CAMS_Region_2_Office_Manhattan', '2:none', 'all:none'])(
+      'should return 400 for a selection that is No Region on one side only: %j',
+      async (scopes) => {
+        context.request.query = { scopes };
+        const spy = vi.spyOn(UserAccessUseCase.prototype, 'getPermissionChanges');
+
+        const error = await getTheThrownError(handle);
+
+        expect(error).toEqual(
+          expect.objectContaining({
+            status: 400,
+            message: 'No Region must be none for both region and office.',
+          }),
+        );
+        expect(spy).not.toHaveBeenCalled();
+      },
+    );
+
     // Every Region and Offices option at once is about 110 selections.
     test('should return 400 for more than 200 selections', async () => {
       const regions = (count: number) =>

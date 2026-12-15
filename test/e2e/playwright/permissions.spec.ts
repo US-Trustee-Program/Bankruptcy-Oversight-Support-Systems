@@ -198,6 +198,16 @@ async function removeFromRow(
   await expect(page.getByTestId('modal-content-remove-permission-modal')).toBeHidden(timeoutOption);
 }
 
+/**
+ * Goes back to the CAMS Users tab and removes the permissions a test granted, so later tests and
+ * retries still find users without permissions (the e2e Okta group is small).
+ */
+async function removeGranted(page: Page, user: CamsUserWithPermissions, permissionIds: string[]) {
+  await page.locator('#permissions-tabs').getByRole('link', { name: 'CAMS Users' }).click();
+  await expect(page.locator('#cams-users-table')).toBeVisible(timeoutOption);
+  for (const permissionId of permissionIds) await removeFromRow(page, user, permissionId);
+}
+
 /** Opens the Change History tab and returns the changes it loaded, newest first. */
 async function openChangeHistory(page: Page): Promise<PermissionChange[]> {
   const changesResponse = page.waitForResponse(
@@ -417,6 +427,8 @@ test.describe('Administration > Permissions', () => {
       expect.objectContaining({ kind: 'granted', assignmentId: office.permission.id }),
       expect.objectContaining({ kind: 'granted', assignmentId: noRegion.permission.id }),
     ]);
+
+    await removeGranted(page, user, [noRegion.permission.id, office.permission.id]);
   });
 
   // CAMS-943 Slice 3: "Granting No Region keeps the same role held with a scope". That the
@@ -445,6 +457,8 @@ test.describe('Administration > Permissions', () => {
       expect.objectContaining({ kind: 'granted', assignmentId: noRegion.permission.id }),
       expect.objectContaining({ kind: 'granted', assignmentId: office.permission.id }),
     ]);
+
+    await removeGranted(page, user, [noRegion.permission.id, office.permission.id]);
   });
 
   // CAMS-943 Slice 3: "Granting No Region again changes nothing".
@@ -464,6 +478,8 @@ test.describe('Administration > Permissions', () => {
     expect(changes).toEqual([
       expect.objectContaining({ kind: 'granted', assignmentId: first.permission.id }),
     ]);
+
+    await removeGranted(page, user, [first.permission.id]);
   });
 
   // The table's container query (CamsUsers.scss) picks which Add Permission a user with several
@@ -694,6 +710,53 @@ test.describe('Administration > Permissions', () => {
     await expect(
       page.locator('#change-history-region-office-filter-combo-box-input'),
     ).toBeFocused();
+  });
+
+  // CAMS-943 Slice 4: "The Region and Offices filter offers No Region" and "Filtering by No Region
+  // keeps only changes to No Region permissions". One user holds Trial Attorney with No Region and
+  // in an office (Slice 3), so the filter must keep the first grant and leave out the second. Two
+  // users would work as well, but the e2e Okta group has few without permissions.
+  test('filters Change History by No Region, leaving out changes in an office', async ({
+    page,
+  }) => {
+    const user = userWithoutPermissions(users);
+    const noRegion = await grantNoRegion(page, user, CamsRole.TrialAttorney);
+    const office = await grantTrialAttorneyInAnOffice(page, user);
+
+    await openChangeHistory(page);
+    await expect(page.locator('#change-history-table')).toBeVisible(timeoutOption);
+    const filtered = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        response.url().includes('api/user-access/changes') &&
+        response.ok() &&
+        new URL(response.url()).searchParams.get('scopes') === `${NO_REGION}:${NO_REGION}`,
+      timeoutOption,
+    );
+    await page.locator('#change-history-region-office-filter-combo-box-input').click();
+    const options = page.locator('#change-history-region-office-filter-item-list li[data-value]');
+    await expect(options.nth(1)).toHaveText('No Region', timeoutOption);
+    await options.nth(1).click();
+    const changes = (await (await filtered).json()).data as PermissionChange[];
+
+    await expect(page.locator('#change-history-scope-pills')).toContainText('No Region');
+    for (const change of changes) {
+      const scopes = [change.previous, change.next].filter(Boolean);
+      expect(
+        scopes.some((scope) => scope!.regionId === NO_REGION && scope!.officeCode === NO_REGION),
+        `change ${change.auditId}`,
+      ).toBe(true);
+    }
+    const noRegionGrant = changes.find(
+      (change) => change.kind === 'granted' && change.assignmentId === noRegion.permission.id,
+    );
+    expect(noRegionGrant, 'the No Region grant in the filtered changes').toBeDefined();
+    await expect(page.getByTestId(`change-row-${noRegionGrant!.auditId}`)).toBeVisible(
+      timeoutOption,
+    );
+    expect(changes.map((change) => change.assignmentId)).not.toContain(office.permission.id);
+
+    await removeGranted(page, user, [noRegion.permission.id, office.permission.id]);
   });
 
   // CAMS-941 Slice 2.

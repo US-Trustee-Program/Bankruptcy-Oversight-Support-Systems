@@ -2,6 +2,7 @@ import { CamsRole } from '@common/cams/roles';
 import {
   ALL_SCOPE,
   CamsUserWithPermissions,
+  NO_REGION,
   parseScopeFilters,
   PermissionChange,
   RoleAssignmentGrantRequest,
@@ -45,14 +46,18 @@ function badScopes(message: string) {
 
 /**
  * The Region and Offices filter: comma-separated regionId:officeCode pairs, ALL_SCOPE for "every"
- * (e.g. `all:all,2:all,2:<officeCode>`; see formatScopeFilters). Absent or blank means no filter;
- * a malformed pair, an office without its region, or too many selections is a 400.
+ * (e.g. `all:all,2:all,2:<officeCode>`; see formatScopeFilters), and `none:none` for No Region.
+ * Absent or blank means no filter; a malformed pair, half a No Region pair, an office without its
+ * region, or too many selections is a 400.
  */
 function optionalScopes(value: unknown): ScopeFilter[] | undefined {
   const text = optionalTrimmedString(value);
   if (text === undefined) return undefined;
   const scopes = parseScopeFilters(text);
   if (!scopes) throw badScopes('Scopes must be comma-separated regionId:officeCode pairs.');
+  if (scopes.some((scope) => (scope.regionId === NO_REGION) !== (scope.officeCode === NO_REGION))) {
+    throw badScopes('No Region must be none for both region and office.');
+  }
   if (scopes.some((scope) => scope.regionId === ALL_SCOPE && scope.officeCode !== ALL_SCOPE)) {
     throw badScopes('An office needs its region.');
   }

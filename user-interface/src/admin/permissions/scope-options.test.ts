@@ -1,6 +1,6 @@
-import { ALL_SCOPE } from '@common/cams/user-access';
+import { ALL_SCOPE, NO_REGION } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
-import { optionsFor, toScopeOptions } from './scope-options';
+import { optionsFor, toFilterScopeOptions, toScopeOptions } from './scope-options';
 
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
 const BUFFALO = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Buffalo')!;
@@ -55,6 +55,37 @@ describe('toScopeOptions', () => {
         scope: { regionId: ALL_SCOPE, officeCode: ALL_SCOPE },
       },
     ]);
+  });
+});
+
+describe('toFilterScopeOptions', () => {
+  test('should offer No Region right after All Regions, then the Add Permission options', () => {
+    const options = toFilterScopeOptions([SEATTLE, MANHATTAN, BUFFALO]);
+
+    expect(options[1]).toEqual({
+      value: NO_REGION,
+      label: 'No Region',
+      scope: { regionId: NO_REGION, officeCode: NO_REGION },
+    });
+    expect(options.filter((option) => option.value !== NO_REGION)).toEqual(
+      toScopeOptions([SEATTLE, MANHATTAN, BUFFALO]),
+    );
+  });
+
+  test('should offer No Region even when there are no offices', () => {
+    expect(toFilterScopeOptions([]).map((option) => option.label)).toEqual([
+      'All Regions',
+      'No Region',
+    ]);
+  });
+});
+
+describe('toScopeOptions for the Add Permission picker', () => {
+  // A blank Region and Office already grants No Region, so the picker never lists it.
+  test('should not offer No Region', () => {
+    expect(
+      toScopeOptions([SEATTLE, MANHATTAN, BUFFALO]).map((option) => option.value),
+    ).not.toContain(NO_REGION);
   });
 });
 
