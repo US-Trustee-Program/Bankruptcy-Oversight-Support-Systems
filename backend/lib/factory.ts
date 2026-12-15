@@ -62,6 +62,7 @@ import { CasesMongoRepository } from './adapters/gateways/mongo/cases.mongo.repo
 import ConsolidationOrdersMongoRepository from './adapters/gateways/mongo/consolidations.mongo.repository';
 import { ArchivedCasesMongoRepository } from './adapters/gateways/mongo/archived-cases.mongo.repository';
 import { MockMongoRepository } from './testing/mock-gateways/mock-mongo.repository';
+import { MockFailureQueueGateway } from './testing/mock-gateways/mock-failure-queue.gateway';
 import { RuntimeStateMongoRepository } from './adapters/gateways/mongo/runtime-state.mongo.repository';
 import { UserSessionCacheMongoRepository } from './adapters/gateways/mongo/user-session-cache.mongo.repository';
 import { AcmsGatewayImpl } from './adapters/gateways/acms/acms.gateway';
@@ -451,9 +452,11 @@ const getObjectStorageGateway = (_context: ApplicationContext): ObjectStorageGat
   return objectStorageGateway;
 };
 
-const getFailureQueueGateway = (_context: ApplicationContext): FailureQueueGateway => {
+const getFailureQueueGateway = (context: ApplicationContext): FailureQueueGateway => {
   if (!failureQueueGateway) {
-    failureQueueGateway = new AzureFailureQueueGateway(process.env.AzureWebJobsDataflowsStorage);
+    failureQueueGateway = context.config.get('dbMock')
+      ? new MockFailureQueueGateway()
+      : new AzureFailureQueueGateway(process.env.AzureWebJobsDataflowsStorage);
   }
   return failureQueueGateway;
 };

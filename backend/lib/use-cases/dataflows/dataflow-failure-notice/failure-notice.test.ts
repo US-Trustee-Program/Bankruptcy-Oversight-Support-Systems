@@ -133,8 +133,7 @@ describe('formatFailureNotice', () => {
     );
   });
 
-  // Open for team discussion: the cap is checked at 25 groups only, not at the boundary of 20 and 21.
-  test('caps the number of group lines and reports how many were left out', () => {
+  test('lists every allow-listed group, so no failing queue is hidden from the notice', () => {
     const groups = Array.from({ length: 25 }, (_, index) => ({
       dataflow: 'SYNC-CASES',
       queue: SYNC_CASES_DLQ,
@@ -145,10 +144,10 @@ describe('formatFailureNotice', () => {
 
     const lines = formatFailureNotice(groups).split('\n');
 
-    expect(lines).toHaveLength(22);
+    expect(lines).toHaveLength(26);
     expect(lines[1]).toContain(': 1 failed');
-    expect(lines[20]).toContain(': 20 failed');
-    expect(lines[21]).toBe('...and 5 more');
+    expect(lines[25]).toContain(': 25 failed');
+    expect(lines.some((line) => line.startsWith('...and'))).toBe(false);
   });
 
   test('omits groups whose queue or dataflow is not on the allow-list', () => {
