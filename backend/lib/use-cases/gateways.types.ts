@@ -1344,7 +1344,13 @@ export type FailureQueueGateway = {
 
 export type FailureNoticeConfigStatus = 'configured' | 'not-configured' | 'invalid';
 
+type FailureNoticeFailure =
+  | { sent: false; reason: 'not-configured' | 'invalid-url' | 'network-error' }
+  | { sent: false; reason: 'http-refused'; status: number };
+
+export type FailureNoticeSendResult = { sent: true } | FailureNoticeFailure;
+
 export type FailureNoticeGateway = {
   configStatus(): FailureNoticeConfigStatus;
-  send(text: string): Promise<void>;
+  send(text: string): Promise<FailureNoticeSendResult>;
 };
