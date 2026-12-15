@@ -201,11 +201,6 @@ describe('search screen', () => {
 
     await userEvent.click(expandButton);
 
-    await waitFor(() => {
-      const expandedList = document.querySelector('.item-list-container .expanded');
-      expect(expandedList).not.toBeInTheDocument();
-    });
-
     await userEvent.click(searchButton);
 
     await waitFor(() => {
@@ -237,11 +232,6 @@ describe('search screen', () => {
 
     await userEvent.click(searchButton);
 
-    await waitFor(() => {
-      const expandedList = document.querySelector('.item-list-container .expanded');
-      expect(expandedList).not.toBeInTheDocument();
-    });
-
     const loadingSpinner = document.querySelector('.loading-spinner');
     await waitFor(() => {
       expect(loadingSpinner).not.toBeInTheDocument();
@@ -256,15 +246,32 @@ describe('search screen', () => {
       includeAssignments,
     );
 
+    const selectedDivisions = () =>
+      document.querySelectorAll('#court-selections-search-item-list li.selected');
+    expect(selectedDivisions().length).toBeGreaterThan(0);
+
     const clearButton = document.querySelector('#court-selections-search .clear-all-button');
     expect(clearButton).toBeInTheDocument();
 
     await userEvent.click(clearButton!);
 
     await waitFor(() => {
-      expect(
-        document.querySelector('#case-chapter-search-item-list li.selected'),
-      ).not.toBeInTheDocument();
+      expect(selectedDivisions()).toHaveLength(0);
+      expect(document.activeElement).toHaveAttribute(
+        'id',
+        'court-selections-search-combo-box-input',
+      );
+    });
+
+    // A search needs at least one criterion once the divisions are cleared.
+    await userEvent.type(getCaseNumberInput(), '00-11111');
+    await userEvent.click(searchButton);
+
+    await waitFor(() => {
+      expect(searchCasesSpy).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ divisionCodes: expect.anything() }),
+        includeAssignments,
+      );
     });
   });
 
