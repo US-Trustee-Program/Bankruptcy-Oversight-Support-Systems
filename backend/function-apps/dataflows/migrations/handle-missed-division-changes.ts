@@ -194,7 +194,11 @@ async function handleCheckPoison(
   const { logger } = context;
   const trace = context.observability.startTrace(invocationContext.invocationId);
 
-  logger.error(MODULE_NAME, `Poison message on check queue: ${JSON.stringify(message)}`);
+  const { caseId } = (message ?? {}) as Partial<CheckMessage>;
+  logger.error(
+    MODULE_NAME,
+    `Poison message on check queue, case ID: ${caseId ? filterToExtendedAscii(caseId) : 'unknown'}`,
+  );
   invocationContext.extraOutputs.set(DLQ, [
     buildQueueError(
       getCamsError(new Error('poison-message'), MODULE_NAME, 'handleCheckPoison'),
