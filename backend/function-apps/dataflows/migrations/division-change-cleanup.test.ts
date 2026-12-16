@@ -62,7 +62,12 @@ describe('division-change-cleanup handleFixPoison', () => {
     {
       description: 'currentCaseId is not a string',
       message: { currentCaseId: 12345 },
-      expected: 'orphaned=unknown current=12345',
+      expected: 'orphaned=unknown current=invalid',
+    },
+    {
+      description: 'orphanedCaseId holds a name and tax ID',
+      message: { orphanedCaseId: 'PRIVATE DEBTOR 12-3456789' },
+      expected: 'orphaned=invalid current=unknown',
     },
   ])('logs the expected case IDs when $description', async ({ message, expected }) => {
     const { handleFixPoison } = await import('./division-change-cleanup');

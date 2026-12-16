@@ -9,6 +9,7 @@ import {
   OrphanedCaseMessage,
 } from '../../../lib/use-cases/dataflows/division-change-cleanup';
 import { STORAGE_QUEUE_CONNECTION } from '../../../lib/storage-queues';
+import { CASE_ID_REGEX } from '@common/cams/regex';
 import { filterToExtendedAscii } from '@common/cams/sanitization';
 import { completeDataflowTrace } from '../../../lib/use-cases/dataflows/dataflow-telemetry';
 import { buildQueueError } from '../../../lib/use-cases/dataflows/queue-types';
@@ -113,9 +114,10 @@ async function handleFix(message: OrphanedCaseMessage, invocationContext: Invoca
 }
 
 function describeCaseId(id: unknown): string {
-  return id === undefined || id === null || id === ''
-    ? 'unknown'
-    : filterToExtendedAscii(String(id));
+  if (id === undefined || id === null || id === '') {
+    return 'unknown';
+  }
+  return typeof id === 'string' && CASE_ID_REGEX.test(id) ? id : 'invalid';
 }
 
 async function handleFixPoison(

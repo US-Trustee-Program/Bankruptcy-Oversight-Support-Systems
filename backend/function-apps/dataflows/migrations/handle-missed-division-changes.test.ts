@@ -78,7 +78,12 @@ describe('handle-missed-division-changes handleCheckPoison', () => {
       expected: 'unknown',
     },
     { description: 'caseId is an empty string', message: { caseId: '' }, expected: 'unknown' },
-    { description: 'caseId is not a string', message: { caseId: 12345 }, expected: '12345' },
+    { description: 'caseId is not a string', message: { caseId: 12345 }, expected: 'invalid' },
+    {
+      description: 'caseId holds a name and tax ID',
+      message: { caseId: 'PRIVATE DEBTOR 12-3456789' },
+      expected: 'invalid',
+    },
   ])('logs the expected case ID when $description', async ({ message, expected }) => {
     const { handleCheckPoison } = await import('./handle-missed-division-changes');
     const invocationContext = makeInvocationContext();
