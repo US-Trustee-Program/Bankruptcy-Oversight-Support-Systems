@@ -112,6 +112,12 @@ async function handleFix(message: OrphanedCaseMessage, invocationContext: Invoca
   }
 }
 
+function describeCaseId(id: unknown): string {
+  return id === undefined || id === null || id === ''
+    ? 'unknown'
+    : filterToExtendedAscii(String(id));
+}
+
 async function handleFixPoison(
   message: Record<string, unknown>,
   invocationContext: InvocationContext,
@@ -122,10 +128,9 @@ async function handleFixPoison(
     `Poison message received on fix queue: ${JSON.stringify(buildQueueError(getCamsError(new Error('Poison message'), MODULE_NAME), MODULE_NAME, HANDLE_FIX))}`,
   );
   const { orphanedCaseId, currentCaseId } = (message ?? {}) as Partial<OrphanedCaseMessage>;
-  logger.error(
-    MODULE_NAME,
-    `Poison message case IDs: orphaned=${orphanedCaseId ? filterToExtendedAscii(orphanedCaseId) : 'unknown'} current=${currentCaseId ? filterToExtendedAscii(currentCaseId) : 'unknown'}`,
-  );
+  const orphaned = describeCaseId(orphanedCaseId);
+  const current = describeCaseId(currentCaseId);
+  logger.error(MODULE_NAME, `Poison message case IDs: orphaned=${orphaned} current=${current}`);
 }
 
 function setup() {
