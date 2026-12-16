@@ -70,6 +70,7 @@ export async function timerTrigger(
       },
     );
     toAzureError(context.logger, MODULE_NAME, error);
+    throw error;
   }
 }
 

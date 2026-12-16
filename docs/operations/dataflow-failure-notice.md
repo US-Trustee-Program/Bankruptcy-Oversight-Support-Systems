@@ -58,5 +58,12 @@ admin must grant the app-config identity read access by hand.
 
 - Notices contain queue names, dataflow names, counts and insertion times only. They never include
   message bodies, case data or the webhook URL.
-- A failed send leaves the stored watermarks unchanged, so the next run reports the same messages
-  again.
+- The state stores the ids of failed messages already reported and still queued, per queue. A
+  message is reported once, even when several share an insertion second.
+- The first run after deployment reports the failures already queued. It does not start from a
+  baseline, so no backlog is skipped.
+- Each run reads at most 2,000 messages per queue. The rest are reported on later runs.
+- A failed send leaves the stored state unchanged, so the next run reports the same messages again.
+- Delivery is at least once. A duplicate notice can happen in two cases: the state cannot be saved
+  after Slack accepts a notice (the save is retried three times, and the failure is logged), or a
+  message is hidden from the scan by an earlier read within its 60-second visibility window.

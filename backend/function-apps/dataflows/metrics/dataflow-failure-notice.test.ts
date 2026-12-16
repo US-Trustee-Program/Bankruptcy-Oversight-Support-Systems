@@ -112,11 +112,11 @@ describe('dataflow-failure-notice timerTrigger', () => {
     );
   });
 
-  test('traces an unexpected error and passes it to the Azure error handler', async () => {
+  test('traces an unexpected error, logs it, and rethrows so the host records the failed run', async () => {
     const failure = new Error('state store unavailable');
     vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockRejectedValue(failure);
 
-    await timerTrigger({} as Timer, invocationContext);
+    await expect(timerTrigger({} as Timer, invocationContext)).rejects.toBe(failure);
 
     expect(DataflowTelemetry.completeDataflowTrace).toHaveBeenCalledWith(
       expect.any(Object),
@@ -185,16 +185,6 @@ describe('dataflow-failure-notice timerTrigger', () => {
         success: false,
         details: { outcome: 'unresolved-reference' },
         error: 'unresolved-reference',
-      },
-    },
-    {
-      outcome: 'initialized',
-      messages: 0,
-      expected: {
-        documentsWritten: 0,
-        documentsFailed: 0,
-        success: true,
-        details: { outcome: 'initialized' },
       },
     },
     {
