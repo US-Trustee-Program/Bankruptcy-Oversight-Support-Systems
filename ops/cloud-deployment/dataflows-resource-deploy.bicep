@@ -125,7 +125,7 @@ param acmsTimeoutRetryLimit string = ''
 param acmsTimeoutVisibilityDelaySeconds string = ''
 
 @description('NCRONTAB schedule for the dataflow failure notice timer. Must fire at least every 7 days.')
-param dataflowFailureNoticeSchedule string = '0 0 13 * * *'
+param dataflowFailureNoticeSchedule string = '0 0 15,16 * * *'
 
 @description('Name of the blob container used for migration and operational artifacts.')
 param objectContainerName string = 'migration-files'

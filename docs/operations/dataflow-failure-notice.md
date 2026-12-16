@@ -6,10 +6,10 @@ failures since the last successful notice.
 
 ## Settings
 
-| Setting                                     | Where                            | Purpose                                                                                                              |
-| ------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `DATAFLOW_FAILURE_NOTICE_SCHEDULE`          | Main app and slot                | NCRONTAB schedule for the timer. Defaults to `0 0 13 * * *` (daily, 13:00 UTC). The interval must stay under 7 days. |
-| `DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL` | Main app only, every environment | Key Vault reference to the Slack incoming-webhook URL. Absent from the slot.                                         |
+| Setting                                     | Where                            | Purpose                                                                                                                                                                                                                           |
+| ------------------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATAFLOW_FAILURE_NOTICE_SCHEDULE`          | Main app and slot                | NCRONTAB schedule for the timer. Defaults to `0 0 15,16 * * *` (15:00 and 16:00 UTC). Only the run at 10:00 AM America/Chicago posts, so the notice goes out at 10:00 AM Central year-round. The interval must stay under 7 days. |
+| `DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL` | Main app only, every environment | Key Vault reference to the Slack incoming-webhook URL. Absent from the slot.                                                                                                                                                      |
 
 Every environment receives the setting. The webhook targets a Flexion-owned Slack workspace, and
 only the production environment is expected to post to it.

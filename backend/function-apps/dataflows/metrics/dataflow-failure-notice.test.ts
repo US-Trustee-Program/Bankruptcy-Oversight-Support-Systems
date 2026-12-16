@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import { app, InvocationContext, Timer } from '@azure/functions';
-import DataflowFailureNotice, { timerTrigger } from './dataflow-failure-notice';
+import DataflowFailureNotice, { isNoticeHour, timerTrigger } from './dataflow-failure-notice';
 import { DataflowFailureNoticeUseCase } from '../../../lib/use-cases/dataflows/dataflow-failure-notice/dataflow-failure-notice.use-case';
 import { createMockApplicationContext } from '../../../lib/testing/testing-utilities';
 import * as ContextCreator from '../../azure/application-context-creator';
@@ -12,8 +12,14 @@ describe('dataflow-failure-notice timerTrigger', () => {
   let invocationContext: InvocationContext;
   let mockTrace: object;
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(async () => {
     vi.restoreAllMocks();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-01T15:00:00Z'));
 
     const appContext = await createMockApplicationContext();
     mockTrace = { startTime: Date.now(), instanceId: 'test-trace-id' };
@@ -29,6 +35,16 @@ describe('dataflow-failure-notice timerTrigger', () => {
       extraOutputs: { set: vi.fn(), get: vi.fn() },
       log: vi.fn(),
     } as unknown as InvocationContext;
+  });
+
+  test('does nothing on the run that is not at 10:00 AM Central', async () => {
+    vi.setSystemTime(new Date('2026-07-01T16:00:00Z'));
+    const run = vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run');
+
+    await timerTrigger({} as Timer, invocationContext);
+
+    expect(run).not.toHaveBeenCalled();
+    expect(DataflowTelemetry.completeDataflowTrace).not.toHaveBeenCalled();
   });
 
   test('traces a sent notice as written documents', async () => {
@@ -125,5 +141,20 @@ describe('dataflow-failure-notice timerTrigger', () => {
       expect.any(String),
       expect.objectContaining({ schedule: '%DATAFLOW_FAILURE_NOTICE_SCHEDULE%' }),
     );
+  });
+});
+
+describe('isNoticeHour', () => {
+  test.each([
+    { instant: '2026-07-01T15:00:00Z', expected: true, label: 'summer 15:00 UTC is 10:00 CDT' },
+    { instant: '2026-07-01T16:00:00Z', expected: false, label: 'summer 16:00 UTC is 11:00 CDT' },
+    { instant: '2026-01-15T16:00:00Z', expected: true, label: 'winter 16:00 UTC is 10:00 CST' },
+    { instant: '2026-01-15T15:00:00Z', expected: false, label: 'winter 15:00 UTC is 9:00 CST' },
+    { instant: '2026-03-08T15:00:00Z', expected: true, label: 'spring-forward day, 15:00 UTC' },
+    { instant: '2026-03-08T16:00:00Z', expected: false, label: 'spring-forward day, 16:00 UTC' },
+    { instant: '2026-11-01T15:00:00Z', expected: false, label: 'fall-back day, 15:00 UTC' },
+    { instant: '2026-11-01T16:00:00Z', expected: true, label: 'fall-back day, 16:00 UTC' },
+  ])('$label', ({ instant, expected }) => {
+    expect(isNoticeHour(new Date(instant))).toBe(expected);
   });
 });
