@@ -935,7 +935,8 @@ export type RuntimeStateDocumentType =
   | 'TRUSTEE_APPOINTMENT_SYNC_RUN'
   | 'TRUSTEE_DATA_REPORT_RUN'
   | 'DAILY_ZOOM_DIGEST_STATE'
-  | 'DATAFLOW_FAILURE_NOTICE_STATE';
+  | 'DATAFLOW_FAILURE_NOTICE_STATE'
+  | 'SYSTEM_CONFIG';
 
 export type RuntimeState = {
   id?: string;
@@ -1358,6 +1359,15 @@ export type FailureNoticeGateway = {
   readonly destination: string;
   configStatus(): FailureNoticeConfigStatus;
   send(text: string): Promise<FailureNoticeSendResult>;
+};
+
+/**
+ * Administrator-set system configuration. A missing document means every setting is at its default.
+ */
+export type SystemConfigState = RuntimeState & {
+  documentType: 'SYSTEM_CONFIG';
+  /** Absent means enabled. Setting false stops the failure notice from posting to Slack. */
+  dataflowFailureNoticeEnabled?: boolean;
 };
 
 export type FailureNoticeState = RuntimeState & {

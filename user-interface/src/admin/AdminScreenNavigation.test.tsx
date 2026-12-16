@@ -55,6 +55,12 @@ const NAV_LINKS = [
     href: '/admin/trustee-data-report',
     navState: AdminNavState.TRUSTEE_DATA_REPORT,
   },
+  {
+    name: 'System Configuration',
+    testId: 'system-configuration-nav-link',
+    href: '/admin/system-configuration',
+    navState: AdminNavState.SYSTEM_CONFIGURATION,
+  },
 ];
 
 describe('Admin screen navigation tests', () => {
