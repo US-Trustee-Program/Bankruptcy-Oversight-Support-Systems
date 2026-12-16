@@ -6,6 +6,7 @@ import MockUserGroupGateway from '../../testing/mock-gateways/mock-user-group-ga
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { getCamsUserReference } from '@common/cams/session';
 import { CamsUserReference } from '@common/cams/users';
+import { AD_MIGRATION_USER_REFERENCE } from '@common/cams/auditable';
 import {
   RoleAssignmentAuditEntry,
   PermissionRemovalRequest,
@@ -658,6 +659,92 @@ describe('UserAccessUseCase', () => {
       expect(createSpy).not.toHaveBeenCalled();
       expect(deactivateSpy).not.toHaveBeenCalled();
       expect(traceSpy).not.toHaveBeenCalled();
+    });
+
+    describe('with a performer given, as the AD migration grants', () => {
+      const noRegion = { regionId: NO_REGION, officeCode: NO_REGION };
+      // A dataflow has no signed-in session.
+      const dataflowContext = () => ({ ...context, session: undefined }) as ApplicationContext;
+
+      test('should name the performer on the permission and its audit, with no signed-in session', async () => {
+        spyOnMembers();
+        spyOnHeld();
+        const { createSpy } = spyOnWrites();
+
+        const { result } = await useCase.grantPermission(
+          dataflowContext(),
+          request,
+          AD_MIGRATION_USER_REFERENCE,
+        );
+
+        expect(result.permission).toEqual(
+          expect.objectContaining({
+            assignedBy: 'AD-MIGRATION',
+            assignedByName: 'Initial Migration from AD',
+          }),
+        );
+        expect(auditWrites(createSpy)).toEqual([
+          expect.objectContaining({
+            performedBy: 'AD-MIGRATION',
+            performedByName: 'Initial Migration from AD',
+          }),
+        ]);
+      });
+
+      test('should grant Privileged Identity User, as the migration does with No Region', async () => {
+        spyOnMembers();
+        spyOnHeld();
+        spyOnWrites();
+
+        const { result, created } = await useCase.grantPermission(
+          dataflowContext(),
+          { ...request, role: CamsRole.PrivilegedIdentityUser, ...noRegion },
+          AD_MIGRATION_USER_REFERENCE,
+        );
+
+        expect(created).toBe(true);
+        expect(result.permission).toEqual(
+          expect.objectContaining({ role: CamsRole.PrivilegedIdentityUser, ...noRegion }),
+        );
+      });
+
+      test('should still reject a role CAMS does not have', async () => {
+        spyOnMembers();
+        const { createSpy } = spyOnWrites();
+
+        const error = await getTheThrownError(() =>
+          useCase.grantPermission(
+            context,
+            { ...request, role: 'NotARole' as CamsRoleType },
+            AD_MIGRATION_USER_REFERENCE,
+          ),
+        );
+
+        expect(error).toEqual(
+          expect.objectContaining({ status: 400, message: '$.role: A valid role is required.' }),
+        );
+        expect(createSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    test('should reject Privileged Identity User without a performer, as the Permissions screen sends it', async () => {
+      spyOnMembers();
+      spyOnHeld();
+      const { createSpy } = spyOnWrites();
+
+      const error = await getTheThrownError(() =>
+        useCase.grantPermission(context, {
+          ...request,
+          role: CamsRole.PrivilegedIdentityUser,
+          regionId: NO_REGION,
+          officeCode: NO_REGION,
+        }),
+      );
+
+      expect(error).toEqual(
+        expect.objectContaining({ status: 400, message: '$.role: A valid role is required.' }),
+      );
+      expect(createSpy).not.toHaveBeenCalled();
     });
 
     describe('scopes', () => {

@@ -22,12 +22,13 @@ import {
   roleAssignmentGrantRequestSpec,
   UserRoleAssignment,
 } from '@common/cams/user-access';
-import { CamsRole } from '@common/cams/roles';
+import { CamsRole, CamsRoles, CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { CamsUserReference } from '@common/cams/users';
 import { getCamsUserReference } from '@common/cams/session';
 import { includesIgnoringCase } from '@common/string-helper';
 import { flatten, validateObject, ValidationSpec } from '@common/cams/validation';
+import V from '@common/cams/validators';
 import { ApplicationContext } from '../../adapters/types/basic';
 import { BadRequestError } from '../../common-errors/bad-request';
 import { CamsError } from '../../common-errors/cams-error';
@@ -66,6 +67,20 @@ const SESSION_INVALIDATION_FAILED_MESSAGE = 'USER_SESSION_CACHE_INVALIDATION fai
 function badRequest(message: string) {
   return new BadRequestError(MODULE_NAME, { message });
 }
+
+/**
+ * A grant with a system performer (the AD migration) may also grant Privileged Identity User, which
+ * the Permissions screen cannot grant yet.
+ */
+const systemGrantRequestSpec: ValidationSpec<RoleAssignmentGrantRequest> = {
+  ...roleAssignmentGrantRequestSpec,
+  role: [
+    V.isInSet<CamsRoleType>(
+      [...CamsRoles, CamsRole.PrivilegedIdentityUser],
+      'A valid role is required',
+    ),
+  ],
+};
 
 function validateRequest<T extends object>(spec: ValidationSpec<T>, request: T) {
   const validation = validateObject(spec, request);
@@ -206,12 +221,20 @@ export class UserAccessUseCase {
    *   moment): both are read before either is written, so both stay active until the next grant
    *   to that user and role converges them. Accepted: no access beyond what was granted, and the
    *   same read-then-write gap exists in case assignment and trustee oversight assignment.
+   *
+   * The performer is the signed-in user. A caller with no session, such as the AD migration
+   * dataflow, passes its own systemPerformer instead; only such a grant may be Privileged Identity
+   * User.
    */
   async grantPermission(
     context: ApplicationContext,
     request: RoleAssignmentGrantRequest,
+    systemPerformer?: CamsUserReference,
   ): Promise<{ result: RoleAssignmentGrantResult; created: boolean }> {
-    validateRequest(roleAssignmentGrantRequestSpec, request);
+    validateRequest(
+      systemPerformer ? systemGrantRequestSpec : roleAssignmentGrantRequestSpec,
+      request,
+    );
 
     const member = (await this.getMembers(context)).find((m) => m.id === request.userId);
     if (!member) {
@@ -221,7 +244,7 @@ export class UserAccessUseCase {
     const offices = await factory.getOfficesGateway(context).getOffices(context);
     const scope = resolveScope(request, offices);
     const activeKey = activeKeyFor(request.role, scope.regionId, scope.officeCode);
-    const performer = getCamsUserReference(context.session.user);
+    const performer = systemPerformer ?? getCamsUserReference(context.session.user);
     const now = new Date().toISOString();
 
     let held = await this.assignmentRepository.findActiveByUserAndRole(member.id, request.role);
@@ -469,7 +492,8 @@ export class UserAccessUseCase {
       .map((member) => member.id);
   }
 
-  private async getMembers(context: ApplicationContext): Promise<CamsUserReference[]> {
+  /** The "USTP Cams Users" members, the users a permission can be granted to. Cached per process. */
+  async getMembers(context: ApplicationContext): Promise<CamsUserReference[]> {
     if (memberCache && Date.now() < memberCache.expiresAt) {
       context.logger.debug(
         MODULE_NAME,
