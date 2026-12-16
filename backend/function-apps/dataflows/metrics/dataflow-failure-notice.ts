@@ -12,11 +12,31 @@ const SCHEDULE = '%DATAFLOW_FAILURE_NOTICE_SCHEDULE%';
 
 const CONFIGURATION_OUTCOMES = ['invalid-url', 'unresolved-reference'];
 
+const NOTICE_TIME_ZONE = 'America/Chicago';
+const NOTICE_LOCAL_HOUR = 10;
+const centralHour = new Intl.DateTimeFormat('en-US', {
+  timeZone: NOTICE_TIME_ZONE,
+  hour: '2-digit',
+  hourCycle: 'h23',
+});
+
+/**
+ * The schedule fires at 15:00 and 16:00 UTC so that one of the two runs is at 10:00 AM Central
+ * whether or not daylight saving time is in effect. Only that run does work.
+ */
+export function isNoticeHour(now: Date): boolean {
+  return Number(centralHour.format(now)) === NOTICE_LOCAL_HOUR;
+}
+
 export async function timerTrigger(
   _ignore: Timer,
   invocationContext: InvocationContext,
 ): Promise<void> {
   const context = await ContextCreator.getApplicationContext({ invocationContext });
+  if (!isNoticeHour(new Date())) {
+    context.logger.info(MODULE_NAME, 'Not 10:00 AM Central; skipping this run.');
+    return;
+  }
   const trace = context.observability.startTrace(invocationContext.invocationId);
   try {
     const summary = await new DataflowFailureNoticeUseCase().run(context);
