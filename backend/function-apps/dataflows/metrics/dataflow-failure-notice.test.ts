@@ -7,6 +7,7 @@ import * as ContextCreator from '../../azure/application-context-creator';
 import * as DataflowTelemetry from '../../../lib/use-cases/dataflows/dataflow-telemetry';
 import * as AzureFunctions from '../../azure/functions';
 import ModuleNames from '../module-names';
+import { buildFunctionName } from '../dataflows-common';
 
 describe('dataflow-failure-notice timerTrigger', () => {
   let invocationContext: InvocationContext;
@@ -132,14 +133,116 @@ describe('dataflow-failure-notice timerTrigger', () => {
     );
   });
 
-  test('registers a timer that reads its schedule from the app setting', () => {
+  test.each([
+    {
+      outcome: 'sent',
+      messages: 3,
+      expected: {
+        documentsWritten: 3,
+        documentsFailed: 0,
+        success: true,
+        details: { outcome: 'sent' },
+      },
+    },
+    {
+      outcome: 'send-failed',
+      messages: 2,
+      expected: {
+        documentsWritten: 0,
+        documentsFailed: 2,
+        success: false,
+        details: { outcome: 'send-failed' },
+      },
+    },
+    {
+      outcome: 'not-configured',
+      messages: 0,
+      expected: {
+        documentsWritten: 0,
+        documentsFailed: 0,
+        success: false,
+        details: { outcome: 'not-configured' },
+        error: 'not-configured',
+      },
+    },
+    {
+      outcome: 'invalid-url',
+      messages: 0,
+      expected: {
+        documentsWritten: 0,
+        documentsFailed: 0,
+        success: false,
+        details: { outcome: 'invalid-url' },
+        error: 'invalid-url',
+      },
+    },
+    {
+      outcome: 'unresolved-reference',
+      messages: 0,
+      expected: {
+        documentsWritten: 0,
+        documentsFailed: 0,
+        success: false,
+        details: { outcome: 'unresolved-reference' },
+        error: 'unresolved-reference',
+      },
+    },
+    {
+      outcome: 'initialized',
+      messages: 0,
+      expected: {
+        documentsWritten: 0,
+        documentsFailed: 0,
+        success: true,
+        details: { outcome: 'initialized' },
+      },
+    },
+    {
+      outcome: 'empty',
+      messages: 0,
+      expected: {
+        documentsWritten: 0,
+        documentsFailed: 0,
+        success: true,
+        details: { outcome: 'empty' },
+      },
+    },
+    {
+      outcome: 'disabled',
+      messages: 0,
+      expected: {
+        documentsWritten: 0,
+        documentsFailed: 0,
+        success: true,
+        details: { outcome: 'disabled' },
+      },
+    },
+  ] as const)('traces a $outcome outcome exactly', async ({ outcome, messages, expected }) => {
+    vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockResolvedValue({
+      outcome,
+      messages,
+    } as never);
+
+    await timerTrigger({} as Timer, invocationContext);
+
+    expect(DataflowTelemetry.completeDataflowTrace).toHaveBeenCalledWith(
+      expect.any(Object),
+      mockTrace,
+      ModuleNames.DATAFLOW_FAILURE_NOTICE,
+      'timerTrigger',
+      expect.any(Object),
+      expected,
+    );
+  });
+
+  test('registers the timer with its schedule setting and this handler', () => {
     const timer = vi.spyOn(app, 'timer').mockReturnValue(undefined as never);
 
     DataflowFailureNotice.setup();
 
     expect(timer).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({ schedule: '%DATAFLOW_FAILURE_NOTICE_SCHEDULE%' }),
+      buildFunctionName(ModuleNames.DATAFLOW_FAILURE_NOTICE, 'timerTrigger'),
+      { schedule: '%DATAFLOW_FAILURE_NOTICE_SCHEDULE%', handler: timerTrigger },
     );
   });
 });

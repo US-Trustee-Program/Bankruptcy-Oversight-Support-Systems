@@ -6,10 +6,10 @@ failures since the last successful notice.
 
 ## Settings
 
-| Setting                                     | Where                            | Purpose                                                                                                                                                                                                                           |
-| ------------------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATAFLOW_FAILURE_NOTICE_SCHEDULE`          | Main app and slot                | NCRONTAB schedule for the timer. Defaults to `0 0 15,16 * * *` (15:00 and 16:00 UTC). Only the run at 10:00 AM America/Chicago posts, so the notice goes out at 10:00 AM Central year-round. The interval must stay under 7 days. |
-| `DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL` | Main app only, every environment | Key Vault reference to the Slack incoming-webhook URL. Absent from the slot.                                                                                                                                                      |
+| Setting                                     | Where                            | Purpose                                                                                                                                                                                                         |
+| ------------------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATAFLOW_FAILURE_NOTICE_SCHEDULE`          | Main app and slot                | NCRONTAB schedule for the timer. Must be `0 0 15,16 * * *`, `0 0 15 * * *` or `0 0 16 * * *`: once a day at 15:00 or 16:00 UTC, so one run falls at 10:00 AM Central. Other values are rejected at deploy time. |
+| `DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL` | Main app only, every environment | Key Vault reference to the Slack incoming-webhook URL. Absent from the slot.                                                                                                                                    |
 
 Every environment receives the setting. The webhook targets a Flexion-owned Slack workspace, and
 only the production environment is expected to post to it.
@@ -19,8 +19,8 @@ Administration > System Configuration screen (superusers only). It is on by defa
 the timer runs, records a `disabled` outcome, and sends nothing. Turning it off does not discard
 failures: they stay in the queues and are reported once the toggle is back on.
 
-If the webhook setting is absent or unresolved, the timer runs and reports the state in its logs. It
-sends nothing.
+If the webhook setting is absent, unresolved or invalid, the run is traced as unsuccessful, the
+reason is logged, and nothing is sent.
 
 ## Network egress
 
