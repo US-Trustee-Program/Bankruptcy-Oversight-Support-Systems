@@ -844,7 +844,11 @@ describe('Case assignment tests', () => {
         ).mockResolvedValue([
           MockData.getPrivilegedIdentityUser({
             ...tester,
-            claims: { groups: ['USTP CAMS Trial Attorney', 'USTP CAMS Region 2 Office Manhattan'] },
+            claims: {
+              groups: [],
+              roles: [CamsRole.TrialAttorney],
+              officeCodes: ['USTP_CAMS_Region_2_Office_Manhattan'],
+            },
           }),
         ]);
 
@@ -864,7 +868,11 @@ describe('Case assignment tests', () => {
         ).mockResolvedValue([
           MockData.getPrivilegedIdentityUser({
             ...tester,
-            claims: { groups: ['USTP CAMS Trial Attorney', 'USTP CAMS Region 2 Office Manhattan'] },
+            claims: {
+              groups: [],
+              roles: [CamsRole.TrialAttorney],
+              officeCodes: ['USTP_CAMS_Region_2_Office_Manhattan'],
+            },
           }),
         ]);
 
@@ -892,7 +900,11 @@ describe('Case assignment tests', () => {
         ).mockResolvedValue([
           MockData.getPrivilegedIdentityUser({
             ...tester,
-            claims: { groups: ['USTP CAMS Trial Attorney', 'USTP CAMS Region 2 Office Buffalo'] },
+            claims: {
+              groups: [],
+              roles: [CamsRole.TrialAttorney],
+              officeCodes: ['USTP_CAMS_Region_2_Office_Buffalo'],
+            },
           }),
         ]);
 

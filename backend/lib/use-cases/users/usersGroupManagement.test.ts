@@ -25,6 +25,8 @@ describe('UsersGroupManagement tests', () => {
 
   beforeEach(async () => {
     context = await createMockApplicationContext();
+    // These cover elevations stored as AD group names; see 'with cams-role-assignments on' below.
+    context.featureFlags['cams-role-assignments'] = false;
   });
 
   test('should return idpUser when elevation is disabled', async () => {
@@ -271,6 +273,67 @@ describe('UsersGroupManagement tests', () => {
     expect(
       user.offices.find((office) => office.officeCode === manhattanOffice.officeCode).officeName,
     ).toEqual('Session Copy');
+  });
+});
+
+describe('getPrivilegedIdentityUser with cams-role-assignments on', () => {
+  let context: ApplicationContext;
+  const manhattan = MOCKED_USTP_OFFICES_ARRAY.find((office) => office.officeName === 'Manhattan')!;
+  const buffalo = MOCKED_USTP_OFFICES_ARRAY.find((office) => office.officeName === 'Buffalo')!;
+  const holder: CamsUser = MockData.getCamsUser({
+    roles: [CamsRole.Auditor, CamsRole.PrivilegedIdentityUser],
+    offices: [buffalo],
+  });
+  const elevationWith = (claims: PrivilegedIdentityUser['claims']): PrivilegedIdentityUser => ({
+    documentType: 'PRIVILEGED_IDENTITY_USER',
+    id: holder.id,
+    name: holder.name,
+    claims,
+    expires: MockData.someDateAfterThisDate(new Date().toISOString()),
+  });
+  const trialAttorneyManhattan = elevationWith({
+    groups: [],
+    roles: [CamsRole.TrialAttorney],
+    officeCodes: [manhattan.officeCode],
+  });
+
+  beforeEach(async () => {
+    context = await createMockApplicationContext();
+    context.featureFlags['privileged-identity-management'] = true;
+    context.featureFlags['cams-role-assignments'] = true;
+  });
+
+  test("should add a CAMS-format elevation's roles and offices for a holder", async () => {
+    const user = await UsersGroupManagement.getPrivilegedIdentityUser(context, holder.id, {
+      idpUser: holder,
+      pimUser: trialAttorneyManhattan,
+    });
+
+    expect(user.roles).toEqual([...holder.roles, CamsRole.TrialAttorney]);
+    expect(user.offices.map((office) => office.officeCode)).toEqual([
+      buffalo.officeCode,
+      manhattan.officeCode,
+    ]);
+  });
+
+  test('should ignore an elevation stored as AD group names', async () => {
+    const user = await UsersGroupManagement.getPrivilegedIdentityUser(context, holder.id, {
+      idpUser: holder,
+      pimUser: elevationWith({ groups: ['USTP CAMS Trial Attorney', manhattan.idpGroupName] }),
+    });
+
+    expect(user).toEqual(holder);
+  });
+
+  test('should ignore an elevation for a user without the Privileged Identity User role', async () => {
+    const nonHolder = { ...holder, roles: [CamsRole.Auditor] };
+
+    const user = await UsersGroupManagement.getPrivilegedIdentityUser(context, holder.id, {
+      idpUser: nonHolder,
+      pimUser: trialAttorneyManhattan,
+    });
+
+    expect(user).toEqual(nonHolder);
   });
 });
 

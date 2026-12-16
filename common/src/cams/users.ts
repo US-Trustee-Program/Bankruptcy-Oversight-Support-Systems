@@ -29,7 +29,10 @@ export type CamsUserGroup = {
 export type PrivilegedIdentityUser = CamsUserReference & {
   documentType: 'PRIVILEGED_IDENTITY_USER';
   claims: {
+    /** AD group names; empty in an elevation saved with CAMS roles and office codes. */
     groups: string[];
+    roles?: CamsRoleType[];
+    officeCodes?: string[];
   };
   expires: string;
 };

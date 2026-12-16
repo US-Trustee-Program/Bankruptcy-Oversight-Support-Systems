@@ -6,6 +6,8 @@ import MockData from '@common/cams/test-utilities/mock-data';
 import { CamsUserReference, PrivilegedIdentityUser } from '@common/cams/users';
 import TestingUtilities, { CamsUserEvent } from '@/lib/testing/testing-utilities';
 import { RoleAndOfficeGroupNames } from '@common/cams/privileged-identity';
+import { CamsRole } from '@common/cams/roles';
+import { MOCKED_USTP_OFFICES_ARRAY } from '@common/cams/test-utilities/offices.mock';
 
 async function expectItemToBeDisabled(selector: string) {
   let item;
@@ -392,7 +394,10 @@ describe('Privileged Identity screen tests', () => {
     const saveButton = document.querySelector('#save-button');
     await userEvent.click(saveButton!);
 
-    expect(putSpy).toHaveBeenCalled();
+    expect(putSpy).toHaveBeenCalledWith(expect.any(String), {
+      groups: [mockGroups.roles[0], mockGroups.roles[2], mockGroups.offices[0]],
+      expires: mockDate1,
+    });
     expect(globalAlertSpy.success).toHaveBeenCalled();
   });
 
@@ -470,5 +475,112 @@ describe('Privileged Identity screen tests', () => {
 
     expect(deleteSpy).toHaveBeenCalled();
     expect(globalAlertSpy.warning).toHaveBeenCalled();
+  });
+
+  describe('with cams-role-assignments on', () => {
+    const MANHATTAN = MOCKED_USTP_OFFICES_ARRAY.find((o) => o.officeName === 'Manhattan')!;
+    const BUFFALO = MOCKED_USTP_OFFICES_ARRAY.find((o) => o.officeName === 'Buffalo')!;
+    const HARPER: CamsUserReference = { id: 'okta-harper', name: 'Harper' };
+    function optionItem(list: 'role-list' | 'office-list', label: string): Element {
+      const item = [...document.querySelectorAll(`[data-testid^="${list}-option-item-"]`)].find(
+        (option) => option.textContent?.trim() === label,
+      );
+      if (!item) throw new Error(`Option '${label}' not found in ${list}`);
+      return item;
+    }
+    const roleItem = (label: string) => optionItem('role-list', label);
+    const officeItem = (label: string) => optionItem('office-list', label);
+    const reElevateAlert = () => document.querySelector('#privileged-identity-re-elevate-alert');
+    const labels = (list: string) =>
+      [...document.querySelectorAll(`[data-testid^="${list}-option-item-"]`)].map((item) =>
+        item.textContent?.trim(),
+      );
+
+    beforeEach(() => {
+      vi.spyOn(FeatureFlagHook, 'default').mockReturnValue({
+        'privileged-identity-management': true,
+        'cams-role-assignments': true,
+      });
+      vi.spyOn(Api2, 'getOffices').mockResolvedValue({ data: [MANHATTAN, BUFFALO] });
+      vi.spyOn(Api2, 'getPrivilegedIdentityUsers').mockResolvedValue({ data: [HARPER] });
+    });
+
+    async function selectUserWith(record?: PrivilegedIdentityUser) {
+      const read = vi.spyOn(Api2, 'getPrivilegedIdentityUser');
+      if (record) read.mockResolvedValue({ data: record });
+      else read.mockRejectedValue(new Error('Not found'));
+      renderWithoutProps();
+      await waitFor(() => {
+        expect(document.querySelector('.loading-spinner-caption')).not.toBeInTheDocument();
+      });
+      await userEvent.click(screen.getByTestId('user-list-option-item-0'));
+      await expectItemToBeEnabled('#cancel-button');
+    }
+
+    test('should offer CAMS roles and offices, and save the choice as roles and office codes', async () => {
+      const putSpy = vi.spyOn(Api2, 'putPrivilegedIdentityUser').mockResolvedValue();
+      await selectUserWith();
+
+      expect(labels('role-list')).toEqual([
+        'Case Assignment Manager',
+        'Trial Attorney',
+        'Lead Trial Attorney',
+        'Data Verifier',
+        'Trustee Admin',
+        'Auditor',
+        'Paralegal',
+      ]);
+      expect(labels('office-list')).toEqual(['Region 2 - Buffalo', 'Region 2 - Manhattan']);
+      expect(Api2.getRoleAndOfficeGroupNames).not.toHaveBeenCalled();
+
+      await userEvent.click(roleItem('Trial Attorney'));
+      await userEvent.click(officeItem('Region 2 - Manhattan'));
+      await userEvent.type(document.querySelector(`#${dateInputId}`)!, mockDate1);
+      await expectItemToBeEnabled('#save-button');
+      await userEvent.click(document.querySelector('#save-button')!);
+
+      expect(putSpy).toHaveBeenCalledWith(HARPER.id, {
+        roles: [CamsRole.TrialAttorney],
+        officeCodes: [MANHATTAN.officeCode],
+        expires: mockDate1,
+      });
+    });
+
+    test("should show a saved elevation's roles and offices as selected", async () => {
+      await selectUserWith({
+        ...mockUserRecord,
+        claims: { groups: [], roles: [CamsRole.Auditor], officeCodes: [BUFFALO.officeCode] },
+      });
+
+      await waitFor(() => expect(roleItem('Auditor')).toHaveClass('selected'));
+      expect(officeItem('Region 2 - Buffalo')).toHaveClass('selected');
+      expect(officeItem('Region 2 - Manhattan')).not.toHaveClass('selected');
+      expect(reElevateAlert()).not.toBeInTheDocument();
+      await expectItemToBeDisabled('#save-button');
+      await expectItemToBeEnabled('#delete-button');
+    });
+
+    test('should say an elevation saved as AD groups must be re-elevated, and replace it on save', async () => {
+      const putSpy = vi.spyOn(Api2, 'putPrivilegedIdentityUser').mockResolvedValue();
+      await selectUserWith({
+        ...mockUserRecord,
+        claims: { groups: ['USTP CAMS Trial Attorney', MANHATTAN.idpGroupName] },
+      });
+
+      await waitFor(() => expect(reElevateAlert()).toBeInTheDocument());
+      await expectItemToBeEnabled('#delete-button');
+
+      await userEvent.click(roleItem('Trial Attorney'));
+      await userEvent.click(officeItem('Region 2 - Manhattan'));
+      await expectItemToBeEnabled('#save-button');
+      await userEvent.click(document.querySelector('#save-button')!);
+
+      expect(putSpy).toHaveBeenCalledWith(HARPER.id, {
+        roles: [CamsRole.TrialAttorney],
+        officeCodes: [MANHATTAN.officeCode],
+        expires: mockUserRecord.expires,
+      });
+      await waitFor(() => expect(reElevateAlert()).not.toBeInTheDocument());
+    });
   });
 });

@@ -349,7 +349,11 @@ describe('StaffUseCase', () => {
         MockData.getPrivilegedIdentityUser({
           id: 'user-tester',
           name: 'Pat Tester',
-          claims: { groups: ['USTP CAMS Auditor', 'USTP CAMS Region 2 Office Manhattan'] },
+          claims: {
+            groups: [],
+            roles: [CamsRole.Auditor],
+            officeCodes: ['USTP_CAMS_Region_2_Office_Manhattan'],
+          },
         }),
       ]);
       vi.spyOn(MockOfficesGateway.prototype, 'getOffices').mockResolvedValue(
@@ -399,7 +403,11 @@ describe('StaffUseCase', () => {
           MockData.getPrivilegedIdentityUser({
             id: 'user-tester',
             name: 'Pat Tester',
-            claims: { groups: ['USTP CAMS Auditor', 'USTP CAMS Region 2 Office Manhattan'] },
+            claims: {
+              groups: [],
+              roles: [CamsRole.Auditor],
+              officeCodes: ['USTP_CAMS_Region_2_Office_Manhattan'],
+            },
           }),
         ]);
       const officesSpy = vi

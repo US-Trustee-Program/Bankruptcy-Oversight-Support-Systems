@@ -5,7 +5,7 @@ import { isNoRegion, PermissionHolding, scopeContains } from '@common/cams/user-
 import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import { resolveOverlaps } from './session-access';
-import UsersGroupManagement from '../users/usersGroupManagement';
+import { isCamsFormatElevation } from '@common/cams/privileged-identity';
 
 /**
  * The users who hold `role` for `office`: for that office, its region, or every region, or with No
@@ -48,27 +48,28 @@ export function holdersOfRole(
 }
 
 /**
- * A Privileged Identity elevation as holdings: one per elevated role x elevated office. Elevations
- * still store AD group NAMES (claims.groups); they are translated with CAMS configuration only (the
- * role mapping and each office's idpGroupName), never AD or Okta. #3114 replaces this when
- * elevations move to CAMS roles and scopes.
+ * Privileged Identity elevations as holdings: one per elevated role x elevated office, from the CAMS
+ * roles and office codes the elevation stores. An office code missing from `offices` gives nothing.
+ * Callers run only while cams-role-assignments is on, when an elevation stored as AD group names
+ * gives no holdings (CAMS-943 decision 7).
  *
- * An elevation with roles but no office group gives no holdings: the rule is elevated roles x
- * elevated offices (decided with the product owner, 2026-12-08), so it adds nothing to any list.
+ * An elevation with roles but no offices gives no holdings: the rule is elevated roles x elevated
+ * offices (decided with the product owner, 2026-12-08), so it adds nothing to any list.
  */
 export function elevationHoldings(
   elevations: PrivilegedIdentityUser[],
   offices: UstpOfficeDetails[],
 ): PermissionHolding[] {
-  return elevations.flatMap((elevation) => {
-    const groups = elevation.claims.groups;
-    const roles = UsersGroupManagement.getRolesFromGroupNames(groups);
-    const elevatedOffices = UsersGroupManagement.officesInGroups(offices, groups);
-    return roles.flatMap((role) =>
+  return elevations.flatMap(({ id, name, email, claims }) => {
+    if (!isCamsFormatElevation(claims)) return [];
+    const elevatedOffices = offices.filter((office) =>
+      claims.officeCodes.includes(office.officeCode),
+    );
+    return claims.roles.flatMap((role) =>
       elevatedOffices.map((office) => ({
-        userId: elevation.id,
-        userName: elevation.name,
-        email: elevation.email,
+        userId: id,
+        userName: name,
+        email,
         role,
         regionId: office.regionId,
         officeCode: office.officeCode,

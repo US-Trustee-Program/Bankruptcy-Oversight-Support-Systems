@@ -1,3 +1,4 @@
+import { getCamsUserReference } from '@common/cams/session';
 import { vi } from 'vitest';
 import { createMockApplicationContext } from '../../testing/testing-utilities';
 import { AdminUseCase } from '../../use-cases/admin/admin';
@@ -98,20 +99,36 @@ describe('Privileged identity admin controller tests', () => {
     expect(response).toEqual({ headers: expect.anything(), body: { data: user }, statusCode: 200 });
   });
 
-  test('should upsert a privileged identity user', async () => {
+  test.each([
+    { shape: 'AD group names', body: { groups: ['group1', 'group2'], expires: '2025-01-01' } },
+    {
+      shape: 'CAMS roles and office codes',
+      body: {
+        roles: [CamsRole.TrialAttorney],
+        officeCodes: ['USTP_CAMS_Region_2_Office_Manhattan'],
+        expires: '2999-01-01',
+      },
+    },
+  ])('should elevate with $shape, as the session user', async ({ body }) => {
     const context = await createMockApplicationContext();
     context.session.user.roles.push(CamsRole.SuperUser);
     context.request.method = 'PUT';
     context.request.params.resourceId = 'userId';
-    context.request.body = {
-      groups: ['group1', 'group2'],
-      expires: '2025-01-01',
-    };
+    context.request.body = body;
     context.featureFlags['privileged-identity-management'] = true;
+    const elevateSpy = vi
+      .spyOn(AdminUseCase.prototype, 'elevatePrivilegedUser')
+      .mockResolvedValue();
 
-    vi.spyOn(AdminUseCase.prototype, 'elevatePrivilegedUser').mockResolvedValue();
     const response = await controller.handleRequest(context);
+
     expect(response).toEqual({ headers: expect.anything(), statusCode: 201 });
+    expect(elevateSpy).toHaveBeenCalledWith(
+      context,
+      'userId',
+      getCamsUserReference(context.session.user),
+      expect.objectContaining(body),
+    );
   });
 
   test('should delete a privileged identity user', async () => {

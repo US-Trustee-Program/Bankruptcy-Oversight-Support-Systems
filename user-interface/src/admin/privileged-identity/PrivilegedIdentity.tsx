@@ -5,14 +5,21 @@ import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import Button, { ButtonRef, UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import DatePicker from '@/lib/components/uswds/DatePicker';
 import Api2 from '@/lib/models/api2';
-import useFeatureFlags, { PRIVILEGED_IDENTITY_MANAGEMENT } from '@/lib/hooks/UseFeatureFlags';
+import useFeatureFlags, {
+  CAMS_ROLE_ASSIGNMENTS,
+  PRIVILEGED_IDENTITY_MANAGEMENT,
+} from '@/lib/hooks/UseFeatureFlags';
 import { useGlobalAlert } from '@/lib/hooks/UseGlobalAlert';
 import { ComboBoxRef, InputRef } from '@/lib/type-declarations/input-fields';
 import {
+  ELEVATABLE_ROLES,
   ElevatePrivilegedUserAction,
-  RoleAndOfficeGroupNames,
+  isCamsFormatElevation,
 } from '@common/cams/privileged-identity';
+import { CamsRoleLabels, CamsRoleType } from '@common/cams/roles';
+import { ALL_SCOPE } from '@common/cams/user-access';
 import { CamsUserReference } from '@common/cams/users';
+import { toScopeOptions } from '@/admin/permissions/scope-options';
 import { symmetricDifference } from '@common/cams/utilities';
 import DateHelper from '@common/date-helper';
 import React, { useEffect, useRef, useState } from 'react';
@@ -32,14 +39,55 @@ export function sortUserList(a: CamsUserReference, b: CamsUserReference) {
   return 0;
 }
 
+type ElevationOptions = { roles: ComboOption[]; offices: ComboOption[] };
+
+/** The AD role and office groups an elevation names while cams-role-assignments is off. */
+async function loadGroupOptions(): Promise<ElevationOptions> {
+  const groups = await Api2.getRoleAndOfficeGroupNames();
+
+  // Sort the office names.
+  const officeMap = new Map<string, string>();
+  groups.data.offices.forEach((officeName) => {
+    const parts = officeName.split(' ');
+    parts[3] = parts[3].padStart(2, '0');
+    const sortableOfficeName = parts.join(' ');
+
+    officeMap.set(sortableOfficeName, officeName);
+  });
+  const offices = Array.from(officeMap.keys())
+    .sort()
+    .map((key) => officeMap.get(key)!);
+
+  // Sort and filter the role names.
+  const rolesToExclude = ['USTP CAMS Super User', 'USTP CAMS Privileged Identity Management'];
+  const roles = groups.data.roles.filter((roleName) => !rolesToExclude.includes(roleName)).sort();
+
+  return { roles: roles.map(toComboOption), offices: offices.map(toComboOption) };
+}
+
+/**
+ * The CAMS roles and offices an elevation names while cams-role-assignments is on, labelled as on
+ * the Permissions screen ("Region 2 - Manhattan").
+ */
+async function loadCamsOptions(): Promise<ElevationOptions> {
+  const offices = await Api2.getOffices();
+  return {
+    roles: ELEVATABLE_ROLES.map((role) => ({ value: role, label: CamsRoleLabels[role] })),
+    offices: toScopeOptions(offices.data)
+      .filter((option) => option.scope.officeCode !== ALL_SCOPE)
+      .map(({ value, label }) => ({ value, label })),
+  };
+}
+
 export function PrivilegedIdentity() {
   const flags = useFeatureFlags();
 
   const [isLoaded, setIsLoaded] = useState(false);
-  const [groupNames, setGroupNames] = useState<RoleAndOfficeGroupNames>({
+  const [elevationOptions, setElevationOptions] = useState<ElevationOptions>({
     roles: [],
     offices: [],
   });
+  const [needsReElevation, setNeedsReElevation] = useState(false);
   const [userList, setUserList] = useState<CamsUserReference[]>([]);
   const [existingGroupNameSet, setExistingGroupNameSet] = useState<Set<string>>(new Set());
   const [existingExpiration, setExistingExpiration] = useState<string | null>(null);
@@ -57,34 +105,14 @@ export function PrivilegedIdentity() {
   const alert = useGlobalAlert();
 
   const privilegedIdentityEnabled = flags[PRIVILEGED_IDENTITY_MANAGEMENT];
+  const camsPermissions = !!flags[CAMS_ROLE_ASSIGNMENTS];
 
   useEffect(() => {
     if (!privilegedIdentityEnabled) return;
     setIsLoaded(false);
     (async () => {
       try {
-        const groups = await Api2.getRoleAndOfficeGroupNames();
-
-        // Sort the office names.
-        const officeMap = new Map<string, string>();
-        groups.data.offices.forEach((officeName) => {
-          const parts = officeName.split(' ');
-          parts[3] = parts[3].padStart(2, '0');
-          const sortableOfficeName = parts.join(' ');
-
-          officeMap.set(sortableOfficeName, officeName);
-        });
-        const offices = Array.from(officeMap.keys())
-          .sort()
-          .map((key) => officeMap.get(key)!);
-
-        // Sort and filter the role names.
-        const rolesToExclude = ['USTP CAMS Super User', 'USTP CAMS Privileged Identity Management'];
-        const roles = groups.data.roles
-          .filter((roleName) => !rolesToExclude.includes(roleName))
-          .sort();
-
-        setGroupNames({ roles, offices });
+        setElevationOptions(camsPermissions ? await loadCamsOptions() : await loadGroupOptions());
 
         const res = await Api2.getPrivilegedIdentityUsers();
         setUserList(res.data.sort(sortUserList));
@@ -94,7 +122,7 @@ export function PrivilegedIdentity() {
         setIsLoaded(true);
       }
     })();
-  }, [privilegedIdentityEnabled]);
+  }, [privilegedIdentityEnabled, camsPermissions]);
 
   // Stop if the feature is disabled.
   if (!flags[PRIVILEGED_IDENTITY_MANAGEMENT]) {
@@ -160,22 +188,25 @@ export function PrivilegedIdentity() {
       const userId = options[0].value;
       Api2.getPrivilegedIdentityUser(userId)
         .then((response) => {
-          const groups = response.data.claims.groups;
-          const expires = response.data.expires;
+          const { claims, expires } = response.data;
+          // With CAMS permissions, an elevation saved as AD groups no longer applies (CAMS-943).
+          const isAdFormat = camsPermissions && !isCamsFormatElevation(claims);
+          let selected: string[] = [];
+          if (!camsPermissions) selected = claims.groups;
+          else if (isCamsFormatElevation(claims))
+            selected = [...claims.roles, ...claims.officeCodes];
 
-          setExistingGroupNameSet(new Set<string>(groups));
+          setNeedsReElevation(isAdFormat);
+          // An AD-format elevation still counts as saved, so it can be deleted or replaced.
+          setExistingGroupNameSet(new Set<string>(isAdFormat ? claims.groups : selected));
           setExistingExpiration(expires);
           setNewExpiration(expires);
 
           officeListRef.current?.setSelections(
-            groupNames.offices
-              .filter((groupName) => groups.includes(groupName))
-              .map((groupName) => toComboOption(groupName)),
+            elevationOptions.offices.filter((option) => selected.includes(option.value)),
           );
           roleListRef.current?.setSelections(
-            groupNames.roles
-              .filter((groupName) => groups.includes(groupName))
-              .map((groupName) => toComboOption(groupName)),
+            elevationOptions.roles.filter((option) => selected.includes(option.value)),
           );
           datePickerRef.current?.setValue(expires);
           enableForm();
@@ -204,17 +235,17 @@ export function PrivilegedIdentity() {
     // Unreachable: same reasoning as above — role/office refs are mounted whenever
     // Save is clickable, and getSelections() never returns null/undefined. datePickerRef
     // is likewise always mounted, and getValue() always returns a string, never null/undefined.
-    const permissions: ElevatePrivilegedUserAction = {
-      groups: [
-        ...(roleListRef.current?.getSelections().map((option) => option.value) || []),
-        ...(officeListRef.current?.getSelections().map((option) => option.value) || []),
-      ],
-      expires: datePickerRef.current?.getValue() ?? getTodaysIsoDate(),
-    };
+    const roles = roleListRef.current?.getSelections().map((option) => option.value) || [];
+    const offices = officeListRef.current?.getSelections().map((option) => option.value) || [];
+    const expires = datePickerRef.current?.getValue() ?? getTodaysIsoDate();
+    const permissions: ElevatePrivilegedUserAction = camsPermissions
+      ? { roles: roles as CamsRoleType[], officeCodes: offices, expires }
+      : { groups: [...roles, ...offices], expires };
     try {
       await Api2.putPrivilegedIdentityUser(userId, permissions).then(() => {
         setExistingExpiration(newExpiration);
         setExistingGroupNameSet(updatedGroupNameSet);
+        setNeedsReElevation(false);
         alert?.success(
           'Privileged Identity saved successfully. User must log out and log back in to see the proper permissions' +
             ' reflected.',
@@ -250,6 +281,7 @@ export function PrivilegedIdentity() {
   }
 
   function clearForm() {
+    setNeedsReElevation(false);
     officeListRef.current?.clearSelections();
     roleListRef.current?.clearSelections();
     datePickerRef.current?.clearValue();
@@ -285,14 +317,27 @@ export function PrivilegedIdentity() {
               ></ComboBox>
             </div>
           </div>
+          {needsReElevation && (
+            <div className="grid-row">
+              <div className="grid-col-5">
+                <Alert
+                  id="privileged-identity-re-elevate-alert"
+                  type={UswdsAlertStyle.Warning}
+                  inline={true}
+                  show={true}
+                >
+                  This elevation was saved as AD groups and no longer applies. Choose roles and
+                  offices and save to elevate this user again.
+                </Alert>
+              </div>
+            </div>
+          )}
           <div className="grid-row">
             <div className="office-list-container grid-col-5">
               <ComboBox
                 id="office-list"
                 label="Offices"
-                options={groupNames.offices.map((office) => {
-                  return toComboOption(office);
-                })}
+                options={elevationOptions.offices}
                 disabled={true}
                 multiSelect={true}
                 singularLabel="office"
@@ -307,9 +352,7 @@ export function PrivilegedIdentity() {
               <ComboBox
                 id="role-list"
                 label="Roles"
-                options={groupNames.roles.map((role) => {
-                  return toComboOption(role);
-                })}
+                options={elevationOptions.roles}
                 disabled={true}
                 multiSelect={true}
                 singularLabel="role"

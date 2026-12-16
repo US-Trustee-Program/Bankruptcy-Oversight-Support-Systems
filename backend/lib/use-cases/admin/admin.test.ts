@@ -36,6 +36,9 @@ describe('Admin Use Case', () => {
     useCase = new AdminUseCase();
   });
 
+  const MANHATTAN = MOCKED_USTP_OFFICES_ARRAY.find(
+    (office) => office.officeCode === 'USTP_CAMS_Region_2_Office_Manhattan',
+  )!;
   const HARPER: CamsUserReference = { id: 'okta-harper', name: 'Harper' };
   const INDIGO: CamsUserReference = { id: 'okta-indigo', name: 'Indigo' };
   const BLAKE: CamsUserReference = { id: 'okta-blake', name: 'Blake' };
@@ -370,20 +373,74 @@ describe('Admin Use Case', () => {
       expect(await useCase.getPrivilegedIdentityUsers(context)).toEqual([BLAKE, HARPER]);
     });
 
-    test('should elevate a holder of the Privileged Identity User permission', async () => {
+    test('should store an elevation as CAMS roles and office codes, and write no AD-era office staff', async () => {
       const repoSpy = vi
         .spyOn(MockMongoRepository.prototype, 'putPrivilegedIdentityUser')
         .mockResolvedValue({ id: HARPER.id, modifiedCount: 0, upsertedCount: 1 });
+      const officeStaffSpy = vi.spyOn(MockMongoRepository.prototype, 'putOrExtendOfficeStaff');
 
       await useCase.elevatePrivilegedUser(context, HARPER.id, SYSTEM_USER_REFERENCE, {
-        groups: ['USTP CAMS Trial Attorney'],
+        roles: [CamsRole.TrialAttorney],
+        officeCodes: [MANHATTAN.officeCode],
         expires: futureDate,
       });
 
       expect(repoSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ ...HARPER, documentType: 'PRIVILEGED_IDENTITY_USER' }),
+        {
+          ...HARPER,
+          documentType: 'PRIVILEGED_IDENTITY_USER',
+          claims: {
+            groups: [],
+            roles: [CamsRole.TrialAttorney],
+            officeCodes: [MANHATTAN.officeCode],
+          },
+          expires: new Date(futureDate).toISOString(),
+        },
         SYSTEM_USER_REFERENCE,
       );
+      expect(officeStaffSpy).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      {
+        request: 'AD group names instead of roles and offices',
+        claims: { groups: ['USTP CAMS Trial Attorney', MANHATTAN.idpGroupName] },
+      },
+      {
+        request: 'Super User',
+        claims: { roles: [CamsRole.SuperUser], officeCodes: [MANHATTAN.officeCode] },
+      },
+      {
+        request: 'Privileged Identity User',
+        claims: { roles: [CamsRole.PrivilegedIdentityUser], officeCodes: [MANHATTAN.officeCode] },
+      },
+      {
+        request: 'roles but no office codes',
+        claims: { roles: [CamsRole.TrialAttorney] },
+      },
+      {
+        request: 'one allowed role beside Super User',
+        claims: {
+          roles: [CamsRole.TrialAttorney, CamsRole.SuperUser],
+          officeCodes: [MANHATTAN.officeCode],
+        },
+      },
+      {
+        request: 'an office that does not exist',
+        claims: { roles: [CamsRole.TrialAttorney], officeCodes: ['NOT_AN_OFFICE'] },
+      },
+    ])('should refuse, storing nothing, an elevation with $request', async ({ claims }) => {
+      const repoSpy = vi.spyOn(MockMongoRepository.prototype, 'putPrivilegedIdentityUser');
+
+      await expect(
+        useCase.elevatePrivilegedUser(context, HARPER.id, SYSTEM_USER_REFERENCE, {
+          ...claims,
+          expires: futureDate,
+        }),
+      ).rejects.toThrow(
+        'An elevation needs CAMS roles other than Super User and Privileged Identity User, and existing offices.',
+      );
+      expect(repoSpy).not.toHaveBeenCalled();
     });
 
     test('should refuse an AD group member who holds no Privileged Identity User permission', async () => {

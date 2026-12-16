@@ -3,6 +3,7 @@ import factory from '../../factory';
 import { ApplicationContext } from '../../adapters/types/basic';
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
+import { isCamsFormatElevation } from '@common/cams/privileged-identity';
 import LocalStorageGateway from '../../adapters/gateways/storage/local-storage-gateway';
 
 type PrivilegedIdentityHelperOptions = {
@@ -38,24 +39,39 @@ async function getPrivilegedIdentityUser(
   }
 
   if (!context.featureFlags['privileged-identity-management']) return combined;
+  const camsPermissions = context.featureFlags['cams-role-assignments'];
+  // With CAMS permissions the session's roles come from them, so this asks whether the user holds
+  // an active Privileged Identity User permission.
+  if (camsPermissions && !combined.roles.includes(CamsRole.PrivilegedIdentityUser)) {
+    return combined;
+  }
 
   try {
     if (!options?.pimUser) {
       const usersRepository = factory.getUsersRepository(context);
       pimUser = await usersRepository.getPrivilegedIdentityUser(combined.id);
     }
+    const claims = pimUser.claims;
     if (new Date() < new Date(pimUser.expires)) {
-      const roles = getRolesFromGroupNames(pimUser.claims.groups);
-      const rolesSet = new Set<CamsRoleType>([...combined.roles, ...roles]);
-
-      const offices = await getOfficesFromGroupNames(context, pimUser.claims.groups);
-      // Merge by officeCode: the session and the elevation can hold different copies of an office.
-      const officesByCode = new Map<string, UstpOfficeDetails>();
-      for (const office of [...combined.offices, ...offices]) {
-        if (!officesByCode.has(office.officeCode)) officesByCode.set(office.officeCode, office);
+      let elevated: { roles: CamsRoleType[]; offices: UstpOfficeDetails[] } | undefined;
+      if (!camsPermissions) {
+        elevated = {
+          roles: getRolesFromGroupNames(claims.groups),
+          offices: await getOfficesFromGroupNames(context, claims.groups),
+        };
+      } else if (isCamsFormatElevation(claims)) {
+        // With CAMS permissions, an elevation stored as AD group names is ignored but kept (CAMS-943).
+        elevated = await elevatedCamsAccess(context, claims);
       }
-      combined.roles = Array.from(rolesSet);
-      combined.offices = Array.from(officesByCode.values());
+      if (elevated) {
+        // Merge by officeCode: the session and the elevation can hold different copies of an office.
+        const officesByCode = new Map<string, UstpOfficeDetails>();
+        for (const office of [...combined.offices, ...elevated.offices]) {
+          if (!officesByCode.has(office.officeCode)) officesByCode.set(office.officeCode, office);
+        }
+        combined.roles = Array.from(new Set<CamsRoleType>([...combined.roles, ...elevated.roles]));
+        combined.offices = Array.from(officesByCode.values());
+      }
     }
   } catch (error) {
     // Whether there is no document or we encountered an error, we just return the IDP user.
@@ -67,6 +83,15 @@ async function getPrivilegedIdentityUser(
   }
 
   return combined;
+}
+
+/** The roles and offices of an elevation saved with CAMS roles and office codes. */
+async function elevatedCamsAccess(
+  context: ApplicationContext,
+  { roles, officeCodes }: { roles: CamsRoleType[]; officeCodes: string[] },
+): Promise<{ roles: CamsRoleType[]; offices: UstpOfficeDetails[] }> {
+  const offices = await factory.getOfficesGateway(context).getOffices(context);
+  return { roles, offices: offices.filter((office) => officeCodes.includes(office.officeCode)) };
 }
 
 function getRolesFromGroupNames(idpGroups: string[]): CamsRoleType[] {
