@@ -2,6 +2,7 @@ import { ApplicationContext } from '../../../adapters/types/basic';
 import factory from '../../../factory';
 import { isNotFoundError } from '../../../common-errors/not-found-error';
 import { FailureNoticeState, RuntimeStateRepository } from '../../gateways.types';
+import { getSystemConfig } from '../../admin/system-config';
 import { UNCONSUMED_FAILURE_QUEUES } from './failure-queues';
 import { formatFailureNotice, groupFailures, QueueInsertions, Watermarks } from './failure-notice';
 
@@ -9,6 +10,7 @@ const MODULE_NAME = 'DATAFLOW-FAILURE-NOTICE';
 const STATE_TYPE = 'DATAFLOW_FAILURE_NOTICE_STATE';
 
 type DataflowFailureNoticeOutcome =
+  | 'disabled'
   | 'not-configured'
   | 'unresolved-reference'
   | 'invalid-url'
@@ -27,6 +29,11 @@ export class DataflowFailureNoticeUseCase {
     context: ApplicationContext,
     now: Date = new Date(),
   ): Promise<DataflowFailureNoticeSummary> {
+    const config = await getSystemConfig(context);
+    if (!config.dataflowFailureNoticeEnabled) {
+      return { outcome: 'disabled', messages: 0 };
+    }
+
     const gateway = factory.getFailureNoticeGateway(context);
     const configStatus = gateway.configStatus();
     if (configStatus === 'not-configured') {
