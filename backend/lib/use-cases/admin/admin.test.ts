@@ -15,6 +15,10 @@ import { BadRequestError } from '../../common-errors/bad-request';
 import DateHelper from '@common/date-helper';
 import { SYSTEM_USER_REFERENCE } from '@common/cams/auditable';
 import MockUserGroupGateway from '../../testing/mock-gateways/mock-user-group-gateway';
+import factory from '../../factory';
+import { CamsRole, CamsRoleType } from '@common/cams/roles';
+import { NO_REGION } from '@common/cams/user-access';
+import { CamsUserReference } from '@common/cams/users';
 
 describe('Admin Use Case', () => {
   let context: ApplicationContext;
@@ -24,8 +28,51 @@ describe('Admin Use Case', () => {
   const pastDate = MockData.someDateBeforeThisDate(currentDay, 2);
 
   beforeEach(async () => {
+    vi.restoreAllMocks();
+    MockMongoRepository.clearRoleAssignments();
     context = await createMockApplicationContext();
+    // Tests outside 'with cams-role-assignments on' cover the flag-off (AD group) behaviour.
+    context.featureFlags['cams-role-assignments'] = false;
     useCase = new AdminUseCase();
+  });
+
+  const HARPER: CamsUserReference = { id: 'okta-harper', name: 'Harper' };
+  const INDIGO: CamsUserReference = { id: 'okta-indigo', name: 'Indigo' };
+  const BLAKE: CamsUserReference = { id: 'okta-blake', name: 'Blake' };
+
+  async function givenHolds(
+    user: CamsUserReference,
+    role: CamsRoleType,
+    scope: { regionId: string | null; officeCode: string | null } = {
+      regionId: NO_REGION,
+      officeCode: NO_REGION,
+    },
+  ) {
+    const permission = MockData.getUserRoleAssignment({
+      userId: user.id,
+      userName: user.name,
+      role,
+      ...scope,
+    });
+    await factory.getUserRoleAssignmentRepository(context).create(permission);
+    return permission;
+  }
+
+  test('should ignore a Privileged Identity User permission without the AD group when the flag is off', async () => {
+    vi.spyOn(MockUserGroupGateway.prototype, 'getUserGroupWithUsers').mockResolvedValue({
+      id: 'pim-group',
+      name: 'USTP CAMS Privileged Identity Management',
+      users: [INDIGO],
+    });
+    await givenHolds(HARPER, CamsRole.PrivilegedIdentityUser);
+
+    expect(await useCase.getPrivilegedIdentityUsers(context)).toEqual([INDIGO]);
+    await expect(
+      useCase.elevatePrivilegedUser(context, HARPER.id, SYSTEM_USER_REFERENCE, {
+        groups: [],
+        expires: futureDate,
+      }),
+    ).rejects.toThrow('User does not have privileged identity permission.');
   });
 
   test('should add roles and offices to PrivilegedIdentityUser with an expiration in the future', async () => {
@@ -298,5 +345,70 @@ describe('Admin Use Case', () => {
     const userId = 'user-id';
     await expect(useCase.deletePrivilegedIdentityUser(context, userId)).rejects.toThrow();
     expect(deleteSpy).toHaveBeenCalledWith(userId);
+  });
+
+  describe('with cams-role-assignments on', () => {
+    beforeEach(async () => {
+      context.featureFlags['cams-role-assignments'] = true;
+      // Indigo is in the AD group only; the AD group must no longer decide.
+      vi.spyOn(MockUserGroupGateway.prototype, 'getUserGroupWithUsers').mockResolvedValue({
+        id: 'pim-group',
+        name: 'USTP CAMS Privileged Identity Management',
+        users: [INDIGO],
+      });
+      await givenHolds(HARPER, CamsRole.PrivilegedIdentityUser);
+    });
+
+    test('should list the holders of the Privileged Identity User permission, once each, by name', async () => {
+      await givenHolds(BLAKE, CamsRole.PrivilegedIdentityUser, {
+        regionId: '2',
+        officeCode: 'USTP_CAMS_Region_2_Office_Manhattan',
+      });
+      await givenHolds(BLAKE, CamsRole.PrivilegedIdentityUser, { regionId: '3', officeCode: null });
+      await givenHolds(INDIGO, CamsRole.TrialAttorney);
+
+      expect(await useCase.getPrivilegedIdentityUsers(context)).toEqual([BLAKE, HARPER]);
+    });
+
+    test('should elevate a holder of the Privileged Identity User permission', async () => {
+      const repoSpy = vi
+        .spyOn(MockMongoRepository.prototype, 'putPrivilegedIdentityUser')
+        .mockResolvedValue({ id: HARPER.id, modifiedCount: 0, upsertedCount: 1 });
+
+      await useCase.elevatePrivilegedUser(context, HARPER.id, SYSTEM_USER_REFERENCE, {
+        groups: ['USTP CAMS Trial Attorney'],
+        expires: futureDate,
+      });
+
+      expect(repoSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ ...HARPER, documentType: 'PRIVILEGED_IDENTITY_USER' }),
+        SYSTEM_USER_REFERENCE,
+      );
+    });
+
+    test('should refuse an AD group member who holds no Privileged Identity User permission', async () => {
+      const repoSpy = vi.spyOn(MockMongoRepository.prototype, 'putPrivilegedIdentityUser');
+
+      await expect(
+        useCase.elevatePrivilegedUser(context, INDIGO.id, SYSTEM_USER_REFERENCE, {
+          groups: [],
+          expires: futureDate,
+        }),
+      ).rejects.toThrow('User does not have privileged identity permission.');
+      expect(repoSpy).not.toHaveBeenCalled();
+    });
+
+    test('should neither list nor elevate a user whose Privileged Identity User permission was removed', async () => {
+      const removed = await givenHolds(BLAKE, CamsRole.PrivilegedIdentityUser);
+      await factory.getUserRoleAssignmentRepository(context).deactivate(removed);
+
+      expect(await useCase.getPrivilegedIdentityUsers(context)).toEqual([HARPER]);
+      await expect(
+        useCase.elevatePrivilegedUser(context, BLAKE.id, SYSTEM_USER_REFERENCE, {
+          groups: [],
+          expires: futureDate,
+        }),
+      ).rejects.toThrow('User does not have privileged identity permission.');
+    });
   });
 });

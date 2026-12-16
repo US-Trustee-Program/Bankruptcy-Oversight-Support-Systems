@@ -39,6 +39,7 @@ const ROLE_LABELS_IN_ORDER = [
   'Data Verifier',
   'Lead Trial Attorney',
   'Paralegal',
+  'Privileged Identity User',
   'Super User',
   'Trial Attorney',
   'Trustee Admin',
@@ -108,7 +109,7 @@ describe('AddPermissionModal', () => {
     expect(screen.getByRole('heading', { name: 'Add Permission to Sarah Williams' })).toBeVisible();
   });
 
-  test('should offer role labels, including Super User but not Privileged Identity User', async () => {
+  test('should offer every role label, including Super User and Privileged Identity User', async () => {
     await openFor();
 
     expect(optionLabels(ROLE_ID)).toEqual(ROLE_LABELS_IN_ORDER);

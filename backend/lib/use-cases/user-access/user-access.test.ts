@@ -662,7 +662,6 @@ describe('UserAccessUseCase', () => {
     });
 
     describe('with a performer given, as the AD migration grants', () => {
-      const noRegion = { regionId: NO_REGION, officeCode: NO_REGION };
       // A dataflow has no signed-in session.
       const dataflowContext = () => ({ ...context, session: undefined }) as ApplicationContext;
 
@@ -691,24 +690,7 @@ describe('UserAccessUseCase', () => {
         ]);
       });
 
-      test('should grant Privileged Identity User, as the migration does with No Region', async () => {
-        spyOnMembers();
-        spyOnHeld();
-        spyOnWrites();
-
-        const { result, created } = await useCase.grantPermission(
-          dataflowContext(),
-          { ...request, role: CamsRole.PrivilegedIdentityUser, ...noRegion },
-          AD_MIGRATION_USER_REFERENCE,
-        );
-
-        expect(created).toBe(true);
-        expect(result.permission).toEqual(
-          expect.objectContaining({ role: CamsRole.PrivilegedIdentityUser, ...noRegion }),
-        );
-      });
-
-      test('should still reject a role CAMS does not have', async () => {
+      test('should not let a performer bypass role validation', async () => {
         spyOnMembers();
         const { createSpy } = spyOnWrites();
 
@@ -727,25 +709,34 @@ describe('UserAccessUseCase', () => {
       });
     });
 
-    test('should reject Privileged Identity User without a performer, as the Permissions screen sends it', async () => {
-      spyOnMembers();
-      spyOnHeld();
-      const { createSpy } = spyOnWrites();
+    test.each([
+      { scope: 'No Region', regionId: NO_REGION, officeCode: NO_REGION },
+      { scope: 'one office', regionId: MANHATTAN.regionId, officeCode: MANHATTAN.officeCode },
+    ])(
+      'should grant Privileged Identity User for $scope from the Permissions screen, as any role',
+      async ({ regionId, officeCode }) => {
+        spyOnMembers();
+        spyOnHeld();
+        spyOnWrites();
 
-      const error = await getTheThrownError(() =>
-        useCase.grantPermission(context, {
+        const { result, created } = await useCase.grantPermission(context, {
           ...request,
           role: CamsRole.PrivilegedIdentityUser,
-          regionId: NO_REGION,
-          officeCode: NO_REGION,
-        }),
-      );
+          regionId,
+          officeCode,
+        });
 
-      expect(error).toEqual(
-        expect.objectContaining({ status: 400, message: '$.role: A valid role is required.' }),
-      );
-      expect(createSpy).not.toHaveBeenCalled();
-    });
+        expect(created).toBe(true);
+        expect(result.permission).toEqual(
+          expect.objectContaining({
+            role: CamsRole.PrivilegedIdentityUser,
+            regionId,
+            officeCode,
+            assignedBy: context.session.user.id,
+          }),
+        );
+      },
+    );
 
     describe('scopes', () => {
       test.each([
@@ -1865,6 +1856,28 @@ describe('UserAccessUseCase', () => {
       expect(auditSpy).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'DEACTIVATED', role: CamsRole.Auditor }),
       );
+    });
+
+    test('should let a Super User grant Privileged Identity User with No Region and remove it', async () => {
+      spyOnMembers();
+      const { result } = await useCase.grantPermission(context, {
+        userId: 'user-b',
+        role: CamsRole.PrivilegedIdentityUser,
+        regionId: NO_REGION,
+        officeCode: NO_REGION,
+      });
+      const held = async () =>
+        (await useCase.getCamsUsers(context, { name: 'Bob', limit: 20, offset: 0 })).data[0]
+          .permissions;
+
+      expect(await held()).toEqual([result.permission]);
+
+      await useCase.removePermission(context, {
+        userId: 'user-b',
+        permissionId: result.permission.id,
+      });
+
+      expect(await held()).toEqual([]);
     });
 
     // One test per kind of change a Super User can make to a user, read back as Change History rows.
