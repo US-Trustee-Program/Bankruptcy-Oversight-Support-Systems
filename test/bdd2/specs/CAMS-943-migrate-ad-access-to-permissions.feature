@@ -151,6 +151,12 @@ Feature: Migrate AD-group roles and offices to CAMS permissions
     Then "Finley" still holds Trial Attorney for "Region 2 - All Offices"
     And no Trial Attorney permission for "Region 2 - Manhattan" is granted to "Finley"
 
+  Scenario: Migration adds No Region alongside an All Regions permission for the same role
+    Given "Emery" is in the AD role group "Trustee Admin" and no AD office group
+    And "Emery" already holds the permission Trustee Admin for "All Regions"
+    When the migration runs
+    Then "Emery" holds Trustee Admin for "All Regions" and for "No Region"
+
   Scenario: Migration leaves alone a permission AD does not give
     Given "Gray" is in the AD role group "Paralegal" and the AD office group "Region 2 Office Buffalo"
     And "Gray" already holds the permission Auditor for "Region 3 - Philadelphia"
