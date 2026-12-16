@@ -30,7 +30,13 @@ describe('division-change-cleanup handleFixPoison', () => {
 
     await handleFixPoison(message, invocationContext);
 
-    expect(logSpy).toHaveBeenCalledWith(
+    expect(logSpy).toHaveBeenNthCalledWith(
+      1,
+      'DIVISION-CHANGE-CLEANUP-MIGRATION',
+      expect.stringContaining('Poison message received on fix queue'),
+    );
+    expect(logSpy).toHaveBeenNthCalledWith(
+      2,
       'DIVISION-CHANGE-CLEANUP-MIGRATION',
       'Poison message case IDs: orphaned=081-24-00001 current=081-24-00002',
     );
@@ -42,7 +48,23 @@ describe('division-change-cleanup handleFixPoison', () => {
   test.each([
     { description: 'message is null', message: null },
     { description: 'message is missing both case IDs', message: { unexpected: 'shape' } },
-  ])('logs "unknown" case IDs when $description', async ({ message }) => {
+    {
+      description: 'currentCaseId is missing',
+      message: { orphanedCaseId: '081-24-00001' },
+      expected: 'orphaned=081-24-00001 current=unknown',
+    },
+    {
+      description: 'orphanedCaseId is missing',
+      message: { currentCaseId: '081-24-00002' },
+      expected: 'orphaned=unknown current=081-24-00002',
+    },
+    { description: 'orphanedCaseId is an empty string', message: { orphanedCaseId: '' } },
+    {
+      description: 'currentCaseId is not a string',
+      message: { currentCaseId: 12345 },
+      expected: 'orphaned=unknown current=12345',
+    },
+  ])('logs the expected case IDs when $description', async ({ message, expected }) => {
     const { handleFixPoison } = await import('./division-change-cleanup');
     const invocationContext = makeInvocationContext();
     const logger = ApplicationContextCreator.getLogger(invocationContext);
@@ -51,9 +73,10 @@ describe('division-change-cleanup handleFixPoison', () => {
 
     await handleFixPoison(message as unknown as Record<string, unknown>, invocationContext);
 
-    expect(logSpy).toHaveBeenCalledWith(
+    expect(logSpy).toHaveBeenNthCalledWith(
+      2,
       'DIVISION-CHANGE-CLEANUP-MIGRATION',
-      'Poison message case IDs: orphaned=unknown current=unknown',
+      `Poison message case IDs: ${expected ?? 'orphaned=unknown current=unknown'}`,
     );
   });
 });
