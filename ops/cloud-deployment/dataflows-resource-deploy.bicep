@@ -124,6 +124,9 @@ param acmsTimeoutRetryLimit string = ''
 @description('ACMS timeout visibility delay in seconds for retry queue messages. Empty string uses the function app default (300).')
 param acmsTimeoutVisibilityDelaySeconds string = ''
 
+@description('NCRONTAB schedule for the dataflow failure notice timer. Must fire at least every 7 days.')
+param dataflowFailureNoticeSchedule string = '0 0 13 * * *'
+
 @description('Name of the blob container used for migration and operational artifacts.')
 param objectContainerName string = 'migration-files'
 
@@ -294,6 +297,7 @@ resource dataflowsFunctionApp 'Microsoft.Web/sites@2023-12-01' = {
         'MyTaskHub'
         'COSMOS_DATABASE_NAME'
         'MSSQL_DATABASE_DXTR'
+        'DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL'
       ]
     }
   }
@@ -326,6 +330,11 @@ resource dataflowsMainAppSettings 'Microsoft.Web/sites/config@2023-12-01' = {
           APPLICATIONINSIGHTS_CONNECTION_STRING: dataflowsFunctionAppInsights.outputs.connectionString
           APPLICATIONINSIGHTS_ENABLE_LOG_AGGREGATION: 'false'
           AzureFunctionsJobHost__logging__console__isEnabled: 'false'
+        }
+      : {},
+    isUstpDeployment
+      ? {
+          DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=DATAFLOW-FAILURE-NOTICE-SLACK-WEBHOOK-URL)'
         }
       : {},
     {
@@ -677,7 +686,7 @@ var dataflowsSlotBaseAppSettingsObject = union(
     ACMS_TIMEOUT_VISIBILITY_DELAY_SECONDS: acmsTimeoutVisibilityDelaySeconds
     ANALYTICS_WORKSPACE_CUSTOMER_ID: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ANALYTICS-WORKSPACE-CUSTOMER-ID-SHARED)'
     ADMIN_NOTIFICATION_EMAIL: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ADMIN-NOTIFICATION-EMAIL)'
-    DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=DATAFLOW-FAILURE-NOTICE-SLACK-WEBHOOK-URL)'
+    DATAFLOW_FAILURE_NOTICE_SCHEDULE: dataflowFailureNoticeSchedule
     ANALYTICS_IDENTITY_CLIENT_ID: appConfigIdentity.properties.clientId
     ACS_EMAIL_CONNECTION_STRING: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ACS-EMAIL-CONNECTION-STRING)'
     ACS_EMAIL_SENDER_ADDRESS: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ACS-EMAIL-SENDER-ADDRESS)'
