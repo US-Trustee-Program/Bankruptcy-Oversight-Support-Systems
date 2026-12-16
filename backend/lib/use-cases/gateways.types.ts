@@ -1340,8 +1340,20 @@ export type ObjectStorageGateway = {
   writeObject(containerName: string, objectName: string, content: string): Promise<void>;
 };
 
+/** Only the identity and insertion time of a failed message. Bodies never leave the gateway. */
+export type FailureQueueMessage = {
+  messageId: string;
+  insertedOn: Date;
+};
+
+export type FailureQueueScan = {
+  messages: FailureQueueMessage[];
+  /** False when the scan stopped at its cap, so some messages were not read. */
+  complete: boolean;
+};
+
 export type FailureQueueGateway = {
-  listInsertionTimes(queueName: string): Promise<Date[]>;
+  scanQueue(queueName: string, maxMessages: number): Promise<FailureQueueScan>;
 };
 
 export type FailureNoticeConfigStatus =
@@ -1372,6 +1384,6 @@ export type SystemConfigState = RuntimeState & {
 
 export type FailureNoticeState = RuntimeState & {
   documentType: 'DATAFLOW_FAILURE_NOTICE_STATE';
-  /** Per queue: ISO time of the newest message already reported. */
-  watermarks: Record<string, string>;
+  /** Per queue: ids of failed messages already reported and still queued. */
+  reported: Record<string, string[]>;
 };

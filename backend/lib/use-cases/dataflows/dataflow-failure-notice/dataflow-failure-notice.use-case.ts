@@ -4,17 +4,24 @@ import { isNotFoundError } from '../../../common-errors/not-found-error';
 import { FailureNoticeState, RuntimeStateRepository } from '../../gateways.types';
 import { getSystemConfig } from '../../admin/system-config';
 import { UNCONSUMED_FAILURE_QUEUES } from './failure-queues';
-import { formatFailureNotice, groupFailures, QueueInsertions, Watermarks } from './failure-notice';
+import {
+  formatFailureNotice,
+  groupFailures,
+  nextReportedIds,
+  QueueScan,
+  ReportedIds,
+} from './failure-notice';
 
 const MODULE_NAME = 'DATAFLOW-FAILURE-NOTICE';
 const STATE_TYPE = 'DATAFLOW_FAILURE_NOTICE_STATE';
+export const MAX_MESSAGES_PER_QUEUE = 2000;
+const STATE_SAVE_ATTEMPTS = 3;
 
 type DataflowFailureNoticeOutcome =
   | 'disabled'
   | 'not-configured'
   | 'unresolved-reference'
   | 'invalid-url'
-  | 'initialized'
   | 'empty'
   | 'sent'
   | 'send-failed';
@@ -25,10 +32,7 @@ export type DataflowFailureNoticeSummary = {
 };
 
 export class DataflowFailureNoticeUseCase {
-  async run(
-    context: ApplicationContext,
-    now: Date = new Date(),
-  ): Promise<DataflowFailureNoticeSummary> {
+  async run(context: ApplicationContext): Promise<DataflowFailureNoticeSummary> {
     const config = await getSystemConfig(context);
     if (!config.dataflowFailureNoticeEnabled) {
       return { outcome: 'disabled', messages: 0 };
@@ -50,24 +54,25 @@ export class DataflowFailureNoticeUseCase {
     }
 
     const stateRepo = factory.getRuntimeStateRepository<FailureNoticeState>(context);
-    const state = await readState(stateRepo);
-
-    if (!state) {
-      const watermarks = Object.fromEntries(
-        UNCONSUMED_FAILURE_QUEUES.map(({ queue }) => [queue, now.toISOString()]),
-      );
-      await saveState(stateRepo, watermarks);
-      return { outcome: 'initialized', messages: 0 };
-    }
+    const reported: ReportedIds = (await readState(stateRepo))?.reported ?? {};
 
     const queueGateway = factory.getFailureQueueGateway(context);
-    const insertions: QueueInsertions[] = [];
+    const scans: QueueScan[] = [];
     for (const { queue } of UNCONSUMED_FAILURE_QUEUES) {
-      insertions.push({ queue, insertedOn: await queueGateway.listInsertionTimes(queue) });
+      const scan = await queueGateway.scanQueue(queue, MAX_MESSAGES_PER_QUEUE);
+      if (!scan.complete) {
+        context.logger.info(
+          MODULE_NAME,
+          `Queue ${queue} has more than ${MAX_MESSAGES_PER_QUEUE} messages; the rest are reported on later runs.`,
+        );
+      }
+      scans.push({ queue, ...scan });
     }
 
-    const groups = groupFailures(insertions, toDates(state.watermarks));
+    const groups = groupFailures(scans, reported);
+    const next = nextReportedIds(scans, reported);
     if (groups.length === 0) {
+      await saveState(context, stateRepo, next);
       return { outcome: 'empty', messages: 0 };
     }
     const messages = groups.reduce((total, group) => total + group.count, 0);
@@ -88,7 +93,7 @@ export class DataflowFailureNoticeUseCase {
       return { outcome: 'send-failed', messages };
     }
 
-    await saveState(stateRepo, advanceWatermarks(state.watermarks, insertions));
+    await saveState(context, stateRepo, next);
     return { outcome: 'sent', messages };
   }
 }
@@ -104,35 +109,27 @@ async function readState(
   }
 }
 
+/**
+ * Saves the reported ids, retrying a few times. If every attempt fails after a notice was sent, the
+ * next run may report the same messages again. The failure is logged and thrown so the trace shows it.
+ */
 async function saveState(
+  context: ApplicationContext,
   stateRepo: RuntimeStateRepository<FailureNoticeState>,
-  watermarks: Record<string, string>,
+  reported: ReportedIds,
 ): Promise<void> {
-  await stateRepo.upsert({ documentType: STATE_TYPE, watermarks });
-}
-
-function toDates(watermarks: Record<string, string>): Watermarks {
-  return Object.fromEntries(
-    Object.entries(watermarks).flatMap(([queue, iso]) => {
-      const time = new Date(iso);
-      return Number.isNaN(time.getTime()) ? [] : [[queue, time]];
-    }),
-  );
-}
-
-function advanceWatermarks(
-  previous: Record<string, string>,
-  insertions: QueueInsertions[],
-): Record<string, string> {
-  const next = { ...previous };
-  const current = toDates(previous);
-  for (const { queue, insertedOn } of insertions) {
-    for (const time of insertedOn) {
-      if (!current[queue] || time > current[queue]) {
-        current[queue] = time;
-        next[queue] = time.toISOString();
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await stateRepo.upsert({ documentType: STATE_TYPE, reported });
+      return;
+    } catch (error) {
+      if (attempt >= STATE_SAVE_ATTEMPTS) {
+        context.logger.error(
+          MODULE_NAME,
+          `Failure notice state could not be saved after ${STATE_SAVE_ATTEMPTS} attempts. The next run may report the same messages again.`,
+        );
+        throw error;
       }
     }
   }
-  return next;
 }
