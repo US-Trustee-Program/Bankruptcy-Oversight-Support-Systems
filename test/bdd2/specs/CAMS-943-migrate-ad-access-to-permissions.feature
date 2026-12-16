@@ -1,6 +1,6 @@
 # Ticket: CAMS-943 (GitHub #3114)
 # Beads epic: cams-5phuy
-# Total Slices: 2
+# Total Slices: 1
 # Depends on: CAMS-940 (#3110, grant a permission), CAMS-941 (#3111, permission history and removal)
 #             and CAMS-980 (#3402, staff lists follow permissions), all merged to main; and the
 #             No Region scope (beads epic cams-o1665, test/bdd2/specs/CAMS-943-permission-scope-model.feature),
@@ -23,10 +23,13 @@
 #   - AD group membership is read from the user-groups collection written by the daily
 #     syncOfficeStaff job, not from Okta at run time.
 #
-# Decisions (2026-12-11, mattstankey); full list with reasons on the epic bead:
+# Decisions (2026-12-11 to 2026-12-16); full list with reasons and who decided on the epic bead:
 #   - No separate preview (decision 12, 2026-12-16, supersedes the earlier preview-first decision).
 #     The migration runs with the flag OFF, which changes no one's access, and the team reviews
 #     the permissions it wrote and its summary before turning the flag ON.
+#   - One slice (decision 13, 2026-12-16): the migration and Privileged Identity together, because
+#     users see a difference only when the flag is turned ON. Members of the AD group "USTP CAMS
+#     Privileged Identity Management" receive Privileged Identity User with No Region.
 #   - One permission per AD role group per AD office group; never collapsed to "All Offices".
 #   - Migrated permissions and their audit records name the performer "Initial Migration from AD".
 #   - The migration is a dataflow.
@@ -48,12 +51,15 @@ Feature: Migrate AD-group roles and offices to CAMS permissions
     And AD group membership was synced to CAMS by syncOfficeStaff
 
   # ---------------------------------------------------------------------------
-  # SLICE 1: Users keep their AD access after the switch
+  # SLICE 1: Everyone keeps their access when CAMS permissions are switched on
   # Dependencies: None
   # User Value: The migration runs with `cams-role-assignments` off, the team reviews the
   #             permissions it wrote and its summary, and when the flag is turned on every user
-  #             signs in with the same roles and offices their AD groups gave them.
-  # Not included: Privileged Identity (Slice 2).
+  #             signs in with the same roles and offices their AD groups gave them, and
+  #             Privileged Identity testers can still elevate, using CAMS roles and offices.
+  # Not included: deleting AD groups (IT, after production confirmation); keeping AD groups and
+  #               permissions in sync after the switch; ending permissions when a user leaves
+  #               "USTP Cams Users" (#2659).
   # ---------------------------------------------------------------------------
   Scenario: Migration grants one permission per AD role group per AD office group
     Given "Alex" is in the AD role groups "Trial Attorney" and "Paralegal"
@@ -182,15 +188,7 @@ Feature: Migrate AD-group roles and offices to CAMS permissions
     And "Alex" signs in
     Then "Alex" has the roles and offices from their AD groups, as on main 2026-12-10
 
-  # ---------------------------------------------------------------------------
-  # SLICE 2: Privileged Identity testers keep testing after the switch
-  # Dependencies: Slice 1 (the migration grants the Privileged Identity permission)
-  # User Value: A tester designated for Privileged Identity can still elevate and test CAMS after
-  #             the switch, using CAMS roles and offices.
-  # Not included: deleting AD groups (IT, after production confirmation); keeping AD groups and
-  #               permissions in sync after the switch; ending permissions when a user leaves
-  #               "USTP Cams Users" (#2659).
-  # ---------------------------------------------------------------------------
+  # Privileged Identity
   Scenario: A Super User grants and removes the Privileged Identity permission
     Given I am signed in as a Super User
     When I grant "Harper" the Privileged Identity User permission
@@ -200,8 +198,9 @@ Feature: Migrate AD-group roles and offices to CAMS permissions
 
   Scenario: Migration grants Privileged Identity to current AD group members
     Given "Harper" is in the AD group "USTP CAMS Privileged Identity Management"
+    And "Harper" is in the AD office group "Region 2 Office Manhattan"
     When the migration runs
-    Then "Harper" holds the Privileged Identity User permission, granted by "Initial Migration from AD"
+    Then "Harper" holds Privileged Identity User for "No Region", granted by "Initial Migration from AD"
 
   Scenario: With the flag on, eligibility to elevate comes from the permission
     Given the "cams-role-assignments" feature flag is on
