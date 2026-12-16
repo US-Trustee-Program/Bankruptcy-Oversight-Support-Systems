@@ -2,7 +2,9 @@
 # Beads epic: cams-5phuy
 # Total Slices: 3
 # Depends on: CAMS-940 (#3110, grant a permission), CAMS-941 (#3111, permission history and removal)
-#             and CAMS-980 (#3402, staff lists follow permissions), all merged to main.
+#             and CAMS-980 (#3402, staff lists follow permissions), all merged to main; and the
+#             No Region scope (beads epic cams-o1665, test/bdd2/specs/CAMS-943-permission-scope-model.feature),
+#             merged to main 2026-12-15.
 #
 # Feature flag: `cams-role-assignments`. Each scenario states whether it is ON or OFF when it
 # matters. With it ON, sign-in reads roles and offices only from active permissions. With it OFF,
@@ -11,6 +13,9 @@
 # Vocabulary (from CAMS-940, CAMS-941 and CAMS-980):
 #   - A "permission" is one active USER_ROLE_ASSIGNMENT, a role plus a scope. Scopes are written as
 #     in the Add Permission picker: "Region 2 - Manhattan", "Region 2 - All Offices", "All Regions".
+#   - "No Region" is the scope of a permission granted with Region/Office left blank. It gives the
+#     role and no offices at sign-in. A Trial Attorney or Lead Trial Attorney with No Region is
+#     offered for case assignment in every office (cams-o1665 decision 3).
 #   - An "AD role group" is a group such as "USTP CAMS Trial Attorney". An "AD office group" is a
 #     group such as "USTP CAMS Region 2 Office Manhattan".
 #   - "AD access" is what AD-based sign-in gives today: each AD role group in every AD office group
@@ -26,6 +31,10 @@
 #   - Each migration run grants again any migrated permission a Super User has removed.
 #   - Privileged Identity elevations stored as AD group names are ignored, not deleted, while the
 #     flag is ON.
+#   - A user with an AD office group and no AD role group is skipped; every production user with
+#     CAMS access has a role (decision 10, James Brooks, 2026-12-11).
+#   - A user with AD role groups and no AD office group (other than Super User) receives each role
+#     with No Region (decision 11, Kelly Diabagate and James Brooks, 2026-12-11).
 Feature: Migrate AD-group roles and offices to CAMS permissions
   As a Super User preparing to turn on CAMS permissions
   I want every user's current AD-group access copied into CAMS permissions after the team reviews it
@@ -79,15 +88,17 @@ Feature: Migrate AD-group roles and offices to CAMS permissions
     Then the preview flags "Devon" with the reason "office group without a role group"
     And the preview shows no permissions "Devon" would receive
 
-  # OPEN (2026-12-11): a role with no office is valid for program-level work (e.g. TrusteeAdmin
-  # creating trustee profiles). How to migrate it, and which roles are program-level, is undecided;
-  # see the 2026-12-11 handoff note on epic cams-5phuy. This scenario may change.
-  Scenario: A user with a role group but no office group is flagged
-    Given "Emery" is in the AD role group "Trial Attorney"
+  # Decision 11: a role with no office is program-level work (e.g. Trustee Admin creating trustee
+  # profiles), so it migrates as No Region rather than being flagged.
+  Scenario: A user with a role group but no office group receives the role with No Region
+    Given "Emery" is in the AD role groups "Trial Attorney" and "Trustee Admin"
     And "Emery" is in no AD office group
     When the migration preview runs
-    Then the preview flags "Emery" with the reason "role group without an office group"
-    And the preview shows no permissions "Emery" would receive
+    Then the preview shows "Emery" would receive these permissions:
+      | Role           | Scope     |
+      | Trial Attorney | No Region |
+      | Trustee Admin  | No Region |
+    And the preview lists "Emery" as an attorney who will be offered for case assignment in every office
 
   Scenario: Preview reports a permission already granted that covers the migrated one
     Given "Finley" is in the AD role group "Trial Attorney" and the AD office group "Region 2 Office Manhattan"
@@ -148,6 +159,14 @@ Feature: Migrate AD-group roles and offices to CAMS permissions
     Then "Casey" has the roles Super User and Case Assignment Manager
     And "Casey" has the office Philadelphia
 
+  Scenario: A user with roles but no office keeps the roles, with no offices, after the switch
+    Given "Emery" had AD access Trial Attorney and Trustee Admin, with no AD office group
+    And the migration has run
+    When the "cams-role-assignments" feature flag is turned on
+    And "Emery" signs in
+    Then "Emery" has the roles Trial Attorney and Trustee Admin
+    And "Emery" has no offices
+
   Scenario: Flagged users are skipped
     Given "Devon" is in an AD office group but no AD role group
     When the migration runs
@@ -177,9 +196,11 @@ Feature: Migrate AD-group roles and offices to CAMS permissions
 
   Scenario: The migration ends with a summary
     Given "Alex" and "Casey" have clear-cut AD access
+    And "Emery" is in the AD role group "Trial Attorney" and no AD office group
     And "Devon" is flagged
     When the migration runs
-    Then the migration summary shows "Alex" and "Casey" as migrated, with the permissions granted to each
+    Then the migration summary shows "Alex", "Casey" and "Emery" as migrated, with the permissions granted to each
+    And the migration summary lists "Emery" as an attorney offered for case assignment in every office
     And the migration summary shows "Devon" as skipped, with the reason
 
   Scenario: Turning the flag off restores AD-based access
