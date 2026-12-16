@@ -14,6 +14,7 @@ import { BankDetail } from './banks/BankDetail';
 import { NotificationRouting } from './notification-routing/NotificationRouting';
 import { TrusteeTaskRegions } from './trustee-task-regions/TrusteeTaskRegions';
 import { TrusteeDataReport } from './trustee-data-report/TrusteeDataReport';
+import { SystemConfiguration } from './system-configuration/SystemConfiguration';
 import { TrusteeDataReportDifferences } from './trustee-data-report/TrusteeDataReportDifferences';
 import { Stop } from '@/lib/components/Stop';
 import { Routes, Route, useLocation } from 'react-router-dom';
@@ -55,6 +56,9 @@ export function AdminScreen() {
     }
     if (location.pathname.includes('/admin/trustee-data-report')) {
       return AdminNavState.TRUSTEE_DATA_REPORT;
+    }
+    if (location.pathname.includes('/admin/system-configuration')) {
+      return AdminNavState.SYSTEM_CONFIGURATION;
     }
     return AdminNavState.UNKNOWN;
   };
@@ -104,6 +108,7 @@ export function AdminScreen() {
                       <Route path="case-reload" element={<CaseReload />} />
                       <Route path="notification-routing" element={<NotificationRouting />} />
                       <Route path="trustee-data-report" element={<TrusteeDataReport />} />
+                      <Route path="system-configuration" element={<SystemConfiguration />} />
                       <Route path="*" element={<div data-testid={'no-admin-panel-selected'} />} />
                     </Routes>
                   </div>

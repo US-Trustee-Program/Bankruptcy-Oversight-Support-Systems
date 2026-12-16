@@ -332,12 +332,8 @@ resource dataflowsMainAppSettings 'Microsoft.Web/sites/config@2023-12-01' = {
           AzureFunctionsJobHost__logging__console__isEnabled: 'false'
         }
       : {},
-    isUstpDeployment
-      ? {
-          DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=DATAFLOW-FAILURE-NOTICE-SLACK-WEBHOOK-URL)'
-        }
-      : {},
     {
+      DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=DATAFLOW-FAILURE-NOTICE-SLACK-WEBHOOK-URL)'
       INFO_SHA: 'ProductionSlot'
       MyTaskHub: 'main'
       COSMOS_DATABASE_NAME: cosmosDatabaseName
