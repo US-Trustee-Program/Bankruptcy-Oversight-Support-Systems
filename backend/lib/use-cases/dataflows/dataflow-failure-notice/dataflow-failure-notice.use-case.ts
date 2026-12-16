@@ -37,7 +37,7 @@ export class DataflowFailureNoticeUseCase {
     const gateway = factory.getFailureNoticeGateway(context);
     const configStatus = gateway.configStatus();
     if (configStatus === 'not-configured') {
-      context.logger.warn(MODULE_NAME, 'Slack webhook URL is not configured; no notice sent.');
+      context.logger.error(MODULE_NAME, 'Slack webhook URL is not configured; no notice sent.');
       return { outcome: 'not-configured', messages: 0 };
     }
     if (configStatus === 'unresolved-reference') {
