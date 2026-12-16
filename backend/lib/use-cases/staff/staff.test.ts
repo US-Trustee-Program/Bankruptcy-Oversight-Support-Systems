@@ -5,8 +5,9 @@ import { UserGroupsRepository } from '../gateways.types';
 import { UserGroup } from '@common/cams/users';
 import factory from '../../factory';
 import { createMockApplicationContext } from '../../testing/testing-utilities';
-import { CamsRole, OversightRoles } from '@common/cams/roles';
+import { CamsRole, CamsRoleType, OversightRoles } from '@common/cams/roles';
 import MockData from '@common/cams/test-utilities/mock-data';
+import { NO_REGION } from '@common/cams/user-access';
 import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
 import { MockOfficesGateway } from '../../testing/mock-gateways/mock.offices.gateway';
 import { MOCKED_USTP_OFFICES_ARRAY } from '@common/cams/test-utilities/offices.mock';
@@ -334,14 +335,26 @@ describe('StaffUseCase', () => {
 
       await staffUseCase.getOversightStaff(mockApplicationContext);
 
-      expect(permissionsSpy).toHaveBeenCalledTimes(1);
       expect(permissionsSpy).toHaveBeenCalledWith([...OversightRoles]);
       expect(mockUserGroupsRepository.getUserGroupsByNames).not.toHaveBeenCalled();
     });
 
     test('should list a tester under their elevated oversight role when privileged-identity-management is on', async () => {
       mockApplicationContext.featureFlags['privileged-identity-management'] = true;
-      permissionsSpy.mockResolvedValue([]);
+      permissionsSpy.mockImplementation((roles: CamsRoleType[]) =>
+        Promise.resolve(
+          roles.includes(CamsRole.PrivilegedIdentityUser)
+            ? [
+                MockData.getUserRoleAssignment({
+                  userId: 'user-tester',
+                  role: CamsRole.PrivilegedIdentityUser,
+                  regionId: NO_REGION,
+                  officeCode: NO_REGION,
+                }),
+              ]
+            : [],
+        ),
+      );
       vi.spyOn(
         MockMongoRepository.prototype,
         'findActivePrivilegedIdentityUsers',

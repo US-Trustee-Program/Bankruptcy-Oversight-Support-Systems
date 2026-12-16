@@ -281,6 +281,24 @@ function elevation(roles: CamsRoleType[], offices: UstpOfficeDetails[]) {
   });
 }
 
+/** Gives `user` an active Privileged Identity User permission (No Region) in the in-memory store. */
+function privilegedIdentityHolding(user: { id: string; name: string }) {
+  return MockData.getUserRoleAssignment({
+    userId: user.id,
+    userName: user.name,
+    role: CamsRole.PrivilegedIdentityUser,
+    regionId: NO_REGION,
+    officeCode: NO_REGION,
+  });
+}
+
+async function givenPrivilegedIdentityHolder(
+  context: ApplicationContext,
+  user: { id: string; name: string },
+) {
+  await factory.getUserRoleAssignmentRepository(context).create(privilegedIdentityHolding(user));
+}
+
 describe('elevationHoldings', () => {
   test('should give one holding per elevated role and elevated office', () => {
     const holdings = elevationHoldings(
@@ -501,7 +519,14 @@ describe('readHoldersOfRole', () => {
     context.featureFlags['privileged-identity-management'] = true;
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-08T12:00:00.000Z'));
-    vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([]);
+    vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockImplementation(
+      (roles: CamsRoleType[]) =>
+        Promise.resolve(
+          roles.includes(CamsRole.PrivilegedIdentityUser)
+            ? [privilegedIdentityHolding(TESTER)]
+            : [],
+        ),
+    );
     const elevationsSpy = vi
       .spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers')
       .mockResolvedValue([elevation([CamsRole.TrialAttorney], [MANHATTAN])]);
@@ -540,7 +565,18 @@ describe('readHoldersOfRole', () => {
       }),
       TESTER,
     );
-    vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([]);
+    // Both testers hold the permission, so only expiry can leave one out.
+    vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockImplementation(
+      (roles: CamsRoleType[]) =>
+        Promise.resolve(
+          roles.includes(CamsRole.PrivilegedIdentityUser)
+            ? [
+                privilegedIdentityHolding(TESTER),
+                privilegedIdentityHolding({ id: 'user-expired', name: 'Eli Expired' }),
+              ]
+            : [],
+        ),
+    );
     vi.spyOn(MockOfficesGateway.prototype, 'getOffices').mockResolvedValue([MANHATTAN]);
 
     const result = await readHoldersOfRole(context, CamsRole.TrialAttorney, MANHATTAN.officeCode);
@@ -605,7 +641,38 @@ describe('readActiveElevations', () => {
   beforeEach(async () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
+    MockMongoRepository.clearRoleAssignments();
     context = await createMockApplicationContext();
+    // TESTER holds Privileged Identity User, so TESTER's elevations count in every test here.
+    await givenPrivilegedIdentityHolder(context, TESTER);
+  });
+
+  test('should drop the elevation of a user who no longer holds the Privileged Identity User permission', async () => {
+    context.featureFlags['privileged-identity-management'] = true;
+    const formerTester = MockData.getPrivilegedIdentityUser({
+      id: 'user-former',
+      name: 'Fran Former',
+      claims: { groups: [], roles: [CamsRole.Auditor], officeCodes: [MANHATTAN.officeCode] },
+    });
+    const kept = elevation([CamsRole.Auditor], [MANHATTAN]);
+    vi.spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers').mockResolvedValue([
+      kept,
+      formerTester,
+    ]);
+
+    expect(await readActiveElevations(context)).toEqual([kept]);
+  });
+
+  test('should let a failed permission read fail the caller', async () => {
+    context.featureFlags['privileged-identity-management'] = true;
+    vi.spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers').mockResolvedValue([
+      elevation([CamsRole.Auditor], [MANHATTAN]),
+    ]);
+    vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockRejectedValue(
+      new Error('permissions unavailable'),
+    );
+
+    await expect(readActiveElevations(context)).rejects.toThrow('permissions unavailable');
   });
 
   test('should read the elevations still active now when privileged-identity-management is on', async () => {
@@ -624,9 +691,11 @@ describe('readActiveElevations', () => {
   test('should read nothing when privileged-identity-management is off', async () => {
     context.featureFlags['privileged-identity-management'] = false;
     const readSpy = vi.spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers');
+    const permissionsSpy = vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles');
 
     expect(await readActiveElevations(context)).toEqual([]);
     expect(readSpy).not.toHaveBeenCalled();
+    expect(permissionsSpy).not.toHaveBeenCalled();
   });
 
   test('should let a failed read fail the caller', async () => {

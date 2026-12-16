@@ -1,4 +1,4 @@
-import { CamsRoleType } from '@common/cams/roles';
+import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { CamsUserReference, PrivilegedIdentityUser, Staff } from '@common/cams/users';
 import { isNoRegion, PermissionHolding, scopeContains } from '@common/cams/user-access';
@@ -99,16 +99,23 @@ export async function readHoldersOfRole(
 }
 
 /**
- * Every unexpired Privileged Identity elevation, or none when privileged-identity-management is off.
- * A failed read fails the caller, so an outage never looks like a shorter staff list.
+ * Every unexpired Privileged Identity elevation whose user still holds an active Privileged Identity
+ * User permission, as sign-in requires; none when privileged-identity-management is off. Removing
+ * the permission leaves the elevation stored but stops it counting. A failed read fails the caller,
+ * so an outage never looks like a shorter staff list.
  */
 export async function readActiveElevations(
   context: ApplicationContext,
 ): Promise<PrivilegedIdentityUser[]> {
   if (!context.featureFlags['privileged-identity-management']) return [];
-  return factory
-    .getUsersRepository(context)
-    .findActivePrivilegedIdentityUsers(new Date().toISOString());
+  const [elevations, holders] = await Promise.all([
+    factory.getUsersRepository(context).findActivePrivilegedIdentityUsers(new Date().toISOString()),
+    factory
+      .getUserRoleAssignmentRepository(context)
+      .findActiveByRoles([CamsRole.PrivilegedIdentityUser]),
+  ]);
+  const holderIds = new Set(holders.map((holder) => holder.userId));
+  return elevations.filter((elevation) => holderIds.has(elevation.id));
 }
 
 /**
