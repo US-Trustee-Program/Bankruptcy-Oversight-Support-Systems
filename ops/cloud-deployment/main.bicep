@@ -166,6 +166,14 @@ param enabledDataflows string = ''
 @description('Rows fetched from ACMS per migrate-case-appointments continuation. Empty string uses the function app default.')
 param migrateCaseAppointmentsFetchSize string = ''
 
+@description('NCRONTAB schedule for the dataflow failure notice timer. Must run once a day at 15:00 or 16:00 UTC, so one run falls at 10:00 AM Central.')
+@allowed([
+  '0 0 15,16 * * *'
+  '0 0 15 * * *'
+  '0 0 16 * * *'
+])
+param dataflowFailureNoticeSchedule string = '0 0 15,16 * * *'
+
 @description('Name of the blob container used for migration and operational artifacts.')
 param objectContainerName string = 'migration-files'
 
@@ -518,6 +526,7 @@ module ustpDataflowsFunction 'dataflows-resource-deploy.bicep' = {
     mssqlRequestTimeout: mssqlRequestTimeout
     enabledDataflows: enabledDataflows
     migrateCaseAppointmentsFetchSize: migrateCaseAppointmentsFetchSize
+    dataflowFailureNoticeSchedule: dataflowFailureNoticeSchedule
     objectContainerName: objectContainerName
     gitSha: gitSha
     tags: dataflowsTags

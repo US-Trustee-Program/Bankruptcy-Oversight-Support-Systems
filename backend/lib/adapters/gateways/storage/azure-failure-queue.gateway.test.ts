@@ -38,7 +38,6 @@ describe('AzureFailureQueueGateway', () => {
   let updateMessage: ReturnType<typeof spyOnQueueClient>['updateMessage'];
   let clearMessages: ReturnType<typeof spyOnQueueClient>['clearMessages'];
 
-  // Open for team discussion: each test scripts its own empty terminating batch, which repeats the paging protocol in every test.
   beforeEach(() => {
     ({ receiveMessages, deleteMessage, updateMessage, clearMessages } = spyOnQueueClient());
     receiveMessages.mockRejectedValue(new Error('unexpected receiveMessages call'));
@@ -47,63 +46,79 @@ describe('AzureFailureQueueGateway', () => {
     clearMessages.mockRejectedValue(new Error('unexpected clearMessages call'));
   });
 
-  // Open for team discussion: the queue name passed in is not asserted to reach the SDK client.
-  test('returns the insertion time of every message and reads with a 60 second visibility timeout', async () => {
+  test('returns the id and insertion time of every message, read with a 60 second visibility timeout', async () => {
     receiveMessages
       .mockResolvedValueOnce(
         batch([item('m1', '2026-12-08T09:30:00Z'), item('m2', '2026-12-10T12:00:00Z')]),
       )
       .mockResolvedValueOnce(batch([]));
 
-    const gateway = new AzureFailureQueueGateway(CONNECTION_STRING);
-    const times = await gateway.listInsertionTimes(QUEUE);
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
-    expect(times).toEqual([new Date('2026-12-08T09:30:00Z'), new Date('2026-12-10T12:00:00Z')]);
+    expect(scan).toEqual({
+      messages: [
+        { messageId: 'm1', insertedOn: new Date('2026-12-08T09:30:00Z') },
+        { messageId: 'm2', insertedOn: new Date('2026-12-10T12:00:00Z') },
+      ],
+      complete: true,
+    });
     expect(receiveMessages).toHaveBeenCalledWith({ numberOfMessages: 32, visibilityTimeout: 60 });
   });
 
-  // Open for team discussion: asserts exact receive counts, which pins the paging loop rather than only the result.
   test('keeps receiving until a batch is empty, across several batches', async () => {
     receiveMessages
       .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
       .mockResolvedValueOnce(batch([item('m2', '2026-12-09T00:00:00Z')]))
       .mockResolvedValueOnce(batch([]));
 
-    const times = await new AzureFailureQueueGateway(CONNECTION_STRING).listInsertionTimes(QUEUE);
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
-    expect(times).toEqual([new Date('2026-12-08T00:00:00Z'), new Date('2026-12-09T00:00:00Z')]);
+    expect(scan.messages.map((message) => message.messageId)).toEqual(['m1', 'm2']);
+    expect(scan.complete).toBe(true);
     expect(receiveMessages).toHaveBeenCalledTimes(3);
   });
 
-  // Open for team discussion: asserts exact receive counts, which pins the paging loop rather than only the result.
-  // Open for team discussion: no test covers a duplicate messageId within a single batch.
   test('counts a message once when it is received again after its visibility timeout', async () => {
     receiveMessages
       .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
       .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]));
 
-    const times = await new AzureFailureQueueGateway(CONNECTION_STRING).listInsertionTimes(QUEUE);
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
-    expect(times).toEqual([new Date('2026-12-08T00:00:00Z')]);
+    expect(scan.messages).toEqual([
+      { messageId: 'm1', insertedOn: new Date('2026-12-08T00:00:00Z') },
+    ]);
     expect(receiveMessages).toHaveBeenCalledTimes(2);
   });
 
+  test('stops at the cap and reports the scan as incomplete', async () => {
+    receiveMessages.mockResolvedValueOnce(
+      batch([item('m1', '2026-12-08T00:00:00Z'), item('m2', '2026-12-08T00:00:01Z')]),
+    );
+
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 2);
+
+    expect(scan.messages).toHaveLength(2);
+    expect(scan.complete).toBe(false);
+    expect(receiveMessages).toHaveBeenCalledTimes(1);
+  });
+
   test('fails clearly when the storage connection is not configured', async () => {
-    await expect(new AzureFailureQueueGateway(undefined).listInsertionTimes(QUEUE)).rejects.toThrow(
+    await expect(new AzureFailureQueueGateway(undefined).scanQueue(QUEUE, 1000)).rejects.toThrow(
       'Missing required environment variable: AzureWebJobsDataflowsStorage',
     );
     expect(receiveMessages).not.toHaveBeenCalled();
   });
 
-  test('reads an empty queue as no insertion times', async () => {
+  test('reads an empty queue as complete with no messages', async () => {
     receiveMessages.mockResolvedValueOnce(batch([]));
 
-    const times = await new AzureFailureQueueGateway(CONNECTION_STRING).listInsertionTimes(QUEUE);
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
-    expect(times).toEqual([]);
+    expect(scan).toEqual({ messages: [], complete: true });
   });
 
-  test('keeps the times already read when the queue disappears mid-scan', async () => {
+  test('keeps the messages already read when the queue disappears mid-scan', async () => {
     receiveMessages
       .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
       .mockRejectedValueOnce(
@@ -113,12 +128,15 @@ describe('AzureFailureQueueGateway', () => {
         }),
       );
 
-    const times = await new AzureFailureQueueGateway(CONNECTION_STRING).listInsertionTimes(QUEUE);
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
-    expect(times).toEqual([new Date('2026-12-08T00:00:00Z')]);
+    expect(scan).toEqual({
+      messages: [{ messageId: 'm1', insertedOn: new Date('2026-12-08T00:00:00Z') }],
+      complete: true,
+    });
   });
 
-  test('reads a missing queue (404) as empty', async () => {
+  test('reads a missing queue (404) as complete and empty', async () => {
     receiveMessages.mockRejectedValueOnce(
       new RestError('The specified queue does not exist.', {
         statusCode: 404,
@@ -126,18 +144,17 @@ describe('AzureFailureQueueGateway', () => {
       }),
     );
 
-    const times = await new AzureFailureQueueGateway(CONNECTION_STRING).listInsertionTimes(QUEUE);
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
-    expect(times).toEqual([]);
+    expect(scan).toEqual({ messages: [], complete: true });
   });
 
-  // Open for team discussion: no test covers a non-RestError failure, such as a network error, reaching the rethrow path.
   test('rethrows other storage errors', async () => {
     const error = new RestError('Server busy', { statusCode: 503 });
     receiveMessages.mockRejectedValueOnce(error);
 
     await expect(
-      new AzureFailureQueueGateway(CONNECTION_STRING).listInsertionTimes(QUEUE),
+      new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000),
     ).rejects.toBe(error);
   });
 
@@ -146,23 +163,22 @@ describe('AzureFailureQueueGateway', () => {
       .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
       .mockResolvedValueOnce(batch([]));
 
-    await new AzureFailureQueueGateway(CONNECTION_STRING).listInsertionTimes(QUEUE);
+    await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
     expect(deleteMessage).not.toHaveBeenCalled();
     expect(updateMessage).not.toHaveBeenCalled();
     expect(clearMessages).not.toHaveBeenCalled();
   });
 
-  // Open for team discussion: the instanceof and JSON checks overlap with the toEqual assertion in the first test.
-  test('returns only insertion times, so no message body reaches the caller', async () => {
+  test('returns only ids and insertion times, so no message body reaches the caller', async () => {
     receiveMessages
       .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
       .mockResolvedValueOnce(batch([]));
 
-    const times = await new AzureFailureQueueGateway(CONNECTION_STRING).listInsertionTimes(QUEUE);
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
-    expect(JSON.stringify(times)).not.toContain('123-45-6789');
-    expect(JSON.stringify(times)).not.toContain('case-0001');
-    expect(times.every((time) => time instanceof Date)).toBe(true);
+    expect(JSON.stringify(scan)).not.toContain('123-45-6789');
+    expect(JSON.stringify(scan)).not.toContain('case-0001');
+    expect(scan.messages.every((message) => message.insertedOn instanceof Date)).toBe(true);
   });
 });
