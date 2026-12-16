@@ -121,7 +121,11 @@ async function handleFixPoison(
     MODULE_NAME,
     `Poison message received on fix queue: ${JSON.stringify(buildQueueError(getCamsError(new Error('Poison message'), MODULE_NAME), MODULE_NAME, HANDLE_FIX))}`,
   );
-  logger.error(MODULE_NAME, `Poison message payload: ${JSON.stringify(message)}`);
+  const { orphanedCaseId, currentCaseId } = (message ?? {}) as Partial<OrphanedCaseMessage>;
+  logger.error(
+    MODULE_NAME,
+    `Poison message case IDs: orphaned=${orphanedCaseId ? filterToExtendedAscii(orphanedCaseId) : 'unknown'} current=${currentCaseId ? filterToExtendedAscii(currentCaseId) : 'unknown'}`,
+  );
 }
 
 function setup() {
