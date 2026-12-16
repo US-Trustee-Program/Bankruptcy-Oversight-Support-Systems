@@ -122,6 +122,7 @@ describe('trustee-data-report scenario', () => {
       ['internal-address', ['status']],
       ['phone', ['appointedDate']],
       ['email', ['effectiveDate']],
+      ['split-street', []],
       ['merged', []],
     ])('should give the %s trustee exactly the findings %j', async (slug, expected) => {
       expect(await findings(slug)).toEqual(expected);
@@ -148,7 +149,7 @@ describe('trustee-data-report scenario', () => {
     });
   });
 
-  test('should link 8 CAMS trustees to TOD, leave 3 TOD trustees unlinked, and add 1 CAMS-only trustee', async () => {
+  test('should link 9 CAMS trustees to TOD, leave 3 TOD trustees unlinked, and add 1 CAMS-only trustee', async () => {
     const ops = await generate();
     const todIds = new Set(rowsOf(ops, 'TRUSTEES').map((row) => String(row.ID)));
     const cams = trusteesOf(ops);
@@ -156,7 +157,7 @@ describe('trustee-data-report scenario', () => {
     const camsOnly = cams.filter((trustee) => !linked.includes(trustee));
     const linkedTodIds = new Set(linked.flatMap((trustee) => trustee.legacy.truIds));
 
-    expect(linked).toHaveLength(8);
+    expect(linked).toHaveLength(9);
     expect([...todIds].filter((id) => !linkedTodIds.has(id))).toHaveLength(3);
     expect(camsOnly.map((trustee) => trustee.legacy.truIds)).toEqual([[String(MISSING_TOD_ID)]]);
   });

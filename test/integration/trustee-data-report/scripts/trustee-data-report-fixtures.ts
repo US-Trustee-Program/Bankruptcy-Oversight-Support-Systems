@@ -396,8 +396,8 @@ export const SCENARIOS: Scenario[] = [
       {
         kind: 'field',
         field: 'publicAddress',
-        camsValue: '501 Pine St, Springfield, IL, 62701',
-        todValue: '500 Pine St, Springfield, IL, 62701',
+        camsValue: '501 Pine St\nSpringfield, IL 62701',
+        todValue: '500 Pine St\nSpringfield, IL 62701',
         todIds: ['23'],
       },
     ],
@@ -422,8 +422,8 @@ export const SCENARIOS: Scenario[] = [
       {
         kind: 'field',
         field: 'internalAddress',
-        camsValue: '601 Back St, Springfield, IL, 62703',
-        todValue: '600 Back St, Springfield, IL, 62703',
+        camsValue: '601 Back St\nSpringfield, IL 62703',
+        todValue: '600 Back St\nSpringfield, IL 62703',
         todIds: ['24'],
       },
     ],
@@ -592,8 +592,8 @@ export const SCENARIOS: Scenario[] = [
       {
         kind: 'field',
         field: 'publicAddress',
-        camsValue: '4100 Merge St, Springfield, IL, 62701',
-        todValue: '4100 Merge St, Floor 4, Springfield, IL, 62701-4100',
+        camsValue: '4100 Merge St\nSpringfield, IL 62701',
+        todValue: '4100 Merge St\nFloor 4\nSpringfield, IL 62701-4100',
         todIds: ['41', '501'],
       },
     ],

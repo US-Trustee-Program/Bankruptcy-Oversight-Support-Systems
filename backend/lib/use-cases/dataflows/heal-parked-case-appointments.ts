@@ -148,6 +148,9 @@ async function attachParkedAppointment(
     matchedTrustee: true,
     matchedTrusteeAppointment: covered,
     matchedBy: row.checks?.matchedBy ?? IDENTITY_TASK_MATCHED_BY,
+    ...(row.checks?.acceptTrusteeAppointmentFromAcms
+      ? { acceptTrusteeAppointmentFromAcms: true as const }
+      : {}),
   };
   const { dlqFailure, unassignedOn } = await applyResolvedTrustee(
     deps.context,

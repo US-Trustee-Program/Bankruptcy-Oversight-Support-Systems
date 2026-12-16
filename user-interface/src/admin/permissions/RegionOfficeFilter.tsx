@@ -3,7 +3,7 @@ import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
 import ComboBox, { ComboOption } from '@/lib/components/combobox/ComboBox';
 import { ComboBoxRef } from '@/lib/type-declarations/input-fields';
 import { UstpOfficeDetails } from '@common/cams/offices';
-import { optionsFor, Scope, ScopeOption, toScopeOptions } from './scope-options';
+import { optionsFor, Scope, ScopeOption, toFilterScopeOptions } from './scope-options';
 
 const LABEL = 'Region and Offices';
 
@@ -20,14 +20,15 @@ export type RegionOfficeFilterRef = { focus: () => void };
 
 /**
  * A multi-select "Region and Offices" filter for the Permissions tabs, offering the Add Permission
- * picker's options. It holds no selections of its own and renders no pills: the screen keeps the
- * selections and shows them in its one pill row below all of its filters.
+ * picker's options and "No Region" (toFilterScopeOptions). It holds no selections of its own and
+ * renders no pills: the screen keeps the selections and shows them in its one pill row below all of
+ * its filters.
  */
 export const RegionOfficeFilter = forwardRef<RegionOfficeFilterRef, RegionOfficeFilterProps>(
   function RegionOfficeFilter({ id, offices, selections, onChange, disabled }, ref) {
     const comboBoxRef = useRef<ComboBoxRef>(null);
     useImperativeHandle(ref, () => ({ focus: () => comboBoxRef.current?.focusInput() }), []);
-    const options = useMemo(() => toScopeOptions(offices), [offices]);
+    const options = useMemo(() => toFilterScopeOptions(offices), [offices]);
     const selectedOptions = useMemo(() => optionsFor(selections, options), [options, selections]);
 
     // ComboBox reports back the option objects it was given, so every pick is a ScopeOption.

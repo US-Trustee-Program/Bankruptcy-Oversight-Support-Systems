@@ -292,7 +292,9 @@ describe('TrusteeComparisonTable', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Match Trustee Janet Doe' }));
 
-    expect(onApprove).toHaveBeenCalledWith(comparison.candidates[1]);
+    expect(onApprove).toHaveBeenCalledWith(comparison.candidates[1], {
+      openModalButtonRef: expect.objectContaining({ current: expect.any(HTMLButtonElement) }),
+    });
     expect(screen.getAllByRole('button', { name: /Match Trustee/ })).toHaveLength(2);
   });
 

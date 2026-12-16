@@ -1,6 +1,12 @@
 import { ComboOption } from '@/lib/components/combobox/ComboBox';
 import { UstpOfficeDetails } from '@common/cams/offices';
-import { ALL_SCOPE, filterScope, scopeLabel, ScopeFilter } from '@common/cams/user-access';
+import {
+  ALL_SCOPE,
+  filterScope,
+  NO_REGION,
+  scopeLabel,
+  ScopeFilter,
+} from '@common/cams/user-access';
 
 /** A grant or filter scope, with ALL_SCOPE for "every region" or "every office". */
 export type Scope = ScopeFilter;
@@ -51,6 +57,20 @@ export function toScopeOptions(offices: UstpOfficeDetails[]): ScopeOption[] {
     }
   }
   return options;
+}
+
+/**
+ * The Region and Offices filter's options: toScopeOptions with "No Region" right after "All
+ * Regions". Only a filter offers No Region; Add Permission grants it with Region and Office blank.
+ */
+export function toFilterScopeOptions(offices: UstpOfficeDetails[]): ScopeOption[] {
+  const [allRegions, ...rest] = toScopeOptions(offices);
+  const noRegion: ScopeOption = {
+    value: NO_REGION,
+    label: labelFor(NO_REGION, NO_REGION),
+    scope: { regionId: NO_REGION, officeCode: NO_REGION },
+  };
+  return [allRegions, noRegion, ...rest];
 }
 
 /**

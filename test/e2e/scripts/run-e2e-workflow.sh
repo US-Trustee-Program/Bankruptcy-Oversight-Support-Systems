@@ -257,10 +257,11 @@ start_pod_and_wait_for_backend() {
     # bug in that specific pasta build, not a bind race. slirp4netns is the
     # apt-packaged (not runner-image-bundled) rootless backend and has its own
     # built-in port forwarder (port_handler=slirp4netns), bypassing pasta and
-    # rootlessport entirely.
+    # rootlessport entirely. Podman 6 removed slirp4netns, so a local run on podman 6 sets
+    # E2E_PODMAN_NETWORK=pasta in test/e2e/.env; CI keeps the default.
     podman pod create \
         --name "${POD_NAME}" \
-        --network slirp4netns:port_handler=slirp4netns \
+        --network "${E2E_PODMAN_NETWORK:-slirp4netns:port_handler=slirp4netns}" \
         --publish 7071:7071 \
         --publish 1433:1433 \
         --publish 27017:27017 \
@@ -388,7 +389,7 @@ done
 echo "Starting frontend..."
 podman run -d \
     --name cams-frontend-e2e \
-    --network slirp4netns:port_handler=slirp4netns \
+    --network "${E2E_PODMAN_NETWORK:-slirp4netns:port_handler=slirp4netns}" \
     --publish 3000:3000 \
     -e BROWSER=none \
     -e DOTENV_CONFIG_SILENT=true \
@@ -426,19 +427,27 @@ echo ""
 mkdir -p test-results playwright-report
 TEST_OUTPUT_FILE=$(mktemp)
 set +e
-podman run --rm \
-    --name cams-playwright-e2e \
-    --network host \
-    -e DOTENV_CONFIG_SILENT=true \
-    -e TARGET_HOST=http://localhost:3000 \
-    -e CAMS_LOGIN_PROVIDER="${CAMS_LOGIN_PROVIDER}" \
-    -e OKTA_USER_NAME="${OKTA_USER_NAME}" \
-    -e OKTA_PASSWORD="${OKTA_PASSWORD}" \
-    -e MONGO_CONNECTION_STRING="${LOCAL_MONGO_URL}" \
-    -e COSMOS_DATABASE_NAME="${COSMOS_DATABASE_NAME}" \
-    -v "$(pwd)/test-results:/app/test/e2e/test-results" \
-    -v "$(pwd)/playwright-report:/app/test/e2e/playwright-report" \
-    e2e_playwright:latest npm run headless 2>&1 | tee "$TEST_OUTPUT_FILE"
+if [ "${E2E_PLAYWRIGHT_ON_HOST:-}" = true ]; then
+    # Local opt-in (test/e2e/.env): on macOS, a --network host container is on the podman VM's
+    # network and cannot reach the published ports under pasta, so run Playwright on the host.
+    TARGET_HOST=http://localhost:3000 \
+        MONGO_CONNECTION_STRING="${LOCAL_MONGO_URL}" \
+        npm run headless 2>&1 | tee "$TEST_OUTPUT_FILE"
+else
+    podman run --rm \
+        --name cams-playwright-e2e \
+        --network host \
+        -e DOTENV_CONFIG_SILENT=true \
+        -e TARGET_HOST=http://localhost:3000 \
+        -e CAMS_LOGIN_PROVIDER="${CAMS_LOGIN_PROVIDER}" \
+        -e OKTA_USER_NAME="${OKTA_USER_NAME}" \
+        -e OKTA_PASSWORD="${OKTA_PASSWORD}" \
+        -e MONGO_CONNECTION_STRING="${LOCAL_MONGO_URL}" \
+        -e COSMOS_DATABASE_NAME="${COSMOS_DATABASE_NAME}" \
+        -v "$(pwd)/test-results:/app/test/e2e/test-results" \
+        -v "$(pwd)/playwright-report:/app/test/e2e/playwright-report" \
+        e2e_playwright:latest npm run headless 2>&1 | tee "$TEST_OUTPUT_FILE"
+fi
 TEST_EXIT_CODE=${PIPESTATUS[0]}
 set -e
 TEST_OUTPUT=$(cat "$TEST_OUTPUT_FILE")

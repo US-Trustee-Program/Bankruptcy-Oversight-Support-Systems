@@ -61,6 +61,69 @@ describe('compareTrusteeProfile', () => {
 
   test.each([
     {
+      side: 'TOD',
+      joiner: 'a space',
+      tod: { STREET: '206 West Liberty Street P.O. Box 386', STREET1: '' },
+      camsStreet: { address1: '206 West Liberty Street', address2: 'P.O. Box 386' },
+    },
+    {
+      side: 'CAMS',
+      joiner: 'a space',
+      tod: { STREET: '206 West Liberty Street', STREET1: 'P.O. Box 386' },
+      camsStreet: { address1: '206 West Liberty Street P.O. Box 386', address2: undefined },
+    },
+    {
+      side: 'TOD',
+      joiner: 'a comma',
+      tod: { STREET: '206 West Liberty Street, P.O. Box 386', STREET1: '' },
+      camsStreet: { address1: '206 West Liberty Street', address2: 'P.O. Box 386' },
+    },
+    {
+      side: 'CAMS',
+      joiner: 'a comma',
+      tod: { STREET: '206 West Liberty Street', STREET1: 'P.O. Box 386' },
+      camsStreet: { address1: '206 West Liberty Street, P.O. Box 386', address2: undefined },
+    },
+  ])(
+    'should not report an address difference when only $side has the whole street on line 1, joined by $joiner',
+    ({ tod, camsStreet }) => {
+      const todWithSplit = todRecord(tod);
+      const base = migratedTrustee(todWithSplit, ['101']);
+      const cams: Trustee = {
+        ...base,
+        public: { ...base.public, address: { ...base.public.address, ...camsStreet } },
+      };
+
+      expect(compareTrusteeProfile(cams, [todWithSplit])).toEqual([]);
+    },
+  );
+
+  test('should still report a street that differs, even when split differently', () => {
+    const tod = todRecord({ STREET: '206 West Liberty Street P.O. Box 386', STREET1: '' });
+    const base = migratedTrustee(tod, ['101']);
+    const cams: Trustee = {
+      ...base,
+      public: {
+        ...base.public,
+        address: {
+          ...base.public.address,
+          address1: '206 East Liberty Street',
+          address2: 'P.O. Box 386',
+        },
+      },
+    };
+
+    expect(compareTrusteeProfile(cams, [tod])).toEqual([
+      expect.objectContaining({
+        field: 'publicAddress',
+        camsValue: '206 East Liberty Street\nP.O. Box 386\nSpringfield, IL 62701',
+        todValue: '206 West Liberty Street P.O. Box 386\nSpringfield, IL 62701',
+      }),
+    ]);
+  });
+
+  test.each([
+    {
       field: 'name',
       camsChange: { name: 'Pat Q Changed' },
       camsValue: 'Pat Q Changed',
@@ -85,8 +148,8 @@ describe('compareTrusteeProfile', () => {
           },
         },
       },
-      camsValue: '999 Other Rd, Springfield, IL, 62701',
-      todValue: '100 Main St, Suite 200, Springfield, IL, 62701',
+      camsValue: '999 Other Rd\nSpringfield, IL 62701',
+      todValue: '100 Main St\nSuite 200\nSpringfield, IL 62701',
     },
     {
       field: 'internalAddress',
@@ -101,8 +164,8 @@ describe('compareTrusteeProfile', () => {
           },
         },
       },
-      camsValue: '1 New Way, Peoria, IL, 61602',
-      todValue: '200 Back St, Springfield, IL, 62702',
+      camsValue: '1 New Way\nPeoria, IL 61602',
+      todValue: '200 Back St\nSpringfield, IL 62702',
     },
     {
       field: 'phone',
@@ -257,6 +320,17 @@ describe('normalizeForComparison', () => {
     // normalizePhoneDigits (@common/cams/trustee-identity-normalization), so a CAMS phone number
     // stored with a leading country-code digit normalizes the same way here as it would there.
     ['phone', '1-555-010-0100', '5550100100'],
+    // A comma in an address separates parts the same way a line break does.
+    [
+      'publicAddress',
+      '100 Main St, Suite 200\nSpringfield, IL 62701',
+      '100 main st suite 200 springfield il 62701',
+    ],
+    [
+      'internalAddress',
+      '100 Main St\nSuite 200\nSpringfield, IL 62701',
+      '100 main st suite 200 springfield il 62701',
+    ],
   ] as const)('should normalize %s %j to %j', (field, value, expected) => {
     expect(normalizeForComparison(field, value)).toBe(expected);
   });

@@ -4,7 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import Api2 from '@/lib/models/api2';
 import TestingUtilities from '@/lib/testing/testing-utilities';
 import { CamsRole } from '@common/cams/roles';
-import { UserRoleAssignment } from '@common/cams/user-access';
+import { NO_REGION, UserRoleAssignment } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
 import { RemovePermissionModal, RemovePermissionModalRef } from './RemovePermissionModal';
 
@@ -84,6 +84,11 @@ describe('RemovePermissionModal', () => {
       name: 'Super User, which has no scope',
       overrides: { role: CamsRole.SuperUser, regionId: null, officeCode: null },
       text: "This will remove Sarah Williams's Super User permissions.",
+    },
+    {
+      name: 'No Region, which has no scope to name',
+      overrides: { regionId: NO_REGION, officeCode: NO_REGION },
+      text: "This will remove Sarah Williams's Trial Attorney permissions.",
     },
   ])('should describe a permission for $name', async ({ overrides, text }) => {
     await openFor(permission(overrides));

@@ -6,10 +6,15 @@ import {
   ALL_SCOPE,
   filterScope,
   formatScopeFilters,
+  hasNoScopeToName,
   inactiveKeyFor,
+  isNoRegion,
+  isPartialNoRegion,
   isUnscopedRole,
   matchesScopeFilter,
+  NO_REGION,
   parseScopeFilters,
+  scopeContains,
   scopeLabel,
   scopesOverlap,
   ReplacementLink,
@@ -103,6 +108,12 @@ describe('user-access', () => {
       },
       { scope: 'a whole region', regionId: '02', officeCode: null, expected: 'TrialAttorney|02|*' },
       { scope: 'national', regionId: null, officeCode: null, expected: 'TrialAttorney|*|*' },
+      {
+        scope: 'No Region',
+        regionId: NO_REGION,
+        officeCode: NO_REGION,
+        expected: 'TrialAttorney|none|none',
+      },
     ])('should build the key for $scope', ({ regionId, officeCode, expected }) => {
       expect(activeKeyFor(CamsRole.TrialAttorney, regionId, officeCode)).toEqual(expected);
     });
@@ -182,6 +193,62 @@ describe('user-access', () => {
     const MANHATTAN = { regionId: '2', officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' };
     const BUFFALO = { regionId: '2', officeCode: 'USTP_CAMS_Region_2_Office_Buffalo' };
     const WILMINGTON = { regionId: '3', officeCode: 'USTP_CAMS_Region_3_Office_Wilmington' };
+    const NO_REGION_SCOPE = { regionId: NO_REGION, officeCode: NO_REGION };
+
+    test.each([
+      { other: 'national', scope: NATIONAL },
+      { other: 'a region', scope: REGION_2 },
+      { other: 'an office', scope: MANHATTAN },
+    ])('should say No Region and $other contain neither the other', ({ scope }) => {
+      expect(scopeContains(NO_REGION_SCOPE, scope)).toBe(false);
+      expect(scopeContains(scope, NO_REGION_SCOPE)).toBe(false);
+    });
+
+    test('should say No Region contains No Region', () => {
+      expect(scopeContains(NO_REGION_SCOPE, NO_REGION_SCOPE)).toBe(true);
+    });
+
+    test.each([
+      { name: 'No Region', scope: NO_REGION_SCOPE, expected: true },
+      { name: 'national', scope: NATIONAL, expected: false },
+      { name: 'a region', scope: REGION_2, expected: false },
+      { name: 'an office', scope: MANHATTAN, expected: false },
+      {
+        name: 'a No Region region with an office',
+        scope: { regionId: NO_REGION, officeCode: 'X' },
+        expected: false,
+      },
+      {
+        name: 'a No Region office with no region',
+        scope: { regionId: null, officeCode: NO_REGION },
+        expected: false,
+      },
+    ])('should say $name is No Region: $expected', ({ scope, expected }) => {
+      expect(isNoRegion(scope)).toBe(expected);
+    });
+
+    test.each([
+      { name: 'No Region', scope: NO_REGION_SCOPE, expected: false },
+      { name: 'national', scope: NATIONAL, expected: false },
+      { name: 'an office', scope: MANHATTAN, expected: false },
+      {
+        name: 'No Region with an office',
+        scope: { regionId: NO_REGION, officeCode: 'X' },
+        expected: true,
+      },
+      {
+        name: 'a region with no office',
+        scope: { regionId: '2', officeCode: NO_REGION },
+        expected: true,
+      },
+      {
+        name: 'no office with no region',
+        scope: { regionId: null, officeCode: NO_REGION },
+        expected: true,
+      },
+    ])('should say $name is half No Region: $expected', ({ scope, expected }) => {
+      expect(isPartialNoRegion(scope)).toBe(expected);
+    });
 
     test.each([
       { a: 'national', b: 'national', scopeA: NATIONAL, scopeB: NATIONAL, overlap: true },
@@ -215,6 +282,22 @@ describe('user-access', () => {
       },
       { a: 'an office', b: 'the same office', scopeA: MANHATTAN, scopeB: MANHATTAN, overlap: true },
       { a: 'an office', b: 'another office', scopeA: MANHATTAN, scopeB: BUFFALO, overlap: false },
+      {
+        a: 'No Region',
+        b: 'No Region',
+        scopeA: NO_REGION_SCOPE,
+        scopeB: NO_REGION_SCOPE,
+        overlap: true,
+      },
+      { a: 'No Region', b: 'national', scopeA: NO_REGION_SCOPE, scopeB: NATIONAL, overlap: false },
+      { a: 'No Region', b: 'a region', scopeA: NO_REGION_SCOPE, scopeB: REGION_2, overlap: false },
+      {
+        a: 'No Region',
+        b: 'an office',
+        scopeA: NO_REGION_SCOPE,
+        scopeB: MANHATTAN,
+        overlap: false,
+      },
     ])('should say $a and $b overlap: $overlap', ({ scopeA, scopeB, overlap }) => {
       expect(scopesOverlap(scopeA, scopeB)).toBe(overlap);
     });
@@ -240,6 +323,7 @@ describe('user-access', () => {
         officeName: '',
         label: 'Region 2 - USTP_CAMS_Region_2_Office_Manhattan',
       },
+      { name: 'No Region', scope: NO_REGION_SCOPE, officeName: undefined, label: 'No Region' },
     ])('should label $name as "$label"', ({ scope, officeName, label }) => {
       expect(scopeLabel(scope, officeName)).toEqual(label);
     });
@@ -349,6 +433,48 @@ describe('user-access', () => {
         });
       },
     );
+  });
+
+  describe('hasNoScopeToName', () => {
+    test.each([
+      {
+        name: 'Super User',
+        role: CamsRole.SuperUser,
+        regionId: null,
+        officeCode: null,
+        expected: true,
+      },
+      {
+        name: 'No Region',
+        role: CamsRole.TrusteeAdmin,
+        regionId: NO_REGION,
+        officeCode: NO_REGION,
+        expected: true,
+      },
+      {
+        name: 'All Regions',
+        role: CamsRole.TrialAttorney,
+        regionId: null,
+        officeCode: null,
+        expected: false,
+      },
+      {
+        name: 'a region',
+        role: CamsRole.TrialAttorney,
+        regionId: '2',
+        officeCode: null,
+        expected: false,
+      },
+      {
+        name: 'an office',
+        role: CamsRole.TrialAttorney,
+        regionId: '2',
+        officeCode: 'X',
+        expected: false,
+      },
+    ])('should say $name has no scope to name: $expected', ({ expected, ...permission }) => {
+      expect(hasNoScopeToName(permission)).toBe(expected);
+    });
   });
 
   describe('isUnscopedRole', () => {

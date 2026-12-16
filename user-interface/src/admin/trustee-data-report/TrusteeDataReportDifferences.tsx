@@ -1,9 +1,11 @@
+import './TrusteeDataReportDifferences.scss';
 import { ReactNode, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Api2 from '@/lib/models/api2';
 import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import { Pagination } from '@/lib/components/uswds/Pagination';
+import Select from '@/lib/components/uswds/Select';
 import { BackLink } from '@/lib/components/cams/BackLink/BackLink';
 import { NewTabLink } from '@/lib/components/cams/NewTabLink/NewTabLink';
 import {
@@ -23,6 +25,7 @@ import {
   TrusteeDataDifference,
   TrusteeDataDifferenceKind,
   TrusteeDataReportRows,
+  TrusteeDataReportRun,
   TrusteeProfileField,
 } from '@common/cams/trustee-data-report';
 import {
@@ -31,10 +34,17 @@ import {
   EMAIL_OUTCOME_NOT_AVAILABLE,
   FIELD_LABELS,
   describeCount,
+  fieldFilterOptions,
   findCount,
 } from './trustee-data-report-categories';
 
-type Column = { header: string; value: (row: TrusteeDataDifference) => ReactNode };
+type Column = {
+  header: string;
+  value: (row: TrusteeDataDifference) => ReactNode;
+  /** Gets twice the room of the other columns. */
+  wide?: boolean;
+};
+const WIDE = 'trustee-data-report-differences__wide';
 
 const trustee: Column = {
   header: 'Trustee',
@@ -46,8 +56,11 @@ const trustee: Column = {
     ),
 };
 const todIds: Column = { header: 'TOD ID', value: (row) => row.todIds.join(', ') };
-const camsValue: Column = { header: 'CAMS value', value: (row) => row.camsValue };
-const todValue: Column = { header: 'TOD value', value: (row) => row.todValue };
+/** Shows each line of a value (an address's lines) on its own line. */
+const lines = (value: string | undefined) =>
+  value?.split('\n').map((line) => <div key={line}>{line}</div>);
+const camsValue: Column = { header: 'CAMS value', value: (row) => lines(row.camsValue) };
+const todValue: Column = { header: 'TOD value', value: (row) => lines(row.todValue) };
 const profileField: Column = {
   header: 'Field',
   value: (row) => FIELD_LABELS[row.field as TrusteeProfileField],
@@ -99,7 +112,16 @@ const appointment: Column[] = [
 const COLUMNS: Record<TrusteeDataDifferenceKind, Column[]> = {
   'tod-only': [trustee, todIds],
   'cams-only': [trustee, todIds, cause, emailOutcome],
-  field: [trustee, todIds, profileField, camsValue, todValue, cause, emailOutcome],
+  // Profile values include addresses, whose lines need the room to wrap less.
+  field: [
+    trustee,
+    todIds,
+    profileField,
+    { ...camsValue, wide: true },
+    { ...todValue, wide: true },
+    cause,
+    emailOutcome,
+  ],
   'appointment-tod-only': [trustee, todIds, ...appointment],
   'appointment-cams-only': [trustee, todIds, ...appointment, cause, emailOutcome],
   'appointment-field': [
@@ -155,6 +177,19 @@ export function TrusteeDataReportDifferences() {
   const [pagination, setPagination] = useState<PaginationModel | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(!!category);
+  // Only for the Field filter's counts; the list works without it.
+  const [latestRun, setLatestRun] = useState<TrusteeDataReportRun | undefined>();
+
+  const hasFieldFilter = !!category && fieldFilterOptions(category.kind).length > 0;
+  useEffect(() => {
+    if (!hasFieldFilter) return;
+    // A late answer is harmless: counts show only when the run matches the rows' run.
+    Api2.getTrusteeDataReport()
+      .then((response) => setLatestRun(response.data.latestCompletedRun))
+      .catch(() => {
+        // The filter lists fields without counts.
+      });
+  }, [hasFieldFilter]);
 
   useEffect(() => {
     if (!category) return;
@@ -195,6 +230,20 @@ export function TrusteeDataReportDifferences() {
     next.set('offset', String(predicate.offset ?? 0));
     setSearchParams(next);
   }
+
+  function filterByField(field: string) {
+    const next = new URLSearchParams(searchParams);
+    if (field) next.set('field', field);
+    else next.delete('field');
+    next.delete('offset');
+    setSearchParams(next);
+  }
+
+  // Counts only from the run the rows came from, so a run finishing mid-visit can't mismatch.
+  const filterOptions = fieldFilterOptions(
+    reportCount.category.kind,
+    latestRun?.summary && latestRun.runId === report?.runId ? latestRun.summary : undefined,
+  );
 
   const totalCount = pagination?.totalCount ?? 0;
   const { kind } = reportCount.category;
@@ -245,14 +294,18 @@ export function TrusteeDataReportDifferences() {
           <CamsTable id="trustee-data-report-differences-table" aria-label={heading}>
             <CamsTableHeader>
               {columns.map((column) => (
-                <CamsTableHeaderCell key={column.header}>{column.header}</CamsTableHeaderCell>
+                <CamsTableHeaderCell key={column.header} className={column.wide ? WIDE : undefined}>
+                  {column.header}
+                </CamsTableHeaderCell>
               ))}
             </CamsTableHeader>
             <CamsTableBody>
               {report.rows.map((row, index) => (
                 <CamsTableRow key={`${offset + index}`}>
                   {columns.map((column) => (
-                    <CamsTableCell key={column.header}>{column.value(row)}</CamsTableCell>
+                    <CamsTableCell key={column.header} className={column.wide ? WIDE : undefined}>
+                      {column.value(row)}
+                    </CamsTableCell>
                   ))}
                 </CamsTableRow>
               ))}
@@ -278,6 +331,20 @@ export function TrusteeDataReportDifferences() {
     <div data-testid="trustee-data-report-differences">
       {BACK}
       <h1>{heading}</h1>
+      {/* Kept mounted so a screen reader announces the new count once the list reloads. */}
+      <div role="status" aria-atomic="true" className="usa-sr-only">
+        {isLoading ? '' : heading}
+      </div>
+      {filterOptions.length > 0 && (
+        <Select
+          id="trustee-data-report-differences-field"
+          className="maxw-mobile-lg"
+          label="Field"
+          options={filterOptions}
+          value={reportCount.category.field ?? ''}
+          onChange={(event) => filterByField(event.target.value)}
+        />
+      )}
       {body()}
     </div>
   );

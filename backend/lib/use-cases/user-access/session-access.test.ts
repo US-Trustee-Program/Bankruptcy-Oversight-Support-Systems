@@ -1,6 +1,6 @@
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
-import { activeKeyFor, UserRoleAssignment } from '@common/cams/user-access';
+import { activeKeyFor, NO_REGION, UserRoleAssignment } from '@common/cams/user-access';
 import { readSessionAccess, sessionAccessFrom } from './session-access';
 import { ApplicationContext } from '../../adapters/types/basic';
 import { createMockApplicationContext } from '../../testing/testing-utilities';
@@ -72,6 +72,30 @@ describe('sessionAccessFrom', () => {
       permissions: [permission(CamsRole.SuperUser, null, null)],
       roles: [CamsRole.SuperUser],
       offices: [],
+    },
+    {
+      scope: 'No Region, with no offices',
+      permissions: [permission(CamsRole.TrusteeAdmin, NO_REGION, NO_REGION)],
+      roles: [CamsRole.TrusteeAdmin],
+      offices: [],
+    },
+    {
+      scope: 'No Region alongside every region for the same role, keeping every region',
+      permissions: [
+        permission(CamsRole.TrialAttorney, NO_REGION, NO_REGION),
+        permission(CamsRole.TrialAttorney, null, null),
+      ],
+      roles: [CamsRole.TrialAttorney],
+      offices: OFFICES,
+    },
+    {
+      scope: 'No Region alongside one office for the same role, keeping the office',
+      permissions: [
+        permission(CamsRole.TrialAttorney, NO_REGION, NO_REGION),
+        permission(CamsRole.TrialAttorney, '2', MANHATTAN.officeCode),
+      ],
+      roles: [CamsRole.TrialAttorney],
+      offices: [MANHATTAN],
     },
   ])('should expand $scope', ({ permissions, roles, offices }) => {
     const access = sessionAccessFrom(permissions, OFFICES);

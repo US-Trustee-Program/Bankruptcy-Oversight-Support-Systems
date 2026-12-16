@@ -17,6 +17,7 @@ import { UstpOfficeDetails } from '@common/cams/offices';
 import {
   ALL_SCOPE,
   isUnscopedRole,
+  NO_REGION,
   PermissionScope,
   RoleAssignmentGrantRequest,
   scopeLabel,
@@ -42,17 +43,24 @@ const ROLE_OPTIONS: ComboOption[] = CamsRoles.map((role) => ({
 
 function successMessage(
   userName: string,
+  role: CamsRoleType,
   permission: PermissionScope,
   replaced: UserRoleAssignment[],
   officeNames: Map<string, string>,
 ) {
-  const added = `New permission successfully added to ${userName}.`;
-  if (replaced.length === 0) return added;
   const label = (scope: PermissionScope) =>
     scopeLabel(scope, scope.officeCode ? officeNames.get(scope.officeCode) : undefined);
+  // Super User has no scope to name, so the role alone says what was granted.
+  const named = isUnscopedRole(role)
+    ? CamsRoleLabels[role]
+    : `${CamsRoleLabels[role]}, ${label(permission)}`;
+  const granted = `New permission successfully added to ${userName}: ${named}.`;
+  if (replaced.length === 0) {
+    return granted;
+  }
   const list = new Intl.ListFormat('en-US', { type: 'conjunction' }).format(replaced.map(label));
   const noun = replaced.length === 1 ? 'permission was' : 'permissions were';
-  return `${added} Their existing ${list} ${noun} replaced by ${label(permission)}.`;
+  return `${granted} Their existing ${list} ${noun} replaced.`;
 }
 
 export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissionModalProps>(
@@ -78,9 +86,12 @@ export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissio
       [offices],
     );
     const unscoped = isUnscopedRole(role);
+    // A blank Region and Office is No Region, never All Regions, which is an option of its own.
     const scope = unscoped
       ? { regionId: ALL_SCOPE, officeCode: ALL_SCOPE }
-      : scopeOptions.find((option) => option.value === scopeValue)?.scope;
+      : scopeValue === null
+        ? { regionId: NO_REGION, officeCode: NO_REGION }
+        : scopeOptions.find((option) => option.value === scopeValue)?.scope;
     const pending =
       user && role && scope
         ? {
@@ -125,7 +136,9 @@ export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissio
           modalRef.current?.hide();
         }
         const { permission, replaced } = response.data;
-        globalAlert?.success(successMessage(grantee.name, permission, replaced, officeNames));
+        globalAlert?.success(
+          successMessage(grantee.name, request.role, permission, replaced, officeNames),
+        );
         onSuccess(grantee.id);
       } catch (error) {
         getAppInsights()?.appInsights?.trackException({ exception: error as Error });
@@ -199,7 +212,7 @@ export const AddPermissionModal = forwardRef<AddPermissionModalRef, AddPermissio
                 id={`${modalId}-office`}
                 ref={officeRef}
                 label="Region and Office"
-                required
+                ariaDescription="Leave blank to grant the role with No Region: it applies to no office."
                 options={scopeOptions}
                 multiSelect={false}
                 onUpdateSelection={(selections) => setScopeValue(selections[0]?.value ?? null)}

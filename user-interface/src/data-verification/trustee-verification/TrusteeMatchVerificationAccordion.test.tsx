@@ -1035,6 +1035,26 @@ describe('TrusteeMatchVerificationAccordion', () => {
       await waitFor(() => expect(approveButton).toHaveFocus());
     });
 
+    test('returns focus to the Match Trustee button even when other content had focus at click', async () => {
+      renderWithProps();
+      await mockDetailAndExpand();
+
+      const approveButton = screen.getByTestId('approve-candidate-trustee-1');
+      approveButton.focus();
+      screen.getByRole('link', { name: 'Jane Smith opens in a new tab' }).focus();
+      fireEvent.click(approveButton);
+      await waitFor(() =>
+        expect(
+          document.getElementById(`trustee-match-modal-${sampleOrder.id}-wrapper`),
+        ).toHaveClass('is-visible'),
+      );
+      fireEvent.click(
+        screen.getByTestId(`button-trustee-match-modal-${sampleOrder.id}-cancel-button`),
+      );
+
+      await waitFor(() => expect(approveButton).toHaveFocus());
+    });
+
     test('reports every affected case in the success message', async () => {
       vi.spyOn(Api2, 'patchTrusteeVerificationOrderApproval').mockResolvedValue(undefined);
       const onOrderUpdate = vi.fn();

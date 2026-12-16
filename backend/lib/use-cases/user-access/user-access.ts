@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import {
   activeKeyFor,
   ALL_SCOPE,
+  NO_REGION,
   filterScope,
   PermissionChange,
   PermissionScope,
@@ -11,6 +12,8 @@ import {
   CamsUsersPredicate,
   PermissionChangesPredicate,
   CamsUserWithPermissions,
+  isNoRegion,
+  isPartialNoRegion,
   isUnscopedRole,
   RoleAssignmentAuditEntry,
   PermissionRemovalRequest,
@@ -74,7 +77,8 @@ function validateRequest<T extends object>(spec: ValidationSpec<T>, request: T) 
 
 /**
  * Turns the path's region and office into a scope, checking them against the office list. Super
- * User has no region or office; 'all' means every region or every office in the region.
+ * User has no region or office; 'all' means every region or every office in the region; 'none' for
+ * both means No Region, a role not tied to any office.
  */
 function resolveScope(
   request: RoleAssignmentGrantRequest,
@@ -86,6 +90,9 @@ function resolveScope(
     if (!everyRegion || !everyOffice) throw badRequest('Super User has no region or office.');
     return { regionId: null, officeCode: null };
   }
+  if (isPartialNoRegion(request))
+    throw badRequest('No Region must be none for both region and office.');
+  if (isNoRegion(request)) return { regionId: NO_REGION, officeCode: NO_REGION };
   if (everyRegion) {
     if (!everyOffice) throw badRequest('An office needs its region.');
     return { regionId: null, officeCode: null };

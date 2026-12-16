@@ -3,7 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Api2 from '@/lib/models/api2';
 import { formatDateTime } from '@/lib/utils/datetime';
-import { TrusteeDataDifference, TrusteeDataReportRows } from '@common/cams/trustee-data-report';
+import {
+  TrusteeDataDifference,
+  TrusteeDataReportRows,
+  TrusteeDataReportSummary,
+} from '@common/cams/trustee-data-report';
 import { TrusteeDataReportDifferences } from './TrusteeDataReportDifferences';
 
 const FINISHED_AT = '2026-11-30T10:05:00.000Z';
@@ -31,6 +35,42 @@ function mockRows(rows: TrusteeDataDifference[], totalCount = rows.length, extra
     },
   });
 }
+
+/** The latest completed run's counts, which the Field filter shows next to each field. */
+function mockSummary(summary: Partial<TrusteeDataReportSummary>, runId = 'run-1') {
+  return vi.spyOn(Api2, 'getTrusteeDataReport').mockResolvedValue({
+    data: {
+      latestCompletedRun: {
+        runId,
+        status: 'completed',
+        startedBy: { id: 'user-1', name: 'Test SuperUser' },
+        queuedAt: FINISHED_AT,
+        finishedAt: FINISHED_AT,
+        summary: summary as TrusteeDataReportSummary,
+      },
+    },
+  });
+}
+
+const PROFILE_COUNTS: Partial<TrusteeDataReportSummary> = {
+  fieldDifferences: 15,
+  fieldDifferencesByField: {
+    name: 1,
+    companyName: 0,
+    publicAddress: 4,
+    internalAddress: 5,
+    phone: 2,
+    email: 3,
+  },
+  appointmentFieldDifferences: 9,
+  appointmentFieldDifferencesByField: { status: 2, appointedDate: 3, effectiveDate: 4 },
+};
+
+const fieldFilter = () => screen.getByRole('combobox', { name: 'Field' });
+const optionLabels = () =>
+  within(fieldFilter())
+    .getAllByRole('option')
+    .map((option) => option.textContent);
 
 function LocationSearch() {
   return <div data-testid="location-search">{useLocation().search}</div>;
@@ -65,11 +105,140 @@ const cellsOf = (row: HTMLElement) =>
 const dataRows = () => screen.getAllByRole('row').slice(1);
 /** The first row's cell under the column with this header, so adding a column moves nothing. */
 const firstRowCell = (header: string) => cellsOf(dataRows()[0])[columnHeaders().indexOf(header)];
+const WIDE = 'trustee-data-report-differences__wide';
 const EMAIL_HEADER = 'Email to Office of Oversight';
 
 describe('TrusteeDataReportDifferences', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(Api2, 'getTrusteeDataReport').mockResolvedValue({ data: {} });
+  });
+
+  test("should filter profile differences by field, with each field's count", async () => {
+    mockSummary(PROFILE_COUNTS);
+    const get = mockRows([PHONE_ROW], 15);
+
+    await renderAt('kind=field');
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('15 profile differences');
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([
+        'All fields (15)',
+        'Name (1)',
+        'Company name (0)',
+        'Public address (4)',
+        'Internal address (5)',
+        'Phone (2)',
+        'Email (3)',
+      ]),
+    );
+    expect(fieldFilter()).toHaveValue('');
+
+    get.mockClear();
+    mockRows([PHONE_ROW], 2);
+    await userEvent.selectOptions(fieldFilter(), 'phone');
+
+    await waitFor(() =>
+      expect(Api2.getTrusteeDataReportDifferences).toHaveBeenLastCalledWith(
+        { kind: 'field', field: 'phone' },
+        { offset: 0, limit: 25 },
+      ),
+    );
+    expect(screen.getByTestId('location-search')).toHaveTextContent('?kind=field&field=phone');
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('2 phone differences'),
+    );
+  });
+
+  test('should announce the new count to screen readers when the Field filter changes', async () => {
+    mockSummary(PROFILE_COUNTS);
+    mockRows([PHONE_ROW], 15);
+
+    await renderAt('kind=field');
+
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('15 profile differences');
+
+    mockRows([PHONE_ROW], 2);
+    await userEvent.selectOptions(fieldFilter(), 'phone');
+
+    // The same region, kept mounted through the reload, so its change is announced.
+    await waitFor(() => expect(status).toHaveTextContent('2 phone differences'));
+    expect(screen.getByRole('status')).toBe(status);
+  });
+
+  test('should go back to page 1 and drop the field when All fields is chosen', async () => {
+    mockRows([PHONE_ROW], 40);
+
+    await renderAt('kind=field&field=phone&offset=25');
+
+    expect(fieldFilter()).toHaveValue('phone');
+    await userEvent.selectOptions(fieldFilter(), '');
+
+    expect(screen.getByTestId('location-search').textContent).toBe('?kind=field');
+  });
+
+  test('should filter appointment differences by field', async () => {
+    mockSummary(PROFILE_COUNTS);
+    mockRows(
+      [{ ...PHONE_ROW, kind: 'appointment-field', field: 'status', trusteeName: 'Sue Status' }],
+      2,
+    );
+
+    await renderAt('kind=appointment-field&field=status');
+
+    expect(Api2.getTrusteeDataReportDifferences).toHaveBeenCalledWith(
+      { kind: 'appointment-field', field: 'status' },
+      { offset: 0, limit: 25 },
+    );
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      '2 appointment status differences',
+    );
+    expect(firstRowCell('Trustee')).toContain('Sue Status');
+    expect(fieldFilter()).toHaveValue('status');
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([
+        'All fields (9)',
+        'Status (2)',
+        'Appointed date (3)',
+        'Status effective date (4)',
+      ]),
+    );
+  });
+
+  test.each([
+    [
+      'the latest completed run is not the one the rows came from',
+      () => mockSummary(PROFILE_COUNTS, 'run-2'),
+    ],
+    [
+      'the counts cannot be loaded',
+      () => vi.spyOn(Api2, 'getTrusteeDataReport').mockRejectedValue(new Error('Offline')),
+    ],
+  ])('should list fields without counts when %s', async (_, arrange) => {
+    arrange();
+    mockRows([PHONE_ROW]);
+
+    await renderAt('kind=field');
+
+    expect(optionLabels()).toEqual([
+      'All fields',
+      'Name',
+      'Company name',
+      'Public address',
+      'Internal address',
+      'Phone',
+      'Email',
+    ]);
+    expect(dataRows()).toHaveLength(1);
+  });
+
+  test('should not offer a Field filter for lists without fields', async () => {
+    mockRows([{ kind: 'cams-only', camsTrusteeId: 't-1', trusteeName: 'Only One', todIds: [] }]);
+
+    await renderAt('kind=cams-only');
+
+    expect(screen.queryByRole('combobox', { name: 'Field' })).toBeNull();
   });
 
   test("should show one field's differences with a heading, the run's date and a way back", async () => {
@@ -207,9 +376,7 @@ describe('TrusteeDataReportDifferences', () => {
 
     await renderAt('kind=appointment-field');
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      '1 appointment field difference',
-    );
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('1 appointment difference');
     expect(columnHeaders()).toEqual([
       'Trustee',
       'TOD ID',
@@ -235,6 +402,55 @@ describe('TrusteeDataReportDifferences', () => {
       '',
     ]);
   });
+
+  test('should show each line of an address value on its own line', async () => {
+    mockRows([
+      {
+        ...PHONE_ROW,
+        field: 'publicAddress',
+        camsValue: '206 West Liberty Street\nP.O. Box 386\nCharles Town, WV 25414',
+        todValue: '204 Pearl Street\nCharles Town, WV 25414',
+      },
+    ]);
+
+    await renderAt('kind=field&field=publicAddress');
+
+    const cells = within(dataRows()[0]).getAllByRole('cell');
+    const linesIn = (header: string) =>
+      within(cells[columnHeaders().indexOf(header)])
+        .getAllByText(/./)
+        .map((line) => line.textContent);
+    expect(linesIn('CAMS value')).toEqual([
+      '206 West Liberty Street',
+      'P.O. Box 386',
+      'Charles Town, WV 25414',
+    ]);
+    expect(linesIn('TOD value')).toEqual(['204 Pearl Street', 'Charles Town, WV 25414']);
+  });
+
+  // Profile values include addresses, whose lines need more room; appointment values are short.
+  test.each([
+    { search: 'kind=field', row: PHONE_ROW, wide: ['CAMS value', 'TOD value'] },
+    {
+      search: 'kind=appointment-field',
+      row: { ...PHONE_ROW, kind: 'appointment-field' as const, field: 'status' as const },
+      wide: [],
+    },
+  ])(
+    'should give extra room to exactly $wide.length value columns for $search',
+    async ({ search, row, wide }) => {
+      mockRows([row]);
+
+      await renderAt(search);
+
+      const widened = (elements: HTMLElement[]) =>
+        elements.flatMap((element, i) =>
+          element.classList.contains(WIDE) ? [columnHeaders()[i]] : [],
+        );
+      expect(widened(screen.getAllByRole('columnheader'))).toEqual(wide);
+      expect(widened(within(dataRows()[0]).getAllByRole('cell'))).toEqual(wide);
+    },
+  );
 
   test('should show the divisions in each system for narrowed divisions', async () => {
     mockRows([

@@ -4,6 +4,7 @@ import {
   TRUSTEE_PROFILE_FIELDS,
   TrusteeAppointmentField,
   TrusteeDataDifferenceCategory,
+  TrusteeDataDifferenceKind,
   TrusteeDataEmailOutcome,
   TrusteeDataReportSummary,
   TrusteeProfileField,
@@ -44,8 +45,6 @@ export const DIFFERENCES_PATH = '/admin/trustee-data-report/differences';
 export type ReportCount = {
   key: string;
   label: string;
-  /** The count this row breaks down, when it is indented under one. */
-  parent?: string;
   value: (summary: Partial<TrusteeDataReportSummary>) => number | undefined;
   category?: TrusteeDataDifferenceCategory;
   noun?: { one: string; many: string };
@@ -57,9 +56,8 @@ export type LinkedCount = ReportCount & Required<Pick<ReportCount, 'category' | 
 export const isLinked = (count: ReportCount): count is LinkedCount =>
   !!count.category && !!count.noun;
 
-const TOD_ONLY_LABEL = 'In TOD only';
-const FIELD_DIFFERENCES_LABEL = 'Field differences';
-const APPOINTMENT_FIELD_DIFFERENCES_LABEL = 'Appointment field differences';
+const PROFILE_DIFFERENCES_LABEL = 'Profile differences';
+const APPOINTMENT_DIFFERENCES_LABEL = 'Appointment differences';
 
 const differences = (name: string) => ({
   one: `${name} difference`,
@@ -69,29 +67,6 @@ const differences = (name: string) => ({
 /** The tab's counts in table order. */
 export const REPORT_COUNTS: ReportCount[] = [
   {
-    key: 'trustees-compared',
-    label: 'Trustees compared',
-    value: (s) => s.trusteesCompared,
-  },
-  {
-    key: 'tod-only',
-    label: TOD_ONLY_LABEL,
-    value: (s) => s.todOnly,
-    category: { kind: 'tod-only' },
-    noun: { one: 'trustee in TOD only', many: 'trustees in TOD only' },
-  },
-  {
-    key: 'tod-only-status-missing',
-    label: 'Status missing, needs review',
-    parent: TOD_ONLY_LABEL,
-    value: (s) => s.todOnlyStatusMissing,
-    category: { kind: 'tod-only', statusMissing: true },
-    noun: {
-      one: 'trustee in TOD only with status missing',
-      many: 'trustees in TOD only with status missing',
-    },
-  },
-  {
     key: 'cams-only',
     label: 'In CAMS only',
     value: (s) => s.camsOnly,
@@ -99,20 +74,37 @@ export const REPORT_COUNTS: ReportCount[] = [
     noun: { one: 'trustee in CAMS only', many: 'trustees in CAMS only' },
   },
   {
+    key: 'tod-only',
+    label: 'In TOD only',
+    value: (s) => s.todOnly,
+    category: { kind: 'tod-only' },
+    noun: { one: 'trustee in TOD only', many: 'trustees in TOD only' },
+  },
+  {
+    key: 'tod-only-status-missing',
+    // Part of In TOD only; the label says so, since an indent is easy to miss.
+    label: 'In TOD only, status missing (needs review)',
+    value: (s) => s.todOnlyStatusMissing,
+    category: { kind: 'tod-only', statusMissing: true },
+    noun: {
+      one: 'trustee in TOD only with status missing',
+      many: 'trustees in TOD only with status missing',
+    },
+  },
+  // Trustees in both systems, matched by TOD ID: the ones whose profiles and appointments the
+  // differences below come from.
+  {
+    key: 'trustees-compared',
+    label: 'Compared (between CAMS and TOD)',
+    value: (s) => s.trusteesCompared,
+  },
+  {
     key: 'field-differences',
-    label: FIELD_DIFFERENCES_LABEL,
+    label: PROFILE_DIFFERENCES_LABEL,
     value: (s) => s.fieldDifferences,
     category: { kind: 'field' },
-    noun: differences('field'),
+    noun: differences('profile'),
   },
-  ...TRUSTEE_PROFILE_FIELDS.map((field): ReportCount => ({
-    key: `field-${field}`,
-    label: FIELD_LABELS[field],
-    parent: FIELD_DIFFERENCES_LABEL,
-    value: (s) => s.fieldDifferencesByField?.[field],
-    category: { kind: 'field', field },
-    noun: differences(FIELD_LABELS[field].toLowerCase()),
-  })),
   {
     key: 'appointments-tod-only',
     label: 'Appointments in TOD only',
@@ -129,22 +121,11 @@ export const REPORT_COUNTS: ReportCount[] = [
   },
   {
     key: 'appointment-field-differences',
-    label: APPOINTMENT_FIELD_DIFFERENCES_LABEL,
+    label: APPOINTMENT_DIFFERENCES_LABEL,
     value: (s) => s.appointmentFieldDifferences,
     category: { kind: 'appointment-field' },
-    noun: differences('appointment field'),
+    noun: differences('appointment'),
   },
-  ...TRUSTEE_APPOINTMENT_FIELDS.map((field): ReportCount => ({
-    key: `appointment-field-${field}`,
-    label: APPOINTMENT_FIELD_LABELS[field],
-    parent: APPOINTMENT_FIELD_DIFFERENCES_LABEL,
-    value: (s) => s.appointmentFieldDifferencesByField?.[field],
-    category: { kind: 'appointment-field', field },
-    // "Status" alone would read as a trustee status; say it is the appointment's.
-    noun: differences(
-      field === 'status' ? 'appointment status' : APPOINTMENT_FIELD_LABELS[field].toLowerCase(),
-    ),
-  })),
   {
     key: 'appointments-divisions-narrowed',
     label: 'Divisions narrowed in CAMS',
@@ -174,6 +155,59 @@ export const REPORT_COUNTS: ReportCount[] = [
     value: (s) => s.differedSinceLoad,
   },
 ];
+
+/**
+ * One field's share of Profile differences or Appointment differences. Not rows on the tab: the
+ * list page's Field filter narrows to these, so a link such as `?kind=field&field=phone` still
+ * names its list ("6 phone differences").
+ */
+const FIELD_FILTER_COUNTS: LinkedCount[] = [
+  ...TRUSTEE_PROFILE_FIELDS.map((field): LinkedCount => ({
+    key: `field-${field}`,
+    label: FIELD_LABELS[field],
+    value: (s) => s.fieldDifferencesByField?.[field],
+    category: { kind: 'field', field },
+    noun: differences(FIELD_LABELS[field].toLowerCase()),
+  })),
+  ...TRUSTEE_APPOINTMENT_FIELDS.map((field): LinkedCount => ({
+    key: `appointment-field-${field}`,
+    label: APPOINTMENT_FIELD_LABELS[field],
+    value: (s) => s.appointmentFieldDifferencesByField?.[field],
+    category: { kind: 'appointment-field', field },
+    // "Status" alone would read as a trustee status; say it is the appointment's.
+    noun: differences(
+      field === 'status' ? 'appointment status' : APPOINTMENT_FIELD_LABELS[field].toLowerCase(),
+    ),
+  })),
+];
+
+export type FieldFilterOption = { value: string; label: string };
+
+/**
+ * The Field filter's choices for a list that has fields: "All fields", then each field, with
+ * counts when the summary of the run the rows came from is known. Empty for lists without fields.
+ */
+export function fieldFilterOptions(
+  kind: TrusteeDataDifferenceKind,
+  summary?: Partial<TrusteeDataReportSummary>,
+): FieldFilterOption[] {
+  const fields = FIELD_FILTER_COUNTS.filter(({ category }) => category.kind === kind);
+  if (fields.length === 0) return [];
+  const values = fields.map((count) => (summary ? count.value(summary) : undefined));
+  // Each difference has exactly one field, so the fields' counts add up to the list's total.
+  const total = values.every((value) => value !== undefined)
+    ? values.reduce((sum: number, value) => sum + (value as number), 0)
+    : undefined;
+  const withCount = (label: string, value: number | undefined) =>
+    value === undefined ? label : `${label} (${value.toLocaleString('en-US')})`;
+  return [
+    { value: '', label: withCount('All fields', total) },
+    ...fields.map((count, i) => ({
+      value: count.category.field as string,
+      label: withCount(count.label, values[i]),
+    })),
+  ];
+}
 
 /**
  * For a CAMS-caused row with no outcome: the run could not read email records, the change was too
@@ -220,7 +254,7 @@ export function categoryQuery({ kind, field, statusMissing }: TrusteeDataDiffere
 
 /** The count a drill-in URL's category names, if it names one the tab links to. */
 export function findCount(params: URLSearchParams): LinkedCount | undefined {
-  return REPORT_COUNTS.filter(isLinked).find(
+  return [...REPORT_COUNTS.filter(isLinked), ...FIELD_FILTER_COUNTS].find(
     ({ category }) =>
       category.kind === params.get('kind') &&
       (category.field ?? null) === params.get('field') &&

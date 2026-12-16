@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { userEvent } from '@testing-library/user-event';
 import Api2 from '@/lib/models/api2';
 import { CamsRole } from '@common/cams/roles';
-import { PermissionChange, PermissionSnapshot } from '@common/cams/user-access';
+import { NO_REGION, PermissionChange, PermissionSnapshot } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
 import { pickComboOptions } from '@/lib/components/combobox/combobox-test-helpers';
 import { ChangeHistory } from './ChangeHistory';
@@ -185,6 +185,11 @@ describe('ChangeHistory', () => {
       permission: { role: CamsRole.SuperUser, regionId: null, officeCode: null },
       pieces: ['Super\u00A0User'],
     },
+    {
+      shape: 'No Region',
+      permission: { role: CamsRole.TrusteeAdmin, regionId: NO_REGION, officeCode: NO_REGION },
+      pieces: ['Trustee\u00A0Admin'],
+    },
   ])(
     'should show a permission for $shape as one run of text that wraps only after its comma and dash',
     async ({ permission, pieces }) => {
@@ -205,6 +210,13 @@ describe('ChangeHistory', () => {
     await showChanges([change('granted', null, superUser, '2026-11-25T15:00:00.000Z')]);
 
     expect(rowTexts()[0].slice(1, 3)).toEqual(['(none)', 'Super User']);
+  });
+
+  test('should show a No Region permission as the role alone, as for Super User', async () => {
+    const noRegion = { role: CamsRole.TrusteeAdmin, regionId: NO_REGION, officeCode: NO_REGION };
+    await showChanges([change('granted', null, noRegion, '2026-11-25T15:00:00.000Z')]);
+
+    expect(rowTexts()[0].slice(1, 3)).toEqual(['(none)', 'Trustee Admin']);
   });
 
   test('should show a national permission as All Regions', async () => {
@@ -645,6 +657,23 @@ describe('ChangeHistory', () => {
       // One pill row, after every filter.
       const filters = document.querySelector('.change-history__filters')!;
       expect(filters.compareDocumentPosition(pillRow()!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    // CAMS-943 Slice 4: "Filtering by No Region keeps only changes to No Region permissions". The
+    // server does the matching (exact scope, as for every other selection).
+    test('should load the changes to No Region permissions when No Region is selected', async () => {
+      const spy = await showScopeFilterable();
+
+      await pick(NO_REGION);
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({
+          limit: 20,
+          offset: 0,
+          scopes: [{ regionId: NO_REGION, officeCode: NO_REGION }],
+        }),
+      );
+      expect(pills()).toEqual(['No Region']);
     });
 
     test('should send every selection, and keep them while paging', async () => {

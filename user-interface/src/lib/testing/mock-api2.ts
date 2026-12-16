@@ -72,6 +72,9 @@ import {
   activeKeyFor,
   ALL_SCOPE,
   inactiveKeyFor,
+  isNoRegion,
+  isPartialNoRegion,
+  NO_REGION,
   CamsUsersPredicate,
   PermissionScope,
   scopesOverlap,
@@ -3734,6 +3737,9 @@ function mockScope(request: RoleAssignmentGrantRequest): PermissionScope {
     if (!everyRegion || !everyOffice) throw new Error('Invalid scope for this role.');
     return { regionId: null, officeCode: null };
   }
+  if (isPartialNoRegion(request))
+    throw new Error('No Region must be none for both region and office.');
+  if (isNoRegion(request)) return { regionId: NO_REGION, officeCode: NO_REGION };
   if (everyOffice) {
     if (!MOCKED_USTP_OFFICES_ARRAY.some((o) => o.regionId === request.regionId)) {
       throw new Error('The region does not exist.');
@@ -3932,16 +3938,23 @@ function mockDifferenceRow(
       };
     case 'cams-only':
       return { kind, ...inCams, todIds: [], cause: mockCause(n) };
-    case 'field':
+    case 'field': {
+      const rowField = field ?? TRUSTEE_PROFILE_FIELDS[n % TRUSTEE_PROFILE_FIELDS.length];
+      const isAddress = rowField === 'publicAddress' || rowField === 'internalAddress';
       return {
         kind,
         ...inCams,
         todIds: [todId],
-        field: field ?? TRUSTEE_PROFILE_FIELDS[n % TRUSTEE_PROFILE_FIELDS.length],
-        camsValue: `CAMS value ${number}`,
-        todValue: `TOD value ${number}`,
+        field: rowField,
+        camsValue: isAddress
+          ? `${n + 100} West Liberty Street\nSuite ${number}\nCharles Town, WV 25414`
+          : `CAMS value ${number}`,
+        todValue: isAddress
+          ? `${n + 100} West Liberty Street\nCharles Town, WV 25414`
+          : `TOD value ${number}`,
         cause: mockCause(n),
       };
+    }
     case 'appointment-field':
       return {
         kind,

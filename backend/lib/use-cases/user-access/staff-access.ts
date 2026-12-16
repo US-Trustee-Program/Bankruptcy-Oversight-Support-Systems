@@ -1,14 +1,15 @@
 import { CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { CamsUserReference, PrivilegedIdentityUser, Staff } from '@common/cams/users';
-import { PermissionHolding, scopeContains } from '@common/cams/user-access';
+import { isNoRegion, PermissionHolding, scopeContains } from '@common/cams/user-access';
 import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import { resolveOverlaps } from './session-access';
 import UsersGroupManagement from '../users/usersGroupManagement';
 
 /**
- * The users who hold `role` for `office`: for that office, its region, or every region. A permission
+ * The users who hold `role` for `office`: for that office, its region, or every region, or with No
+ * Region, which is offered in every office (though it gives a session no offices). A permission
  * that a narrower one for the same user and role replaced does not count, as at sign-in. Each user
  * appears once, named as on their permission. `permissions` may hold other roles; they are ignored,
  * so a narrower permission for another role never hides this one.
@@ -37,7 +38,9 @@ export function holdersOfRole(
     }
   };
   for (const userPermissions of byUser.values()) {
-    const covering = resolveOverlaps(userPermissions).find((p) => scopeContains(p, office));
+    const covering = resolveOverlaps(userPermissions).find(
+      (p) => isNoRegion(p) || scopeContains(p, office),
+    );
     if (covering) add(covering);
   }
   elevations.filter((e) => e.role === role && scopeContains(e, office)).forEach(add);
