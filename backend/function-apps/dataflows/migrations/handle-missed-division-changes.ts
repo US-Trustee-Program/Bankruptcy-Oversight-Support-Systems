@@ -10,6 +10,7 @@ import { checkCaseForDivisionChange } from '../../../lib/use-cases/dataflows/han
 import { buildQueueError } from '../../../lib/use-cases/dataflows/queue-types';
 import { FIX_QUEUE_NAME } from './division-change-cleanup';
 import factory from '../../../lib/factory';
+import { CASE_ID_REGEX } from '@common/cams/regex';
 import { filterToExtendedAscii } from '@common/cams/sanitization';
 
 const MODULE_NAME = 'HANDLE-MISSED-DIVISION-CHANGES';
@@ -187,9 +188,10 @@ async function handleCheck(message: CheckMessage, invocationContext: InvocationC
 }
 
 function describeCaseId(id: unknown): string {
-  return id === undefined || id === null || id === ''
-    ? 'unknown'
-    : filterToExtendedAscii(String(id));
+  if (id === undefined || id === null || id === '') {
+    return 'unknown';
+  }
+  return typeof id === 'string' && CASE_ID_REGEX.test(id) ? id : 'invalid';
 }
 
 async function handleCheckPoison(
