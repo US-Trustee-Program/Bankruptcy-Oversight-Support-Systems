@@ -60,6 +60,20 @@ describe('DataflowFailureNoticeUseCase', () => {
     },
   );
 
+  test('does nothing and reads no queues when the failure notice is disabled', async () => {
+    const disabledConfig = { documentType: 'SYSTEM_CONFIG', dataflowFailureNoticeEnabled: false };
+    store.set('SYSTEM_CONFIG', disabledConfig as unknown as FailureNoticeState);
+    vi.spyOn(notices, 'configStatus').mockReturnValue('configured');
+    const listInsertionTimes = vi.spyOn(queues, 'listInsertionTimes');
+
+    const summary = await new DataflowFailureNoticeUseCase().run(context, NOW);
+
+    expect(summary).toEqual({ outcome: 'disabled', messages: 0 });
+    expect(notices.sent).toEqual([]);
+    expect(listInsertionTimes).not.toHaveBeenCalled();
+    expect(store.has('DATAFLOW_FAILURE_NOTICE_STATE')).toBe(false);
+  });
+
   test('on the first run sets each watermark to the run time and reports no backlog', async () => {
     queues.seed(SYNC_CASES_DLQ, [new Date('2026-12-01T00:00:00Z')]);
 
