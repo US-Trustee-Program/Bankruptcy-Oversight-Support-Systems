@@ -935,7 +935,8 @@ export type RuntimeStateDocumentType =
   | 'TRUSTEE_APPOINTMENT_SYNC_RUN'
   | 'TRUSTEE_DATA_REPORT_RUN'
   | 'DAILY_ZOOM_DIGEST_STATE'
-  | 'DATAFLOW_FAILURE_NOTICE_STATE';
+  | 'DATAFLOW_FAILURE_NOTICE_STATE'
+  | 'SYSTEM_CONFIG';
 
 export type RuntimeState = {
   id?: string;
@@ -1339,8 +1340,20 @@ export type ObjectStorageGateway = {
   writeObject(containerName: string, objectName: string, content: string): Promise<void>;
 };
 
+/** Only the identity and insertion time of a failed message. Bodies never leave the gateway. */
+export type FailureQueueMessage = {
+  messageId: string;
+  insertedOn: Date;
+};
+
+export type FailureQueueScan = {
+  messages: FailureQueueMessage[];
+  /** False when the scan stopped at its cap, so some messages were not read. */
+  complete: boolean;
+};
+
 export type FailureQueueGateway = {
-  listInsertionTimes(queueName: string): Promise<Date[]>;
+  scanQueue(queueName: string, maxMessages: number): Promise<FailureQueueScan>;
 };
 
 export type FailureNoticeConfigStatus =
@@ -1360,8 +1373,17 @@ export type FailureNoticeGateway = {
   send(text: string): Promise<FailureNoticeSendResult>;
 };
 
+/**
+ * Administrator-set system configuration. A missing document means every setting is at its default.
+ */
+export type SystemConfigState = RuntimeState & {
+  documentType: 'SYSTEM_CONFIG';
+  /** Absent means enabled. Setting false stops the failure notice from posting to Slack. */
+  dataflowFailureNoticeEnabled?: boolean;
+};
+
 export type FailureNoticeState = RuntimeState & {
   documentType: 'DATAFLOW_FAILURE_NOTICE_STATE';
-  /** Per queue: ISO time of the newest message already reported. */
-  watermarks: Record<string, string>;
+  /** Per queue: ids of failed messages already reported and still queued. */
+  reported: Record<string, string[]>;
 };

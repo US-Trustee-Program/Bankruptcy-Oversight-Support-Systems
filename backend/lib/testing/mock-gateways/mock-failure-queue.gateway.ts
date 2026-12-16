@@ -1,14 +1,19 @@
-import { FailureQueueGateway } from '../../use-cases/gateways.types';
+import {
+  FailureQueueGateway,
+  FailureQueueMessage,
+  FailureQueueScan,
+} from '../../use-cases/gateways.types';
 
 /** Holds no messages unless a test seeds them, so every queue reads as empty. */
 export class MockFailureQueueGateway implements FailureQueueGateway {
-  private readonly insertionTimes = new Map<string, Date[]>();
+  private readonly queues = new Map<string, FailureQueueMessage[]>();
 
-  seed(queueName: string, times: Date[]): void {
-    this.insertionTimes.set(queueName, times);
+  seed(queueName: string, messages: FailureQueueMessage[]): void {
+    this.queues.set(queueName, messages);
   }
 
-  async listInsertionTimes(queueName: string): Promise<Date[]> {
-    return this.insertionTimes.get(queueName) ?? [];
+  async scanQueue(queueName: string, maxMessages: number): Promise<FailureQueueScan> {
+    const all = this.queues.get(queueName) ?? [];
+    return { messages: all.slice(0, maxMessages), complete: all.length <= maxMessages };
   }
 }

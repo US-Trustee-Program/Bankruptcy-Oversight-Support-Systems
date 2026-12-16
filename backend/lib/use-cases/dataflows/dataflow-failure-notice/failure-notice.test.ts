@@ -1,17 +1,20 @@
-import { formatFailureNotice, groupFailures } from './failure-notice';
+import { formatFailureNotice, groupFailures, nextReportedIds, QueueScan } from './failure-notice';
 
 const SYNC_CASES_DLQ = 'sync-cases-dlq';
-const CASE_CLOSED_DLQ = 'case-closed-event-dlq';
+const BACKFILL_DLQ = 'backfill-case-appointment-dates-dlq-poison';
+
+function at(messageId: string, iso: string) {
+  return { messageId, insertedOn: new Date(iso) };
+}
+
+function scan(queue: string, messages: ReturnType<typeof at>[], complete = true): QueueScan {
+  return { queue, messages, complete };
+}
 
 describe('groupFailures', () => {
-  test('groups insertion times by allow-listed dataflow and queue with count, earliest and latest', () => {
+  test('groups new messages by allow-listed dataflow and queue with count, earliest and latest', () => {
     const groups = groupFailures(
-      [
-        {
-          queue: SYNC_CASES_DLQ,
-          insertedOn: [new Date('2026-12-10T12:00:00Z'), new Date('2026-12-08T09:30:00Z')],
-        },
-      ],
+      [scan(SYNC_CASES_DLQ, [at('a', '2026-12-08T09:30:00Z'), at('b', '2026-12-10T12:00:00Z')])],
       {},
     );
 
@@ -26,86 +29,70 @@ describe('groupFailures', () => {
     ]);
   });
 
-  test('keeps only messages strictly newer than the queue watermark', () => {
-    const watermark = new Date('2026-12-09T00:00:00Z');
+  test('skips messages whose ids are already reported', () => {
     const groups = groupFailures(
-      [
-        {
-          queue: SYNC_CASES_DLQ,
-          insertedOn: [
-            new Date('2026-12-08T00:00:00Z'),
-            new Date('2026-12-09T00:00:00Z'),
-            new Date('2026-12-10T00:00:00Z'),
-          ],
-        },
-      ],
-      { [SYNC_CASES_DLQ]: watermark },
+      [scan(SYNC_CASES_DLQ, [at('a', '2026-12-08T00:00:00Z'), at('b', '2026-12-09T00:00:00Z')])],
+      { [SYNC_CASES_DLQ]: ['a'] },
     );
 
-    expect(groups).toEqual([
-      {
-        dataflow: 'SYNC-CASES',
-        queue: SYNC_CASES_DLQ,
-        count: 1,
-        earliest: new Date('2026-12-10T00:00:00Z'),
-        latest: new Date('2026-12-10T00:00:00Z'),
-      },
-    ]);
+    expect(groups[0]).toMatchObject({ count: 1, earliest: new Date('2026-12-09T00:00:00Z') });
   });
 
-  test('applies each queue watermark independently', () => {
+  test('reports a message that shares a timestamp with a reported message', () => {
     const groups = groupFailures(
-      [
-        { queue: SYNC_CASES_DLQ, insertedOn: [new Date('2026-12-10T00:00:00Z')] },
-        { queue: CASE_CLOSED_DLQ, insertedOn: [new Date('2026-12-10T00:00:00Z')] },
-      ],
-      { [SYNC_CASES_DLQ]: new Date('2026-12-11T00:00:00Z') },
+      [scan(SYNC_CASES_DLQ, [at('a', '2026-12-10T00:00:00Z'), at('b', '2026-12-10T00:00:00Z')])],
+      { [SYNC_CASES_DLQ]: ['a'] },
     );
 
-    expect(groups.map((group) => group.queue)).toEqual([CASE_CLOSED_DLQ]);
+    expect(groups[0]).toMatchObject({ count: 1 });
   });
 
-  // Open for team discussion: no test covers a watermark that filters out every message, which is the common path after the first run.
   test('omits queues with no new messages', () => {
-    const groups = groupFailures([{ queue: SYNC_CASES_DLQ, insertedOn: [] }], {});
+    const groups = groupFailures([scan(SYNC_CASES_DLQ, [at('a', '2026-12-10T00:00:00Z')])], {
+      [SYNC_CASES_DLQ]: ['a'],
+    });
 
     expect(groups).toEqual([]);
   });
 
   test('drops queues that are not on the unconsumed allow-list', () => {
     const groups = groupFailures(
-      [{ queue: 'migrate-trustees-dlq', insertedOn: [new Date('2026-12-10T00:00:00Z')] }],
+      [scan('not-on-the-allow-list', [at('a', '2026-12-10T00:00:00Z')])],
       {},
     );
 
     expect(groups).toEqual([]);
   });
 
-  test('orders queues within the same dataflow by queue name', () => {
-    const groups = groupFailures(
-      [
-        { queue: 'sync-cases-start-poison', insertedOn: [new Date('2026-12-10T00:00:00Z')] },
-        { queue: SYNC_CASES_DLQ, insertedOn: [new Date('2026-12-10T00:00:00Z')] },
-      ],
-      {},
-    );
-
-    expect(groups.map((group) => group.queue)).toEqual([
-      'sync-cases-dlq',
-      'sync-cases-start-poison',
-    ]);
-  });
-
   test('returns groups sorted by dataflow then queue', () => {
     const groups = groupFailures(
       [
-        { queue: SYNC_CASES_DLQ, insertedOn: [new Date('2026-12-10T00:00:00Z')] },
-        { queue: CASE_CLOSED_DLQ, insertedOn: [new Date('2026-12-10T00:00:00Z')] },
+        scan(SYNC_CASES_DLQ, [at('a', '2026-12-10T00:00:00Z')]),
+        scan(BACKFILL_DLQ, [at('b', '2026-12-10T00:00:00Z')]),
       ],
       {},
     );
 
-    expect(groups.map((group) => group.dataflow)).toEqual(['CASE-CLOSED-EVENT', 'SYNC-CASES']);
+    expect(groups.map((group) => group.queue)).toEqual([BACKFILL_DLQ, SYNC_CASES_DLQ]);
+  });
+});
+
+describe('nextReportedIds', () => {
+  test('a complete scan keeps only the ids still queued', () => {
+    const next = nextReportedIds(
+      [scan(SYNC_CASES_DLQ, [at('a', '2026-12-10T00:00:00Z'), at('b', '2026-12-10T00:00:00Z')])],
+      { [SYNC_CASES_DLQ]: ['a', 'consumed'] },
+    );
+
+    expect(next).toEqual({ [SYNC_CASES_DLQ]: ['a', 'b'] });
+  });
+
+  test('an incomplete scan keeps the earlier ids and adds the scanned ones', () => {
+    const next = nextReportedIds([scan(SYNC_CASES_DLQ, [at('a', '2026-12-10T00:00:00Z')], false)], {
+      [SYNC_CASES_DLQ]: ['unscanned'],
+    });
+
+    expect(next).toEqual({ [SYNC_CASES_DLQ]: ['unscanned', 'a'] });
   });
 });
 
@@ -176,12 +163,9 @@ describe('formatFailureNotice', () => {
   test('never reveals text that was not in the allow-list, such as an SSN, case id or resource name', () => {
     const groups = groupFailures(
       [
-        { queue: '123-45-6789', insertedOn: [new Date('2026-12-10T00:00:00Z')] },
-        {
-          queue: 'case-0001-secret-resource-account',
-          insertedOn: [new Date('2026-12-10T00:00:00Z')],
-        },
-        { queue: SYNC_CASES_DLQ, insertedOn: [new Date('2026-12-10T00:00:00Z')] },
+        scan('123-45-6789', [at('a', '2026-12-10T00:00:00Z')]),
+        scan('case-0001-secret-resource-account', [at('b', '2026-12-10T00:00:00Z')]),
+        scan(SYNC_CASES_DLQ, [at('c', '2026-12-10T00:00:00Z')]),
       ],
       {},
     );

@@ -16,6 +16,7 @@ export enum AdminNavState {
   NOTIFICATION_ROUTING,
   PERMISSIONS,
   TRUSTEE_DATA_REPORT,
+  SYSTEM_CONFIGURATION,
 }
 
 function setCurrentAdminNav(activeNav: AdminNavState, stateToCheck: AdminNavState): string {
@@ -83,6 +84,13 @@ const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     testId: 'notification-routing-nav-link',
     title: 'Manage notification routing',
     label: 'Notification Routing',
+  },
+  {
+    state: AdminNavState.SYSTEM_CONFIGURATION,
+    to: '/admin/system-configuration',
+    testId: 'system-configuration-nav-link',
+    title: 'Manage system configuration',
+    label: 'System Configuration',
   },
   {
     state: AdminNavState.TRUSTEE_DATA_REPORT,
