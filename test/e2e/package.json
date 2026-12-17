@@ -55,7 +55,7 @@
   "dependencies": {
     "@azure/functions": "4.17.1",
     "@faker-js/faker": "10.5.0",
-    "mongodb": "7.9.1",
+    "mongodb": "7.10.0",
     "mssql": "12.8.4",
     "tsx": "4.23.15"
   }

@@ -15,7 +15,7 @@
     "@azure/functions": "4.17.1",
     "@azure/storage-blob": "12.34.0",
     "@azure/storage-queue": "12.32.0",
-    "mongodb": "7.9.1",
+    "mongodb": "7.10.0",
     "mssql": "12.8.4",
     "dotenv": "18.0.10",
     "applicationinsights": "3.14.0",
