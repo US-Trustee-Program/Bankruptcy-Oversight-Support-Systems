@@ -181,11 +181,16 @@ export function PrivilegedIdentity() {
     // null/undefined. The `?? []` fallbacks only guard a ref-not-yet-mounted state.
     const officeSelections = officeListRef.current?.getSelections() ?? [];
     const roleSelections = roleListRef.current?.getSelections() ?? [];
-    setUpdatedGroupNameSet(
-      new Set<string>([...officeSelections, ...roleSelections].map((option) => option.value)),
-    );
     // A role with no office still applies at sign-in, and offices with no role grant nothing.
-    setHasRoleAndOffice(officeSelections.length > 0 && roleSelections.length > 0);
+    setEdits(
+      [...officeSelections, ...roleSelections].map((option) => option.value),
+      officeSelections.length > 0 && roleSelections.length > 0,
+    );
+  }
+
+  function setEdits(groupNames: string[], roleAndOffice: boolean) {
+    setUpdatedGroupNameSet(new Set<string>(groupNames));
+    setHasRoleAndOffice(roleAndOffice);
   }
 
   function handleExpirationUpdate(ev: React.ChangeEvent<HTMLInputElement>) {
@@ -218,11 +223,19 @@ export function PrivilegedIdentity() {
           setExistingExpiration(expires);
           setNewExpiration(expires);
 
-          officeListRef.current?.setSelections(
-            elevationOptions.offices.filter((option) => selected.includes(option.value)),
+          const selectedOffices = elevationOptions.offices.filter((option) =>
+            selected.includes(option.value),
           );
-          roleListRef.current?.setSelections(
-            elevationOptions.roles.filter((option) => selected.includes(option.value)),
+          const selectedRoles = elevationOptions.roles.filter((option) =>
+            selected.includes(option.value),
+          );
+          officeListRef.current?.setSelections(selectedOffices);
+          roleListRef.current?.setSelections(selectedRoles);
+          // Set after setSelections: its onUpdateSelection reads the ComboBoxes' selections before
+          // they re-render, so handleGroupNameUpdate still sees the previous user's choices.
+          setEdits(
+            [...selectedOffices, ...selectedRoles].map((option) => option.value),
+            selectedOffices.length > 0 && selectedRoles.length > 0,
           );
           datePickerRef.current?.setValue(expires);
           enableForm();
@@ -232,6 +245,8 @@ export function PrivilegedIdentity() {
           setInapplicableElevation(null);
           setExistingGroupNameSet(new Set<string>(new Set<string>()));
           setExistingExpiration(null);
+          setEdits([], false);
+          setNewExpiration(null);
 
           officeListRef.current?.clearSelections();
           roleListRef.current?.clearSelections();
@@ -301,6 +316,9 @@ export function PrivilegedIdentity() {
   function clearForm() {
     selectedUserIdRef.current = null;
     setInapplicableElevation(null);
+    // clearSelections does not call onUpdateSelection, so the edits are reset here.
+    setEdits([], false);
+    setNewExpiration(null);
     officeListRef.current?.clearSelections();
     roleListRef.current?.clearSelections();
     datePickerRef.current?.clearValue();

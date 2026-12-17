@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PrivilegedIdentity, sortUserList, toComboOption } from './PrivilegedIdentity';
 import * as FeatureFlagHook from '@/lib/hooks/UseFeatureFlags';
 import Api2 from '@/lib/models/api2';
@@ -594,7 +594,9 @@ describe('Privileged Identity screen tests', () => {
     test('should need at least one role and one office to save', async () => {
       await selectUserWith();
       await userEvent.click(officeItem('Region 2 - Manhattan'));
-      await userEvent.type(document.querySelector(`#${dateInputId}`)!, mockDate1);
+      fireEvent.change(document.querySelector(`#${dateInputId}`)!, {
+        target: { value: mockDate1 },
+      });
       await expectItemToBeDisabled('#save-button');
 
       await userEvent.click(document.querySelector('#role-list-expand')!);
@@ -660,6 +662,54 @@ describe('Privileged Identity screen tests', () => {
         await userEvent.click(document.querySelector('#cancel-button')!);
 
         await waitFor(() => expect(reElevateAlert()).not.toBeInTheDocument());
+      });
+
+      test('should not offer Save for a user with no elevation after one with an elevation', async () => {
+        await renderWithElevations({
+          [HARPER.id]: async () => ({
+            data: camsFormat(HARPER, CamsRole.Auditor, BUFFALO.officeCode),
+          }),
+        });
+        await selectUser('Harper');
+        await waitFor(() => expect(roleItem('Auditor')).toHaveClass('selected'));
+
+        await selectUser('Quinn');
+
+        await waitFor(() => expect(roleItem('Auditor')).not.toHaveClass('selected'));
+        await expectItemToBeDisabled('#save-button');
+      });
+
+      test('should not offer Save for an elevation that does not apply after one that does', async () => {
+        await renderWithElevations({
+          [HARPER.id]: async () => ({
+            data: camsFormat(HARPER, CamsRole.Auditor, BUFFALO.officeCode),
+          }),
+          [QUINN.id]: async () => ({ data: adFormat(QUINN) }),
+        });
+        await selectUser('Harper');
+        await waitFor(() => expect(roleItem('Auditor')).toHaveClass('selected'));
+
+        await selectUser('Quinn');
+
+        await waitFor(() => expect(reElevateAlert()).toBeInTheDocument());
+        await expectItemToBeDisabled('#save-button');
+      });
+
+      test('should not offer Save after an edit is discarded', async () => {
+        await renderWithElevations({
+          [HARPER.id]: async () => ({
+            data: camsFormat(HARPER, CamsRole.Auditor, BUFFALO.officeCode),
+          }),
+        });
+        await selectUser('Harper');
+        await waitFor(() => expect(roleItem('Auditor')).toHaveClass('selected'));
+        await userEvent.click(document.querySelector('#role-list-expand')!);
+        await userEvent.click(roleItem('Trial Attorney'));
+        await expectItemToBeEnabled('#save-button');
+
+        await userEvent.click(document.querySelector('#cancel-button')!);
+
+        await expectItemToBeDisabled('#save-button');
       });
 
       test('should ignore the elevation of a user who is no longer selected', async () => {

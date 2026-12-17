@@ -904,6 +904,7 @@ describe('Case assignment tests', () => {
       test('should reject a tester with an active Trial Attorney elevation when privileged-identity-management is off', async () => {
         applicationContext.featureFlags['privileged-identity-management'] = false;
         const tester = { id: 'user-tester', name: 'Pat Tester' };
+        holdingTrialAttorney([], [tester]);
         vi.spyOn(
           MockMongoRepository.prototype,
           'findActivePrivilegedIdentityUsers',
