@@ -5,7 +5,7 @@
 -- serves; the matching CAMS trustees and every expected result are in
 -- scripts/trustee-data-report-fixtures.ts.
 --
--- ID layout: the report reads TOD 100 trustees per page in ID order. Scenario rows are 10-54,
+-- ID layout: the report reads TOD 100 trustees per page in ID order. Scenario rows are 10-56,
 -- filler rows 200-299 (03-seed-filler.sql), and 500-503 hold the later records of merged
 -- trustees, so those land on page 2 while their first records are on page 1. 504 and 505 are
 -- scenarios that live only on page 2, so a defect in a later page's results shows up.
@@ -184,6 +184,15 @@ VALUES
   (54, 'Casebycase', 'Kit', NULL, NULL,
    '5400 Code St', NULL, 'Springfield', 'IL', '62701', NULL, 'Y', 'N',
    NULL, NULL, NULL, NULL, NULL, NULL, '217-555-0154', 'kit.casebycase@example.com'),
+  -- S74 merged from two records: CAMS holds 56's public contact and 55's internal address,
+  -- because the load kept the earlier internal contact when the later record had no A2 address
+  (55, 'Mixed', 'Lark', NULL, NULL,
+   '5500 Merge St', NULL, 'Springfield', 'IL', '62701', NULL, 'Y', 'N',
+   '5501 Back St', NULL, 'Springfield', 'IL', '62702', NULL,
+   '217-555-0156', 'lark.old@example.com'),
+  (56, 'Mixed', 'Lark', NULL, NULL,
+   '5500 Merge St', NULL, 'Springfield', 'IL', '62701', NULL, 'Y', 'N',
+   NULL, NULL, NULL, NULL, NULL, NULL, '217-555-0156', 'lark.mixed@example.com'),
   -- S42 merged from three records, the last two on page 2; CAMS holds the most complete (503)
   (52, 'Triple', 'Iris', NULL, NULL,
    '5200 Merge St', NULL, 'Springfield', 'IL', '62701', NULL, 'Y', 'N',

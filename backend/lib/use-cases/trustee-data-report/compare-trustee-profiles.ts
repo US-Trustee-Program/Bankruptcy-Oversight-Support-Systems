@@ -13,7 +13,7 @@ import {
 } from '@common/cams/trustee-data-report';
 import { AtsTrusteeRecord } from '../../adapters/types/ats.types';
 import { transformTrusteeRecord } from '../../adapters/gateways/ats/cleansing/ats-mappings';
-import { selectPrimaryRecord } from '../dataflows/trustee-load-rules';
+import { orderByPrimary } from '../dataflows/trustee-load-rules';
 
 export type ProfileSource = Partial<Pick<Trustee, 'name' | 'public' | 'internal'>> | TrusteeInput;
 
@@ -91,19 +91,53 @@ function displayValue(value: string | undefined): string | undefined {
   return value?.trim() ? value : undefined;
 }
 
+function sameValue(field: TrusteeProfileField, a: ProfileSource, b: ProfileSource): boolean {
+  return (
+    normalizeForComparison(field, profileValue(a, field)) ===
+    normalizeForComparison(field, profileValue(b, field))
+  );
+}
+
+/**
+ * Compares a CAMS trustee against the TOD records linked to it.
+ *
+ * The original TOD load copied a merged trustee's contact from whichever linked record it
+ * processed last, not from the primary one, so CAMS is compared against the linked record that
+ * matches it best: fewest differing fields other than the internal address, then a matching
+ * internal address, then selectPrimaryRecord's order. One record is chosen for the whole profile
+ * so that a real change to any field still shows. The exception is the internal address: the
+ * load kept an earlier record's internal contact when a later record had no A2 address, so when
+ * the chosen record has none, a match against any linked record's internal address counts.
+ */
 export function compareTrusteeProfile(
   camsTrustee: Trustee,
   linkedTodRecords: AtsTrusteeRecord[],
 ): TrusteeDataDifference[] {
-  const expected = transformTrusteeRecord(selectPrimaryRecord(linkedTodRecords));
   const todIds = linkedTodRecords.map((record) => record.ID.toString());
+  const candidates = orderByPrimary(linkedTodRecords).map((record) =>
+    transformTrusteeRecord(record),
+  );
 
-  return TRUSTEE_PROFILE_FIELDS.flatMap((field) => {
+  const differingFields = (expected: TrusteeInput): TrusteeProfileField[] =>
+    TRUSTEE_PROFILE_FIELDS.filter((field) => {
+      if (sameValue(field, camsTrustee, expected)) return false;
+      if (field !== 'internalAddress' || profileValue(expected, field)) return true;
+      return !candidates.some((candidate) => sameValue(field, camsTrustee, candidate));
+    });
+
+  // Fewest differing fields other than the internal address first, then a matching internal
+  // address. On a tie the earlier candidate, in selectPrimaryRecord's order, is kept.
+  const rank = (fields: TrusteeProfileField[]) => {
+    const internal = fields.includes('internalAddress') ? 1 : 0;
+    return (fields.length - internal) * 2 + internal;
+  };
+  const closest = candidates
+    .map((expected) => ({ expected, fields: differingFields(expected) }))
+    .reduce((best, next) => (rank(next.fields) < rank(best.fields) ? next : best));
+
+  return closest.fields.map((field) => {
     const camsValue = profileValue(camsTrustee, field);
-    const todValue = profileValue(expected, field);
-    if (normalizeForComparison(field, camsValue) === normalizeForComparison(field, todValue)) {
-      return [];
-    }
+    const todValue = profileValue(closest.expected, field);
     const difference: TrusteeDataDifference = {
       kind: 'field',
       camsTrusteeId: camsTrustee.trusteeId,
@@ -113,7 +147,7 @@ export function compareTrusteeProfile(
       camsValue: displayValue(camsValue),
       todValue: displayValue(todValue),
     };
-    return [difference];
+    return difference;
   });
 }
 

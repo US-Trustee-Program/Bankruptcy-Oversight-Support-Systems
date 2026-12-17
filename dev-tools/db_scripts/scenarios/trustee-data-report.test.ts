@@ -4,7 +4,21 @@ import { generate, MISSING_TOD_ID, SEED_EDITOR } from './trustee-data-report.js'
 import { TOD_SEED_ID_MAX, TOD_SEED_ID_MIN } from '../lib/tod-seed-ids.js';
 
 type Row = Record<string, unknown>;
-type CamsTrustee = { id: string; trusteeId: string; legacy: { truIds: string[] } };
+type Address = {
+  address1: string;
+  address2?: string;
+  city: string;
+  state: string;
+  zipCode: string;
+};
+type CamsTrustee = {
+  id: string;
+  trusteeId: string;
+  name: string;
+  legacy: { truIds: string[] };
+  public: { address: Address; phone?: { number: string }; email?: string; companyName?: string };
+  internal?: { address: Address };
+};
 type CamsAppointment = {
   id: string;
   trusteeId: string;
@@ -29,6 +43,18 @@ function trusteesOf(ops: SeedOperation[]): CamsTrustee[] {
   );
 }
 
+function trusteeBySlug(ops: SeedOperation[], slug: string): CamsTrustee {
+  const trustee = trusteesOf(ops).find((t) => t.trusteeId === `seed-trustee-data-report-${slug}`);
+  if (!trustee) throw new Error(`No seeded trustee with slug ${slug}`);
+  return trustee;
+}
+
+function todRowById(ops: SeedOperation[], id: string): Row {
+  const row = rowsOf(ops, 'TRUSTEES').find((r) => String(r.ID) === id);
+  if (!row) throw new Error(`No seeded TOD trustee with ID ${id}`);
+  return row;
+}
+
 describe('trustee-data-report scenario', () => {
   test('should keep every TOD row inside the reserved seed ID range, so unseed removes it', async () => {
     const ops = await generate();
@@ -50,6 +76,7 @@ describe('trustee-data-report scenario', () => {
     const rows = rowsOf(ops, 'CHAPTER_DETAILS');
 
     expect(new Set(rows.map((row) => row.TRU_ID))).toEqual(new Set(trusteeIds));
+    expect(new Set(trusteeIds).size).toBe(trusteeIds.length);
     expect(new Set(rows.map((row) => `${row.TRU_ID}-${row.CHAPTER}`)).size).toBe(rows.length);
   });
 
@@ -66,9 +93,7 @@ describe('trustee-data-report scenario', () => {
     /** What the report finds for a seeded trustee, its linked TOD records read in the given order. */
     async function findings(slug: string, todOrder = (ids: string[]) => ids): Promise<string[]> {
       const ops = await generate();
-      const trustee = trusteesOf(ops).find(
-        (t) => t.trusteeId === `seed-trustee-data-report-${slug}`,
-      )!;
+      const trustee = trusteeBySlug(ops, slug);
       const todRows = todOrder(trustee.legacy.truIds).flatMap((id) =>
         rowsOf(ops, 'CHAPTER_DETAILS').filter((row) => String(row.TRU_ID) === id),
       );
@@ -124,6 +149,8 @@ describe('trustee-data-report scenario', () => {
       ['email', ['effectiveDate']],
       ['split-street', []],
       ['merged', []],
+      ['merged-less-complete', []],
+      ['merged-internal-address', []],
     ])('should give the %s trustee exactly the findings %j', async (slug, expected) => {
       expect(await findings(slug)).toEqual(expected);
     });
@@ -149,7 +176,63 @@ describe('trustee-data-report scenario', () => {
     });
   });
 
-  test('should link 9 CAMS trustees to TOD, leave 3 TOD trustees unlinked, and add 1 CAMS-only trustee', async () => {
+  describe('merged trustees whose CAMS contact is not the most complete record', () => {
+    // CAMS must equal the TOD record it should match on every field the report compares, or
+    // the report would show a difference where the scenario documents none. An empty TOD column
+    // is left out, and the CAMS key must then be absent too (checked with toEqual below).
+    const present = (key: string, value: unknown) => (value ? { [key]: value } : {});
+    const publicContactOf = (row: Row) => ({
+      address: {
+        countryCode: 'US',
+        address1: row.STREET,
+        ...present('address2', row.STREET1),
+        city: row.CITY,
+        state: row.STATE,
+        zipCode: row.ZIP,
+      },
+      phone: { number: row.TELEPHONE },
+      email: row.EMAIL_ADDRESS,
+      ...present('companyName', row.COMPANY),
+    });
+    const internalAddressOf = (row: Row) => ({
+      countryCode: 'US',
+      address1: row.STREET_A2,
+      ...present('address2', row.STREET1_A2),
+      city: row.CITY_A2,
+      state: row.STATE_A2,
+      zipCode: row.ZIP_A2,
+    });
+
+    async function seeded(slug: string) {
+      const ops = await generate();
+      const trustee = trusteeBySlug(ops, slug);
+      const [first, second] = trustee.legacy.truIds.map((id) => todRowById(ops, id));
+      return { trustee, first, second };
+    }
+
+    test('should hold every field of the less complete record, which lacks the company the other has', async () => {
+      const { trustee, first, second } = await seeded('merged-less-complete');
+
+      expect(first.COMPANY).toBeNull();
+      expect(second.COMPANY).toBeTruthy();
+      expect(trustee.name).toBe(`${first.FIRST_NAME} ${first.LAST_NAME}`);
+      expect(trustee.public).toEqual(publicContactOf(first));
+      expect(trustee.internal).toBeUndefined();
+      expect(first.STREET_A2).toBeNull();
+    });
+
+    test("should hold every public field of the second record and the first record's whole internal address", async () => {
+      const { trustee, first, second } = await seeded('merged-internal-address');
+
+      expect(second.STREET_A2).toBeNull();
+      expect(first.EMAIL_ADDRESS).not.toBe(second.EMAIL_ADDRESS);
+      expect(trustee.name).toBe(`${second.FIRST_NAME} ${second.LAST_NAME}`);
+      expect(trustee.public).toEqual(publicContactOf(second));
+      expect(trustee.internal?.address).toEqual(internalAddressOf(first));
+    });
+  });
+
+  test('should link 11 CAMS trustees to TOD, leave 3 TOD trustees unlinked, and add 1 CAMS-only trustee', async () => {
     const ops = await generate();
     const todIds = new Set(rowsOf(ops, 'TRUSTEES').map((row) => String(row.ID)));
     const cams = trusteesOf(ops);
@@ -157,7 +240,7 @@ describe('trustee-data-report scenario', () => {
     const camsOnly = cams.filter((trustee) => !linked.includes(trustee));
     const linkedTodIds = new Set(linked.flatMap((trustee) => trustee.legacy.truIds));
 
-    expect(linked).toHaveLength(9);
+    expect(linked).toHaveLength(11);
     expect([...todIds].filter((id) => !linkedTodIds.has(id))).toHaveLength(3);
     expect(camsOnly.map((trustee) => trustee.legacy.truIds)).toEqual([[String(MISSING_TOD_ID)]]);
   });
