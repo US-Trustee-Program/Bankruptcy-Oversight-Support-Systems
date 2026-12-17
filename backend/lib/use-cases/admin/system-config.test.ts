@@ -3,7 +3,13 @@ import { createMockApplicationContext } from '../../testing/testing-utilities';
 import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
 import { NotFoundError } from '../../common-errors/not-found-error';
 import { SystemConfigState } from '../gateways.types';
-import { getSystemConfig, setDataflowFailureNoticeEnabled } from './system-config';
+import factory from '../../factory';
+import { SlackWebhookFailureNoticeGateway } from '../../adapters/gateways/notifications/slack-webhook.gateway';
+import {
+  getSystemConfig,
+  getSystemConfigStatus,
+  setDataflowFailureNoticeEnabled,
+} from './system-config';
 
 describe('system config use case', () => {
   let context: ApplicationContext;
@@ -25,6 +31,17 @@ describe('system config use case', () => {
 
   test('defaults the dataflow failure notice to enabled when no configuration is stored', async () => {
     await expect(getSystemConfig(context)).resolves.toEqual({ dataflowFailureNoticeEnabled: true });
+  });
+
+  test('reports the Slack webhook status alongside the setting', async () => {
+    vi.spyOn(factory, 'getFailureNoticeGateway').mockReturnValue(
+      new SlackWebhookFailureNoticeGateway(undefined),
+    );
+
+    await expect(getSystemConfigStatus(context)).resolves.toEqual({
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookStatus: 'not-configured',
+    });
   });
 
   test('stores and returns the dataflow failure notice setting', async () => {

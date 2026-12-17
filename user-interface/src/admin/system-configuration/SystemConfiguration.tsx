@@ -4,7 +4,23 @@ import Api2 from '@/lib/models/api2';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
-import { SystemConfig } from '@common/cams/system-config';
+import {
+  DataflowFailureNoticeWebhookStatus,
+  SystemConfig,
+  SystemConfigStatus,
+} from '@common/cams/system-config';
+
+const WEBHOOK_STATUS_MESSAGES: Record<
+  Exclude<DataflowFailureNoticeWebhookStatus, 'configured'>,
+  string
+> = {
+  'not-configured':
+    'The Slack webhook is not set. No failure notices are sent until the Key Vault secret DATAFLOW-FAILURE-NOTICE-SLACK-WEBHOOK-URL is created for this environment.',
+  'unresolved-reference':
+    'The Slack webhook secret in Key Vault cannot be read. No failure notices are sent until the secret and its access are fixed.',
+  'invalid-url':
+    'The Slack webhook URL is not a valid hooks.slack.com URL. No failure notices are sent until the secret is corrected.',
+};
 
 export function SystemConfiguration() {
   const [isLoaded, setIsLoaded] = useState(false);
@@ -14,6 +30,9 @@ export function SystemConfiguration() {
   const [isSaving, setIsSaving] = useState(false);
   const [config, setConfig] = useState<SystemConfig | null>(null);
   const [failureNoticeEnabled, setFailureNoticeEnabled] = useState(true);
+  const [webhookStatus, setWebhookStatus] = useState<DataflowFailureNoticeWebhookStatus | null>(
+    null,
+  );
 
   useEffect(() => {
     let active = true;
@@ -21,9 +40,10 @@ export function SystemConfiguration() {
       try {
         const response = await Api2.getSystemConfig();
         if (!active) return;
-        const loaded = response.data as SystemConfig;
+        const loaded = response.data as SystemConfigStatus;
         setConfig(loaded);
         setFailureNoticeEnabled(loaded.dataflowFailureNoticeEnabled);
+        setWebhookStatus(loaded.dataflowFailureNoticeWebhookStatus);
       } catch (error) {
         if (!active) return;
         setLoadError(error instanceof Error ? error.message : String(error));
@@ -77,6 +97,16 @@ export function SystemConfiguration() {
   return (
     <div className="system-configuration">
       <h2>System Configuration</h2>
+      {webhookStatus && webhookStatus !== 'configured' && (
+        <Alert
+          id="system-configuration-webhook-status"
+          message={WEBHOOK_STATUS_MESSAGES[webhookStatus]}
+          type={UswdsAlertStyle.Warning}
+          role="alert"
+          slim
+          show
+        />
+      )}
       {saveError && (
         <Alert
           id="system-configuration-save-error"

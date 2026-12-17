@@ -27,6 +27,35 @@ describe('SystemConfiguration', () => {
     expect(await screen.findByText('System configuration saved.')).toBeTruthy();
   });
 
+  test('warns when the Slack webhook is not configured', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookStatus: 'not-configured',
+      },
+    } as never);
+
+    render(<SystemConfiguration />);
+
+    expect(
+      await screen.findByText(/The Slack webhook is not set. No failure notices are sent/),
+    ).toBeTruthy();
+  });
+
+  test('shows no webhook warning when the webhook is configured', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+      },
+    } as never);
+
+    render(<SystemConfiguration />);
+
+    await screen.findByLabelText('Post dataflow failure notices to Slack');
+    expect(screen.queryByText(/The Slack webhook/)).toBeNull();
+  });
+
   test('shows an error when the setting cannot be loaded', async () => {
     vi.spyOn(Api2, 'getSystemConfig').mockRejectedValue(new Error('network down'));
 

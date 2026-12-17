@@ -24,14 +24,20 @@ describe('SystemConfigController', () => {
   });
 
   test('GET returns the stored system configuration', async () => {
-    vi.spyOn(systemConfig, 'getSystemConfig').mockResolvedValue({
+    vi.spyOn(systemConfig, 'getSystemConfigStatus').mockResolvedValue({
       dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookStatus: 'not-configured',
     });
     context.request = { method: 'GET', body: undefined } as never;
 
     const response = await new SystemConfigController().handleRequest(context);
 
-    expect(response.body).toEqual({ data: { dataflowFailureNoticeEnabled: false } });
+    expect(response.body).toEqual({
+      data: {
+        dataflowFailureNoticeEnabled: false,
+        dataflowFailureNoticeWebhookStatus: 'not-configured',
+      },
+    });
   });
 
   test('PUT rejects a non-boolean toggle value', async () => {

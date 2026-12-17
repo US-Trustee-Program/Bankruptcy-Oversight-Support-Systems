@@ -1,4 +1,4 @@
-import { SystemConfig } from '@common/cams/system-config';
+import { SystemConfig, SystemConfigStatus } from '@common/cams/system-config';
 import { CaseAssignment, StaffAssignmentAction } from '@common/cams/assignments';
 import {
   TrusteeDataDifferenceCategory,
@@ -861,7 +861,7 @@ async function updateNotificationRouting(routingId: string, data: NotificationRo
 }
 
 async function getSystemConfig() {
-  return api().get<SystemConfig>('/dev-tools/system-config');
+  return api().get<SystemConfigStatus>('/dev-tools/system-config');
 }
 
 async function updateSystemConfig(data: SystemConfig) {
