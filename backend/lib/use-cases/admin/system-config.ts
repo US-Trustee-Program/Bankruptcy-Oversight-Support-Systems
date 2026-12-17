@@ -2,7 +2,7 @@ import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import { isNotFoundError } from '../../common-errors/not-found-error';
 import { RuntimeStateRepository, SystemConfigState } from '../gateways.types';
-import { SystemConfig } from '@common/cams/system-config';
+import { SystemConfig, SystemConfigStatus } from '@common/cams/system-config';
 
 const MODULE_NAME = 'SYSTEM-CONFIG';
 const STATE_TYPE = 'SYSTEM_CONFIG';
@@ -20,6 +20,16 @@ export async function getSystemConfig(context: ApplicationContext): Promise<Syst
   }
   return {
     dataflowFailureNoticeEnabled: state?.dataflowFailureNoticeEnabled ?? true,
+  };
+}
+
+export async function getSystemConfigStatus(
+  context: ApplicationContext,
+): Promise<SystemConfigStatus> {
+  const config = await getSystemConfig(context);
+  return {
+    ...config,
+    dataflowFailureNoticeWebhookStatus: factory.getFailureNoticeGateway(context).configStatus(),
   };
 }
 

@@ -6,9 +6,9 @@ import { ForbiddenError } from '../../common-errors/forbidden-error';
 import { BadRequestError } from '../../common-errors/bad-request';
 import { getCamsError } from '../../common-errors/error-utilities';
 import HttpStatusCodes from '@common/api/http-status-codes';
-import { SystemConfig } from '@common/cams/system-config';
+import { SystemConfig, SystemConfigStatus } from '@common/cams/system-config';
 import {
-  getSystemConfig,
+  getSystemConfigStatus,
   setDataflowFailureNoticeEnabled,
 } from '../../use-cases/admin/system-config';
 
@@ -18,14 +18,14 @@ const INVALID_REQUEST = 'dataflowFailureNoticeEnabled must be a boolean';
 export class SystemConfigController implements CamsController {
   public async handleRequest(
     context: ApplicationContext,
-  ): Promise<CamsHttpResponseInit<SystemConfig | undefined>> {
+  ): Promise<CamsHttpResponseInit<SystemConfig | SystemConfigStatus | undefined>> {
     try {
       if (!context.session.user.roles.includes(CamsRole.SuperUser)) {
         throw new ForbiddenError(MODULE_NAME);
       }
 
       if (context.request.method === 'GET') {
-        const config = await getSystemConfig(context);
+        const config = await getSystemConfigStatus(context);
         return httpSuccess({ statusCode: HttpStatusCodes.OK, body: { data: config } });
       }
 
