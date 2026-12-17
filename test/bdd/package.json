@@ -33,7 +33,7 @@
     "eslint-plugin-prettier": "5.5.7",
     "jsdom": "31.0.1",
     "jsonwebtoken": "9.0.3",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "sass-embedded": "1.108.2",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
