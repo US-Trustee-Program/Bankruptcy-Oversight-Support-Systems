@@ -87,11 +87,16 @@ export function PrivilegedIdentity() {
     roles: [],
     offices: [],
   });
-  const [needsReElevation, setNeedsReElevation] = useState(false);
+  // An elevation saved in the format the cams-role-assignments flag does not read: it does not
+  // apply, but still counts as saved, so it can be deleted or replaced.
+  const [inapplicableElevation, setInapplicableElevation] = useState<
+    'ad-groups' | 'cams-roles' | null
+  >(null);
   const [userList, setUserList] = useState<CamsUserReference[]>([]);
   const [existingGroupNameSet, setExistingGroupNameSet] = useState<Set<string>>(new Set());
   const [existingExpiration, setExistingExpiration] = useState<string | null>(null);
   const [updatedGroupNameSet, setUpdatedGroupNameSet] = useState<Set<string>>(new Set());
+  const [hasRoleAndOffice, setHasRoleAndOffice] = useState(false);
   const [newExpiration, setNewExpiration] = useState<string | null>(null);
 
   const userListRef = useRef<ComboBoxRef>(null);
@@ -101,6 +106,8 @@ export function PrivilegedIdentity() {
   const saveButtonRef = useRef<ButtonRef>(null);
   const cancelButtonRef = useRef<ButtonRef>(null);
   const deleteButtonRef = useRef<ButtonRef>(null);
+  // The user whose elevation the form shows, so a late response for an earlier choice is ignored.
+  const selectedUserIdRef = useRef<string | null>(null);
 
   const alert = useGlobalAlert();
 
@@ -154,7 +161,7 @@ export function PrivilegedIdentity() {
   }
 
   function isSavable() {
-    return isFormDirty() && updatedGroupNameSet.size > 0 && !!newExpiration;
+    return isFormDirty() && hasRoleAndOffice && !!newExpiration;
   }
 
   function isDeletable() {
@@ -172,11 +179,13 @@ export function PrivilegedIdentity() {
     // Unreachable: this only fires from the office/role ComboBoxes' own onUpdateSelection,
     // which guarantees both refs are already mounted, and getSelections() never returns
     // null/undefined. The `?? []` fallbacks only guard a ref-not-yet-mounted state.
-    const formGroupNameSet = new Set<string>([
-      ...(officeListRef.current?.getSelections() ?? []).map((option) => option.value),
-      ...(roleListRef.current?.getSelections() ?? []).map((option) => option.value),
-    ]);
-    setUpdatedGroupNameSet(formGroupNameSet);
+    const officeSelections = officeListRef.current?.getSelections() ?? [];
+    const roleSelections = roleListRef.current?.getSelections() ?? [];
+    setUpdatedGroupNameSet(
+      new Set<string>([...officeSelections, ...roleSelections].map((option) => option.value)),
+    );
+    // A role with no office still applies at sign-in, and offices with no role grant nothing.
+    setHasRoleAndOffice(officeSelections.length > 0 && roleSelections.length > 0);
   }
 
   function handleExpirationUpdate(ev: React.ChangeEvent<HTMLInputElement>) {
@@ -186,19 +195,26 @@ export function PrivilegedIdentity() {
   function handleSelectUser(options: ComboOption[]) {
     if (options.length === 1) {
       const userId = options[0].value;
+      selectedUserIdRef.current = userId;
+      const isStillSelected = () => selectedUserIdRef.current === userId;
       Api2.getPrivilegedIdentityUser(userId)
         .then((response) => {
+          if (!isStillSelected()) return;
           const { claims, expires } = response.data;
-          // With CAMS permissions, an elevation saved as AD groups no longer applies (CAMS-943).
-          const isAdFormat = camsPermissions && !isCamsFormatElevation(claims);
-          let selected: string[] = [];
-          if (!camsPermissions) selected = claims.groups;
-          else if (isCamsFormatElevation(claims))
-            selected = [...claims.roles, ...claims.officeCodes];
+          // Each flag value reads one format (CAMS-943): AD groups with the flag off, CAMS roles
+          // and office codes with it on.
+          const isCamsFormat = isCamsFormatElevation(claims);
+          const inapplicable =
+            camsPermissions && !isCamsFormat
+              ? 'ad-groups'
+              : !camsPermissions && isCamsFormat
+                ? 'cams-roles'
+                : null;
+          const saved = isCamsFormat ? [...claims.roles, ...claims.officeCodes] : claims.groups;
+          const selected = inapplicable ? [] : saved;
 
-          setNeedsReElevation(isAdFormat);
-          // An AD-format elevation still counts as saved, so it can be deleted or replaced.
-          setExistingGroupNameSet(new Set<string>(isAdFormat ? claims.groups : selected));
+          setInapplicableElevation(inapplicable);
+          setExistingGroupNameSet(new Set<string>(saved));
           setExistingExpiration(expires);
           setNewExpiration(expires);
 
@@ -212,6 +228,8 @@ export function PrivilegedIdentity() {
           enableForm();
         })
         .catch(() => {
+          if (!isStillSelected()) return;
+          setInapplicableElevation(null);
           setExistingGroupNameSet(new Set<string>(new Set<string>()));
           setExistingExpiration(null);
 
@@ -245,7 +263,7 @@ export function PrivilegedIdentity() {
       await Api2.putPrivilegedIdentityUser(userId, permissions).then(() => {
         setExistingExpiration(newExpiration);
         setExistingGroupNameSet(updatedGroupNameSet);
-        setNeedsReElevation(false);
+        setInapplicableElevation(null);
         alert?.success(
           'Privileged Identity saved successfully. User must log out and log back in to see the proper permissions' +
             ' reflected.',
@@ -281,7 +299,8 @@ export function PrivilegedIdentity() {
   }
 
   function clearForm() {
-    setNeedsReElevation(false);
+    selectedUserIdRef.current = null;
+    setInapplicableElevation(null);
     officeListRef.current?.clearSelections();
     roleListRef.current?.clearSelections();
     datePickerRef.current?.clearValue();
@@ -317,7 +336,7 @@ export function PrivilegedIdentity() {
               ></ComboBox>
             </div>
           </div>
-          {needsReElevation && (
+          {inapplicableElevation === 'ad-groups' && (
             <div className="grid-row">
               <div className="grid-col-5">
                 <Alert
@@ -328,6 +347,21 @@ export function PrivilegedIdentity() {
                 >
                   This elevation was saved as AD groups and no longer applies. Choose roles and
                   offices and save to elevate this user again.
+                </Alert>
+              </div>
+            </div>
+          )}
+          {inapplicableElevation === 'cams-roles' && (
+            <div className="grid-row">
+              <div className="grid-col-5">
+                <Alert
+                  id="privileged-identity-cams-format-alert"
+                  type={UswdsAlertStyle.Warning}
+                  inline={true}
+                  show={true}
+                >
+                  This elevation was saved as CAMS roles and offices and does not apply in this
+                  environment. Delete it, or choose roles and offices and save to replace it.
                 </Alert>
               </div>
             </div>

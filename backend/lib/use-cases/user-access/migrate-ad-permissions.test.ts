@@ -204,7 +204,7 @@ describe('MigrateAdPermissions', () => {
     ]);
   });
 
-  test('Harper: the Privileged Identity Management group becomes Privileged Identity User with No Region, whatever the offices', async () => {
+  test('Harper: the Privileged Identity Management group becomes Privileged Identity User with no region or office, whatever the offices', async () => {
     givenCamsUsers([HARPER]);
     givenAdGroups({
       [PRIVILEGED_IDENTITY_GROUP]: [HARPER],
@@ -213,7 +213,14 @@ describe('MigrateAdPermissions', () => {
 
     await runMigration();
 
-    expect(await heldBy(HARPER)).toEqual([withNoRegion(CamsRole.PrivilegedIdentityUser)]);
+    expect(await heldBy(HARPER)).toEqual([
+      {
+        role: CamsRole.PrivilegedIdentityUser,
+        regionId: null,
+        officeCode: null,
+        assignedByName: MIGRATION,
+      },
+    ]);
   });
 
   test('Devon: an office group without a role group is skipped with the reason', async () => {
@@ -325,6 +332,40 @@ describe('MigrateAdPermissions', () => {
       },
       inOffice(CamsRole.Paralegal, BUFFALO),
     ]);
+  });
+
+  test('should grant a role in an office where the user holds a different role', async () => {
+    givenCamsUsers([GRAY]);
+    givenAdGroups({
+      [PARALEGAL_GROUP]: [GRAY],
+      [MANHATTAN.idpGroupName]: [GRAY],
+    });
+    await givenHeld(GRAY, CamsRole.Auditor, MANHATTAN.regionId, MANHATTAN.officeCode);
+
+    await runMigration();
+
+    expect(await heldBy(GRAY)).toEqual([
+      {
+        role: CamsRole.Auditor,
+        regionId: MANHATTAN.regionId,
+        officeCode: MANHATTAN.officeCode,
+        assignedByName: 'A Super User',
+      },
+      inOffice(CamsRole.Paralegal, MANHATTAN),
+    ]);
+  });
+
+  test("should not count another user's permission as covering this user's", async () => {
+    givenCamsUsers([ALEX, BLAIR]);
+    givenAdGroups({
+      [TRIAL_ATTORNEY_GROUP]: [ALEX, BLAIR],
+      [MANHATTAN.idpGroupName]: [ALEX, BLAIR],
+    });
+    await givenHeld(BLAIR, CamsRole.TrialAttorney, MANHATTAN.regionId, MANHATTAN.officeCode);
+
+    await runMigration();
+
+    expect(await heldBy(ALEX)).toEqual([inOffice(CamsRole.TrialAttorney, MANHATTAN)]);
   });
 
   describe('running again', () => {
@@ -460,7 +501,7 @@ describe('MigrateAdPermissions', () => {
       );
       expect(errorSpy.mock.calls[0]).toHaveLength(2);
       expect(summary.results).toEqual([
-        { userId: ALEX.id, userName: 'Alex', outcome: 'failed' },
+        { userId: ALEX.id, userName: 'Alex', outcome: 'failed', granted: [] },
         {
           userId: BLAIR.id,
           userName: 'Blair',
@@ -468,6 +509,87 @@ describe('MigrateAdPermissions', () => {
           granted: ['Trial Attorney, Region 2 - Manhattan'],
         },
       ]);
+    });
+
+    test('should list the grants a failed user received before the failure', async () => {
+      givenAdGroups({
+        [TRIAL_ATTORNEY_GROUP]: [ALEX],
+        [MANHATTAN.idpGroupName]: [ALEX],
+        [BUFFALO.idpGroupName]: [ALEX],
+      });
+      vi.spyOn(UserAccessUseCase.prototype, 'grantPermission').mockImplementation(function (
+        this: UserAccessUseCase,
+        ...args
+      ) {
+        if (args[1].officeCode === BUFFALO.officeCode) {
+          return Promise.reject(new Error('write refused'));
+        }
+        return originalGrant.apply(this, args);
+      });
+
+      const { summary } = await runMigration();
+
+      expect(summary.results).toEqual([
+        {
+          userId: ALEX.id,
+          userName: 'Alex',
+          outcome: 'failed',
+          granted: ['Trial Attorney, Region 2 - Manhattan'],
+        },
+      ]);
+    });
+
+    /** Throttles the audit writes (once, or every time); every other write goes through. */
+    function throttleAuditWrites(times = Infinity) {
+      const originalCreate = MockMongoRepository.prototype.create;
+      let throttled = 0;
+      vi.spyOn(MockMongoRepository.prototype, 'create').mockImplementation(function (
+        this: MockMongoRepository,
+        ...args
+      ) {
+        if (args[0]?.documentType === 'ROLE_ASSIGNMENT_AUDIT' && throttled < times) {
+          throttled++;
+          return Promise.reject(new TooManyRequestsError('TEST'));
+        }
+        return originalCreate.apply(this, args);
+      });
+    }
+
+    test('should retry a rate-limited audit write in place, so the permission keeps its audit record', async () => {
+      givenAdGroups({ [TRIAL_ATTORNEY_GROUP]: [ALEX], [MANHATTAN.idpGroupName]: [ALEX] });
+      throttleAuditWrites(1);
+      const audits = spyOnAuditWrites();
+
+      const outcome = await MigrateAdPermissions.runMigrationPass(
+        context,
+        INITIAL_AD_MIGRATION_STATE,
+        { baseDelayMs: 1 },
+      );
+
+      expect(outcome.data?.kind).toBe('complete');
+      expect(audits()).toEqual([
+        expect.objectContaining({ action: 'CREATED', userId: ALEX.id, performedByName: MIGRATION }),
+        expect.objectContaining({ action: 'CREATED', userId: ALEX.id, performedByName: MIGRATION }),
+      ]);
+    });
+
+    test('should log the audit record it could not write when the audit write is throttled past the budget', async () => {
+      givenAdGroups({ [TRIAL_ATTORNEY_GROUP]: [ALEX], [MANHATTAN.idpGroupName]: [ALEX] });
+      throttleAuditWrites();
+      const errorSpy = vi.spyOn(context.logger, 'error');
+
+      await MigrateAdPermissions.runMigrationPass(context, INITIAL_AD_MIGRATION_STATE, {
+        startedAt: Date.now(),
+        safeThresholdMs: 60_000,
+        baseDelayMs: 60_000,
+      });
+
+      expect(await heldBy(ALEX)).toEqual([inOffice(CamsRole.TrialAttorney, MANHATTAN)]);
+      expect(errorSpy).toHaveBeenCalledWith(
+        'USER-ACCESS-USE-CASE',
+        expect.stringContaining('ROLE_ASSIGNMENT_AUDIT write failed'),
+        { audit: expect.objectContaining({ action: 'CREATED', userId: ALEX.id }) },
+      );
     });
 
     test('should retry a rate-limited grant in place', async () => {

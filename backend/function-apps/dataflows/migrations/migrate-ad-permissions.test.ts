@@ -55,7 +55,7 @@ describe('migrate-ad-permissions dataflow', () => {
     else process.env.AzureWebJobsDataflowsStorage = originalStorage;
   });
 
-  test('should log one summary: the counts, who was migrated with what, who was skipped and why, who failed, and the No Region attorneys', async () => {
+  test('should log one summary: the counts, then who failed and the No Region attorneys, then who was skipped and why and who was migrated with what', async () => {
     runPass.mockResolvedValue(
       complete({
         results: [
@@ -73,7 +73,13 @@ describe('migrate-ad-permissions dataflow', () => {
             reason: 'office group without a role group',
           },
           { userId: 'okta-finley', userName: 'Finley', outcome: 'unchanged' },
-          { userId: 'okta-gray', userName: 'Gray', outcome: 'failed' },
+          {
+            userId: 'okta-gray',
+            userName: 'Gray',
+            outcome: 'failed',
+            granted: ['Paralegal, Region 2 - Buffalo'],
+          },
+          { userId: 'okta-harper', userName: 'Harper', outcome: 'failed', granted: [] },
         ],
         noRegionAttorneys: [{ userId: 'okta-emery', userName: 'Emery', role: 'Trial Attorney' }],
         grantedEarlier: 4,
@@ -85,13 +91,13 @@ describe('migrate-ad-permissions dataflow', () => {
     expect(info).toHaveBeenCalledTimes(1);
     expect(info).toHaveBeenCalledWith(
       MODULE_NAME,
-      'AD permissions migration complete. Migrated: 2, Unchanged: 1, Skipped: 1, Failed: 1. ' +
-        'Permissions granted: 3, plus 4 by earlier passes of this run. ' +
-        'Migrated users: Alex (okta-alex): Trial Attorney, Region 2 - Manhattan; Paralegal, Region 2 - Manhattan | ' +
-        'Casey (okta-casey): Super User. ' +
+      'AD permissions migration complete. Migrated: 2, Unchanged: 1, Skipped: 1, Failed: 2. ' +
+        'Permissions granted: 4, plus 4 by earlier passes of this run. ' +
+        'Failed users: Gray (okta-gray): granted before the failure: Paralegal, Region 2 - Buffalo | Harper (okta-harper). ' +
+        'No Region attorneys, offered for case assignment in every office: Emery (okta-emery): Trial Attorney. ' +
         'Skipped users: Devon (okta-devon): office group without a role group. ' +
-        'Failed users: Gray (okta-gray). ' +
-        'No Region attorneys, offered for case assignment in every office: Emery (okta-emery): Trial Attorney.',
+        'Migrated users: Alex (okta-alex): Trial Attorney, Region 2 - Manhattan; Paralegal, Region 2 - Manhattan | ' +
+        'Casey (okta-casey): Super User.',
     );
     expect(logError).not.toHaveBeenCalled();
   });

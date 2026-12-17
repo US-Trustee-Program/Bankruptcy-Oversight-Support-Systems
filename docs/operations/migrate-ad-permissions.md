@@ -20,7 +20,7 @@ first if you need current membership. For each user it reads:
 | Role groups and office groups                     | Each role in each office, e.g. Trial Attorney for Region 2 - Manhattan. Never collapsed into Region N - All Offices |
 | `USTP CAMS Super User`                            | Super User (no office), plus each of the user's other roles in each of their offices                                |
 | Role groups and no office group                   | Each role with No Region: the role, with no offices                                                                 |
-| `USTP CAMS Privileged Identity Management`        | Privileged Identity User with No Region, whatever the user's office groups                                          |
+| `USTP CAMS Privileged Identity Management`        | Privileged Identity User (no office, like Super User), whatever the user's office groups                            |
 | Office groups and no role group                   | Nothing. Listed as skipped: `office group without a role group`                                                     |
 | Any groups, but not a member of `USTP Cams Users` | Nothing. Listed as skipped: `not in USTP Cams Users` (such users cannot sign in to CAMS)                            |
 
@@ -40,10 +40,11 @@ are inactive, so the next run grants them again. To change what a user gets, fix
 (then run `SYNC-OFFICE-STAFF`) and run the migration again.
 
 **Throttling:** Cosmos DB rate limiting (429) is not a failure. The migration waits and retries in
-place, backing off up to 10 minutes. If throttling would push a run past 56 minutes, the migration
-puts a continuation message on its own start queue and ends. The continuation re-reads everything,
-skips what is already granted, and carries forward the count of permissions granted so far. You do
-not need to do anything; the single completion entry appears when the last continuation finishes.
+place, backing off up to 10 minutes. This includes the audit record written with each permission. If
+throttling would push a run past 56 minutes, the migration puts a continuation message on its own
+start queue and ends. The continuation re-reads everything, skips what is already granted, and
+carries forward the count of permissions granted so far. You do not need to do anything; the single
+completion entry appears when the last continuation finishes.
 
 ## Dry run in dev
 
@@ -169,7 +170,7 @@ AppTraces
 Example:
 
 ```text
-AD permissions migration complete. Migrated: 2, Unchanged: 1, Skipped: 1, Failed: 0. Permissions granted: 3. Migrated users: Alex (<id>): Trial Attorney, Region 2 - Manhattan; Paralegal, Region 2 - Manhattan | Emery (<id>): Trial Attorney, No Region. Skipped users: Devon (<id>): office group without a role group. No Region attorneys, offered for case assignment in every office: Emery (<id>): Trial Attorney.
+AD permissions migration complete. Migrated: 2, Unchanged: 1, Skipped: 1, Failed: 1. Permissions granted: 4. Failed users: Gray (<id>): granted before the failure: Paralegal, Region 2 - Buffalo. No Region attorneys, offered for case assignment in every office: Emery (<id>): Trial Attorney. Skipped users: Devon (<id>): office group without a role group. Migrated users: Alex (<id>): Trial Attorney, Region 2 - Manhattan; Paralegal, Region 2 - Manhattan | Emery (<id>): Trial Attorney, No Region.
 ```
 
 | Part of the summary        | Meaning                                                                                                                                                                                                          |
@@ -177,11 +178,15 @@ AD permissions migration complete. Migrated: 2, Unchanged: 1, Skipped: 1, Failed
 | `Migrated`                 | Users granted at least one permission, with each permission granted                                                                                                                                              |
 | `Unchanged`                | Users who already held everything their AD groups give                                                                                                                                                           |
 | `Skipped`                  | Users granted nothing, with the reason                                                                                                                                                                           |
-| `Failed`                   | Users whose grant failed for a reason other than throttling; see the errors below                                                                                                                                |
+| `Failed`                   | Users whose grant failed for a reason other than throttling, with any permissions granted to them before the failure; see the errors below                                                                       |
 | `plus N by earlier passes` | Only after a throttled run: permissions granted before a continuation, whose users this pass shows as unchanged                                                                                                  |
 | `No Region attorneys`      | Everyone holding Trial Attorney or Lead Trial Attorney with No Region after the run, migrated or not. With the flag on, they are offered for case assignment in every office, which AD-based sign-in does not do |
 
 Users are listed by name and Okta id. A user who is in no CAMS role or office group is not listed.
+
+The lists come in this order: Failed users, No Region attorneys, Skipped users, Migrated users.
+Application Insights cuts off a very long trace at the end, so on a large first run the Migrated
+users list is the one that loses entries. Every migrated permission can still be found in Cosmos.
 
 **Errors:** there is no dead-letter queue. Every failure is logged as a trace whose message starts
 with `[ERROR]`:
@@ -202,6 +207,19 @@ AppTraces
 
 For any of these, fix the cause and re-run the migration. Only the error message is logged, never
 the record being written.
+
+**Lost audit records:** a throttled audit write is retried in place. If the run's time budget ends
+first, the permission stays granted without its audit record, and re-running does not write it,
+because the permission is already held. That error is logged by the user access code, not the
+migration, and its message includes the audit record that could not be written:
+
+```kusto
+AppTraces
+| where TimeGenerated > ago(1d)
+| where Message has "USER-ACCESS-USE-CASE"
+| where Message has "ROLE_ASSIGNMENT_AUDIT write failed"
+| project TimeGenerated, Message
+```
 
 Application Insights sampling is enabled for the dataflows app. Because the counts and the lists are
 one entry, sampling keeps or drops them together. If no summary appears, review the permissions

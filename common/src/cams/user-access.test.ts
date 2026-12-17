@@ -478,9 +478,9 @@ describe('user-access', () => {
   });
 
   describe('isUnscopedRole', () => {
-    test('should treat only Super User as granted without a region or office', () => {
+    test('should treat only Super User and Privileged Identity User as granted without a region or office', () => {
       const unscoped = CamsRoles.filter((role) => isUnscopedRole(role));
-      expect(unscoped).toEqual([CamsRole.SuperUser]);
+      expect(unscoped.sort()).toEqual([CamsRole.PrivilegedIdentityUser, CamsRole.SuperUser].sort());
     });
 
     test('should treat no role selected as scoped', () => {

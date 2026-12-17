@@ -18,7 +18,7 @@ import factory from '../../factory';
 import { BASE_DELAY_MS, retryOnRateLimit } from '../dataflows/dataflow-backoff';
 import { DEFAULT_INVOCATION_BUDGET_MS } from '../dataflows/invocation-budget';
 import { MaybeData } from '../dataflows/queue-types';
-import { UserAccessUseCase } from './user-access';
+import { AuditWriteRetry, UserAccessUseCase } from './user-access';
 
 const MODULE_NAME = 'MIGRATE-AD-PERMISSIONS-USE-CASE';
 
@@ -30,7 +30,7 @@ type AdMigrationUserResult = { userId: string; userName: string } & (
   | { outcome: 'migrated'; granted: string[] }
   | { outcome: 'unchanged' }
   | { outcome: 'skipped'; reason: string }
-  | { outcome: 'failed' }
+  | { outcome: 'failed'; granted: string[] }
 );
 
 /** A Trial Attorney or Lead Trial Attorney with No Region, offered for case assignment everywhere. */
@@ -65,19 +65,19 @@ type AdMember = { user: CamsUserReference; roles: CamsRoleType[]; offices: UstpO
 
 /**
  * What AD-based sign-in gives a user from their groups, as permissions: each role group in each
- * office group (decision 2), never collapsed to a region. Super User has no office (decision 8);
- * Privileged Identity User is No Region whatever the offices (decision 13); any other role with no
- * office group is No Region (decision 11).
+ * office group (decision 2), never collapsed to a region. Super User and Privileged Identity User
+ * have no region or office, whatever the offices (decisions 8 and 13; isUnscopedRole); any other
+ * role with no office group is No Region (decision 11).
  */
 function translateAdGroups(
   roles: CamsRoleType[],
   offices: UstpOfficeDetails[],
 ): MigratedPermission[] {
   return roles.flatMap((role): MigratedPermission[] => {
-    if (role === CamsRole.SuperUser) {
+    if (isUnscopedRole(role)) {
       return [{ role, regionId: ALL_SCOPE, officeCode: ALL_SCOPE }];
     }
-    if (role === CamsRole.PrivilegedIdentityUser || offices.length === 0) {
+    if (offices.length === 0) {
       return [{ role, regionId: NO_REGION, officeCode: NO_REGION }];
     }
     return offices.map((office) => ({
@@ -140,7 +140,8 @@ type MigrationPassOptions = {
  * Rate limited (429) Cosmos calls back off and retry in place. When the next backoff would not fit
  * the invocation budget, the pass stops with `escape`; the next pass re-reads everything and finds
  * the remaining work, so the state carries only the count of grants made so far. Any other error
- * for one user is logged and the pass moves on; re-running is the recovery path.
+ * for one user is logged and the pass moves on, listing the grants made before it; re-running is
+ * the recovery path.
  */
 async function runMigrationPass(
   context: ApplicationContext,
@@ -214,23 +215,38 @@ async function runMigrationPass(
       const missing = translateAdGroups(roles, userOffices).filter(
         (permission) => !isCovered(permission, heldByUser),
       );
+      // A throttled audit write retries in place. If the budget runs out first, grantPermission
+      // keeps the permission and logs the audit record it could not write.
+      const retryAuditWrite: AuditWriteRetry = async (write) => {
+        const written = await retryOnRateLimit(
+          write,
+          retryOptions(`writing an audit record for user ${user.id}`),
+        );
+        if (written.kind === 'escape') {
+          throw new Error('Throttled past the invocation budget.');
+        }
+      };
+      const granted: string[] = [];
       try {
-        for (const { role, regionId, officeCode } of missing) {
+        for (const permission of missing) {
+          const { role, regionId, officeCode } = permission;
           const grant = await retryOnRateLimit(
             () =>
               userAccess.grantPermission(
                 context,
                 { userId: user.id, role, regionId, officeCode },
                 AD_MIGRATION_USER_REFERENCE,
+                retryAuditWrite,
               ),
             retryOptions(`granting user ${user.id}`),
           );
           if (grant.kind === 'escape') return escape(grant.backoffMs);
           grantedThisPass++;
+          granted.push(permissionLabel(permission));
         }
         results.push(
-          missing.length > 0
-            ? { ...who, outcome: 'migrated', granted: missing.map(permissionLabel) }
+          granted.length > 0
+            ? { ...who, outcome: 'migrated', granted }
             : { ...who, outcome: 'unchanged' },
         );
       } catch (originalError) {
@@ -239,7 +255,7 @@ async function runMigrationPass(
           MODULE_NAME,
           `Failed to migrate the AD access of user ${user.id}: ${originalError.message}`,
         );
-        results.push({ ...who, outcome: 'failed' });
+        results.push({ ...who, outcome: 'failed', granted });
       }
     }
 

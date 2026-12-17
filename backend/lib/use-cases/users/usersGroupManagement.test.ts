@@ -317,12 +317,16 @@ describe('getPrivilegedIdentityUser with cams-role-assignments on', () => {
   });
 
   test('should ignore an elevation stored as AD group names', async () => {
+    const errorSpy = vi.spyOn(context.logger, 'error');
+
     const user = await UsersGroupManagement.getPrivilegedIdentityUser(context, holder.id, {
       idpUser: holder,
       pimUser: elevationWith({ groups: ['USTP CAMS Trial Attorney', manhattan.idpGroupName] }),
     });
 
     expect(user).toEqual(holder);
+    // Ignored, not failed past: the catch also returns the IdP user unchanged.
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 
   test('should ignore an elevation for a user without the Privileged Identity User role', async () => {

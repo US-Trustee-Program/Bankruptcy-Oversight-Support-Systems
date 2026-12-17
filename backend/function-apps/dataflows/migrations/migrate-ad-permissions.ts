@@ -80,10 +80,19 @@ function summaryText({ results, noRegionAttorneys, grantedEarlier }: AdMigration
   const skipped = results.flatMap((r) =>
     r.outcome === 'skipped' ? [`${who(r)}: ${r.reason}`] : [],
   );
-  const failed = results.filter((r) => r.outcome === 'failed').map(who);
+  const failed = results.flatMap((r) =>
+    r.outcome === 'failed'
+      ? [
+          r.granted.length > 0
+            ? `${who(r)}: granted before the failure: ${r.granted.join('; ')}`
+            : who(r),
+        ]
+      : [],
+  );
   const unchanged = results.filter((r) => r.outcome === 'unchanged').length;
   const granted = results.reduce(
-    (count, r) => count + (r.outcome === 'migrated' ? r.granted.length : 0),
+    (count, r) =>
+      count + (r.outcome === 'migrated' || r.outcome === 'failed' ? r.granted.length : 0),
     0,
   );
 
@@ -91,16 +100,18 @@ function summaryText({ results, noRegionAttorneys, grantedEarlier }: AdMigration
     items.length > 0 ? ` ${heading}: ${items.join(' | ')}.` : '';
   const earlier =
     grantedEarlier > 0 ? `, plus ${grantedEarlier} by earlier passes of this run` : '';
+  // Application Insights truncates a long trace from the end, so the lists that exist nowhere else
+  // (Failed users also have their own error entries) come before the longest one, Migrated users.
   return (
     `AD permissions migration complete. Migrated: ${migrated.length}, Unchanged: ${unchanged}, ` +
     `Skipped: ${skipped.length}, Failed: ${failed.length}. Permissions granted: ${granted}${earlier}.` +
-    list('Migrated users', migrated) +
-    list('Skipped users', skipped) +
     list('Failed users', failed) +
     list(
       'No Region attorneys, offered for case assignment in every office',
       noRegionAttorneys.map((a) => `${who(a)}: ${a.role}`),
-    )
+    ) +
+    list('Skipped users', skipped) +
+    list('Migrated users', migrated)
   );
 }
 

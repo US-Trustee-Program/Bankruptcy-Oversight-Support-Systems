@@ -46,6 +46,7 @@ const ROLE_LABELS_IN_ORDER = [
 ];
 const TRIAL_ATTORNEY_INDEX = ROLE_LABELS_IN_ORDER.indexOf('Trial Attorney');
 const SUPER_USER_INDEX = ROLE_LABELS_IN_ORDER.indexOf('Super User');
+const PRIVILEGED_IDENTITY_INDEX = ROLE_LABELS_IN_ORDER.indexOf('Privileged Identity User');
 // Ends with a period, as the other "try again" messages do (e.g. AddSoftwareModal's).
 const SAVE_FAILED = 'Unable to save permission. Please try again.';
 const GRANTED: { data: RoleAssignmentGrantResult } = {
@@ -529,6 +530,26 @@ describe('AddPermissionModal', () => {
       // Super User has no scope to name, so the message names the role alone.
       expect(globalAlert.success).toHaveBeenCalledWith(
         'New permission successfully added to Sarah Williams: Super User.',
+      );
+    });
+
+    test('should hide Region and Office for Privileged Identity User and grant it with no scope', async () => {
+      const spy = grantSucceeds();
+      await openFor();
+      await TestingUtilities.toggleComboBoxItemSelection(OFFICE_ID, MANHATTAN_INDEX);
+
+      await TestingUtilities.toggleComboBoxItemSelection(ROLE_ID, PRIVILEGED_IDENTITY_INDEX);
+
+      expect(officeField()).not.toBeInTheDocument();
+      await save();
+      expect(spy).toHaveBeenCalledWith({
+        userId: SARAH.id,
+        role: CamsRole.PrivilegedIdentityUser,
+        regionId: 'all',
+        officeCode: 'all',
+      });
+      expect(globalAlert.success).toHaveBeenCalledWith(
+        'New permission successfully added to Sarah Williams: Privileged Identity User.',
       );
     });
 

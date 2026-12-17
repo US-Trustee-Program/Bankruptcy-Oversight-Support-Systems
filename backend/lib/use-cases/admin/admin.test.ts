@@ -16,6 +16,7 @@ import DateHelper from '@common/date-helper';
 import { SYSTEM_USER_REFERENCE } from '@common/cams/auditable';
 import MockUserGroupGateway from '../../testing/mock-gateways/mock-user-group-gateway';
 import factory from '../../factory';
+import UsersGroupManagement from '../users/usersGroupManagement';
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { NO_REGION } from '@common/cams/user-access';
 import { CamsUserReference } from '@common/cams/users';
@@ -378,8 +379,11 @@ describe('Admin Use Case', () => {
         .spyOn(MockMongoRepository.prototype, 'putPrivilegedIdentityUser')
         .mockResolvedValue({ id: HARPER.id, modifiedCount: 0, upsertedCount: 1 });
       const officeStaffSpy = vi.spyOn(MockMongoRepository.prototype, 'putOrExtendOfficeStaff');
+      const officeLookupSpy = vi.spyOn(UsersGroupManagement, 'getOfficesFromGroupNames');
 
       await useCase.elevatePrivilegedUser(context, HARPER.id, SYSTEM_USER_REFERENCE, {
+        // AD group names that would write office staff with the flag off.
+        groups: ['USTP CAMS Trial Attorney', MANHATTAN.idpGroupName],
         roles: [CamsRole.TrialAttorney],
         officeCodes: [MANHATTAN.officeCode],
         expires: futureDate,
@@ -399,6 +403,7 @@ describe('Admin Use Case', () => {
         SYSTEM_USER_REFERENCE,
       );
       expect(officeStaffSpy).not.toHaveBeenCalled();
+      expect(officeLookupSpy).not.toHaveBeenCalled();
     });
 
     test.each([
@@ -429,6 +434,21 @@ describe('Admin Use Case', () => {
         request: 'an office that does not exist',
         claims: { roles: [CamsRole.TrialAttorney], officeCodes: ['NOT_AN_OFFICE'] },
       },
+      {
+        request: 'one existing office beside one that does not exist',
+        claims: {
+          roles: [CamsRole.TrialAttorney],
+          officeCodes: [MANHATTAN.officeCode, 'NOT_AN_OFFICE'],
+        },
+      },
+      {
+        request: 'no roles',
+        claims: { roles: [], officeCodes: [MANHATTAN.officeCode] },
+      },
+      {
+        request: 'no offices',
+        claims: { roles: [CamsRole.TrusteeAdmin], officeCodes: [] },
+      },
     ])('should refuse, storing nothing, an elevation with $request', async ({ claims }) => {
       const repoSpy = vi.spyOn(MockMongoRepository.prototype, 'putPrivilegedIdentityUser');
 
@@ -438,7 +458,7 @@ describe('Admin Use Case', () => {
           expires: futureDate,
         }),
       ).rejects.toThrow(
-        'An elevation needs CAMS roles other than Super User and Privileged Identity User, and existing offices.',
+        'An elevation needs at least one CAMS role other than Super User and Privileged Identity User, and at least one existing office.',
       );
       expect(repoSpy).not.toHaveBeenCalled();
     });

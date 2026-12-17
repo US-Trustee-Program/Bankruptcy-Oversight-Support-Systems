@@ -48,8 +48,10 @@ async function privilegedIdentityPermissionHolders(
 }
 
 /**
- * An elevation's claims while cams-role-assignments is on: CAMS roles (ELEVATABLE_ROLES) and the
- * codes of existing offices. groups stays empty, so code reading AD group names finds none.
+ * An elevation's claims while cams-role-assignments is on: at least one CAMS role (ELEVATABLE_ROLES)
+ * and the codes of at least one existing office. Sign-in adds the roles even with no offices, which
+ * for an office-agnostic role such as Trustee Admin is a real grant, so both are required.
+ * groups stays empty, so code reading AD group names finds none.
  */
 async function camsElevationClaims(
   context: ApplicationContext,
@@ -59,12 +61,14 @@ async function camsElevationClaims(
   const valid =
     Array.isArray(roles) &&
     Array.isArray(officeCodes) &&
+    roles.length > 0 &&
+    officeCodes.length > 0 &&
     roles.every((role) => ELEVATABLE_ROLES.includes(role)) &&
     officeCodes.every((code) => offices.some((office) => office.officeCode === code));
   if (!valid) {
     throw new BadRequestError(MODULE_NAME, {
       message:
-        'An elevation needs CAMS roles other than Super User and Privileged Identity User, and existing offices.',
+        'An elevation needs at least one CAMS role other than Super User and Privileged Identity User, and at least one existing office.',
     });
   }
   return { groups: [], roles, officeCodes };

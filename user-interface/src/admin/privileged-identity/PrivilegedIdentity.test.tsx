@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { PrivilegedIdentity, sortUserList, toComboOption } from './PrivilegedIdentity';
 import * as FeatureFlagHook from '@/lib/hooks/UseFeatureFlags';
 import Api2 from '@/lib/models/api2';
@@ -6,7 +6,7 @@ import MockData from '@common/cams/test-utilities/mock-data';
 import { CamsUserReference, PrivilegedIdentityUser } from '@common/cams/users';
 import TestingUtilities, { CamsUserEvent } from '@/lib/testing/testing-utilities';
 import { RoleAndOfficeGroupNames } from '@common/cams/privileged-identity';
-import { CamsRole } from '@common/cams/roles';
+import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { MOCKED_USTP_OFFICES_ARRAY } from '@common/cams/test-utilities/offices.mock';
 
 async function expectItemToBeDisabled(selector: string) {
@@ -294,6 +294,8 @@ describe('Privileged Identity screen tests', () => {
     await expectItemToBeEnabled(`#cancel-button`);
     await expectItemToBeDisabled(`#save-button`);
     await expectItemToBeEnabled(`#delete-button`);
+    // With cams-role-assignments off, an elevation saved as AD groups still applies.
+    expect(document.querySelector('#privileged-identity-re-elevate-alert')).not.toBeInTheDocument();
 
     // Wait for role ComboBox to be enabled after user selection
     await waitFor(() => {
@@ -477,6 +479,35 @@ describe('Privileged Identity screen tests', () => {
     expect(globalAlertSpy.warning).toHaveBeenCalled();
   });
 
+  test('should let an elevation saved as CAMS roles and offices be deleted, and say it does not apply', async () => {
+    vi.spyOn(Api2, 'getPrivilegedIdentityUser').mockResolvedValue({
+      data: {
+        ...mockUserRecord,
+        claims: { groups: [], roles: [CamsRole.Auditor], officeCodes: ['USTP_CAMS_Office_A'] },
+      },
+    });
+    const deleteSpy = vi.spyOn(Api2, 'deletePrivilegedIdentityUser').mockResolvedValue();
+
+    renderWithoutProps();
+    await waitFor(() => {
+      expect(document.querySelector('.loading-spinner-caption')).not.toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByTestId('user-list-option-item-0'));
+
+    await waitFor(() =>
+      expect(document.querySelector('#privileged-identity-cams-format-alert')).toBeInTheDocument(),
+    );
+    await expectItemToBeEnabled('#delete-button');
+    await userEvent.click(document.querySelector('#delete-button')!);
+
+    expect(deleteSpy).toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        document.querySelector('#privileged-identity-cams-format-alert'),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
   describe('with cams-role-assignments on', () => {
     const MANHATTAN = MOCKED_USTP_OFFICES_ARRAY.find((o) => o.officeName === 'Manhattan')!;
     const BUFFALO = MOCKED_USTP_OFFICES_ARRAY.find((o) => o.officeName === 'Buffalo')!;
@@ -558,6 +589,99 @@ describe('Privileged Identity screen tests', () => {
       expect(reElevateAlert()).not.toBeInTheDocument();
       await expectItemToBeDisabled('#save-button');
       await expectItemToBeEnabled('#delete-button');
+    });
+
+    test('should need at least one role and one office to save', async () => {
+      await selectUserWith();
+      await userEvent.click(officeItem('Region 2 - Manhattan'));
+      await userEvent.type(document.querySelector(`#${dateInputId}`)!, mockDate1);
+      await expectItemToBeDisabled('#save-button');
+
+      await userEvent.click(document.querySelector('#role-list-expand')!);
+      await userEvent.click(roleItem('Trial Attorney'));
+      await expectItemToBeEnabled('#save-button');
+
+      await userEvent.click(document.querySelector('#office-list-expand')!);
+      await userEvent.click(officeItem('Region 2 - Manhattan'));
+      await expectItemToBeDisabled('#save-button');
+    });
+
+    describe('switching users', () => {
+      const QUINN: CamsUserReference = { id: 'okta-quinn', name: 'Quinn' };
+      const adFormat = (user: CamsUserReference): PrivilegedIdentityUser => ({
+        ...mockUserRecord,
+        ...user,
+        claims: { groups: ['USTP CAMS Trial Attorney', MANHATTAN.idpGroupName] },
+      });
+      const camsFormat = (user: CamsUserReference, role: CamsRoleType, officeCode: string) => ({
+        ...mockUserRecord,
+        ...user,
+        claims: { groups: [], roles: [role], officeCodes: [officeCode] },
+      });
+      const userItem = (name: string) =>
+        [...document.querySelectorAll('[data-testid^="user-list-option-item-"]')].find(
+          (item) => item.textContent?.trim() === name,
+        )!;
+      async function selectUser(name: string) {
+        await userEvent.click(document.querySelector('#user-list-expand')!);
+        await userEvent.click(userItem(name));
+      }
+
+      /** Each user's elevation read; a user with none gets the 404 the API returns. */
+      async function renderWithElevations(
+        reads: Record<string, () => Promise<{ data: PrivilegedIdentityUser }>>,
+      ) {
+        vi.spyOn(Api2, 'getPrivilegedIdentityUsers').mockResolvedValue({ data: [HARPER, QUINN] });
+        vi.spyOn(Api2, 'getPrivilegedIdentityUser').mockImplementation(
+          (userId: string) => reads[userId]?.() ?? Promise.reject(new Error('Not found')),
+        );
+        renderWithoutProps();
+        await waitFor(() => {
+          expect(document.querySelector('.loading-spinner-caption')).not.toBeInTheDocument();
+        });
+      }
+
+      test('should clear the re-elevate alert when the next user selected has no elevation', async () => {
+        await renderWithElevations({ [HARPER.id]: async () => ({ data: adFormat(HARPER) }) });
+        await selectUser('Harper');
+        await waitFor(() => expect(reElevateAlert()).toBeInTheDocument());
+
+        await selectUser('Quinn');
+
+        await waitFor(() => expect(Api2.getPrivilegedIdentityUser).toHaveBeenCalledWith(QUINN.id));
+        await waitFor(() => expect(reElevateAlert()).not.toBeInTheDocument());
+      });
+
+      test('should clear the re-elevate alert on cancel', async () => {
+        await renderWithElevations({ [HARPER.id]: async () => ({ data: adFormat(HARPER) }) });
+        await selectUser('Harper');
+        await waitFor(() => expect(reElevateAlert()).toBeInTheDocument());
+
+        await userEvent.click(document.querySelector('#cancel-button')!);
+
+        await waitFor(() => expect(reElevateAlert()).not.toBeInTheDocument());
+      });
+
+      test('should ignore the elevation of a user who is no longer selected', async () => {
+        let answerHarper!: (value: { data: PrivilegedIdentityUser }) => void;
+        await renderWithElevations({
+          [HARPER.id]: () => new Promise((resolve) => (answerHarper = resolve)),
+          [QUINN.id]: async () => ({
+            data: camsFormat(QUINN, CamsRole.Auditor, BUFFALO.officeCode),
+          }),
+        });
+        await selectUser('Harper');
+        await selectUser('Quinn');
+        await waitFor(() => expect(roleItem('Auditor')).toHaveClass('selected'));
+
+        await act(async () =>
+          answerHarper({ data: camsFormat(HARPER, CamsRole.TrialAttorney, MANHATTAN.officeCode) }),
+        );
+
+        expect(roleItem('Auditor')).toHaveClass('selected');
+        expect(roleItem('Trial Attorney')).not.toHaveClass('selected');
+        expect(officeItem('Region 2 - Manhattan')).not.toHaveClass('selected');
+      });
     });
 
     test('should say an elevation saved as AD groups must be re-elevated, and replace it on save', async () => {

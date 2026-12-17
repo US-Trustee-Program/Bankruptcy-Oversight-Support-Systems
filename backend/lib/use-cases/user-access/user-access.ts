@@ -22,7 +22,7 @@ import {
   roleAssignmentGrantRequestSpec,
   UserRoleAssignment,
 } from '@common/cams/user-access';
-import { CamsRole } from '@common/cams/roles';
+import { CamsRole, CamsRoleLabels } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { CamsUserReference } from '@common/cams/users';
 import { getCamsUserReference } from '@common/cams/session';
@@ -43,6 +43,9 @@ const MEMBER_CACHE_TTL_MS = 15 * 60 * 1000;
 
 const MAX_CHANGES_PAGE_LIMIT = 100;
 const AUDIT_WRITE_FAILED_MESSAGE = 'ROLE_ASSIGNMENT_AUDIT write failed';
+
+/** Runs an audit write, retrying it while it is throttled; throws to give up on it. */
+export type AuditWriteRetry = (write: () => Promise<unknown>) => Promise<unknown>;
 
 // The "USTP Cams Users" member list, cached per process. Assignments are never cached.
 let memberCache: { members: CamsUserReference[]; expiresAt: number } | null = null;
@@ -77,7 +80,7 @@ function validateRequest<T extends object>(spec: ValidationSpec<T>, request: T) 
 
 /**
  * Turns the path's region and office into a scope, checking them against the office list. Super
- * User has no region or office; 'all' means every region or every office in the region; 'none' for
+ * User and Privileged Identity User have no region or office; 'all' means every region or every office in the region; 'none' for
  * both means No Region, a role not tied to any office.
  */
 function resolveScope(
@@ -87,7 +90,9 @@ function resolveScope(
   const everyRegion = request.regionId === ALL_SCOPE;
   const everyOffice = request.officeCode === ALL_SCOPE;
   if (isUnscopedRole(request.role)) {
-    if (!everyRegion || !everyOffice) throw badRequest('Super User has no region or office.');
+    if (!everyRegion || !everyOffice) {
+      throw badRequest(`${CamsRoleLabels[request.role]} has no region or office.`);
+    }
     return { regionId: null, officeCode: null };
   }
   if (isPartialNoRegion(request))
@@ -208,12 +213,16 @@ export class UserAccessUseCase {
    *   same read-then-write gap exists in case assignment and trustee oversight assignment.
    *
    * The performer is the signed-in user. A caller with no session, such as the AD migration
-   * dataflow, passes its own systemPerformer instead.
+   * dataflow, passes its own systemPerformer instead. Such a caller can also pass
+   * retryAuditWrite to retry a throttled audit write in place: the audit write swallows its own
+   * errors, so a retry around the whole grant would find the permission held and never write the
+   * audit record.
    */
   async grantPermission(
     context: ApplicationContext,
     request: RoleAssignmentGrantRequest,
     systemPerformer?: CamsUserReference,
+    retryAuditWrite?: AuditWriteRetry,
   ): Promise<{ result: RoleAssignmentGrantResult; created: boolean }> {
     validateRequest(roleAssignmentGrantRequestSpec, request);
 
@@ -255,6 +264,7 @@ export class UserAccessUseCase {
         await this.writeAudit(
           context,
           auditEntry('CREATED', inserted, null, stateOf(inserted), performer, now, null),
+          retryAuditWrite,
         );
       } else {
         // Another grant wrote the same permission between our read and our write.
@@ -294,6 +304,7 @@ export class UserAccessUseCase {
           now,
           permission,
         ),
+        retryAuditWrite,
       );
     }
 
@@ -454,10 +465,14 @@ export class UserAccessUseCase {
   }
 
   /** The writes are sequential, not atomic: a failed audit write keeps the change. */
-  private async writeAudit(context: ApplicationContext, audit: RoleAssignmentAuditEntry) {
+  private async writeAudit(
+    context: ApplicationContext,
+    audit: RoleAssignmentAuditEntry,
+    retry: AuditWriteRetry = (write) => write(),
+  ) {
     let saved = true;
     try {
-      await this.auditRepository.create(audit);
+      await retry(() => this.auditRepository.create(audit));
     } catch (error) {
       saved = false;
       context.logger.error(MODULE_NAME, `${AUDIT_WRITE_FAILED_MESSAGE}: ${error.message}`, {

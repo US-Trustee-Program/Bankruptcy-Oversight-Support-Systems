@@ -511,6 +511,21 @@ describe('UserAccessUseCase', () => {
         message: /^Super User has no region or office\.$/,
       },
       {
+        case: 'a Privileged Identity User grant for one office',
+        change: { role: CamsRole.PrivilegedIdentityUser },
+        message: /^Privileged Identity User has no region or office\.$/,
+      },
+      {
+        case: 'a Privileged Identity User grant for a region',
+        change: { role: CamsRole.PrivilegedIdentityUser, officeCode: 'all' },
+        message: /^Privileged Identity User has no region or office\.$/,
+      },
+      {
+        case: 'a Privileged Identity User grant for No Region',
+        change: { role: CamsRole.PrivilegedIdentityUser, regionId: 'none', officeCode: 'none' },
+        message: /^Privileged Identity User has no region or office\.$/,
+      },
+      {
         case: 'No Region with an office',
         change: { regionId: 'none' },
         message: /^No Region must be none for both region and office\.$/,
@@ -709,34 +724,30 @@ describe('UserAccessUseCase', () => {
       });
     });
 
-    test.each([
-      { scope: 'No Region', regionId: NO_REGION, officeCode: NO_REGION },
-      { scope: 'one office', regionId: MANHATTAN.regionId, officeCode: MANHATTAN.officeCode },
-    ])(
-      'should grant Privileged Identity User for $scope from the Permissions screen, as any role',
-      async ({ regionId, officeCode }) => {
-        spyOnMembers();
-        spyOnHeld();
-        spyOnWrites();
+    // Unscoped, as Super User: a region or office would add offices to the session that its
+    // elevations then combine with, beyond what the staff lists show.
+    test('should grant Privileged Identity User from the Permissions screen with no region or office', async () => {
+      spyOnMembers();
+      spyOnHeld();
+      spyOnWrites();
 
-        const { result, created } = await useCase.grantPermission(context, {
-          ...request,
+      const { result, created } = await useCase.grantPermission(context, {
+        ...request,
+        role: CamsRole.PrivilegedIdentityUser,
+        regionId: 'all',
+        officeCode: 'all',
+      });
+
+      expect(created).toBe(true);
+      expect(result.permission).toEqual(
+        expect.objectContaining({
           role: CamsRole.PrivilegedIdentityUser,
-          regionId,
-          officeCode,
-        });
-
-        expect(created).toBe(true);
-        expect(result.permission).toEqual(
-          expect.objectContaining({
-            role: CamsRole.PrivilegedIdentityUser,
-            regionId,
-            officeCode,
-            assignedBy: context.session.user.id,
-          }),
-        );
-      },
-    );
+          regionId: null,
+          officeCode: null,
+          assignedBy: context.session.user.id,
+        }),
+      );
+    });
 
     describe('scopes', () => {
       test.each([
@@ -1858,13 +1869,13 @@ describe('UserAccessUseCase', () => {
       );
     });
 
-    test('should let a Super User grant Privileged Identity User with No Region and remove it', async () => {
+    test('should let a Super User grant Privileged Identity User and remove it', async () => {
       spyOnMembers();
       const { result } = await useCase.grantPermission(context, {
         userId: 'user-b',
         role: CamsRole.PrivilegedIdentityUser,
-        regionId: NO_REGION,
-        officeCode: NO_REGION,
+        regionId: 'all',
+        officeCode: 'all',
       });
       const held = async () =>
         (await useCase.getCamsUsers(context, { name: 'Bob', limit: 20, offset: 0 })).data[0]
