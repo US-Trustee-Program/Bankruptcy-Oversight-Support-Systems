@@ -59,7 +59,7 @@ import {
   AppointmentStatus,
   Trustee,
   TrusteeHistory,
-  TrusteeZoomInfoHistory,
+  TrusteeDigestHistory,
   TrusteeInput,
   TrusteeOversightAssignment,
   TrusteeSummary,
@@ -704,8 +704,11 @@ export interface TrusteesRepository extends Reads<Trustee>, Releasable {
     trusteeIds: string[],
     documentTypes: TrusteeHistory['documentType'][],
   ): Promise<TrusteeHistory[]>;
-  /** Zoom history for all trustees with start <= updatedOn < end (ISO UTC), in no particular order. */
-  listZoomHistoryBetween(start: string, end: string): Promise<TrusteeZoomInfoHistory[]>;
+  /**
+   * Zoom, public contact and name history for all trustees with start <= updatedOn < end
+   * (ISO UTC), in no particular order.
+   */
+  listDigestHistoryBetween(start: string, end: string): Promise<TrusteeDigestHistory[]>;
   listTrustees(): Promise<Trustee[]>;
   findTrusteeByLegacyTruId(truId: string): Promise<Trustee | null>;
   /** Returns every trustee whose legacy truIds contain any of the given TOD trustee IDs. */

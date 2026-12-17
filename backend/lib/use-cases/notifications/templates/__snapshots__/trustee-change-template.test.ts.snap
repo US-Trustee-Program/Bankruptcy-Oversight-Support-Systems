@@ -6,7 +6,7 @@ exports[`compileTrusteeChangeTemplate > daily Zoom digest (CAMS-989) > matches s
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Daily Zoom Change Summary</title>
+    <title>Local Section 341 Meeting Information Change</title>
 </head>
 <body style="margin: 0; padding: 0; font-family: Arial, sans-serif; font-size: 14px; line-height: 1.4; color: #000000;">
     <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="margin: 0; padding: 0;">
@@ -17,8 +17,8 @@ exports[`compileTrusteeChangeTemplate > daily Zoom digest (CAMS-989) > matches s
                     <!-- Header Text -->
                     <tr>
                         <td style="padding-bottom: 20px;">
-                            <p style="margin: 0; font-size: 14px; color: #000000;">Trustee Henry Green's Zoom information has changed.</p>
-                            <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Zoom information changes made on 12/07/2026 (Eastern time).</p>
+                            <p style="margin: 0; font-size: 14px; color: #000000;">Trustee Henry Green's Local Section 341 meeting information has changed.</p>
+                            <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Changes made on 12/07/2026 (Eastern time).</p>
                             <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Offices: Manhattan (Region 2), Wilmington (Region 3)</p>
                             <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Chapters: 7, 11 Subchapter V, 13</p>
                         </td>
@@ -112,8 +112,8 @@ exports[`compileTrusteeChangeTemplate > daily Zoom digest (CAMS-989) > matches s
 `;
 
 exports[`compileTrusteeChangeTemplate > daily Zoom digest (CAMS-989) > matches snapshot 2`] = `
-"Trustee Henry Green's Zoom information has changed.
-Zoom information changes made on 12/07/2026 (Eastern time).
+"Trustee Henry Green's Local Section 341 meeting information has changed.
+Changes made on 12/07/2026 (Eastern time).
 Offices: Manhattan (Region 2), Wilmington (Region 3)
 Chapters: 7, 11 Subchapter V, 13
 

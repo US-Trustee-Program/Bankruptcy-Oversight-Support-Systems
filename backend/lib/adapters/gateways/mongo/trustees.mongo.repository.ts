@@ -10,7 +10,7 @@ import { Creatable } from '@common/cams/creatable';
 import {
   Trustee,
   TrusteeHistory,
-  TrusteeZoomInfoHistory,
+  TrusteeDigestHistory,
   TrusteeInput,
   TrusteeOversightAssignment,
   TrusteeSummary,
@@ -489,18 +489,18 @@ export class TrusteesMongoRepository extends BaseMongoRepository implements Trus
     }
   }
 
-  async listZoomHistoryBetween(start: string, end: string): Promise<TrusteeZoomInfoHistory[]> {
+  async listDigestHistoryBetween(start: string, end: string): Promise<TrusteeDigestHistory[]> {
     try {
-      const doc = using<TrusteeZoomInfoHistory>();
+      const doc = using<TrusteeDigestHistory>();
       // No sort: Cosmos rejects a sort whose keys differ from an index. Callers order the results.
       const query = and(
-        doc('documentType').equals('AUDIT_ZOOM_INFO'),
+        doc('documentType').contains(['AUDIT_ZOOM_INFO', 'AUDIT_PUBLIC_CONTACT', 'AUDIT_NAME']),
         doc('updatedOn').greaterThanOrEqual(start),
         doc('updatedOn').lessThan(end),
       );
-      return await this.getAdapter<TrusteeZoomInfoHistory>().find(query);
+      return await this.getAdapter<TrusteeDigestHistory>().find(query);
     } catch (originalError) {
-      const message = `Failed to get Zoom history from ${start} to ${end}.`;
+      const message = `Failed to get digest history from ${start} to ${end}.`;
       throw getCamsErrorWithStack(originalError, MODULE_NAME, {
         message,
         camsStackInfo: { message, module: MODULE_NAME },

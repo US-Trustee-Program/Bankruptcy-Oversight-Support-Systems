@@ -95,8 +95,9 @@ export const TRUSTEE_CHANGE_TEMPLATE = `<!DOCTYPE html>
 </html>`;
 
 /**
- * HTML template for the daily Zoom digest (CAMS-989): the trustee's whole current
- * Zoom and public contact entry, with the previous value of each item that changed.
+ * HTML template for the daily digest (CAMS-989, CAMS-990): the trustee's whole Zoom and
+ * public contact entry, sent when either changed, with the previous value of each item
+ * that changed.
  *
  *   {{trustee_name}}          — escaped trustee display name
  *   {{day}}                   — MM/DD/YYYY, the Eastern day the changes were made
@@ -109,7 +110,7 @@ export const TRUSTEE_ZOOM_DIGEST_TEMPLATE = `<!DOCTYPE html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Daily Zoom Change Summary</title>
+    <title>Local Section 341 Meeting Information Change</title>
 </head>
 <body style="margin: 0; padding: 0; font-family: Arial, sans-serif; font-size: 14px; line-height: 1.4; color: #000000;">
     <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="margin: 0; padding: 0;">
@@ -120,8 +121,8 @@ export const TRUSTEE_ZOOM_DIGEST_TEMPLATE = `<!DOCTYPE html>
                     <!-- Header Text -->
                     <tr>
                         <td style="padding-bottom: 20px;">
-                            <p style="margin: 0; font-size: 14px; color: #000000;">Trustee {{trustee_name}}'s Zoom information has changed.</p>
-                            <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Zoom information changes made on {{day}} (Eastern time).</p>
+                            <p style="margin: 0; font-size: 14px; color: #000000;">Trustee {{trustee_name}}'s Local Section 341 meeting information has changed.</p>
+                            <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Changes made on {{day}} (Eastern time).</p>
                             <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Offices: {{offices}}</p>
                             <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Chapters: {{chapters}}</p>
                         </td>
