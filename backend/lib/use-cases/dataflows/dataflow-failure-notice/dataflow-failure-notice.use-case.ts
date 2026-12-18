@@ -4,6 +4,7 @@ import { isNotFoundError } from '../../../common-errors/not-found-error';
 import {
   FailureNoticeSendResult,
   FailureNoticeState,
+  FailureQueueScan,
   RuntimeStateRepository,
 } from '../../gateways.types';
 import {
@@ -40,7 +41,10 @@ export class DataflowFailureNoticeUseCase {
       return { outcome: 'disabled', messages: 0 };
     }
 
-    const gateway = factory.getFailureNoticeGateway(config.dataflowFailureNoticeWebhookUrl);
+    const gateway = factory.getFailureNoticeGateway(
+      context,
+      config.dataflowFailureNoticeWebhookUrl,
+    );
     const configStatus = gateway.configStatus();
     if (configStatus === 'not-configured') {
       context.logger.error(MODULE_NAME, 'Slack webhook URL is not configured; no notice sent.');
@@ -57,7 +61,18 @@ export class DataflowFailureNoticeUseCase {
     const queueGateway = factory.getFailureQueueGateway(context);
     const scans: QueueScan[] = [];
     for (const { queue } of UNCONSUMED_FAILURE_QUEUES) {
-      const scan = await queueGateway.scanQueue(queue, MAX_MESSAGES_PER_QUEUE);
+      let scan: FailureQueueScan;
+      try {
+        scan = await queueGateway.scanQueue(queue, MAX_MESSAGES_PER_QUEUE);
+      } catch (error) {
+        // An unreadable queue must not stop the notice for the others. An incomplete empty scan
+        // keeps this queue's stored ids unchanged, so its messages are reported once it can be read.
+        context.logger.error(
+          MODULE_NAME,
+          `Queue ${queue} could not be read: ${(error as Error).message}`,
+        );
+        scan = { messages: [], complete: false };
+      }
       if (!scan.complete) {
         context.logger.info(
           MODULE_NAME,

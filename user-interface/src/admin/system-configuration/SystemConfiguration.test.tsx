@@ -56,6 +56,24 @@ describe('SystemConfiguration', () => {
     await waitFor(() => expect(alerts.success).toHaveBeenCalledWith('System configuration saved.'));
   });
 
+  test('shows a stored notice setting of off as unchecked', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: false,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+      },
+    } as never);
+
+    mountScreen();
+
+    const checkbox = (await screen.findByLabelText(
+      'Post dataflow failure notices to Slack',
+    )) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    expect(checkbox.disabled).toBe(false);
+  });
+
   test('shows the notice setting unchecked and disabled when no webhook URL is set', async () => {
     vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
       data: {

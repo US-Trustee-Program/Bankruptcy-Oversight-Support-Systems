@@ -20,7 +20,7 @@ describe('system config use case', () => {
     store = new Map();
     // The mock-database test environment never sends to Slack, so use the real gateway here.
     vi.spyOn(factory, 'getFailureNoticeGateway').mockImplementation(
-      (webhookUrl) => new SlackWebhookFailureNoticeGateway(webhookUrl),
+      (_context, webhookUrl) => new SlackWebhookFailureNoticeGateway(webhookUrl),
     );
     vi.spyOn(MockMongoRepository.prototype, 'read').mockImplementation(async (documentType) => {
       const state = store.get(documentType as string);
@@ -145,6 +145,18 @@ describe('system config use case', () => {
     }
   });
 
+  test('records who saved the configuration and when', async () => {
+    await updateSystemConfig(context, {
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    expect(store.get('SYSTEM_CONFIG')).toMatchObject({
+      updatedBy: { id: context.session.user.id, name: context.session.user.name },
+      updatedOn: expect.any(String),
+    });
+  });
+
   test('logs who changed the webhook without logging the URL', async () => {
     const info = vi.spyOn(context.logger, 'info');
 
@@ -186,6 +198,8 @@ describe('system config use case', () => {
       documentType: 'SYSTEM_CONFIG',
       dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      updatedBy: { id: context.session.user.id, name: context.session.user.name },
+      updatedOn: expect.any(String),
     });
   });
 

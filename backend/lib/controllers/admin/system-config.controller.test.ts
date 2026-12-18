@@ -23,6 +23,23 @@ describe('SystemConfigController', () => {
     );
   });
 
+  test('rejects a non-superuser PUT before reading the body', async () => {
+    context.session.user.roles = [CamsRole.TrialAttorney];
+    context.request = { method: 'PUT', body: undefined } as never;
+
+    await expect(new SystemConfigController().handleRequest(context)).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+  });
+
+  test('answers 405 for a method other than GET or PUT', async () => {
+    context.request = { method: 'DELETE', body: undefined } as never;
+
+    const response = await new SystemConfigController().handleRequest(context);
+
+    expect(response.statusCode).toBe(405);
+  });
+
   test('GET returns the stored system configuration', async () => {
     vi.spyOn(systemConfig, 'getSystemConfigStatus').mockResolvedValue({
       dataflowFailureNoticeEnabled: false,

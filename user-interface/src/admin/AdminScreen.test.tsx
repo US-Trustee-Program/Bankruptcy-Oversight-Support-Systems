@@ -47,6 +47,9 @@ vi.mock('./notification-routing/NotificationRouting', () => ({
   NotificationRouting: () => <div data-testid="mocked-notification-routing" />,
 }));
 
+vi.mock('./system-configuration/SystemConfiguration', () => ({
+  SystemConfiguration: () => <div data-testid="mocked-system-configuration" />,
+}));
 vi.mock('./trustee-task-regions/TrusteeTaskRegions', () => ({
   TrusteeTaskRegions: () => <div data-testid="mocked-trustee-task-regions" />,
 }));
@@ -117,6 +120,7 @@ describe('Admin screen tests', () => {
     ['banks', '/admin/banks', 'mocked-banks'],
     ['notification-routing', '/admin/notification-routing', 'mocked-notification-routing'],
     ['trustee-data-report', '/admin/trustee-data-report', 'mocked-trustee-data-report'],
+    ['system-configuration', '/admin/system-configuration', 'mocked-system-configuration'],
   ];
 
   test.each(adminRoutes)('should select %s nav when path matches', (name, path) => {
