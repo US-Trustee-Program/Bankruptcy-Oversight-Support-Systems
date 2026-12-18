@@ -220,14 +220,6 @@ describe('SlackWebhookFailureNoticeGateway', () => {
     ])('reports a webhook URL that is %s as invalid', (_label, badUrl) => {
       expect(new SlackWebhookFailureNoticeGateway(badUrl).configStatus()).toBe('invalid-url');
     });
-
-    test('reports an unresolved Key Vault reference as unresolved-reference', () => {
-      expect(
-        new SlackWebhookFailureNoticeGateway(
-          '@Microsoft.KeyVault(SecretUri=https://vault/secrets/x)',
-        ).configStatus(),
-      ).toBe('unresolved-reference');
-    });
   });
 
   test('never writes the webhook URL to the console on any failure path', async () => {

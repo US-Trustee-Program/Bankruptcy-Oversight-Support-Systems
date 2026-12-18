@@ -1356,8 +1356,7 @@ export type FailureQueueGateway = {
   scanQueue(queueName: string, maxMessages: number): Promise<FailureQueueScan>;
 };
 
-export type FailureNoticeConfigStatus =
-  'configured' | 'not-configured' | 'invalid-url' | 'unresolved-reference';
+export type FailureNoticeConfigStatus = 'configured' | 'not-configured' | 'invalid-url';
 
 type FailureNoticeFailure =
   | { sent: false; reason: 'not-configured' | 'invalid-url' }
@@ -1380,6 +1379,8 @@ export type SystemConfigState = RuntimeState & {
   documentType: 'SYSTEM_CONFIG';
   /** Absent means enabled. Setting false stops the failure notice from posting to Slack. */
   dataflowFailureNoticeEnabled?: boolean;
+  /** Slack incoming-webhook URL. Absent or empty until an administrator sets it. */
+  dataflowFailureNoticeWebhookUrl?: string;
 };
 
 export type FailureNoticeState = RuntimeState & {

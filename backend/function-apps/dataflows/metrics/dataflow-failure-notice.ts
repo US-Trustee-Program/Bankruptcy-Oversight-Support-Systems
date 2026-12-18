@@ -10,7 +10,7 @@ const MODULE_NAME = ModuleNames.DATAFLOW_FAILURE_NOTICE;
 
 const SCHEDULE = '%DATAFLOW_FAILURE_NOTICE_SCHEDULE%';
 
-const CONFIGURATION_OUTCOMES = ['not-configured', 'invalid-url', 'unresolved-reference'];
+const CONFIGURATION_OUTCOMES = ['not-configured', 'invalid-url'];
 
 const NOTICE_TIME_ZONE = 'America/Chicago';
 const NOTICE_LOCAL_HOUR = 10;

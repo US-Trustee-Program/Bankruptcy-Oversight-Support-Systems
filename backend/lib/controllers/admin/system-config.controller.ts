@@ -7,18 +7,16 @@ import { BadRequestError } from '../../common-errors/bad-request';
 import { getCamsError } from '../../common-errors/error-utilities';
 import HttpStatusCodes from '@common/api/http-status-codes';
 import { SystemConfig, SystemConfigStatus } from '@common/cams/system-config';
-import {
-  getSystemConfigStatus,
-  setDataflowFailureNoticeEnabled,
-} from '../../use-cases/admin/system-config';
+import { getSystemConfigStatus, updateSystemConfig } from '../../use-cases/admin/system-config';
 
 const MODULE_NAME = 'SYSTEM-CONFIG-CONTROLLER';
-const INVALID_REQUEST = 'dataflowFailureNoticeEnabled must be a boolean';
+const INVALID_ENABLED = 'dataflowFailureNoticeEnabled must be a boolean';
+const INVALID_WEBHOOK_URL = 'dataflowFailureNoticeWebhookUrl must be a string';
 
 export class SystemConfigController implements CamsController {
   public async handleRequest(
     context: ApplicationContext,
-  ): Promise<CamsHttpResponseInit<SystemConfig | SystemConfigStatus | undefined>> {
+  ): Promise<CamsHttpResponseInit<SystemConfigStatus | undefined>> {
     try {
       if (!context.session.user.roles.includes(CamsRole.SuperUser)) {
         throw new ForbiddenError(MODULE_NAME);
@@ -30,14 +28,8 @@ export class SystemConfigController implements CamsController {
       }
 
       if (context.request.method === 'PUT') {
-        const body = (context.request.body ?? {}) as { dataflowFailureNoticeEnabled?: unknown };
-        if (typeof body.dataflowFailureNoticeEnabled !== 'boolean') {
-          throw new BadRequestError(MODULE_NAME, { message: INVALID_REQUEST });
-        }
-        const config = await setDataflowFailureNoticeEnabled(
-          context,
-          body.dataflowFailureNoticeEnabled,
-        );
+        const update = parseUpdate(context.request.body);
+        const config = await updateSystemConfig(context, update);
         return httpSuccess({ statusCode: HttpStatusCodes.OK, body: { data: config } });
       }
 
@@ -48,4 +40,18 @@ export class SystemConfigController implements CamsController {
       throw getCamsError(originalError, MODULE_NAME);
     }
   }
+}
+
+function parseUpdate(body: unknown): SystemConfig {
+  const input = (body ?? {}) as Partial<Record<keyof SystemConfig, unknown>>;
+  if (typeof input.dataflowFailureNoticeEnabled !== 'boolean') {
+    throw new BadRequestError(MODULE_NAME, { message: INVALID_ENABLED });
+  }
+  if (typeof input.dataflowFailureNoticeWebhookUrl !== 'string') {
+    throw new BadRequestError(MODULE_NAME, { message: INVALID_WEBHOOK_URL });
+  }
+  return {
+    dataflowFailureNoticeEnabled: input.dataflowFailureNoticeEnabled,
+    dataflowFailureNoticeWebhookUrl: input.dataflowFailureNoticeWebhookUrl,
+  };
 }

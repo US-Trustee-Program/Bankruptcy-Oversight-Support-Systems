@@ -4,6 +4,7 @@ import Api2 from '@/lib/models/api2';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
+import { useGlobalAlert } from '@/lib/hooks/UseGlobalAlert';
 import {
   DataflowFailureNoticeWebhookStatus,
   SystemConfig,
@@ -15,24 +16,30 @@ const WEBHOOK_STATUS_MESSAGES: Record<
   string
 > = {
   'not-configured':
-    'The Slack webhook is not set. No failure notices are sent until the Key Vault secret DATAFLOW-FAILURE-NOTICE-SLACK-WEBHOOK-URL is created for this environment.',
-  'unresolved-reference':
-    'The Slack webhook secret in Key Vault cannot be read. No failure notices are sent until the secret and its access are fixed.',
+    'The Slack webhook is not set. No failure notices are sent until a webhook URL is saved below.',
   'invalid-url':
-    'The Slack webhook URL is not a valid hooks.slack.com URL. No failure notices are sent until the secret is corrected.',
+    'The saved Slack webhook URL is not a valid hooks.slack.com URL. No failure notices are sent until a valid URL is saved below.',
 };
 
 export function SystemConfiguration() {
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [saveSuccess, setSaveSuccess] = useState(false);
+  const globalAlert = useGlobalAlert();
   const [isSaving, setIsSaving] = useState(false);
-  const [config, setConfig] = useState<SystemConfig | null>(null);
+  const [saved, setSaved] = useState<SystemConfig | null>(null);
   const [failureNoticeEnabled, setFailureNoticeEnabled] = useState(true);
+  const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookStatus, setWebhookStatus] = useState<DataflowFailureNoticeWebhookStatus | null>(
     null,
   );
+
+  function applyConfig(config: SystemConfigStatus) {
+    setSaved(config);
+    setFailureNoticeEnabled(config.dataflowFailureNoticeEnabled);
+    setWebhookUrl(config.dataflowFailureNoticeWebhookUrl);
+    setWebhookStatus(config.dataflowFailureNoticeWebhookStatus);
+  }
 
   useEffect(() => {
     let active = true;
@@ -40,10 +47,7 @@ export function SystemConfiguration() {
       try {
         const response = await Api2.getSystemConfig();
         if (!active) return;
-        const loaded = response.data as SystemConfigStatus;
-        setConfig(loaded);
-        setFailureNoticeEnabled(loaded.dataflowFailureNoticeEnabled);
-        setWebhookStatus(loaded.dataflowFailureNoticeWebhookStatus);
+        applyConfig(response.data as SystemConfigStatus);
       } catch (error) {
         if (!active) return;
         setLoadError(error instanceof Error ? error.message : String(error));
@@ -59,15 +63,13 @@ export function SystemConfiguration() {
   async function handleSave() {
     setIsSaving(true);
     setSaveError(null);
-    setSaveSuccess(false);
     try {
       const response = await Api2.updateSystemConfig({
         dataflowFailureNoticeEnabled: failureNoticeEnabled,
+        dataflowFailureNoticeWebhookUrl: webhookUrl.trim(),
       });
-      const saved = response.data as SystemConfig;
-      setConfig(saved);
-      setFailureNoticeEnabled(saved.dataflowFailureNoticeEnabled);
-      setSaveSuccess(true);
+      applyConfig(response.data as SystemConfigStatus);
+      globalAlert?.success('System configuration saved.');
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -92,7 +94,10 @@ export function SystemConfiguration() {
     );
   }
 
-  const isDirty = config?.dataflowFailureNoticeEnabled !== failureNoticeEnabled;
+  const hasWebhookUrl = webhookUrl.trim() !== '';
+  const isDirty =
+    saved?.dataflowFailureNoticeEnabled !== failureNoticeEnabled ||
+    saved?.dataflowFailureNoticeWebhookUrl !== webhookUrl.trim();
 
   return (
     <div className="system-configuration">
@@ -104,7 +109,9 @@ export function SystemConfiguration() {
           type={UswdsAlertStyle.Warning}
           role="alert"
           slim
+          inline
           show
+          className="flush-left margin-top-3 margin-bottom-3"
         />
       )}
       {saveError && (
@@ -114,48 +121,65 @@ export function SystemConfiguration() {
           type={UswdsAlertStyle.Error}
           role="alert"
           slim
+          inline
           show
+          className="flush-left margin-top-3 margin-bottom-3"
         />
       )}
-      {saveSuccess && (
-        <Alert
-          id="system-configuration-save-success"
-          message="System configuration saved."
-          type={UswdsAlertStyle.Success}
-          role="status"
-          slim
-          show
-        />
-      )}
-      <fieldset className="usa-fieldset">
-        <legend className="usa-legend">Dataflow failure notices</legend>
-        <div className="usa-checkbox">
-          <input
-            className="usa-checkbox__input"
-            id="dataflow-failure-notice-enabled"
-            name="dataflow-failure-notice-enabled"
-            type="checkbox"
-            checked={failureNoticeEnabled}
-            onChange={(event) => setFailureNoticeEnabled(event.target.checked)}
-          />
-          <label className="usa-checkbox__label" htmlFor="dataflow-failure-notice-enabled">
-            Post dataflow failure notices to Slack
-          </label>
-        </div>
-        <div className="usa-hint">
-          When enabled, production dataflow failures are posted to the Slack workspace configured
-          for the environment. When disabled, no notices are posted. Failures are still recorded in
-          the queues and reported once notices are re-enabled.
-        </div>
-      </fieldset>
-      <Button
-        id="save-system-configuration-button"
-        uswdsStyle={UswdsButtonStyle.Default}
-        onClick={handleSave}
-        disabled={!isDirty || isSaving}
-      >
-        Save
-      </Button>
+      <section className="margin-top-2" aria-labelledby="dataflow-failure-notices-heading">
+        <h3 id="dataflow-failure-notices-heading">Dataflow failure notices</h3>
+        <p className="usa-hint margin-top-1">
+          Production dataflow failures are posted to the Slack channel set by the webhook URL below
+          while notices are enabled. Failures are still recorded in the queues and reported once
+          notices are re-enabled.
+        </p>
+        <fieldset className="usa-fieldset margin-top-2">
+          <div className="usa-form-group margin-top-2">
+            <label className="usa-label" htmlFor="dataflow-failure-notice-webhook-url">
+              Slack webhook URL
+            </label>
+            <div className="usa-hint margin-top-1" id="dataflow-failure-notice-webhook-url-hint">
+              The incoming-webhook URL for the Slack channel that receives failure notices. Clear
+              the field to remove the webhook.
+            </div>
+            <input
+              className="usa-input margin-top-1"
+              id="dataflow-failure-notice-webhook-url"
+              name="dataflow-failure-notice-webhook-url"
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby="dataflow-failure-notice-webhook-url-hint"
+              value={webhookUrl}
+              onChange={(event) => setWebhookUrl(event.target.value)}
+            />
+          </div>
+          <div className="usa-checkbox margin-top-4">
+            <input
+              className="usa-checkbox__input"
+              id="dataflow-failure-notice-enabled"
+              name="dataflow-failure-notice-enabled"
+              type="checkbox"
+              checked={hasWebhookUrl && failureNoticeEnabled}
+              disabled={!hasWebhookUrl}
+              onChange={(event) => setFailureNoticeEnabled(event.target.checked)}
+            />
+            <label className="usa-checkbox__label" htmlFor="dataflow-failure-notice-enabled">
+              Post dataflow failure notices to Slack
+            </label>
+          </div>
+        </fieldset>
+      </section>
+      <div className="margin-top-3">
+        <Button
+          id="save-system-configuration-button"
+          uswdsStyle={UswdsButtonStyle.Default}
+          onClick={handleSave}
+          disabled={!isDirty || isSaving}
+        >
+          Save
+        </Button>
+      </div>
     </div>
   );
 }

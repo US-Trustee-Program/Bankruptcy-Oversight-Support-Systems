@@ -3,34 +3,12 @@ import {
   FailureNoticeGateway,
   FailureNoticeSendResult,
 } from '../../../use-cases/gateways.types';
+import {
+  parseSlackWebhookUrl,
+  SLACK_WEBHOOK_HOST,
+} from '../../../use-cases/dataflows/dataflow-failure-notice/slack-webhook-url';
 
-const SLACK_WEBHOOK_HOST = 'hooks.slack.com';
-const SLACK_WEBHOOK_PATH = /^\/services\/[^/]+/;
-const KEY_VAULT_REFERENCE_PREFIX = '@Microsoft.KeyVault';
-const EXPLICIT_PORT = /^https:\/\/hooks\.slack\.com:/i;
 const SEND_TIMEOUT_MS = 10_000;
-
-function parseSlackWebhookUrl(webhookUrl: string): URL | undefined {
-  let url: URL;
-  try {
-    url = new URL(webhookUrl);
-  } catch {
-    return undefined;
-  }
-
-  if (
-    url.protocol !== 'https:' ||
-    url.hostname !== SLACK_WEBHOOK_HOST ||
-    url.username ||
-    url.password ||
-    EXPLICIT_PORT.test(webhookUrl) ||
-    !SLACK_WEBHOOK_PATH.test(url.pathname)
-  ) {
-    return undefined;
-  }
-
-  return url;
-}
 
 const PLAIN_ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
@@ -57,9 +35,6 @@ export class SlackWebhookFailureNoticeGateway implements FailureNoticeGateway {
   configStatus(): FailureNoticeConfigStatus {
     if (!this.webhookUrl) {
       return 'not-configured';
-    }
-    if (this.webhookUrl.startsWith(KEY_VAULT_REFERENCE_PREFIX)) {
-      return 'unresolved-reference';
     }
     return parseSlackWebhookUrl(this.webhookUrl) ? 'configured' : 'invalid-url';
   }
