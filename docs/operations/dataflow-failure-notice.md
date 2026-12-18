@@ -22,6 +22,10 @@ The System Configuration screen shows a warning when no webhook is stored, or wh
 is not a valid `hooks.slack.com` URL. The URL must be an `https://hooks.slack.com/services/...`
 incoming-webhook URL. The screen rejects any other value on save.
 
+"Configured" means the stored URL is well-formed. It does not mean Slack accepted the last notice. A
+send that Slack refuses or cannot reach is recorded in the dataflows traces, and the screen does not
+show it.
+
 Whether notices are posted is controlled by the **Dataflow failure notices** toggle on the
 Administration > System Configuration screen (superusers only). It is on by default. When it is off,
 the timer runs, records a `disabled` outcome, and sends nothing. Turning it off does not discard

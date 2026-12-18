@@ -158,21 +158,33 @@ describe('SystemConfiguration', () => {
     ).toBeTruthy();
   });
 
-  test('warns when the saved Slack webhook URL is invalid', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
-        dataflowFailureNoticeEnabled: true,
-        dataflowFailureNoticeWebhookUrl: 'https://example.com/hook',
-        dataflowFailureNoticeWebhookStatus: 'invalid-url',
-      },
-    } as never);
+  test.each([
+    {
+      status: 'not-configured',
+      message: /The Slack webhook is not set/,
+    },
+    {
+      status: 'invalid-url',
+      message: /The saved Slack webhook URL is not a valid hooks.slack.com URL/,
+    },
+  ] as const)(
+    'shows a warning alert when the webhook status is $status',
+    async ({ status, message }) => {
+      vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+        data: {
+          dataflowFailureNoticeEnabled: true,
+          dataflowFailureNoticeWebhookUrl: '',
+          dataflowFailureNoticeWebhookStatus: status,
+        },
+      } as never);
 
-    mountScreen();
+      mountScreen();
 
-    expect(
-      await screen.findByText(/The saved Slack webhook URL is not a valid hooks.slack.com URL/),
-    ).toBeTruthy();
-  });
+      const alert = await screen.findByTestId('alert-system-configuration-webhook-status');
+      expect(alert).toHaveClass('usa-alert--warning');
+      expect(alert).toHaveTextContent(message);
+    },
+  );
 
   test('shows no webhook warning when the webhook is configured', async () => {
     vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
@@ -186,7 +198,7 @@ describe('SystemConfiguration', () => {
     mountScreen();
 
     await screen.findByLabelText('Post dataflow failure notices to Slack');
-    expect(screen.queryByText(/The Slack webhook/)).toBeNull();
+    expect(screen.queryByTestId('alert-system-configuration-webhook-status')).toBeNull();
   });
 
   test('shows an error when the setting cannot be loaded', async () => {
