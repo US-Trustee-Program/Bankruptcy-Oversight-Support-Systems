@@ -4,6 +4,7 @@ import {
   UserRoleAssignment,
 } from '@common/cams/user-access';
 import { CamsRoleType } from '@common/cams/roles';
+import { DataflowFailureNoticeWebhookStatus } from '@common/cams/system-config';
 import {
   TrusteeDataDifference,
   TrusteeDataDifferenceCategory,
@@ -1357,7 +1358,7 @@ export type FailureQueueGateway = {
   scanQueue(queueName: string, maxMessages: number): Promise<FailureQueueScan>;
 };
 
-export type FailureNoticeConfigStatus = 'configured' | 'not-configured' | 'invalid-url';
+export type FailureNoticeConfigStatus = DataflowFailureNoticeWebhookStatus;
 
 type FailureNoticeFailure =
   | { sent: false; reason: 'not-configured' | 'invalid-url' }
