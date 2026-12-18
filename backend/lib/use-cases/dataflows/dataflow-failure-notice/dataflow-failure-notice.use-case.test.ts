@@ -48,11 +48,6 @@ describe('DataflowFailureNoticeUseCase', () => {
   test.each([
     { status: 'not-configured', outcome: 'not-configured', text: 'not configured' },
     { status: 'invalid-url', outcome: 'invalid-url', text: 'is invalid' },
-    {
-      status: 'unresolved-reference',
-      outcome: 'unresolved-reference',
-      text: 'Key Vault reference unresolved',
-    },
   ] as const)(
     'does nothing when the webhook status is $status',
     async ({ status, outcome, text }) => {

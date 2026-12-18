@@ -241,7 +241,6 @@ resource apiFunctionApp 'Microsoft.Web/sites@2023-12-01' = {
         'MyTaskHub'
         'COSMOS_DATABASE_NAME'
         'MSSQL_DATABASE_DXTR'
-        'DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL'
       ]
     }
   }
@@ -374,7 +373,6 @@ resource apiMainAppSettings 'Microsoft.Web/sites/config@2023-12-01' = {
       MyTaskHub: 'main'
       COSMOS_DATABASE_NAME: cosmosDatabaseName
       MSSQL_DATABASE_DXTR: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=MSSQL-DATABASE-DXTR)'
-      DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=DATAFLOW-FAILURE-NOTICE-SLACK-WEBHOOK-URL)'
       AzureWebJobsStorage: apiFunctionStorageAccount.outputs.connectionString
       AzureWebJobsDataflowsStorage: dataflowsStorageConnectionString
     }

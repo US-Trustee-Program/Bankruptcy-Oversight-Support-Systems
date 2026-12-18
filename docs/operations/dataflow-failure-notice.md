@@ -6,25 +6,29 @@ failures since the last successful notice.
 
 ## Settings
 
-| Setting                                     | Where                                                     | Purpose                                                                                                                                                                                                         |
-| ------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATAFLOW_FAILURE_NOTICE_SCHEDULE`          | Main app and slot                                         | NCRONTAB schedule for the timer. Must be `0 0 15,16 * * *`, `0 0 15 * * *` or `0 0 16 * * *`: once a day at 15:00 or 16:00 UTC, so one run falls at 10:00 AM Central. Other values are rejected at deploy time. |
-| `DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL` | Main app of the dataflows and API apps, every environment | Key Vault reference to the Slack incoming-webhook URL. Absent from the slot.                                                                                                                                    |
+| Setting                            | Where             | Purpose                                                                                                                                                                                                         |
+| ---------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATAFLOW_FAILURE_NOTICE_SCHEDULE` | Main app and slot | NCRONTAB schedule for the timer. Must be `0 0 15,16 * * *`, `0 0 15 * * *` or `0 0 16 * * *`: once a day at 15:00 or 16:00 UTC, so one run falls at 10:00 AM Central. Other values are rejected at deploy time. |
 
-Every environment receives the setting. The webhook targets a Flexion-owned Slack workspace, and
-only the production environment is expected to post to it.
+The Slack webhook URL is not a deploy setting. An administrator sets it on the Administration >
+System Configuration screen, and it is stored in the Cosmos runtime state (`SYSTEM_CONFIG`). The
+dataflows and API apps read it from there on each use, so a change applies without a deploy or
+restart. Only superusers can read or change it.
 
-The System Configuration screen shows a warning when the webhook is not `configured` (not set,
-unresolved in Key Vault, or not a valid `hooks.slack.com` URL). The API app reads the same setting
-to report this.
+The webhook targets a Flexion-owned Slack workspace, and only the production environment is expected
+to post to it.
+
+The System Configuration screen shows a warning when no webhook is stored, or when the stored value
+is not a valid `hooks.slack.com` URL. The URL must be an `https://hooks.slack.com/services/...`
+incoming-webhook URL. The screen rejects any other value on save.
 
 Whether notices are posted is controlled by the **Dataflow failure notices** toggle on the
 Administration > System Configuration screen (superusers only). It is on by default. When it is off,
 the timer runs, records a `disabled` outcome, and sends nothing. Turning it off does not discard
 failures: they stay in the queues and are reported once the toggle is back on.
 
-If the webhook setting is absent, unresolved or invalid, the run is traced as unsuccessful, the
-reason is logged, and nothing is sent.
+If no webhook is stored, the run is traced as unsuccessful, the reason is logged, and nothing is
+sent.
 
 ## Network egress
 
@@ -36,27 +40,22 @@ error, visible only in traces.
 
 ## Setup per environment
 
-Every environment's Key Vault needs the secret `DATAFLOW-FAILURE-NOTICE-SLACK-WEBHOOK-URL`, because
-the Key Vault setup lists it for every deployment. Flexion deployments create the role assignment
-through the pipeline. USTP deployments run with role assignments disabled, so the USTP engineering
-admin must grant the app-config identity read access by hand.
+No Key Vault secret or deploy setting is needed for the webhook.
 
 1. Create the Slack incoming webhook for the channel that will receive failure notices in the
    Flexion-owned workspace.
-2. Create the Key Vault secret `DATAFLOW-FAILURE-NOTICE-SLACK-WEBHOOK-URL` in each environment's
-   vault with the webhook URL as its value.
-3. For USTP environments, ask the USTP engineering admin to grant the app-config identity read
-   access to that secret. Until this is done, the reference is unresolved and no notice is sent.
-4. Confirm the **Dataflow failure notices** toggle in System Configuration is set as intended for
-   the environment. It is on by default, so a non-production environment that should not post needs
-   the toggle turned off.
+2. Sign in as a superuser, open Administration > System Configuration, and paste the webhook URL
+   into **Slack webhook URL**. Save. The warning clears once the URL is accepted.
+3. Confirm the **Dataflow failure notices** toggle is set as intended for the environment. It is on
+   by default, so a non-production environment that should not post needs the toggle turned off.
+
+Until a URL is saved, the timer records `not-configured` and sends nothing.
 
 ## Rotation
 
 1. Create a new incoming webhook in Slack, or regenerate the existing one.
-2. Update the value of `DATAFLOW-FAILURE-NOTICE-SLACK-WEBHOOK-URL` in the USTP vault.
-3. Restart the main app if the new value does not take effect.
-4. Revoke the old webhook in Slack.
+2. Paste the new URL into **Slack webhook URL** on System Configuration and save.
+3. Revoke the old webhook in Slack.
 
 ## Notes
 

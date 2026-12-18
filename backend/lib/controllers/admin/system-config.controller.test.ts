@@ -26,6 +26,7 @@ describe('SystemConfigController', () => {
   test('GET returns the stored system configuration', async () => {
     vi.spyOn(systemConfig, 'getSystemConfigStatus').mockResolvedValue({
       dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: '',
       dataflowFailureNoticeWebhookStatus: 'not-configured',
     });
     context.request = { method: 'GET', body: undefined } as never;
@@ -35,36 +36,62 @@ describe('SystemConfigController', () => {
     expect(response.body).toEqual({
       data: {
         dataflowFailureNoticeEnabled: false,
+        dataflowFailureNoticeWebhookUrl: '',
         dataflowFailureNoticeWebhookStatus: 'not-configured',
       },
     });
   });
 
   test('PUT rejects a non-boolean toggle value', async () => {
-    const set = vi.spyOn(systemConfig, 'setDataflowFailureNoticeEnabled');
+    const update = vi.spyOn(systemConfig, 'updateSystemConfig');
     context.request = {
       method: 'PUT',
-      body: { dataflowFailureNoticeEnabled: 'false' },
+      body: { dataflowFailureNoticeEnabled: 'false', dataflowFailureNoticeWebhookUrl: '' },
     } as never;
 
     await expect(new SystemConfigController().handleRequest(context)).rejects.toBeInstanceOf(
       BadRequestError,
     );
-    expect(set).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
   });
 
-  test('PUT stores a boolean toggle value', async () => {
-    const set = vi
-      .spyOn(systemConfig, 'setDataflowFailureNoticeEnabled')
-      .mockResolvedValue({ dataflowFailureNoticeEnabled: true });
+  test('PUT rejects a webhook URL that is not a string', async () => {
+    const update = vi.spyOn(systemConfig, 'updateSystemConfig');
     context.request = {
       method: 'PUT',
-      body: { dataflowFailureNoticeEnabled: true },
+      body: { dataflowFailureNoticeEnabled: true, dataflowFailureNoticeWebhookUrl: 42 },
+    } as never;
+
+    await expect(new SystemConfigController().handleRequest(context)).rejects.toBeInstanceOf(
+      BadRequestError,
+    );
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  test('PUT saves the whole configuration and returns the status', async () => {
+    const webhookUrl = 'https://hooks.slack.com/services/T000/B000/controller-test'; // pragma: allowlist secret
+    const update = vi.spyOn(systemConfig, 'updateSystemConfig').mockResolvedValue({
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: webhookUrl,
+      dataflowFailureNoticeWebhookStatus: 'configured',
+    });
+    context.request = {
+      method: 'PUT',
+      body: { dataflowFailureNoticeEnabled: true, dataflowFailureNoticeWebhookUrl: webhookUrl },
     } as never;
 
     const response = await new SystemConfigController().handleRequest(context);
 
-    expect(set).toHaveBeenCalledWith(context, true);
-    expect(response.body).toEqual({ data: { dataflowFailureNoticeEnabled: true } });
+    expect(update).toHaveBeenCalledWith(context, {
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: webhookUrl,
+    });
+    expect(response.body).toEqual({
+      data: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: webhookUrl,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+      },
+    });
   });
 });

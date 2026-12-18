@@ -137,7 +137,6 @@ let ordersGateway: OrdersGateway;
 let storageGateway: StorageGateway;
 let objectStorageGateway: ObjectStorageGateway;
 let failureQueueGateway: FailureQueueGateway;
-let failureNoticeGateway: FailureNoticeGateway;
 let acmsGateway: AcmsGateway;
 let atsGateway: AtsGateway;
 let idpApiGateway: UserGroupGateway & Initializer<UserGroupGatewayConfig | ApplicationContext>;
@@ -464,16 +463,10 @@ const getFailureQueueGateway = (context: ApplicationContext): FailureQueueGatewa
   return failureQueueGateway;
 };
 
-const getFailureNoticeGateway = (_context: ApplicationContext): FailureNoticeGateway => {
-  if (!failureNoticeGateway) {
-    const webhookUrl =
-      process.env.DATABASE_MOCK?.toLowerCase() === 'true'
-        ? undefined
-        : process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL;
-    failureNoticeGateway = new SlackWebhookFailureNoticeGateway(webhookUrl);
-  }
-  return failureNoticeGateway;
-};
+const getFailureNoticeGateway = (webhookUrl: string | undefined): FailureNoticeGateway =>
+  new SlackWebhookFailureNoticeGateway(
+    process.env.DATABASE_MOCK?.toLowerCase() === 'true' ? undefined : webhookUrl,
+  );
 
 const getUserGroupGateway = async (context: ApplicationContext): Promise<UserGroupGateway> => {
   if (context.config.authConfig.provider === 'mock') {
