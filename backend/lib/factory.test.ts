@@ -271,39 +271,23 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
   });
 
   describe('getFailureNoticeGateway', () => {
-    const originalWebhookUrl = process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL;
     const webhookUrl = 'https://hooks.slack.com/services/T000/B000/factory-test-token'; // pragma: allowlist secret
-
-    afterEach(() => {
-      if (originalWebhookUrl === undefined) {
-        delete process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL;
-      } else {
-        process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL = originalWebhookUrl;
-      }
-    });
 
     test('returns a SlackWebhookFailureNoticeGateway', async () => {
       const { SlackWebhookFailureNoticeGateway } =
         await import('./adapters/gateways/notifications/slack-webhook.gateway');
 
-      expect(factory.getFailureNoticeGateway(context)).toBeInstanceOf(
+      expect(factory.getFailureNoticeGateway(webhookUrl)).toBeInstanceOf(
         SlackWebhookFailureNoticeGateway,
       );
     });
 
-    test('sends notices to the URL in DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL', async () => {
-      process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL = webhookUrl;
+    test('sends notices to the webhook URL it is given', async () => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
 
-      await factory.getFailureNoticeGateway(context).send('notice text');
+      await factory.getFailureNoticeGateway(webhookUrl).send('notice text');
 
       expect(String(fetchSpy.mock.calls[0][0])).toBe(webhookUrl);
-    });
-
-    test('returns the same instance on each call', () => {
-      expect(factory.getFailureNoticeGateway(context)).toBe(
-        factory.getFailureNoticeGateway(context),
-      );
     });
   });
 
@@ -581,23 +565,20 @@ describe('Factory getObservability', () => {
 
 describe('Factory getFailureNoticeGateway in mock mode', () => {
   const originalDatabaseMock = process.env.DATABASE_MOCK;
-  const originalWebhookUrl = process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL;
 
   afterEach(() => {
     restoreEnv('DATABASE_MOCK', originalDatabaseMock);
-    restoreEnv('DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL', originalWebhookUrl);
   });
 
-  test('never posts a notice to Slack, even when the webhook URL is set', async () => {
+  test('never posts a notice to Slack, even when a webhook URL is given', async () => {
     process.env.DATABASE_MOCK = 'true';
-    process.env.DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL =
-      'https://hooks.slack.com/services/T000/B000/factory-test-token'; // pragma: allowlist secret
     vi.resetModules();
     const factory = (await import('./factory')).default;
-    const context = await createMockApplicationContext();
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
 
-    const result = await factory.getFailureNoticeGateway(context).send('notice text');
+    const result = await factory
+      .getFailureNoticeGateway('https://hooks.slack.com/services/T000/B000/factory-test-token') // pragma: allowlist secret
+      .send('notice text');
 
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(result).toEqual({ sent: false, reason: 'not-configured' });

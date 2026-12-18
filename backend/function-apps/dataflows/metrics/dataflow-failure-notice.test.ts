@@ -177,17 +177,6 @@ describe('dataflow-failure-notice timerTrigger', () => {
       },
     },
     {
-      outcome: 'unresolved-reference',
-      messages: 0,
-      expected: {
-        documentsWritten: 0,
-        documentsFailed: 0,
-        success: false,
-        details: { outcome: 'unresolved-reference' },
-        error: 'unresolved-reference',
-      },
-    },
-    {
       outcome: 'empty',
       messages: 0,
       expected: {

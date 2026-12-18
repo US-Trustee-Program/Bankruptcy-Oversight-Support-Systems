@@ -865,7 +865,7 @@ async function getSystemConfig() {
 }
 
 async function updateSystemConfig(data: SystemConfig) {
-  return api().put<SystemConfig>('/dev-tools/system-config', data);
+  return api().put<SystemConfigStatus>('/dev-tools/system-config', data);
 }
 
 export const _Api2 = {

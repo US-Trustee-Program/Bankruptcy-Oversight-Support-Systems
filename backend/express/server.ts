@@ -35,6 +35,7 @@ import { ListsController } from '../lib/controllers/lists/lists.controller';
 import { PrivilegedIdentityAdminController } from '../lib/controllers/admin/privileged-identity-admin.controller';
 import { UserAccessController } from '../lib/controllers/user-access/user-access.controller';
 import { NotificationRoutingController } from '../lib/controllers/admin/notification-routing.controller';
+import { SystemConfigController } from '../lib/controllers/admin/system-config.controller';
 import { finalizeDeferrable } from '../lib/deferrable/finalize-deferrable';
 import { mockAuthentication } from '../lib/testing/mock-gateways/mock-oauth2-gateway';
 import { CamsHttpResponseInit, httpSuccess } from '../lib/adapters/utils/http-response';
@@ -611,6 +612,22 @@ export function createApp(): Application {
   app.get('/api/dev-tools/notification-routing', handleNotificationRouting);
   app.get('/api/dev-tools/notification-routing/:routingId', handleNotificationRouting);
   app.put('/api/dev-tools/notification-routing/:routingId', handleNotificationRouting);
+
+  const handleSystemConfig = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const context = await ContextCreator.applicationContextCreator(req);
+      context.session = await ContextCreator.getApplicationContextSession(context);
+      const controller = new SystemConfigController();
+      const camsResponse = await controller.handleRequest(context);
+      sendCamsResponse(res, camsResponse as CamsHttpResponseInit);
+      await finalizeDeferrable(context);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  app.get('/api/dev-tools/system-config', handleSystemConfig);
+  app.put('/api/dev-tools/system-config', handleSystemConfig);
 
   app.post('/api/oauth2/default', async (req: Request, res: Response, next: NextFunction) => {
     try {

@@ -297,7 +297,6 @@ resource dataflowsFunctionApp 'Microsoft.Web/sites@2023-12-01' = {
         'MyTaskHub'
         'COSMOS_DATABASE_NAME'
         'MSSQL_DATABASE_DXTR'
-        'DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL'
       ]
     }
   }
@@ -333,7 +332,6 @@ resource dataflowsMainAppSettings 'Microsoft.Web/sites/config@2023-12-01' = {
         }
       : {},
     {
-      DATAFLOW_FAILURE_NOTICE_SLACK_WEBHOOK_URL: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=DATAFLOW-FAILURE-NOTICE-SLACK-WEBHOOK-URL)'
       INFO_SHA: 'ProductionSlot'
       MyTaskHub: 'main'
       COSMOS_DATABASE_NAME: cosmosDatabaseName

@@ -18,13 +18,7 @@ export const MAX_MESSAGES_PER_QUEUE = 2000;
 const STATE_SAVE_ATTEMPTS = 3;
 
 type DataflowFailureNoticeOutcome =
-  | 'disabled'
-  | 'not-configured'
-  | 'unresolved-reference'
-  | 'invalid-url'
-  | 'empty'
-  | 'sent'
-  | 'send-failed';
+  'disabled' | 'not-configured' | 'invalid-url' | 'empty' | 'sent' | 'send-failed';
 
 export type DataflowFailureNoticeSummary = {
   outcome: DataflowFailureNoticeOutcome;
@@ -38,15 +32,11 @@ export class DataflowFailureNoticeUseCase {
       return { outcome: 'disabled', messages: 0 };
     }
 
-    const gateway = factory.getFailureNoticeGateway(context);
+    const gateway = factory.getFailureNoticeGateway(config.dataflowFailureNoticeWebhookUrl);
     const configStatus = gateway.configStatus();
     if (configStatus === 'not-configured') {
       context.logger.error(MODULE_NAME, 'Slack webhook URL is not configured; no notice sent.');
       return { outcome: 'not-configured', messages: 0 };
-    }
-    if (configStatus === 'unresolved-reference') {
-      context.logger.error(MODULE_NAME, 'Key Vault reference unresolved; no notice sent.');
-      return { outcome: 'unresolved-reference', messages: 0 };
     }
     if (configStatus === 'invalid-url') {
       context.logger.error(MODULE_NAME, 'Slack webhook URL is invalid; no notice sent.');

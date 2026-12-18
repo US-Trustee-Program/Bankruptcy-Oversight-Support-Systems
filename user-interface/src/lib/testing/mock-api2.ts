@@ -1,4 +1,4 @@
-import { SystemConfig } from '@common/cams/system-config';
+import { SystemConfig, SystemConfigStatus } from '@common/cams/system-config';
 import { CamsHttpError } from '@/lib/models/api';
 import { ResponseBody } from '@common/api/response';
 import { includesIgnoringCase } from '@common/string-helper';
@@ -4190,12 +4190,25 @@ async function createTrusteeOversightAssignment(
   };
 }
 
-async function getSystemConfig(): Promise<ResponseBody<SystemConfig>> {
-  return { data: { dataflowFailureNoticeEnabled: true } };
+async function getSystemConfig(): Promise<ResponseBody<SystemConfigStatus>> {
+  return {
+    data: {
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: '',
+      dataflowFailureNoticeWebhookStatus: 'not-configured',
+    },
+  };
 }
 
-async function updateSystemConfig(data: SystemConfig): Promise<ResponseBody<SystemConfig>> {
-  return { data };
+async function updateSystemConfig(data: SystemConfig): Promise<ResponseBody<SystemConfigStatus>> {
+  return {
+    data: {
+      ...data,
+      dataflowFailureNoticeWebhookStatus: data.dataflowFailureNoticeWebhookUrl
+        ? 'configured'
+        : 'not-configured',
+    },
+  };
 }
 
 async function getNotificationRouting() {
