@@ -1,8 +1,16 @@
 import { ApplicationContext } from '../../../adapters/types/basic';
 import factory from '../../../factory';
 import { isNotFoundError } from '../../../common-errors/not-found-error';
-import { FailureNoticeState, RuntimeStateRepository } from '../../gateways.types';
-import { getSystemConfig } from '../../admin/system-config';
+import {
+  FailureNoticeSendResult,
+  FailureNoticeState,
+  RuntimeStateRepository,
+} from '../../gateways.types';
+import {
+  clearDataflowFailureNoticeFailure,
+  getSystemConfig,
+  recordDataflowFailureNoticeFailure,
+} from '../../admin/system-config';
 import { UNCONSUMED_FAILURE_QUEUES } from './failure-queues';
 import {
   formatFailureNotice,
@@ -63,29 +71,36 @@ export class DataflowFailureNoticeUseCase {
     const next = nextReportedIds(scans, reported);
     if (groups.length === 0) {
       await saveState(context, stateRepo, next);
+      await clearDataflowFailureNoticeFailure(context);
       return { outcome: 'empty', messages: 0 };
     }
     const messages = groups.reduce((total, group) => total + group.count, 0);
 
     const result = await gateway.send(formatFailureNotice(groups));
     if (result.sent === false) {
-      const reason =
-        result.reason === 'http-refused'
-          ? `http-refused, HTTP ${result.status}`
-          : [result.reason, result.reason === 'network-error' ? result.detail : undefined]
-              .filter(Boolean)
-              .join(', ');
+      const reason = describeSendFailure(result);
       const earliest = new Date(Math.min(...groups.map((group) => group.earliest.getTime())));
       context.logger.error(
         MODULE_NAME,
         `Failure notice was not sent to ${gateway.destination} (${reason}): ${messages} messages across ${groups.length} queue(s), earliest unreported ${earliest.toISOString()}. State is unchanged, so the next run reports these messages again.`,
       );
+      await recordDataflowFailureNoticeFailure(context, reason);
       return { outcome: 'send-failed', messages };
     }
 
     await saveState(context, stateRepo, next);
+    await clearDataflowFailureNoticeFailure(context);
     return { outcome: 'sent', messages };
   }
+}
+
+function describeSendFailure(result: Extract<FailureNoticeSendResult, { sent: false }>): string {
+  if (result.reason === 'http-refused') {
+    return `http-refused, HTTP ${result.status}`;
+  }
+  return [result.reason, result.reason === 'network-error' ? result.detail : undefined]
+    .filter(Boolean)
+    .join(', ');
 }
 
 async function readState(

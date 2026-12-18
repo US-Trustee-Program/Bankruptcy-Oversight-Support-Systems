@@ -14,6 +14,7 @@ import {
 const SYNC_CASES_DLQ = 'sync-cases-dlq';
 const OTHER_DLQ = 'backfill-case-appointment-dates-dlq-poison';
 const STATE_KEY = 'DATAFLOW_FAILURE_NOTICE_STATE';
+const LAST_FAILURE_KEY = 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE';
 const SAME_SECOND = '2026-12-11T00:00:00Z';
 
 function at(messageId: string, iso: string): FailureQueueMessage {
@@ -42,6 +43,9 @@ describe('DataflowFailureNoticeUseCase', () => {
     vi.spyOn(MockMongoRepository.prototype, 'upsert').mockImplementation(async (state) => {
       store.set((state as FailureNoticeState).documentType, state as FailureNoticeState);
       return state as never;
+    });
+    vi.spyOn(MockMongoRepository.prototype, 'delete').mockImplementation(async (documentType) => {
+      store.delete(documentType as string);
     });
   });
 
@@ -160,7 +164,14 @@ describe('DataflowFailureNoticeUseCase', () => {
     const failed = await new DataflowFailureNoticeUseCase().run(context);
 
     expect(failed).toEqual({ outcome: 'send-failed', messages: 1 });
-    expect(upsert).not.toHaveBeenCalled();
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        documentType: 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE',
+        reason: 'http-refused, HTTP 500',
+      }),
+    );
+    expect(store.get(STATE_KEY)).toBeUndefined();
     expect(error).toHaveBeenCalledWith(
       expect.any(String),
       expect.stringContaining(
@@ -172,6 +183,37 @@ describe('DataflowFailureNoticeUseCase', () => {
 
     expect(retried).toEqual({ outcome: 'sent', messages: 1 });
     expect(sendSpy).toHaveBeenCalledTimes(2);
+  });
+
+  test('clears a recorded failure after a successful send', async () => {
+    store.set(LAST_FAILURE_KEY, {
+      documentType: LAST_FAILURE_KEY,
+      failedAt: '2026-12-10T00:00:00.000Z',
+      reason: 'http-refused, HTTP 500',
+    } as never);
+    queues.seed(SYNC_CASES_DLQ, [at('a', SAME_SECOND)]);
+
+    await expect(new DataflowFailureNoticeUseCase().run(context)).resolves.toEqual({
+      outcome: 'sent',
+      messages: 1,
+    });
+
+    expect(store.has(LAST_FAILURE_KEY)).toBe(false);
+  });
+
+  test('clears a recorded failure when no failures are left to report', async () => {
+    store.set(LAST_FAILURE_KEY, {
+      documentType: LAST_FAILURE_KEY,
+      failedAt: '2026-12-10T00:00:00.000Z',
+      reason: 'http-refused, HTTP 500',
+    } as never);
+
+    await expect(new DataflowFailureNoticeUseCase().run(context)).resolves.toEqual({
+      outcome: 'empty',
+      messages: 0,
+    });
+
+    expect(store.has(LAST_FAILURE_KEY)).toBe(false);
   });
 
   test('fails without sending or saving when the state cannot be read', async () => {

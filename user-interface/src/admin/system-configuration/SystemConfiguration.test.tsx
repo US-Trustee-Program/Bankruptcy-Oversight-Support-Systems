@@ -201,6 +201,42 @@ describe('SystemConfiguration', () => {
     expect(screen.queryByTestId('alert-system-configuration-webhook-status')).toBeNull();
   });
 
+  test('shows the last failed notice with its time and reason', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+        dataflowFailureNoticeLastFailure: {
+          failedAt: '2026-12-10T12:00:00.000Z',
+          reason: 'http-refused, HTTP 500',
+        },
+      },
+    } as never);
+
+    mountScreen();
+
+    const alert = await screen.findByTestId('alert-system-configuration-last-failure');
+    expect(alert).toHaveClass('usa-alert--warning');
+    expect(alert).toHaveTextContent('could not be delivered to Slack');
+    expect(alert).toHaveTextContent('(http-refused, HTTP 500)');
+  });
+
+  test('shows no last-failure alert when no failure is recorded', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+      },
+    } as never);
+
+    mountScreen();
+
+    await screen.findByLabelText('Post dataflow failure notices to Slack');
+    expect(screen.queryByTestId('alert-system-configuration-last-failure')).toBeNull();
+  });
+
   test('shows an error when the setting cannot be loaded', async () => {
     vi.spyOn(Api2, 'getSystemConfig').mockRejectedValue(new Error('network down'));
 
