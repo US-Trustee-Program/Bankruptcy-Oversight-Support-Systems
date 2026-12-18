@@ -47,6 +47,34 @@ describe('system config use case', () => {
     });
   });
 
+  test('returns the stored notice setting rather than the default', async () => {
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
+      dataflowFailureNoticeEnabled: false,
+    });
+  });
+
+  test('takes the webhook status from the gateway', async () => {
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+    vi.spyOn(factory, 'getFailureNoticeGateway').mockReturnValue({
+      destination: 'hooks.slack.com',
+      configStatus: () => 'invalid-url',
+      send: async () => ({ sent: true }),
+    });
+
+    await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
+      dataflowFailureNoticeWebhookStatus: 'invalid-url',
+    });
+  });
+
   test('returns the stored webhook URL and its status', async () => {
     store.set('SYSTEM_CONFIG', {
       documentType: 'SYSTEM_CONFIG',
