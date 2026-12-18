@@ -1383,6 +1383,9 @@ export type SystemConfigState = RuntimeState & {
   dataflowFailureNoticeEnabled?: boolean;
   /** Slack incoming-webhook URL. Absent or empty until an administrator sets it. */
   dataflowFailureNoticeWebhookUrl?: string;
+  /** Who last saved the configuration, and when. */
+  updatedBy?: CamsUserReference;
+  updatedOn?: string;
 };
 
 /** The last failed send, kept until a later run sends, has nothing to report, or the webhook changes. */

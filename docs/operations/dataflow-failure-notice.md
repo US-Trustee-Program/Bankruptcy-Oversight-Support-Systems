@@ -6,9 +6,9 @@ failures since the last successful notice.
 
 ## Settings
 
-| Setting                            | Where             | Purpose                                                                                                                                                                                                         |
-| ---------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATAFLOW_FAILURE_NOTICE_SCHEDULE` | Main app and slot | NCRONTAB schedule for the timer. Must be `0 0 15,16 * * *`, `0 0 15 * * *` or `0 0 16 * * *`: once a day at 15:00 or 16:00 UTC, so one run falls at 10:00 AM Central. Other values are rejected at deploy time. |
+| Setting                            | Where             | Purpose                                                                                                                                                                                         |
+| ---------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATAFLOW_FAILURE_NOTICE_SCHEDULE` | Main app and slot | NCRONTAB schedule for the timer. Must be `0 0 15,16 * * *`: runs at 15:00 and 16:00 UTC, and the run that falls at 10:00 AM Central sends the notice. Other values are rejected at deploy time. |
 
 The Slack webhook URL is not a deploy setting. An administrator sets it on the Administration >
 System Configuration screen, and it is stored in the Cosmos runtime state (`SYSTEM_CONFIG`). The

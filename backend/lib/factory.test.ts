@@ -272,12 +272,20 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
 
   describe('getFailureNoticeGateway', () => {
     const webhookUrl = 'https://hooks.slack.com/services/T000/B000/factory-test-token'; // pragma: allowlist secret
+    const withDbMock = (dbMock: boolean): ApplicationContext =>
+      ({
+        ...context,
+        config: {
+          ...context.config,
+          get: (key: string) => (key === 'dbMock' ? dbMock : context.config.get(key as never)),
+        },
+      }) as never;
 
-    test('returns a SlackWebhookFailureNoticeGateway', async () => {
+    test('returns a SlackWebhookFailureNoticeGateway when the database is live', async () => {
       const { SlackWebhookFailureNoticeGateway } =
         await import('./adapters/gateways/notifications/slack-webhook.gateway');
 
-      expect(factory.getFailureNoticeGateway(webhookUrl)).toBeInstanceOf(
+      expect(factory.getFailureNoticeGateway(withDbMock(false), webhookUrl)).toBeInstanceOf(
         SlackWebhookFailureNoticeGateway,
       );
     });
@@ -285,9 +293,20 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
     test('sends notices to the webhook URL it is given', async () => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
 
-      await factory.getFailureNoticeGateway(webhookUrl).send('notice text');
+      await factory.getFailureNoticeGateway(withDbMock(false), webhookUrl).send('notice text');
 
       expect(String(fetchSpy.mock.calls[0][0])).toBe(webhookUrl);
+    });
+
+    test('returns MockFailureNoticeGateway when dbMock is set, so nothing is posted', async () => {
+      const { MockFailureNoticeGateway } =
+        await import('./testing/mock-gateways/mock-failure-notice.gateway');
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+
+      const gateway = factory.getFailureNoticeGateway(withDbMock(true), webhookUrl);
+
+      expect(gateway).toBeInstanceOf(MockFailureNoticeGateway);
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
   });
 
@@ -562,33 +581,3 @@ describe('Factory getObservability', () => {
     expect(factory.getObservability()).toBeInstanceOf(AppInsightsObservability);
   });
 });
-
-describe('Factory getFailureNoticeGateway in mock mode', () => {
-  const originalDatabaseMock = process.env.DATABASE_MOCK;
-
-  afterEach(() => {
-    restoreEnv('DATABASE_MOCK', originalDatabaseMock);
-  });
-
-  test('never posts a notice to Slack, even when a webhook URL is given', async () => {
-    process.env.DATABASE_MOCK = 'true';
-    vi.resetModules();
-    const factory = (await import('./factory')).default;
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
-
-    const result = await factory
-      .getFailureNoticeGateway('https://hooks.slack.com/services/T000/B000/factory-test-token') // pragma: allowlist secret
-      .send('notice text');
-
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(result).toEqual({ sent: false, reason: 'not-configured' });
-  });
-});
-
-function restoreEnv(name: string, value: string | undefined) {
-  if (value === undefined) {
-    delete process.env[name];
-  } else {
-    process.env[name] = value;
-  }
-}

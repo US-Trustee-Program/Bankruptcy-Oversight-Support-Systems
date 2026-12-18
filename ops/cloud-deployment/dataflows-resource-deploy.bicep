@@ -124,7 +124,7 @@ param acmsTimeoutRetryLimit string = ''
 @description('ACMS timeout visibility delay in seconds for retry queue messages. Empty string uses the function app default (300).')
 param acmsTimeoutVisibilityDelaySeconds string = ''
 
-@description('NCRONTAB schedule for the dataflow failure notice timer. Must run once a day at 15:00 or 16:00 UTC.')
+@description('NCRONTAB schedule for the dataflow failure notice timer. Runs at 15:00 and 16:00 UTC; the run that falls at 10:00 AM Central sends the notice.')
 param dataflowFailureNoticeSchedule string = '0 0 15,16 * * *'
 
 @description('Name of the blob container used for migration and operational artifacts.')

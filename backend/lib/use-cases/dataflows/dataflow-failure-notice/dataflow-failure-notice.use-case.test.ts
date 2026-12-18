@@ -196,6 +196,7 @@ describe('DataflowFailureNoticeUseCase', () => {
     await new DataflowFailureNoticeUseCase().run(context);
 
     expect(factory.getFailureNoticeGateway).toHaveBeenCalledWith(
+      context,
       'https://hooks.slack.com/services/T000/B000/notice-test', // pragma: allowlist secret
     );
   });
@@ -231,18 +232,42 @@ describe('DataflowFailureNoticeUseCase', () => {
     expect(store.has(LAST_FAILURE_KEY)).toBe(false);
   });
 
-  test('fails without sending or saving when the state cannot be read', async () => {
-    vi.spyOn(MockMongoRepository.prototype, 'read').mockRejectedValueOnce(
-      new Error('Cosmos unavailable'),
-    );
+  test('fails before scanning or sending when the notice state cannot be read', async () => {
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockImplementation(async (documentType) => {
+      if (documentType === 'DATAFLOW_FAILURE_NOTICE_STATE') {
+        throw new Error('Cosmos unavailable');
+      }
+      throw new NotFoundError('state');
+    });
     queues.seed(SYNC_CASES_DLQ, [at('a', SAME_SECOND)]);
+    const scan = vi.spyOn(queues, 'scanQueue');
     const upsert = vi.spyOn(MockMongoRepository.prototype, 'upsert');
 
     await expect(new DataflowFailureNoticeUseCase().run(context)).rejects.toThrow(
       'Cosmos unavailable',
     );
+    expect(scan).not.toHaveBeenCalled();
     expect(notices.sent).toEqual([]);
     expect(upsert).not.toHaveBeenCalled();
+  });
+
+  test('reports the other queues and keeps the unreadable queue state when one queue cannot be scanned', async () => {
+    store.set(STATE_KEY, {
+      documentType: STATE_KEY,
+      reported: { [SYNC_CASES_DLQ]: ['old'] },
+    });
+    queues.seed(OTHER_DLQ, [at('a', SAME_SECOND)]);
+    const realScan = queues.scanQueue.bind(queues);
+    vi.spyOn(queues, 'scanQueue').mockImplementation(async (queue, max) => {
+      if (queue === SYNC_CASES_DLQ) throw new Error('storage throttled');
+      return realScan(queue, max);
+    });
+
+    const summary = await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(summary).toEqual({ outcome: 'sent', messages: 1 });
+    expect(notices.sent[0]).toContain('BACKFILL-CASE-APPOINTMENT-DATES');
+    expect(store.get(STATE_KEY)?.reported?.[SYNC_CASES_DLQ]).toEqual(['old']);
   });
 
   test('retries a state save that fails once, and still reports sent', async () => {

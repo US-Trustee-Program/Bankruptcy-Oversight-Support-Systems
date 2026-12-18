@@ -166,11 +166,9 @@ param enabledDataflows string = ''
 @description('Rows fetched from ACMS per migrate-case-appointments continuation. Empty string uses the function app default.')
 param migrateCaseAppointmentsFetchSize string = ''
 
-@description('NCRONTAB schedule for the dataflow failure notice timer. Must run once a day at 15:00 or 16:00 UTC, so one run falls at 10:00 AM Central.')
+@description('NCRONTAB schedule for the dataflow failure notice timer. Runs at 15:00 and 16:00 UTC; the run that falls at 10:00 AM Central sends the notice.')
 @allowed([
   '0 0 15,16 * * *'
-  '0 0 15 * * *'
-  '0 0 16 * * *'
 ])
 param dataflowFailureNoticeSchedule string = '0 0 15,16 * * *'
 

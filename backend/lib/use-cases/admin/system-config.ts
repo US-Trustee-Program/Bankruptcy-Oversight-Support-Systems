@@ -122,6 +122,8 @@ export async function updateSystemConfig(
     documentType: STATE_TYPE,
     dataflowFailureNoticeEnabled: update.dataflowFailureNoticeEnabled,
     dataflowFailureNoticeWebhookUrl: webhookUrl,
+    updatedBy: { id: context.session.user.id, name: context.session.user.name },
+    updatedOn: new Date().toISOString(),
   });
   if (previous.dataflowFailureNoticeWebhookUrl !== webhookUrl) {
     // A failure to send through the old webhook says nothing about the new one.

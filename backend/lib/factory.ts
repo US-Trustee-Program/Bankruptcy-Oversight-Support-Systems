@@ -63,6 +63,7 @@ import ConsolidationOrdersMongoRepository from './adapters/gateways/mongo/consol
 import { ArchivedCasesMongoRepository } from './adapters/gateways/mongo/archived-cases.mongo.repository';
 import { MockMongoRepository } from './testing/mock-gateways/mock-mongo.repository';
 import { MockFailureQueueGateway } from './testing/mock-gateways/mock-failure-queue.gateway';
+import { MockFailureNoticeGateway } from './testing/mock-gateways/mock-failure-notice.gateway';
 import { RuntimeStateMongoRepository } from './adapters/gateways/mongo/runtime-state.mongo.repository';
 import { UserSessionCacheMongoRepository } from './adapters/gateways/mongo/user-session-cache.mongo.repository';
 import { AcmsGatewayImpl } from './adapters/gateways/acms/acms.gateway';
@@ -463,10 +464,13 @@ const getFailureQueueGateway = (context: ApplicationContext): FailureQueueGatewa
   return failureQueueGateway;
 };
 
-const getFailureNoticeGateway = (webhookUrl: string | undefined): FailureNoticeGateway =>
-  new SlackWebhookFailureNoticeGateway(
-    process.env.DATABASE_MOCK?.toLowerCase() === 'true' ? undefined : webhookUrl,
-  );
+const getFailureNoticeGateway = (
+  context: ApplicationContext,
+  webhookUrl: string | undefined,
+): FailureNoticeGateway =>
+  context.config.get('dbMock')
+    ? new MockFailureNoticeGateway()
+    : new SlackWebhookFailureNoticeGateway(webhookUrl);
 
 const getUserGroupGateway = async (context: ApplicationContext): Promise<UserGroupGateway> => {
   if (context.config.authConfig.provider === 'mock') {
