@@ -5,7 +5,9 @@ import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import { useGlobalAlert } from '@/lib/hooks/UseGlobalAlert';
+import { formatDateTime } from '@/lib/utils/datetime';
 import {
+  DataflowFailureNoticeLastFailure,
   DataflowFailureNoticeWebhookStatus,
   SystemConfig,
   SystemConfigStatus,
@@ -33,12 +35,14 @@ export function SystemConfiguration() {
   const [webhookStatus, setWebhookStatus] = useState<DataflowFailureNoticeWebhookStatus | null>(
     null,
   );
+  const [lastFailure, setLastFailure] = useState<DataflowFailureNoticeLastFailure | null>(null);
 
   function applyConfig(config: SystemConfigStatus) {
     setSaved(config);
     setFailureNoticeEnabled(config.dataflowFailureNoticeEnabled);
     setWebhookUrl(config.dataflowFailureNoticeWebhookUrl);
     setWebhookStatus(config.dataflowFailureNoticeWebhookStatus);
+    setLastFailure(config.dataflowFailureNoticeLastFailure ?? null);
   }
 
   useEffect(() => {
@@ -133,6 +137,18 @@ export function SystemConfiguration() {
           while notices are enabled. Failures are still recorded in the queues and reported once
           notices are re-enabled.
         </p>
+        {lastFailure && (
+          <Alert
+            id="system-configuration-last-failure"
+            message={`The last failure notice could not be delivered to Slack at ${formatDateTime(lastFailure.failedAt)} (${lastFailure.reason}). While notices are enabled, the next run tries again.`}
+            type={UswdsAlertStyle.Warning}
+            role="alert"
+            slim
+            inline
+            show
+            className="flush-left margin-top-3 margin-bottom-3"
+          />
+        )}
         <fieldset className="usa-fieldset margin-top-2">
           <div className="usa-form-group margin-top-2">
             <label className="usa-label" htmlFor="dataflow-failure-notice-webhook-url">

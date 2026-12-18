@@ -936,6 +936,7 @@ export type RuntimeStateDocumentType =
   | 'TRUSTEE_DATA_REPORT_RUN'
   | 'DAILY_ZOOM_DIGEST_STATE'
   | 'DATAFLOW_FAILURE_NOTICE_STATE'
+  | 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE'
   | 'SYSTEM_CONFIG';
 
 export type RuntimeState = {
@@ -1381,6 +1382,13 @@ export type SystemConfigState = RuntimeState & {
   dataflowFailureNoticeEnabled?: boolean;
   /** Slack incoming-webhook URL. Absent or empty until an administrator sets it. */
   dataflowFailureNoticeWebhookUrl?: string;
+};
+
+/** The last failed send, kept until a later run sends, has nothing to report, or the webhook changes. */
+export type FailureNoticeLastFailureState = RuntimeState & {
+  documentType: 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE';
+  failedAt: string;
+  reason: string;
 };
 
 export type FailureNoticeState = RuntimeState & {

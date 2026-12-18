@@ -8,6 +8,7 @@ import factory from '../../factory';
 import { SlackWebhookFailureNoticeGateway } from '../../adapters/gateways/notifications/slack-webhook.gateway';
 import { getSystemConfig, getSystemConfigStatus, updateSystemConfig } from './system-config';
 
+const LAST_FAILURE_KEY = 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE';
 const WEBHOOK_URL = 'https://hooks.slack.com/services/T000/B000/system-config-test'; // pragma: allowlist secret
 
 describe('system config use case', () => {
@@ -30,6 +31,64 @@ describe('system config use case', () => {
       store.set((state as SystemConfigState).documentType, state as SystemConfigState);
       return state as never;
     });
+    vi.spyOn(MockMongoRepository.prototype, 'delete').mockImplementation(async (documentType) => {
+      store.delete(documentType as string);
+    });
+  });
+
+  test('includes the last failed notice while one is recorded', async () => {
+    store.set(LAST_FAILURE_KEY, {
+      documentType: LAST_FAILURE_KEY,
+      failedAt: '2026-12-10T00:00:00.000Z',
+      reason: 'http-refused, HTTP 500',
+    } as never);
+
+    await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
+      dataflowFailureNoticeLastFailure: {
+        failedAt: '2026-12-10T00:00:00.000Z',
+        reason: 'http-refused, HTTP 500',
+      },
+    });
+  });
+
+  test('clears the recorded failure when the webhook URL changes', async () => {
+    store.set(LAST_FAILURE_KEY, {
+      documentType: LAST_FAILURE_KEY,
+      failedAt: '2026-12-10T00:00:00.000Z',
+      reason: 'http-refused, HTTP 500',
+    } as never);
+
+    const status = await updateSystemConfig(context, {
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    expect(status).not.toHaveProperty('dataflowFailureNoticeLastFailure');
+    expect(store.has(LAST_FAILURE_KEY)).toBe(false);
+  });
+
+  test('keeps the recorded failure when only the notice setting changes', async () => {
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+    store.set(LAST_FAILURE_KEY, {
+      documentType: LAST_FAILURE_KEY,
+      failedAt: '2026-12-10T00:00:00.000Z',
+      reason: 'http-refused, HTTP 500',
+    } as never);
+
+    const status = await updateSystemConfig(context, {
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    expect(status).toHaveProperty(
+      'dataflowFailureNoticeLastFailure.reason',
+      'http-refused, HTTP 500',
+    );
+    expect(store.has(LAST_FAILURE_KEY)).toBe(true);
   });
 
   test('defaults to enabled with no webhook URL when no configuration is stored', async () => {

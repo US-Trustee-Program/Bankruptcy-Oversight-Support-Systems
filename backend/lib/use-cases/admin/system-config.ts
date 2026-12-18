@@ -2,17 +2,28 @@ import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import { isNotFoundError } from '../../common-errors/not-found-error';
 import { BadRequestError } from '../../common-errors/bad-request';
-import { RuntimeStateRepository, SystemConfigState } from '../gateways.types';
+import {
+  FailureNoticeLastFailureState,
+  RuntimeStateRepository,
+  SystemConfigState,
+} from '../gateways.types';
 import { parseSlackWebhookUrl } from '../dataflows/dataflow-failure-notice/slack-webhook-url';
 import { SystemConfig, SystemConfigStatus } from '@common/cams/system-config';
 
 const MODULE_NAME = 'SYSTEM-CONFIG';
 const STATE_TYPE = 'SYSTEM_CONFIG';
+const LAST_FAILURE_TYPE = 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE';
 const INVALID_WEBHOOK_URL =
   'Slack webhook URL must be a valid https://hooks.slack.com/services/ URL or empty';
 
 function repository(context: ApplicationContext): RuntimeStateRepository<SystemConfigState> {
   return factory.getRuntimeStateRepository<SystemConfigState>(context);
+}
+
+function lastFailureRepository(
+  context: ApplicationContext,
+): RuntimeStateRepository<FailureNoticeLastFailureState> {
+  return factory.getRuntimeStateRepository<FailureNoticeLastFailureState>(context);
 }
 
 async function readState(context: ApplicationContext): Promise<SystemConfigState | undefined> {
@@ -21,6 +32,47 @@ async function readState(context: ApplicationContext): Promise<SystemConfigState
   } catch (error) {
     if (!isNotFoundError(error)) throw error;
     return undefined;
+  }
+}
+
+async function readLastFailure(
+  context: ApplicationContext,
+): Promise<FailureNoticeLastFailureState | undefined> {
+  try {
+    return await lastFailureRepository(context).read(LAST_FAILURE_TYPE);
+  } catch (error) {
+    if (!isNotFoundError(error)) throw error;
+    return undefined;
+  }
+}
+
+/** Records a failed send for the System Configuration screen. A bookkeeping failure is logged, not thrown. */
+export async function recordDataflowFailureNoticeFailure(
+  context: ApplicationContext,
+  reason: string,
+): Promise<void> {
+  try {
+    await lastFailureRepository(context).upsert({
+      documentType: LAST_FAILURE_TYPE,
+      failedAt: new Date().toISOString(),
+      reason,
+    });
+  } catch {
+    context.logger.error(
+      MODULE_NAME,
+      'The failed notice could not be recorded for System Configuration.',
+    );
+  }
+}
+
+/** Clears the recorded failure once it no longer applies. A bookkeeping failure is logged, not thrown. */
+export async function clearDataflowFailureNoticeFailure(
+  context: ApplicationContext,
+): Promise<void> {
+  try {
+    await lastFailureRepository(context).delete(LAST_FAILURE_TYPE);
+  } catch {
+    context.logger.error(MODULE_NAME, 'The recorded notice failure could not be cleared.');
   }
 }
 
@@ -35,12 +87,23 @@ export async function getSystemConfig(context: ApplicationContext): Promise<Syst
 export async function getSystemConfigStatus(
   context: ApplicationContext,
 ): Promise<SystemConfigStatus> {
-  const config = await getSystemConfig(context);
+  const [config, lastFailure] = await Promise.all([
+    getSystemConfig(context),
+    readLastFailure(context),
+  ]);
   return {
     ...config,
     dataflowFailureNoticeWebhookStatus: factory
       .getFailureNoticeGateway(config.dataflowFailureNoticeWebhookUrl)
       .configStatus(),
+    ...(lastFailure
+      ? {
+          dataflowFailureNoticeLastFailure: {
+            failedAt: lastFailure.failedAt,
+            reason: lastFailure.reason,
+          },
+        }
+      : {}),
   };
 }
 
@@ -53,11 +116,16 @@ export async function updateSystemConfig(
     throw new BadRequestError(MODULE_NAME, { message: INVALID_WEBHOOK_URL });
   }
 
+  const previous = await getSystemConfig(context);
   await repository(context).upsert({
     documentType: STATE_TYPE,
     dataflowFailureNoticeEnabled: update.dataflowFailureNoticeEnabled,
     dataflowFailureNoticeWebhookUrl: webhookUrl,
   });
+  if (previous.dataflowFailureNoticeWebhookUrl !== webhookUrl) {
+    // A failure to send through the old webhook says nothing about the new one.
+    await clearDataflowFailureNoticeFailure(context);
+  }
 
   context.logger.info(
     MODULE_NAME,
