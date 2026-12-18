@@ -150,13 +150,15 @@ export function SystemConfiguration() {
           />
         )}
         <fieldset className="usa-fieldset margin-top-2">
+          <legend className="usa-sr-only">Dataflow failure notice settings</legend>
           <div className="usa-form-group margin-top-2">
             <label className="usa-label" htmlFor="dataflow-failure-notice-webhook-url">
               Slack webhook URL
             </label>
             <div className="usa-hint margin-top-1" id="dataflow-failure-notice-webhook-url-hint">
-              The incoming-webhook URL for the Slack channel that receives failure notices. Clear
-              the field to remove the webhook.
+              Must start with https://hooks.slack.com/services/. This is the incoming-webhook URL
+              for the Slack channel that receives failure notices. Clear the field to remove the
+              webhook.
             </div>
             <input
               className="usa-input margin-top-1"
@@ -165,9 +167,16 @@ export function SystemConfiguration() {
               type="text"
               autoComplete="off"
               spellCheck={false}
-              aria-describedby="dataflow-failure-notice-webhook-url-hint"
+              aria-describedby={
+                saveError
+                  ? 'dataflow-failure-notice-webhook-url-hint system-configuration-save-error'
+                  : 'dataflow-failure-notice-webhook-url-hint'
+              }
               value={webhookUrl}
-              onChange={(event) => setWebhookUrl(event.target.value)}
+              onChange={(event) => {
+                setSaveError(null);
+                setWebhookUrl(event.target.value);
+              }}
             />
           </div>
           <div className="usa-checkbox margin-top-4">
@@ -178,7 +187,10 @@ export function SystemConfiguration() {
               type="checkbox"
               checked={hasWebhookUrl && failureNoticeEnabled}
               disabled={!hasWebhookUrl}
-              onChange={(event) => setFailureNoticeEnabled(event.target.checked)}
+              onChange={(event) => {
+                setSaveError(null);
+                setFailureNoticeEnabled(event.target.checked);
+              }}
             />
             <label className="usa-checkbox__label" htmlFor="dataflow-failure-notice-enabled">
               Post dataflow failure notices to Slack

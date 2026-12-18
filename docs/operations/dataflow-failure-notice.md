@@ -63,6 +63,10 @@ Until a URL is saved, the timer records `not-configured` and sends nothing.
 
 ## Notes
 
+- The webhook URL is a credential. It is stored in Cosmos rather than Key Vault, and superusers can
+  read it in full on System Configuration so they can see what they are editing. Anyone who can read
+  the Cosmos runtime-state container can read it too. This is an accepted risk. A leaked URL lets
+  someone post to the channel, so rotate it if it is exposed.
 - Notices contain queue names, dataflow names, counts and insertion times only. They never include
   message bodies, case data or the webhook URL.
 - The state stores the ids of failed messages already reported and still queued, per queue. A
