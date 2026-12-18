@@ -286,6 +286,28 @@ describe('CamsUsers', () => {
     expect(visibleValue(superUserRow.querySelector('.col-region'))).toEqual('');
   });
 
+  test('should label the Region and Office cells only when they show a scope', async () => {
+    const scoped: CamsUserWithPermissions = {
+      ...SARAH,
+      permissions: [
+        permission(MANHATTAN),
+        { ...permission(null, CamsRole.TrusteeAdmin), regionId: NO_REGION, officeCode: NO_REGION },
+        permission(null, CamsRole.SuperUser),
+      ],
+    };
+    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([scoped]));
+
+    render(<CamsUsers />);
+
+    await waitFor(() => expect(table()).toBeInTheDocument());
+    const labels = (column: string) =>
+      userRows(scoped).map(
+        (r) => r.querySelector(`.col-${column} .cams-table__cell-label`)?.textContent ?? null,
+      );
+    expect(labels('region')).toEqual(['Region: ', null, null]);
+    expect(labels('office')).toEqual(['Office: ', null, null]);
+  });
+
   test('should name only the role in the Remove Permission label for a No Region permission', async () => {
     const withNoRegion: CamsUserWithPermissions = {
       ...SARAH,
