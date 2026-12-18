@@ -1,0 +1,114 @@
+import { ApplicationContext } from '../../adapters/types/basic';
+import { createMockApplicationContext } from '../../testing/testing-utilities';
+import { CamsRole } from '@common/cams/roles';
+import { ForbiddenError } from '../../common-errors/forbidden-error';
+import { BadRequestError } from '../../common-errors/bad-request';
+import { SystemConfigController } from './system-config.controller';
+import * as systemConfig from '../../use-cases/admin/system-config';
+
+describe('SystemConfigController', () => {
+  let context: ApplicationContext;
+
+  beforeEach(async () => {
+    context = await createMockApplicationContext();
+    context.session.user.roles = [CamsRole.SuperUser];
+  });
+
+  test('rejects users who are not superusers', async () => {
+    context.session.user.roles = [CamsRole.TrialAttorney];
+    context.request = { method: 'GET', body: undefined } as never;
+
+    await expect(new SystemConfigController().handleRequest(context)).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+  });
+
+  test('rejects a non-superuser PUT before reading the body', async () => {
+    context.session.user.roles = [CamsRole.TrialAttorney];
+    context.request = { method: 'PUT', body: undefined } as never;
+
+    await expect(new SystemConfigController().handleRequest(context)).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+  });
+
+  test('answers 405 for a method other than GET or PUT', async () => {
+    context.request = { method: 'DELETE', body: undefined } as never;
+
+    const response = await new SystemConfigController().handleRequest(context);
+
+    expect(response.statusCode).toBe(405);
+  });
+
+  test('GET returns the stored system configuration', async () => {
+    vi.spyOn(systemConfig, 'getSystemConfigStatus').mockResolvedValue({
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: '',
+      dataflowFailureNoticeWebhookStatus: 'not-configured',
+    });
+    context.request = { method: 'GET', body: undefined } as never;
+
+    const response = await new SystemConfigController().handleRequest(context);
+
+    expect(response.body).toEqual({
+      data: {
+        dataflowFailureNoticeEnabled: false,
+        dataflowFailureNoticeWebhookUrl: '',
+        dataflowFailureNoticeWebhookStatus: 'not-configured',
+      },
+    });
+  });
+
+  test('PUT rejects a non-boolean toggle value', async () => {
+    const update = vi.spyOn(systemConfig, 'updateSystemConfig');
+    context.request = {
+      method: 'PUT',
+      body: { dataflowFailureNoticeEnabled: 'false', dataflowFailureNoticeWebhookUrl: '' },
+    } as never;
+
+    await expect(new SystemConfigController().handleRequest(context)).rejects.toBeInstanceOf(
+      BadRequestError,
+    );
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  test('PUT rejects a webhook URL that is not a string', async () => {
+    const update = vi.spyOn(systemConfig, 'updateSystemConfig');
+    context.request = {
+      method: 'PUT',
+      body: { dataflowFailureNoticeEnabled: true, dataflowFailureNoticeWebhookUrl: 42 },
+    } as never;
+
+    await expect(new SystemConfigController().handleRequest(context)).rejects.toBeInstanceOf(
+      BadRequestError,
+    );
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  test('PUT saves the whole configuration and returns the status', async () => {
+    const webhookUrl = 'https://hooks.slack.com/services/T000/B000/controller-test'; // pragma: allowlist secret
+    const update = vi.spyOn(systemConfig, 'updateSystemConfig').mockResolvedValue({
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: webhookUrl,
+      dataflowFailureNoticeWebhookStatus: 'configured',
+    });
+    context.request = {
+      method: 'PUT',
+      body: { dataflowFailureNoticeEnabled: true, dataflowFailureNoticeWebhookUrl: webhookUrl },
+    } as never;
+
+    const response = await new SystemConfigController().handleRequest(context);
+
+    expect(update).toHaveBeenCalledWith(context, {
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: webhookUrl,
+    });
+    expect(response.body).toEqual({
+      data: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: webhookUrl,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+      },
+    });
+  });
+});

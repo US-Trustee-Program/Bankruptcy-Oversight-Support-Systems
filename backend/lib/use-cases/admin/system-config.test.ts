@@ -1,0 +1,255 @@
+import { ApplicationContext } from '../../adapters/types/basic';
+import { createMockApplicationContext } from '../../testing/testing-utilities';
+import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
+import { NotFoundError } from '../../common-errors/not-found-error';
+import { BadRequestError } from '../../common-errors/bad-request';
+import { SystemConfigState } from '../gateways.types';
+import factory from '../../factory';
+import { SlackWebhookFailureNoticeGateway } from '../../adapters/gateways/notifications/slack-webhook.gateway';
+import { getSystemConfig, getSystemConfigStatus, updateSystemConfig } from './system-config';
+
+const LAST_FAILURE_KEY = 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE';
+const WEBHOOK_URL = 'https://hooks.slack.com/services/T000/B000/system-config-test'; // pragma: allowlist secret
+
+describe('system config use case', () => {
+  let context: ApplicationContext;
+  let store: Map<string, SystemConfigState>;
+
+  beforeEach(async () => {
+    context = await createMockApplicationContext();
+    store = new Map();
+    // The mock-database test environment never sends to Slack, so use the real gateway here.
+    vi.spyOn(factory, 'getFailureNoticeGateway').mockImplementation(
+      (_context, webhookUrl) => new SlackWebhookFailureNoticeGateway(webhookUrl),
+    );
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockImplementation(async (documentType) => {
+      const state = store.get(documentType as string);
+      if (!state) throw new NotFoundError('system config');
+      return state as never;
+    });
+    vi.spyOn(MockMongoRepository.prototype, 'upsert').mockImplementation(async (state) => {
+      store.set((state as SystemConfigState).documentType, state as SystemConfigState);
+      return state as never;
+    });
+    vi.spyOn(MockMongoRepository.prototype, 'delete').mockImplementation(async (documentType) => {
+      store.delete(documentType as string);
+    });
+  });
+
+  test('includes the last failed notice while one is recorded', async () => {
+    store.set(LAST_FAILURE_KEY, {
+      documentType: LAST_FAILURE_KEY,
+      failedAt: '2026-12-10T00:00:00.000Z',
+      reason: 'http-refused, HTTP 500',
+    } as never);
+
+    await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
+      dataflowFailureNoticeLastFailure: {
+        failedAt: '2026-12-10T00:00:00.000Z',
+        reason: 'http-refused, HTTP 500',
+      },
+    });
+  });
+
+  test('clears the recorded failure when the webhook URL changes', async () => {
+    store.set(LAST_FAILURE_KEY, {
+      documentType: LAST_FAILURE_KEY,
+      failedAt: '2026-12-10T00:00:00.000Z',
+      reason: 'http-refused, HTTP 500',
+    } as never);
+
+    const status = await updateSystemConfig(context, {
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    expect(status).not.toHaveProperty('dataflowFailureNoticeLastFailure');
+    expect(store.has(LAST_FAILURE_KEY)).toBe(false);
+  });
+
+  test('keeps the recorded failure when only the notice setting changes', async () => {
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+    store.set(LAST_FAILURE_KEY, {
+      documentType: LAST_FAILURE_KEY,
+      failedAt: '2026-12-10T00:00:00.000Z',
+      reason: 'http-refused, HTTP 500',
+    } as never);
+
+    const status = await updateSystemConfig(context, {
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    expect(status).toHaveProperty(
+      'dataflowFailureNoticeLastFailure.reason',
+      'http-refused, HTTP 500',
+    );
+    expect(store.has(LAST_FAILURE_KEY)).toBe(true);
+  });
+
+  test('defaults to enabled with no webhook URL when no configuration is stored', async () => {
+    await expect(getSystemConfig(context)).resolves.toEqual({
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: '',
+    });
+  });
+
+  test('reports not-configured when no webhook URL is stored', async () => {
+    await expect(getSystemConfigStatus(context)).resolves.toEqual({
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: '',
+      dataflowFailureNoticeWebhookStatus: 'not-configured',
+    });
+  });
+
+  test('returns the stored notice setting rather than the default', async () => {
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
+      dataflowFailureNoticeEnabled: false,
+    });
+  });
+
+  test('reports invalid-url for a stored URL that is not a Slack webhook', async () => {
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeWebhookUrl: 'https://example.com/hook',
+    });
+
+    await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
+      dataflowFailureNoticeWebhookStatus: 'invalid-url',
+    });
+  });
+
+  test('reports configured for a stored webhook even when the database is mocked', async () => {
+    vi.stubEnv('DATABASE_MOCK', 'true');
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    try {
+      await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
+        dataflowFailureNoticeWebhookStatus: 'configured',
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test('records who saved the configuration and when', async () => {
+    await updateSystemConfig(context, {
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    expect(store.get('SYSTEM_CONFIG')).toMatchObject({
+      updatedBy: { id: context.session.user.id, name: context.session.user.name },
+      updatedOn: expect.any(String),
+    });
+  });
+
+  test('logs who changed the webhook without logging the URL', async () => {
+    const info = vi.spyOn(context.logger, 'info');
+
+    await updateSystemConfig(context, {
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    const message = info.mock.calls.map((call) => String(call[1])).join('\n');
+    expect(message).toContain(context.session.user.id);
+    expect(message).not.toContain(WEBHOOK_URL);
+  });
+
+  test('returns the stored webhook URL and its status', async () => {
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    await expect(getSystemConfigStatus(context)).resolves.toEqual({
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeWebhookStatus: 'configured',
+    });
+  });
+
+  test('saves the whole configuration and returns its status', async () => {
+    const saved = await updateSystemConfig(context, {
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    expect(saved).toEqual({
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeWebhookStatus: 'configured',
+    });
+    expect(store.get('SYSTEM_CONFIG')).toEqual({
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      updatedBy: { id: context.session.user.id, name: context.session.user.name },
+      updatedOn: expect.any(String),
+    });
+  });
+
+  test('trims the webhook URL before storing it', async () => {
+    await updateSystemConfig(context, {
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: `  ${WEBHOOK_URL}  `,
+    });
+
+    expect(store.get('SYSTEM_CONFIG')?.dataflowFailureNoticeWebhookUrl).toBe(WEBHOOK_URL);
+  });
+
+  test('clears the webhook URL when saved empty', async () => {
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    const saved = await updateSystemConfig(context, {
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: '',
+    });
+
+    expect(saved.dataflowFailureNoticeWebhookStatus).toBe('not-configured');
+    expect(store.get('SYSTEM_CONFIG')?.dataflowFailureNoticeWebhookUrl).toBe('');
+  });
+
+  test.each([
+    ['not https', 'http://hooks.slack.com/services/T000/B000/tok'],
+    ['a lookalike host', 'https://evilhooks.slack.com/services/T000/B000/tok'],
+    ['not a URL', 'hooks.slack.com/services/T000'],
+  ])('rejects a webhook URL that is %s and stores nothing', async (_label, badUrl) => {
+    await expect(
+      updateSystemConfig(context, {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: badUrl,
+      }),
+    ).rejects.toThrow(BadRequestError);
+
+    expect(store.has('SYSTEM_CONFIG')).toBe(false);
+  });
+
+  test('never logs the webhook URL', async () => {
+    const info = vi.spyOn(context.logger, 'info');
+
+    await updateSystemConfig(context, {
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    expect(JSON.stringify(info.mock.calls)).not.toContain(WEBHOOK_URL);
+  });
+});

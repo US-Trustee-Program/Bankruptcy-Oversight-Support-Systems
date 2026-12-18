@@ -1,3 +1,4 @@
+import { SystemConfig, SystemConfigStatus } from '@common/cams/system-config';
 import { CamsHttpError } from '@/lib/models/api';
 import { ResponseBody } from '@common/api/response';
 import { includesIgnoringCase } from '@common/string-helper';
@@ -4160,6 +4161,27 @@ async function createTrusteeOversightAssignment(
   };
 }
 
+async function getSystemConfig(): Promise<ResponseBody<SystemConfigStatus>> {
+  return {
+    data: {
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: '',
+      dataflowFailureNoticeWebhookStatus: 'not-configured',
+    },
+  };
+}
+
+async function updateSystemConfig(data: SystemConfig): Promise<ResponseBody<SystemConfigStatus>> {
+  return {
+    data: {
+      ...data,
+      dataflowFailureNoticeWebhookStatus: data.dataflowFailureNoticeWebhookUrl
+        ? 'configured'
+        : 'not-configured',
+    },
+  };
+}
+
 async function getNotificationRouting() {
   return {
     data: [
@@ -4316,6 +4338,8 @@ const MockApi2 = {
   getCaseTrusteeAppointment,
   getNotificationRouting,
   updateNotificationRouting,
+  getSystemConfig,
+  updateSystemConfig,
 };
 
 export default MockApi2;

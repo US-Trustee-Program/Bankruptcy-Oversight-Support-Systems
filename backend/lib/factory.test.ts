@@ -270,6 +270,46 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
     });
   });
 
+  describe('getFailureNoticeGateway', () => {
+    const webhookUrl = 'https://hooks.slack.com/services/T000/B000/factory-test-token'; // pragma: allowlist secret
+    const withDbMock = (dbMock: boolean): ApplicationContext =>
+      ({
+        ...context,
+        config: {
+          ...context.config,
+          get: (key: string) => (key === 'dbMock' ? dbMock : context.config.get(key as never)),
+        },
+      }) as never;
+
+    test('returns a SlackWebhookFailureNoticeGateway when the database is live', async () => {
+      const { SlackWebhookFailureNoticeGateway } =
+        await import('./adapters/gateways/notifications/slack-webhook.gateway');
+
+      expect(factory.getFailureNoticeGateway(withDbMock(false), webhookUrl)).toBeInstanceOf(
+        SlackWebhookFailureNoticeGateway,
+      );
+    });
+
+    test('sends notices to the webhook URL it is given', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+
+      await factory.getFailureNoticeGateway(withDbMock(false), webhookUrl).send('notice text');
+
+      expect(String(fetchSpy.mock.calls[0][0])).toBe(webhookUrl);
+    });
+
+    test('returns MockFailureNoticeGateway when dbMock is set, so nothing is posted', async () => {
+      const { MockFailureNoticeGateway } =
+        await import('./testing/mock-gateways/mock-failure-notice.gateway');
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+
+      const gateway = factory.getFailureNoticeGateway(withDbMock(true), webhookUrl);
+
+      expect(gateway).toBeInstanceOf(MockFailureNoticeGateway);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+  });
+
   test('getEmailBounceQueryGateway returns a new instance on each call so each invocation gets the correct logger', () => {
     const first = factory.getEmailBounceQueryGateway(context);
     const second = factory.getEmailBounceQueryGateway(context);
@@ -388,6 +428,12 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
     ['getNotificationRoutingRepository', () => MockMongoRepository],
   ] as const)('%s', (method, getExpectedType) => {
     expect(factory[method](context)).toBeInstanceOf(getExpectedType());
+  });
+
+  test('getFailureQueueGateway returns MockFailureQueueGateway when dbMock is set', async () => {
+    const { MockFailureQueueGateway } =
+      await import('./testing/mock-gateways/mock-failure-queue.gateway');
+    expect(factory.getFailureQueueGateway(context)).toBeInstanceOf(MockFailureQueueGateway);
   });
 
   test('getNotificationGateway returns MockNotificationGateway for mock provider', async () => {

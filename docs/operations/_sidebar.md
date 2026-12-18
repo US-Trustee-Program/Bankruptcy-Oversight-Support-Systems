@@ -4,6 +4,7 @@
 - [Application Insights Configuration](/operations/application-insights-configuration.md)
 - [Branch Deploy RBAC Cutover](/operations/branch-deploy-rbac-cutover.md)
 - [Deployment](/operations/deployment.md)
+- [Dataflow Failure Notice](/operations/dataflow-failure-notice.md)
 - [DORA Metrics](/operations/dora-metrics.md)
 - [GHA Secret and Variable Deletion](/operations/gha-secret-deletion.md)
 - [Identify Duplicate Bank Names](/operations/identify-duplicate-bank-names.md)
