@@ -21,7 +21,7 @@ test.describe('Administration > System Configuration', () => {
   test('saved state should not have accessibility issues', async ({ page }) => {
     await page
       .getByLabel('Slack webhook URL')
-      .fill('https://hooks.slack.com/services/T000/B000/a11y');
+      .fill('https://hooks.slack.com/services/T000/B000/a11y'); // pragma: allowlist secret
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('System configuration saved.')).toBeVisible();
     await page.waitForTimeout(ANALYZE_DELAY);
