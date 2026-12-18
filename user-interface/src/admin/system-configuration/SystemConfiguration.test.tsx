@@ -158,7 +158,7 @@ describe('SystemConfiguration', () => {
       'dataflow-failure-notice-webhook-url-hint',
     );
 
-    fireEvent.change(field, { target: { value: 'https://hooks.slack.com/services/T0/B0/x' } });
+    fireEvent.change(field, { target: { value: 'https://hooks.slack.com/services/T0/B0/x' } }); // pragma: allowlist secret
 
     expect(screen.queryByText(/Changes could not be saved/)).toBeNull();
     expect(field.getAttribute('aria-describedby')).not.toContain('system-configuration-save-error');
