@@ -7,7 +7,10 @@ import {
   RuntimeStateRepository,
   SystemConfigState,
 } from '../gateways.types';
-import { parseSlackWebhookUrl } from '../dataflows/dataflow-failure-notice/slack-webhook-url';
+import {
+  parseSlackWebhookUrl,
+  slackWebhookStatus,
+} from '../dataflows/dataflow-failure-notice/slack-webhook-url';
 import { SystemConfig, SystemConfigStatus } from '@common/cams/system-config';
 
 const MODULE_NAME = 'SYSTEM-CONFIG';
@@ -93,9 +96,7 @@ export async function getSystemConfigStatus(
   ]);
   return {
     ...config,
-    dataflowFailureNoticeWebhookStatus: factory
-      .getFailureNoticeGateway(config.dataflowFailureNoticeWebhookUrl)
-      .configStatus(),
+    dataflowFailureNoticeWebhookStatus: slackWebhookStatus(config.dataflowFailureNoticeWebhookUrl),
     ...(lastFailure
       ? {
           dataflowFailureNoticeLastFailure: {
@@ -129,7 +130,7 @@ export async function updateSystemConfig(
 
   context.logger.info(
     MODULE_NAME,
-    `Dataflow failure notice set to ${update.dataflowFailureNoticeEnabled ? 'enabled' : 'disabled'}; Slack webhook URL ${webhookUrl ? 'set' : 'cleared'}.`,
+    `Dataflow failure notice set to ${update.dataflowFailureNoticeEnabled ? 'enabled' : 'disabled'} and Slack webhook URL ${webhookUrl ? 'set' : 'cleared'} by ${context.session.user.id}.`,
   );
   return getSystemConfigStatus(context);
 }

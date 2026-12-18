@@ -134,7 +134,7 @@ describe('SystemConfiguration', () => {
     expect(await screen.findByText(/The Slack webhook is not set/)).toBeTruthy();
   });
 
-  test('shows the server message when the webhook URL is rejected', async () => {
+  test('links the save error to the webhook field and clears it when the field is edited', async () => {
     vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
       data: {
         dataflowFailureNoticeEnabled: true,
@@ -148,14 +148,38 @@ describe('SystemConfiguration', () => {
 
     mountScreen();
 
-    fireEvent.change(await screen.findByLabelText('Slack webhook URL'), {
-      target: { value: 'https://example.com/hook' },
-    });
+    const field = await screen.findByLabelText('Slack webhook URL');
+    fireEvent.change(field, { target: { value: 'https://example.com/hook' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(
-      await screen.findByText(/Changes could not be saved: dataflowFailureNoticeWebhookUrl/),
-    ).toBeTruthy();
+    await screen.findByText(/Changes could not be saved: dataflowFailureNoticeWebhookUrl/);
+    expect(field.getAttribute('aria-describedby')).toContain('system-configuration-save-error');
+    expect(field.getAttribute('aria-describedby')).toContain(
+      'dataflow-failure-notice-webhook-url-hint',
+    );
+
+    fireEvent.change(field, { target: { value: 'https://hooks.slack.com/services/T0/B0/x' } });
+
+    expect(screen.queryByText(/Changes could not be saved/)).toBeNull();
+    expect(field.getAttribute('aria-describedby')).not.toContain('system-configuration-save-error');
+  });
+
+  test('states the required URL format in the webhook field hint', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: '',
+        dataflowFailureNoticeWebhookStatus: 'not-configured',
+      },
+    } as never);
+
+    mountScreen();
+
+    const field = await screen.findByLabelText('Slack webhook URL');
+    expect(document.getElementById('dataflow-failure-notice-webhook-url-hint')).toHaveTextContent(
+      'Must start with https://hooks.slack.com/services/',
+    );
+    expect(field).toHaveAccessibleDescription(expect.stringContaining('Must start with'));
   });
 
   test.each([

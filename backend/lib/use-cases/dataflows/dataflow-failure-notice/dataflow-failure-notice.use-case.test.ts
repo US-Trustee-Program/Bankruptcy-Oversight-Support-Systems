@@ -185,6 +185,21 @@ describe('DataflowFailureNoticeUseCase', () => {
     expect(sendSpy).toHaveBeenCalledTimes(2);
   });
 
+  test('builds the gateway from the stored webhook URL', async () => {
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: 'https://hooks.slack.com/services/T000/B000/notice-test', // pragma: allowlist secret
+    } as never);
+    queues.seed(SYNC_CASES_DLQ, [at('a', SAME_SECOND)]);
+
+    await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(factory.getFailureNoticeGateway).toHaveBeenCalledWith(
+      'https://hooks.slack.com/services/T000/B000/notice-test', // pragma: allowlist secret
+    );
+  });
+
   test('clears a recorded failure after a successful send', async () => {
     store.set(LAST_FAILURE_KEY, {
       documentType: LAST_FAILURE_KEY,

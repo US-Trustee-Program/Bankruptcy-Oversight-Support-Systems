@@ -118,20 +118,44 @@ describe('system config use case', () => {
     });
   });
 
-  test('takes the webhook status from the gateway', async () => {
+  test('reports invalid-url for a stored URL that is not a Slack webhook', async () => {
     store.set('SYSTEM_CONFIG', {
       documentType: 'SYSTEM_CONFIG',
-      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
-    });
-    vi.spyOn(factory, 'getFailureNoticeGateway').mockReturnValue({
-      destination: 'hooks.slack.com',
-      configStatus: () => 'invalid-url',
-      send: async () => ({ sent: true }),
+      dataflowFailureNoticeWebhookUrl: 'https://example.com/hook',
     });
 
     await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
       dataflowFailureNoticeWebhookStatus: 'invalid-url',
     });
+  });
+
+  test('reports configured for a stored webhook even when the database is mocked', async () => {
+    vi.stubEnv('DATABASE_MOCK', 'true');
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    try {
+      await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
+        dataflowFailureNoticeWebhookStatus: 'configured',
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test('logs who changed the webhook without logging the URL', async () => {
+    const info = vi.spyOn(context.logger, 'info');
+
+    await updateSystemConfig(context, {
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    const message = info.mock.calls.map((call) => String(call[1])).join('\n');
+    expect(message).toContain(context.session.user.id);
+    expect(message).not.toContain(WEBHOOK_URL);
   });
 
   test('returns the stored webhook URL and its status', async () => {
@@ -145,7 +169,6 @@ describe('system config use case', () => {
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
       dataflowFailureNoticeWebhookStatus: 'configured',
     });
-    expect(factory.getFailureNoticeGateway).toHaveBeenCalledWith(WEBHOOK_URL);
   });
 
   test('saves the whole configuration and returns its status', async () => {

@@ -5,6 +5,7 @@ import {
 } from '../../../use-cases/gateways.types';
 import {
   parseSlackWebhookUrl,
+  slackWebhookStatus,
   SLACK_WEBHOOK_HOST,
 } from '../../../use-cases/dataflows/dataflow-failure-notice/slack-webhook-url';
 
@@ -33,10 +34,7 @@ export class SlackWebhookFailureNoticeGateway implements FailureNoticeGateway {
   constructor(private readonly webhookUrl: string | undefined) {}
 
   configStatus(): FailureNoticeConfigStatus {
-    if (!this.webhookUrl) {
-      return 'not-configured';
-    }
-    return parseSlackWebhookUrl(this.webhookUrl) ? 'configured' : 'invalid-url';
+    return slackWebhookStatus(this.webhookUrl);
   }
 
   async send(text: string): Promise<FailureNoticeSendResult> {
