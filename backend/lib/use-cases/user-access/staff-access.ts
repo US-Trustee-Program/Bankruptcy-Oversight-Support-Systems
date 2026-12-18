@@ -1,11 +1,11 @@
-import { CamsRoleType } from '@common/cams/roles';
+import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { CamsUserReference, PrivilegedIdentityUser, Staff } from '@common/cams/users';
 import { isNoRegion, PermissionHolding, scopeContains } from '@common/cams/user-access';
 import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import { resolveOverlaps } from './session-access';
-import UsersGroupManagement from '../users/usersGroupManagement';
+import { isCamsFormatElevation } from '@common/cams/privileged-identity';
 
 /**
  * The users who hold `role` for `office`: for that office, its region, or every region, or with No
@@ -48,27 +48,28 @@ export function holdersOfRole(
 }
 
 /**
- * A Privileged Identity elevation as holdings: one per elevated role x elevated office. Elevations
- * still store AD group NAMES (claims.groups); they are translated with CAMS configuration only (the
- * role mapping and each office's idpGroupName), never AD or Okta. #3114 replaces this when
- * elevations move to CAMS roles and scopes.
+ * Privileged Identity elevations as holdings: one per elevated role x elevated office, from the CAMS
+ * roles and office codes the elevation stores. An office code missing from `offices` gives nothing.
+ * Callers run only while cams-role-assignments is on, when an elevation stored as AD group names
+ * gives no holdings (CAMS-943 decision 7).
  *
- * An elevation with roles but no office group gives no holdings: the rule is elevated roles x
- * elevated offices (decided with the product owner, 2026-12-08), so it adds nothing to any list.
+ * An elevation with roles but no offices gives no holdings: the rule is elevated roles x elevated
+ * offices (decided with the product owner, 2026-12-08), so it adds nothing to any list.
  */
 export function elevationHoldings(
   elevations: PrivilegedIdentityUser[],
   offices: UstpOfficeDetails[],
 ): PermissionHolding[] {
-  return elevations.flatMap((elevation) => {
-    const groups = elevation.claims.groups;
-    const roles = UsersGroupManagement.getRolesFromGroupNames(groups);
-    const elevatedOffices = UsersGroupManagement.officesInGroups(offices, groups);
-    return roles.flatMap((role) =>
+  return elevations.flatMap(({ id, name, email, claims }) => {
+    if (!isCamsFormatElevation(claims)) return [];
+    const elevatedOffices = offices.filter((office) =>
+      claims.officeCodes.includes(office.officeCode),
+    );
+    return claims.roles.flatMap((role) =>
       elevatedOffices.map((office) => ({
-        userId: elevation.id,
-        userName: elevation.name,
-        email: elevation.email,
+        userId: id,
+        userName: name,
+        email,
         role,
         regionId: office.regionId,
         officeCode: office.officeCode,
@@ -98,16 +99,23 @@ export async function readHoldersOfRole(
 }
 
 /**
- * Every unexpired Privileged Identity elevation, or none when privileged-identity-management is off.
- * A failed read fails the caller, so an outage never looks like a shorter staff list.
+ * Every unexpired Privileged Identity elevation whose user still holds an active Privileged Identity
+ * User permission, as sign-in requires; none when privileged-identity-management is off. Removing
+ * the permission leaves the elevation stored but stops it counting. A failed read fails the caller,
+ * so an outage never looks like a shorter staff list.
  */
 export async function readActiveElevations(
   context: ApplicationContext,
 ): Promise<PrivilegedIdentityUser[]> {
   if (!context.featureFlags['privileged-identity-management']) return [];
-  return factory
-    .getUsersRepository(context)
-    .findActivePrivilegedIdentityUsers(new Date().toISOString());
+  const [elevations, holders] = await Promise.all([
+    factory.getUsersRepository(context).findActivePrivilegedIdentityUsers(new Date().toISOString()),
+    factory
+      .getUserRoleAssignmentRepository(context)
+      .findActiveByRoles([CamsRole.PrivilegedIdentityUser]),
+  ]);
+  const holderIds = new Set(holders.map((holder) => holder.userId));
+  return elevations.filter((elevation) => holderIds.has(elevation.id));
 }
 
 /**

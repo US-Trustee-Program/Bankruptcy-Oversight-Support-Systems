@@ -7,6 +7,7 @@ import { BadRequestError } from '../../common-errors/bad-request';
 import { CamsRole } from '@common/cams/roles';
 import { ForbiddenError } from '../../common-errors/forbidden-error';
 import { getCamsUserReference } from '@common/cams/session';
+import { ElevatePrivilegedUserAction } from '@common/cams/privileged-identity';
 
 const MODULE_NAME = 'PRIVILEGED-IDENTITY-ADMIN-CONTROLLER';
 
@@ -51,13 +52,14 @@ export class PrivilegedIdentityAdminController implements CamsController {
         await useCase.deletePrivilegedIdentityUser(context, userId);
         return httpSuccess({ statusCode: 204 });
       } else if (doElevateUser) {
-        const groups = context.request.body['groups'];
-        const expires = context.request.body['expires'];
+        // groups while cams-role-assignments is off; roles and officeCodes while it is on.
+        const { groups, roles, officeCodes, expires } = context.request
+          .body as ElevatePrivilegedUserAction;
         await useCase.elevatePrivilegedUser(
           context,
           userId,
           getCamsUserReference(context.session.user),
-          { groups, expires },
+          { groups, roles, officeCodes, expires },
         );
         return httpSuccess({ statusCode: 201 });
       } else {
