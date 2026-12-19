@@ -68,7 +68,7 @@
     "eslint-plugin-jsx-a11y": "6.10.2",
     "eslint-plugin-prettier": "5.5.7",
     "eslint-plugin-testing-library": "7.16.3",
-    "knip": "6.51.1",
+    "knip": "6.52.0",
     "mongodb": "7.10.0",
     "mssql": "12.8.4",
     "prettier": "3.10.2",
