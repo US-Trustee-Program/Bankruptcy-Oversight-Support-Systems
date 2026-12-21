@@ -219,12 +219,33 @@ describe('system config use case', () => {
     });
 
     const saved = await updateSystemConfig(context, {
-      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: '',
     });
 
     expect(saved.dataflowFailureNoticeWebhookStatus).toBe('not-configured');
     expect(store.get('SYSTEM_CONFIG')?.dataflowFailureNoticeWebhookUrl).toBe('');
+  });
+
+  test('rejects turning notices on without a webhook URL and stores nothing', async () => {
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
+
+    await expect(
+      updateSystemConfig(context, {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: '  ',
+      }),
+    ).rejects.toThrow(BadRequestError);
+
+    expect(store.get('SYSTEM_CONFIG')).toEqual({
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    });
   });
 
   test.each([

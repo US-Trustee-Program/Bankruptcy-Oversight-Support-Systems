@@ -9,7 +9,6 @@ import { formatDateTime } from '@/lib/utils/datetime';
 import {
   DataflowFailureNoticeLastFailure,
   DataflowFailureNoticeWebhookStatus,
-  SystemConfig,
   SystemConfigStatus,
 } from '@common/cams/system-config';
 
@@ -29,7 +28,7 @@ export function SystemConfiguration() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const globalAlert = useGlobalAlert();
   const [isSaving, setIsSaving] = useState(false);
-  const [saved, setSaved] = useState<SystemConfig | null>(null);
+  const [saved, setSaved] = useState<SystemConfigStatus | null>(null);
   const [failureNoticeEnabled, setFailureNoticeEnabled] = useState(true);
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookStatus, setWebhookStatus] = useState<DataflowFailureNoticeWebhookStatus | null>(
@@ -63,6 +62,11 @@ export function SystemConfiguration() {
       active = false;
     };
   }, []);
+
+  function handleCancel() {
+    setSaveError(null);
+    if (saved) applyConfig(saved);
+  }
 
   async function handleSave() {
     setIsSaving(true);
@@ -121,7 +125,7 @@ export function SystemConfiguration() {
       {saveError && (
         <Alert
           id="system-configuration-save-error"
-          message={`Changes could not be saved: ${saveError}`}
+          message={`Changes could not be saved: ${saveError} Saved settings: notices ${saved?.dataflowFailureNoticeEnabled ? 'on' : 'off'}; webhook URL ${saved?.dataflowFailureNoticeWebhookUrl || 'not set'}. Correct the changes and save again, or cancel to restore the saved settings.`}
           type={UswdsAlertStyle.Error}
           role="alert"
           slim
@@ -174,7 +178,6 @@ export function SystemConfiguration() {
               }
               value={webhookUrl}
               onChange={(event) => {
-                setSaveError(null);
                 setWebhookUrl(event.target.value);
               }}
             />
@@ -188,7 +191,6 @@ export function SystemConfiguration() {
               checked={hasWebhookUrl && failureNoticeEnabled}
               disabled={!hasWebhookUrl}
               onChange={(event) => {
-                setSaveError(null);
                 setFailureNoticeEnabled(event.target.checked);
               }}
             />
@@ -207,6 +209,17 @@ export function SystemConfiguration() {
         >
           Save
         </Button>
+        {saveError && (
+          <Button
+            id="cancel-system-configuration-button"
+            uswdsStyle={UswdsButtonStyle.Outline}
+            onClick={handleCancel}
+            disabled={isSaving}
+            className="margin-left-1"
+          >
+            Cancel
+          </Button>
+        )}
       </div>
     </div>
   );

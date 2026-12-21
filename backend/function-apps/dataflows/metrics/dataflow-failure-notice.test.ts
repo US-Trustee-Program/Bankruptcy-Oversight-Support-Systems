@@ -94,6 +94,20 @@ describe('dataflow-failure-notice timerTrigger', () => {
     );
   });
 
+  test.each(['disabled', 'not-configured'] as const)(
+    'neither logs nor traces a %s run',
+    async (outcome) => {
+      vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockResolvedValue({
+        outcome,
+        messages: 0,
+      });
+
+      await timerTrigger({} as Timer, invocationContext);
+
+      expect(DataflowTelemetry.completeDataflowTrace).not.toHaveBeenCalled();
+    },
+  );
+
   test('traces a configuration error as unsuccessful', async () => {
     vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockResolvedValue({
       outcome: 'invalid-url',
@@ -155,17 +169,6 @@ describe('dataflow-failure-notice timerTrigger', () => {
       },
     },
     {
-      outcome: 'not-configured',
-      messages: 0,
-      expected: {
-        documentsWritten: 0,
-        documentsFailed: 0,
-        success: false,
-        details: { outcome: 'not-configured' },
-        error: 'not-configured',
-      },
-    },
-    {
       outcome: 'invalid-url',
       messages: 0,
       expected: {
@@ -184,16 +187,6 @@ describe('dataflow-failure-notice timerTrigger', () => {
         documentsFailed: 0,
         success: true,
         details: { outcome: 'empty' },
-      },
-    },
-    {
-      outcome: 'disabled',
-      messages: 0,
-      expected: {
-        documentsWritten: 0,
-        documentsFailed: 0,
-        success: true,
-        details: { outcome: 'disabled' },
       },
     },
   ] as const)('traces a $outcome outcome exactly', async ({ outcome, messages, expected }) => {

@@ -28,11 +28,11 @@ The warning clears once a later notice is delivered or the webhook URL changes.
 
 Whether notices are posted is controlled by the **Dataflow failure notices** toggle on the
 Administration > System Configuration screen (superusers only). It is off by default. When it is
-off, the timer runs, records a `disabled` outcome, and sends nothing. Turning it off does not
-discard failures: they stay in the queues and are reported once the toggle is back on.
+off, the timer runs silently: it writes no log and no trace, and sends nothing. Turning it off does
+not discard failures: they stay in the queues and are reported once the toggle is back on.
 
-If no webhook is stored, the run is traced as unsuccessful, the reason is logged, and nothing is
-sent.
+If the toggle is on but no webhook is stored, the timer also runs silently. A stored webhook that is
+not a valid Slack URL is traced as unsuccessful and logged.
 
 ## Network egress
 
@@ -53,7 +53,7 @@ No Key Vault secret or deploy setting is needed for the webhook.
 3. Turn on the **Dataflow failure notices** toggle if this environment should post. It is off by
    default, so production needs it turned on once after deployment.
 
-Until a URL is saved, the timer records `not-configured` and sends nothing.
+Until a URL is saved, the timer sends nothing and writes no log or trace.
 
 ## Rotation
 

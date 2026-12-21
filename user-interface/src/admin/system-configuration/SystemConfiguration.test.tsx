@@ -152,7 +152,7 @@ describe('SystemConfiguration', () => {
     expect(await screen.findByText(/The Slack webhook is not set/)).toBeTruthy();
   });
 
-  test('links the save error to the webhook field and clears it when the field is edited', async () => {
+  test('links the save error to the webhook field and keeps it until the user saves again or cancels', async () => {
     vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
       data: {
         dataflowFailureNoticeEnabled: true,
@@ -178,8 +178,40 @@ describe('SystemConfiguration', () => {
 
     fireEvent.change(field, { target: { value: 'https://hooks.slack.com/services/T0/B0/x' } }); // pragma: allowlist secret
 
+    expect(screen.getByText(/Changes could not be saved/)).toBeTruthy();
+    expect(field.getAttribute('aria-describedby')).toContain('system-configuration-save-error');
+  });
+
+  test('shows the saved settings when a save is rejected, and cancel restores them', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+      },
+    } as never);
+    vi.spyOn(Api2, 'updateSystemConfig').mockRejectedValue(
+      new Error('A Slack webhook URL is required to turn on dataflow failure notices'),
+    );
+
+    mountScreen();
+
+    const field = (await screen.findByLabelText('Slack webhook URL')) as HTMLInputElement;
+    const checkbox = screen.getByLabelText(
+      'Post dataflow failure notices to Slack',
+    ) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const alert = await screen.findByText(/Changes could not be saved/);
+    expect(alert.textContent).toContain(`Saved settings: notices on; webhook URL ${WEBHOOK_URL}.`);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(field.value).toBe(WEBHOOK_URL);
+    expect(checkbox.checked).toBe(true);
     expect(screen.queryByText(/Changes could not be saved/)).toBeNull();
-    expect(field.getAttribute('aria-describedby')).not.toContain('system-configuration-save-error');
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 
   test('states the required URL format in the webhook field hint', async () => {

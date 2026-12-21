@@ -18,6 +18,8 @@ const STATE_TYPE = 'SYSTEM_CONFIG';
 const LAST_FAILURE_TYPE = 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE';
 const INVALID_WEBHOOK_URL =
   'Slack webhook URL must be a valid https://hooks.slack.com/services/ URL or empty';
+const ENABLED_WITHOUT_WEBHOOK_URL =
+  'A Slack webhook URL is required to turn on dataflow failure notices';
 
 function repository(context: ApplicationContext): RuntimeStateRepository<SystemConfigState> {
   return factory.getRuntimeStateRepository<SystemConfigState>(context);
@@ -115,6 +117,9 @@ export async function updateSystemConfig(
   const webhookUrl = update.dataflowFailureNoticeWebhookUrl.trim();
   if (webhookUrl && !parseSlackWebhookUrl(webhookUrl)) {
     throw new BadRequestError(MODULE_NAME, { message: INVALID_WEBHOOK_URL });
+  }
+  if (update.dataflowFailureNoticeEnabled && !webhookUrl) {
+    throw new BadRequestError(MODULE_NAME, { message: ENABLED_WITHOUT_WEBHOOK_URL });
   }
 
   const previous = await getSystemConfig(context);

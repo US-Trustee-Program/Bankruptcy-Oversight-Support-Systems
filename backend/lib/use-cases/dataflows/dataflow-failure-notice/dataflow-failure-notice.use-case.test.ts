@@ -52,10 +52,7 @@ describe('DataflowFailureNoticeUseCase', () => {
     });
   });
 
-  test.each([
-    { status: 'not-configured', outcome: 'not-configured', text: 'not configured' },
-    { status: 'invalid-url', outcome: 'invalid-url', text: 'is invalid' },
-  ] as const)(
+  test.each([{ status: 'invalid-url', outcome: 'invalid-url', text: 'is invalid' }] as const)(
     'does nothing when the webhook status is $status',
     async ({ status, outcome, text }) => {
       vi.spyOn(notices, 'configStatus').mockReturnValue(status);
@@ -69,6 +66,19 @@ describe('DataflowFailureNoticeUseCase', () => {
       expect(store.size).toBe(0);
     },
   );
+
+  test('returns not-configured without logging when no webhook URL is saved', async () => {
+    vi.spyOn(notices, 'configStatus').mockReturnValue('not-configured');
+    const error = vi.spyOn(context.logger, 'error');
+    const info = vi.spyOn(context.logger, 'info');
+
+    const summary = await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(summary).toEqual({ outcome: 'not-configured', messages: 0 });
+    expect(error).not.toHaveBeenCalled();
+    expect(info).not.toHaveBeenCalled();
+    expect(notices.sent).toEqual([]);
+  });
 
   test('does nothing and reads no queues when the failure notice is disabled', async () => {
     store.set('SYSTEM_CONFIG', {

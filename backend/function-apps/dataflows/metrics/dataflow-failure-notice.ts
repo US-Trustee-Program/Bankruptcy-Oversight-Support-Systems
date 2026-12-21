@@ -10,7 +10,8 @@ const MODULE_NAME = ModuleNames.DATAFLOW_FAILURE_NOTICE;
 
 const SCHEDULE = '%DATAFLOW_FAILURE_NOTICE_SCHEDULE%';
 
-const CONFIGURATION_OUTCOMES = ['not-configured', 'invalid-url'];
+// Runs with no notice to send or no webhook saved are not logged or traced.
+const SILENT_OUTCOMES = ['disabled', 'not-configured'];
 
 const NOTICE_TIME_ZONE = 'America/Chicago';
 const NOTICE_LOCAL_HOUR = 10;
@@ -34,12 +35,14 @@ export async function timerTrigger(
 ): Promise<void> {
   const context = await ContextCreator.getApplicationContext({ invocationContext });
   if (!isNoticeHour(new Date())) {
-    context.logger.info(MODULE_NAME, 'Not 10:00 AM Central; skipping this run.');
     return;
   }
   const trace = context.observability.startTrace(invocationContext.invocationId);
   try {
     const summary = await new DataflowFailureNoticeUseCase().run(context);
+    if (SILENT_OUTCOMES.includes(summary.outcome)) {
+      return;
+    }
     const failed = summary.outcome === 'send-failed';
     completeDataflowTrace(
       context.observability,
@@ -50,9 +53,9 @@ export async function timerTrigger(
       {
         documentsWritten: summary.outcome === 'sent' ? summary.messages : 0,
         documentsFailed: failed ? summary.messages : 0,
-        success: !failed && !CONFIGURATION_OUTCOMES.includes(summary.outcome),
+        success: !failed && summary.outcome !== 'invalid-url',
         details: { outcome: summary.outcome },
-        ...(CONFIGURATION_OUTCOMES.includes(summary.outcome) ? { error: summary.outcome } : {}),
+        ...(summary.outcome === 'invalid-url' ? { error: summary.outcome } : {}),
       },
     );
   } catch (error) {
