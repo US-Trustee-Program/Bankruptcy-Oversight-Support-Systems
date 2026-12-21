@@ -1,8 +1,13 @@
 # Dataflow Failure Notice
 
 The failure notice posts to a Slack channel when production dataflow work fails. A timer in the
-dataflows Function App reads the queues that hold failed messages, and posts a summary of the new
-failures since the last successful notice.
+dataflows Function App reads the queues that hold failed messages, and posts a summary of every
+failure still in them.
+
+The timer finds the failure queues at run time. A failure queue is any queue in the dataflows
+storage account whose name ends in `-dlq`, `-poison` or `-hard-stop`, except `migrate-trustees-`
+queues, which are excluded by decision (Q2). A new dataflow's failure queues are picked up without a
+code change.
 
 ## Settings
 
@@ -67,14 +72,11 @@ Until a URL is saved, the timer sends nothing and writes no log or trace.
   read it in full on System Configuration so they can see what they are editing. Anyone who can read
   the Cosmos runtime-state container can read it too. This is an accepted risk. A leaked URL lets
   someone post to the channel, so rotate it if it is exposed.
-- Notices contain queue names, dataflow names, counts and insertion times only. They never include
-  message bodies, case data or the webhook URL.
-- The state stores the ids of failed messages already reported and still queued, per queue. A
-  message is reported once, even when several share an insertion second.
-- The first run after deployment reports the failures already queued. It does not start from a
-  baseline, so no backlog is skipped.
-- Each run reads at most 2,000 messages per queue. The rest are reported on later runs.
-- A failed send leaves the stored state unchanged, so the next run reports the same messages again.
-- Delivery is at least once. A duplicate notice can happen in two cases: the state cannot be saved
-  after Slack accepts a notice (the save is retried three times, and the failure is logged), or a
-  message is hidden from the scan by an earlier read within its 60-second visibility window.
+- Notices contain queue names, counts and insertion times only. They never include message bodies,
+  message ids, case data or the webhook URL.
+- Nothing is stored about past notices. Each daily notice lists every message still in the failure
+  queues, so a message appears in every notice until someone clears it from its queue. The timer
+  does not remove messages.
+- Each run reads at most 2,000 messages per queue. If a queue holds more, the count for it is capped
+  at 2,000, and the rest are not reported until the first 2,000 are cleared.
+- A failed send is recorded on the System Configuration screen, and the next daily run tries again.

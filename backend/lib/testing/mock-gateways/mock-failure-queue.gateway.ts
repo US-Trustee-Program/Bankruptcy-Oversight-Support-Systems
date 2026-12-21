@@ -12,6 +12,10 @@ export class MockFailureQueueGateway implements FailureQueueGateway {
     this.queues.set(queueName, messages);
   }
 
+  async listQueues(): Promise<string[]> {
+    return [...this.queues.keys()];
+  }
+
   async scanQueue(queueName: string, maxMessages: number): Promise<FailureQueueScan> {
     const all = this.queues.get(queueName) ?? [];
     return { messages: all.slice(0, maxMessages), complete: all.length <= maxMessages };

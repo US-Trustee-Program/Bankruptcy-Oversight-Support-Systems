@@ -936,7 +936,6 @@ export type RuntimeStateDocumentType =
   | 'TRUSTEE_APPOINTMENT_SYNC_RUN'
   | 'TRUSTEE_DATA_REPORT_RUN'
   | 'DAILY_ZOOM_DIGEST_STATE'
-  | 'DATAFLOW_FAILURE_NOTICE_STATE'
   | 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE'
   | 'SYSTEM_CONFIG';
 
@@ -1355,6 +1354,7 @@ export type FailureQueueScan = {
 };
 
 export type FailureQueueGateway = {
+  listQueues(): Promise<string[]>;
   scanQueue(queueName: string, maxMessages: number): Promise<FailureQueueScan>;
 };
 
@@ -1393,10 +1393,4 @@ export type FailureNoticeLastFailureState = RuntimeState & {
   documentType: 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE';
   failedAt: string;
   reason: string;
-};
-
-export type FailureNoticeState = RuntimeState & {
-  documentType: 'DATAFLOW_FAILURE_NOTICE_STATE';
-  /** Per queue: ids of failed messages already reported and still queued. */
-  reported: Record<string, string[]>;
 };

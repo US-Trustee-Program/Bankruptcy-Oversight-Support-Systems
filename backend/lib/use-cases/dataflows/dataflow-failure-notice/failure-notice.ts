@@ -1,18 +1,13 @@
-import { FailureQueueMessage, FailureQueueScan } from '../../gateways.types';
-import { FailureQueue, UNCONSUMED_FAILURE_QUEUES } from './failure-queues';
+import { FailureQueueScan } from '../../gateways.types';
 
 export type QueueScan = FailureQueueScan & { queue: string };
 
-/** Per queue: ids of failed messages already reported and still queued. */
-export type ReportedIds = Record<string, string[]>;
-
-export type FailureGroup = FailureQueue & {
+export type FailureGroup = {
+  queue: string;
   count: number;
   earliest: Date;
   latest: Date;
 };
-
-const allowList = new Map(UNCONSUMED_FAILURE_QUEUES.map((entry) => [entry.queue, entry]));
 
 function earliestOf(times: number[]): number {
   return times.reduce((min, time) => Math.min(min, time));
@@ -22,72 +17,38 @@ function latestOf(times: number[]): number {
   return times.reduce((max, time) => Math.max(max, time));
 }
 
-function unique(ids: string[]): string[] {
-  return [...new Set(ids)];
-}
-
-function unreported(messages: FailureQueueMessage[], reported: string[]): FailureQueueMessage[] {
-  const known = new Set(reported);
-  return messages.filter((message) => !known.has(message.messageId));
-}
-
 /**
- * Groups the scanned messages that have not been reported yet. Identity is the message id rather
- * than its insertion time, so messages that share a timestamp, or are read late, are still reported.
+ * Groups every message the scans read. A message stays in its queue until someone clears it, so it
+ * is listed in every notice until then.
  */
-export function groupFailures(scans: QueueScan[], reported: ReportedIds): FailureGroup[] {
+export function groupFailures(scans: QueueScan[]): FailureGroup[] {
   const groups: FailureGroup[] = [];
 
   for (const { queue, messages } of scans) {
-    const failureQueue = allowList.get(queue);
-    if (!failureQueue) {
+    if (messages.length === 0) {
       continue;
     }
 
-    const newer = unreported(messages, reported[queue] ?? []).map((message) =>
-      message.insertedOn.getTime(),
-    );
-    if (newer.length === 0) {
-      continue;
-    }
-
+    const times = messages.map((message) => message.insertedOn.getTime());
     groups.push({
-      dataflow: failureQueue.dataflow,
-      queue: failureQueue.queue,
-      count: newer.length,
-      earliest: new Date(earliestOf(newer)),
-      latest: new Date(latestOf(newer)),
+      queue,
+      count: messages.length,
+      earliest: new Date(earliestOf(times)),
+      latest: new Date(latestOf(times)),
     });
   }
 
-  return groups.sort(
-    (a, b) => a.dataflow.localeCompare(b.dataflow) || a.queue.localeCompare(b.queue),
-  );
-}
-
-/**
- * The reported ids to store after a notice is sent. A complete scan saw every queued message, so
- * ids of messages that were consumed are dropped. An incomplete scan keeps the earlier ids, because
- * unscanned messages may still be queued.
- */
-export function nextReportedIds(scans: QueueScan[], reported: ReportedIds): ReportedIds {
-  const next: ReportedIds = {};
-  for (const { queue, messages, complete } of scans) {
-    const scanned = messages.map((message) => message.messageId);
-    next[queue] = unique(complete ? scanned : [...(reported[queue] ?? []), ...scanned]);
-  }
-  return next;
+  return groups.sort((a, b) => a.queue.localeCompare(b.queue));
 }
 
 export function formatFailureNotice(groups: FailureGroup[], siteName?: string): string {
-  const listed = groups.filter((group) => allowList.get(group.queue)?.dataflow === group.dataflow);
-  if (listed.length === 0) {
+  if (groups.length === 0) {
     return '';
   }
 
-  const lines = listed.map(
+  const lines = groups.map(
     (group) =>
-      `${group.dataflow} / ${group.queue}: ${group.count} failed messages, earliest ${group.earliest.toISOString()}, latest ${group.latest.toISOString()}`,
+      `${group.queue}: ${group.count} failed messages, earliest ${group.earliest.toISOString()}, latest ${group.latest.toISOString()}`,
   );
 
   const header = siteName

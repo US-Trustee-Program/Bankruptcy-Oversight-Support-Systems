@@ -1,4 +1,4 @@
-import { QueueClient, RestError } from '@azure/storage-queue';
+import { QueueClient, QueueServiceClient, RestError } from '@azure/storage-queue';
 import { AzureFailureQueueGateway } from './azure-failure-queue.gateway';
 
 const CONNECTION_STRING =
@@ -44,6 +44,21 @@ describe('AzureFailureQueueGateway', () => {
     deleteMessage.mockRejectedValue(new Error('unexpected deleteMessage call'));
     updateMessage.mockRejectedValue(new Error('unexpected updateMessage call'));
     clearMessages.mockRejectedValue(new Error('unexpected clearMessages call'));
+  });
+
+  test('lists the names of every queue in the storage account', async () => {
+    vi.spyOn(QueueServiceClient.prototype, 'listQueues').mockImplementation(
+      () =>
+        (async function* () {
+          yield { name: 'sync-cases-dlq' };
+          yield { name: 'migrate-cases-start-poison' };
+        })() as never,
+    );
+
+    await expect(new AzureFailureQueueGateway(CONNECTION_STRING).listQueues()).resolves.toEqual([
+      'sync-cases-dlq',
+      'migrate-cases-start-poison',
+    ]);
   });
 
   test('returns the id and insertion time of every message, read with a 60 second visibility timeout', async () => {

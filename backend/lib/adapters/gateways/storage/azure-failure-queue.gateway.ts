@@ -11,6 +11,20 @@ export class AzureFailureQueueGateway implements FailureQueueGateway {
     this.connectionString = connectionString;
   }
 
+  async listQueues(): Promise<string[]> {
+    if (!this.connectionString) {
+      throw new Error('Missing required environment variable: AzureWebJobsDataflowsStorage');
+    }
+
+    const names: string[] = [];
+    for await (const queue of QueueServiceClient.fromConnectionString(
+      this.connectionString,
+    ).listQueues()) {
+      names.push(queue.name);
+    }
+    return names;
+  }
+
   async scanQueue(queueName: string, maxMessages: number): Promise<FailureQueueScan> {
     if (!this.connectionString) {
       throw new Error('Missing required environment variable: AzureWebJobsDataflowsStorage');
