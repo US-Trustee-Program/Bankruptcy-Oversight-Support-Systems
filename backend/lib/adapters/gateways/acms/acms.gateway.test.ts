@@ -1,6 +1,11 @@
 import { vi } from 'vitest';
 import { AbstractMssqlClient } from '../abstract-mssql-client';
-import { AcmsGatewayImpl, CMMAP_ROW_INCLUSION_FILTERS, parseAcmsTimeoutMs } from './acms.gateway';
+import {
+  AcmsGatewayImpl,
+  CMMAP_CHANGE_DATE_EQUALS,
+  CMMAP_ROW_INCLUSION_FILTERS,
+  parseAcmsTimeoutMs,
+} from './acms.gateway';
 import { createMockApplicationContext } from '../../../testing/testing-utilities';
 import { CamsError } from '../../../common-errors/cams-error';
 import { ApplicationContext } from '../../types/basic';
@@ -795,9 +800,19 @@ describe('ACMS gateway tests', () => {
 
       expect(spy).toHaveBeenCalledWith(
         context,
-        expect.stringContaining('m.CDB_UPDATE_DATE = @changeDate'),
+        expect.stringContaining(CMMAP_CHANGE_DATE_EQUALS),
         expect.arrayContaining([expect.objectContaining({ name: 'changeDate', value: 20260701 })]),
         300000,
+      );
+    });
+
+    // ACMS leaves CDB_UPDATE_DATE at 0 on a row it created and never updated, so a read by
+    // CDB_UPDATE_DATE alone never returns a new appointment (cams-mtcmr).
+    // Written as an OR of plain column comparisons, not an expression over the columns, so the
+    // predicate stays sargable.
+    test('should read a never-updated row on its create date and an updated row on its update date', () => {
+      expect(CMMAP_CHANGE_DATE_EQUALS).toBe(
+        '(m.CDB_UPDATE_DATE = @changeDate OR (m.CDB_UPDATE_DATE = 0 AND m.CDB_CREATE_DATE = @changeDate))',
       );
     });
 
@@ -821,7 +836,7 @@ describe('ACMS gateway tests', () => {
     test('should return the formatted date from the first (DESC-ordered) row', async () => {
       vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
         success: true,
-        results: { recordset: [{ CDB_UPDATE_DATE: 20260701 }] },
+        results: { recordset: [{ CHANGE_DATE: 20260701 }] },
         message: '',
       });
 
@@ -836,11 +851,11 @@ describe('ACMS gateway tests', () => {
       { cdbUpdateDate: 20261301, description: 'month out of range' },
       { cdbUpdateDate: 202, description: 'not 8 digits' },
     ])(
-      'should throw instead of returning a garbage date when CDB_UPDATE_DATE is $description',
+      'should throw instead of returning a garbage date when the change date is $description',
       async ({ cdbUpdateDate }) => {
         vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
           success: true,
-          results: { recordset: [{ CDB_UPDATE_DATE: cdbUpdateDate }] },
+          results: { recordset: [{ CHANGE_DATE: cdbUpdateDate }] },
           message: '',
         });
 
@@ -855,6 +870,21 @@ describe('ACMS gateway tests', () => {
         });
       },
     );
+
+    // MAX over the two branches returns one row with a NULL date when neither branch matched.
+    test('should return undefined when the latest change date is NULL', async () => {
+      vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
+        success: true,
+        results: { recordset: [{ CHANGE_DATE: null }] },
+        message: '',
+      });
+
+      const context = await createMockApplicationContext();
+      const gateway = new AcmsGatewayImpl(context);
+      const result = await gateway.getLatestCmmapChangeDateForRegion(context, '02');
+
+      expect(result).toBeUndefined();
+    });
 
     test('should return undefined when the region has no matching rows', async () => {
       vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
@@ -872,7 +902,7 @@ describe('ACMS gateway tests', () => {
 
     // The driver reads TOP 1 as the region's newest change date. Ascending order would return the
     // oldest date instead, and the region would never catch up.
-    test('should filter by region and order by CDB_UPDATE_DATE descending', async () => {
+    test('should filter by region and order by change date descending', async () => {
       const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
         success: true,
         results: { recordset: [] },
@@ -885,7 +915,11 @@ describe('ACMS gateway tests', () => {
 
       const query = spy.mock.calls[0][1] as string;
       expect(query).toContain('m.REGION_CODE = @regionId');
+      expect(query).toContain('m.CDB_UPDATE_DATE <> 0');
       expect(query).toContain('ORDER BY m.CDB_UPDATE_DATE DESC');
+      expect(query).toContain('m.CDB_UPDATE_DATE = 0');
+      expect(query).toContain('ORDER BY m.CDB_CREATE_DATE DESC');
+      expect(query).toContain('SELECT MAX(CHANGE_DATE) AS CHANGE_DATE');
       expect(spy).toHaveBeenCalledWith(
         context,
         expect.any(String),
@@ -910,6 +944,30 @@ describe('ACMS gateway tests', () => {
 
       expect(latestQuery).toContain(CMMAP_ROW_INCLUSION_FILTERS);
       expect(rawQuery).toContain(CMMAP_ROW_INCLUSION_FILTERS);
+    });
+
+    // The latest date the driver walks to must be a date the page query can return rows for, or
+    // the bookmark stalls; both read the same change date.
+    test('should share the CMMAP change date with getCmmapAppointmentsRaw', async () => {
+      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
+        success: true,
+        results: { recordset: [] },
+        message: '',
+      });
+
+      const context = await createMockApplicationContext();
+      const gateway = new AcmsGatewayImpl(context);
+      await gateway.getLatestCmmapChangeDateForRegion(context, '02');
+      const latestQuery = spy.mock.calls[0][1] as string;
+
+      await gateway.getCmmapAppointmentsRaw(context, 0, 10, null, '02', '2026-07-01');
+      const rawQuery = spy.mock.calls[1][1] as string;
+
+      // Latest: the newest updated row's CDB_UPDATE_DATE, or the newest never-updated row's
+      // CDB_CREATE_DATE -- the same split CMMAP_CHANGE_DATE_EQUALS reads by.
+      expect(latestQuery).toContain('SELECT TOP 1 m.CDB_UPDATE_DATE AS CHANGE_DATE');
+      expect(latestQuery).toContain('SELECT TOP 1 m.CDB_CREATE_DATE AS CHANGE_DATE');
+      expect(rawQuery).toContain(CMMAP_CHANGE_DATE_EQUALS);
     });
 
     // These are the rows the sync treats as appointments: not deleted (appointment, case or

@@ -528,6 +528,8 @@ async function renderAcms(
     const { div, yr, num } = parseCaseId(r.caseId);
     const seq = (seqByCase.get(r.caseId) ?? 0) + 1;
     seqByCase.set(r.caseId, seq);
+    const changeDate = toAcmsDate(r.changeDate ?? passChangeDate);
+    const createDate = r.createDate ? toAcmsDate(r.createDate) : changeDate;
     await pool
       .request()
       .input('seq', mssql.Numeric(5, 0), seq)
@@ -541,10 +543,11 @@ async function renderAcms(
       .input('disp', mssql.Numeric(11, 0), r.dispDate ? toAcmsDate(r.dispDate) : 0)
       .input('del', mssql.Char(1), r.deleted ? 'D' : ' ')
       .input('region', mssql.Char(2), r.region ?? regionOfCase(r.caseId))
-      .input('cdb', mssql.Numeric(8, 0), toAcmsDate(r.changeDate ?? passChangeDate)).query(`
+      .input('cdbCreate', mssql.Numeric(8, 0), createDate)
+      .input('cdb', mssql.Numeric(8, 0), r.neverUpdated ? 0 : changeDate).query(`
         INSERT INTO dbo.CMMAP (RECORD_SEQ_NBR, CASE_DIV, CASE_YEAR, CASE_NUMBER, GROUP_DESIGNATOR, PROF_CODE, APPT_TYPE,
-          APPT_DATE, DISP_DATE, DELETE_CODE, REGION_CODE, CDB_UPDATE_DATE)
-        VALUES (@seq, @div, @yr, @num, @grp, @code, @type, @appt, @disp, @del, @region, @cdb)`);
+          APPT_DATE, DISP_DATE, DELETE_CODE, REGION_CODE, CDB_CREATE_DATE, CDB_UPDATE_DATE)
+        VALUES (@seq, @div, @yr, @num, @grp, @code, @type, @appt, @disp, @del, @region, @cdbCreate, @cdb)`);
   }
 }
 
@@ -1570,8 +1573,8 @@ async function replay() {
         .input('region', mssql.Char(2), region)
         .input('cdb', mssql.Numeric(8, 0), toAcmsDate(changeDate)).query(`
           INSERT INTO dbo.CMMAP (RECORD_SEQ_NBR, CASE_DIV, CASE_YEAR, CASE_NUMBER, GROUP_DESIGNATOR, PROF_CODE, APPT_TYPE,
-            APPT_DATE, DISP_DATE, DELETE_CODE, REGION_CODE, CDB_UPDATE_DATE)
-          VALUES (1, @div, @yr, @num, @grp, @code, 'TR', @appt, 0, ' ', @region, @cdb)`);
+            APPT_DATE, DISP_DATE, DELETE_CODE, REGION_CODE, CDB_CREATE_DATE, CDB_UPDATE_DATE)
+          VALUES (1, @div, @yr, @num, @grp, @code, 'TR', @appt, 0, ' ', @region, @cdb, @cdb)`);
       await db.collection('cases').insertOne({
         documentType: 'SYNCED_CASE',
         caseId,

@@ -50,6 +50,14 @@ export const CMMAP_ROW_INCLUSION_FILTERS = `m.DELETE_CODE != 'D'
           AND (c.CLOSED_BY_COURT_DATE > 20180101 OR c.CLOSED_BY_UST_DATE > 20180101
             OR (c.CLOSED_BY_COURT_DATE = 0 AND c.CLOSED_BY_UST_DATE = 0))`;
 
+// Selects the CMMAP rows that changed on @changeDate. ACMS leaves CDB_UPDATE_DATE at 0 on a row it
+// created and never updated, which is how most rows, including every new appointment, are stored;
+// such a row changed on its CDB_CREATE_DATE. Written as plain column comparisons (not an expression
+// over the columns) so the predicate stays sargable. getLatestCmmapChangeDateForRegion reads the
+// latest date with the same split, for the same reason as the inclusion filters above.
+export const CMMAP_CHANGE_DATE_EQUALS =
+  '(m.CDB_UPDATE_DATE = @changeDate OR (m.CDB_UPDATE_DATE = 0 AND m.CDB_CREATE_DATE = @changeDate))';
+
 function throwCamsError(originalError: unknown): never {
   const normalizedError =
     originalError instanceof Error ? originalError : new Error(String(originalError));
@@ -470,7 +478,7 @@ export class AcmsGatewayImpl extends AbstractMssqlClient implements AcmsGateway 
     if (changeDate !== undefined) {
       const changeDateInt = parseInt(changeDate.replace(/-/g, ''), 10);
       input.push({ name: 'changeDate', type: mssql.Int, value: changeDateInt });
-      changeDateClause = 'AND m.CDB_UPDATE_DATE = @changeDate';
+      changeDateClause = `AND ${CMMAP_CHANGE_DATE_EQUALS}`;
     }
 
     // Paginate the CMMAP+CMMDB+CMMPR join first (inner query), then join CMMKE against
@@ -573,26 +581,44 @@ export class AcmsGatewayImpl extends AbstractMssqlClient implements AcmsGateway 
   ): Promise<string | undefined> {
     const input: DbTableFieldSpec[] = [{ name: 'regionId', type: mssql.Char, value: regionId }];
 
-    const query = `
-      SELECT TOP 1 m.CDB_UPDATE_DATE
-      FROM [dbo].[CMMAP] m
-      INNER JOIN [dbo].[CMMDB] c
-        ON m.CASE_DIV = c.CASE_DIV
-        AND m.CASE_YEAR = c.CASE_YEAR
-        AND m.CASE_NUMBER = c.CASE_NUMBER
-      INNER JOIN [dbo].[CMMPR] p
-        ON m.GROUP_DESIGNATOR = p.GROUP_DESIGNATOR
-        AND m.PROF_CODE = p.UST_PROF_CODE
-      WHERE ${CMMAP_ROW_INCLUSION_FILTERS}
-        AND m.REGION_CODE = @regionId
-      ORDER BY m.CDB_UPDATE_DATE DESC`;
+    const latestFrom = `
+          FROM [dbo].[CMMAP] m
+          INNER JOIN [dbo].[CMMDB] c
+            ON m.CASE_DIV = c.CASE_DIV
+            AND m.CASE_YEAR = c.CASE_YEAR
+            AND m.CASE_NUMBER = c.CASE_NUMBER
+          INNER JOIN [dbo].[CMMPR] p
+            ON m.GROUP_DESIGNATOR = p.GROUP_DESIGNATOR
+            AND m.PROF_CODE = p.UST_PROF_CODE
+          WHERE ${CMMAP_ROW_INCLUSION_FILTERS}
+            AND m.REGION_CODE = @regionId`;
 
-    type ResultType = { CDB_UPDATE_DATE: number };
+    // The newest updated row's CDB_UPDATE_DATE and the newest never-updated row's CDB_CREATE_DATE,
+    // the same split CMMAP_CHANGE_DATE_EQUALS reads by. Each branch orders by a bare column so it
+    // can stop at its first row; MAX is NULL when neither branch has a row.
+    const query = `
+      SELECT MAX(CHANGE_DATE) AS CHANGE_DATE
+      FROM (
+        SELECT CHANGE_DATE FROM (
+          SELECT TOP 1 m.CDB_UPDATE_DATE AS CHANGE_DATE${latestFrom}
+            AND m.CDB_UPDATE_DATE <> 0
+          ORDER BY m.CDB_UPDATE_DATE DESC
+        ) AS updated
+        UNION ALL
+        SELECT CHANGE_DATE FROM (
+          SELECT TOP 1 m.CDB_CREATE_DATE AS CHANGE_DATE${latestFrom}
+            AND m.CDB_UPDATE_DATE = 0
+          ORDER BY m.CDB_CREATE_DATE DESC
+        ) AS neverUpdated
+      ) AS latest`;
+
+    type ResultType = { CHANGE_DATE: number | null };
 
     try {
       const { results } = await this.executeQuery<ResultType>(context, query, input);
       const recordset = (results as mssql.IResult<ResultType>).recordset;
-      return recordset.length > 0 ? formatAcmsDate(recordset[0].CDB_UPDATE_DATE) : undefined;
+      const latest = recordset[0]?.CHANGE_DATE;
+      return latest ? formatAcmsDate(latest) : undefined;
     } catch (originalError) {
       throwCamsError(originalError);
     }
