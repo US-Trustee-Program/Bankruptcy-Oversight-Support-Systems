@@ -1,11 +1,11 @@
 /**
  * The Cosmos account a connection string points at: the first label of its host, such as
- * cosmos-mongo-ustp-cams-dev. Every account names its database `cams`, so only the account tells
- * the environments apart.
+ * cosmos-mongo-ustp-cams-dev, lowercased. Every account names its database `cams`, so only the
+ * account tells the environments apart.
  */
 function accountOf(connectionString: string): string | undefined {
   try {
-    return new URL(connectionString).hostname.split('.')[0];
+    return new URL(connectionString).hostname.split('.')[0].toLowerCase();
   } catch {
     return undefined;
   }
@@ -18,10 +18,12 @@ function accountOf(connectionString: string): string | undefined {
 export function refuseUnlessDevAccount(target: string, source: string): string | undefined {
   const targetAccount = accountOf(target);
   if (!targetAccount) return 'cannot read the account from the target connection string';
-  if (!/dev/i.test(targetAccount)) {
+  if (!/dev/.test(targetAccount)) {
     return `account "${targetAccount}" does not look like a dev account`;
   }
-  if (targetAccount === accountOf(source)) {
+  const sourceAccount = accountOf(source);
+  if (!sourceAccount) return 'cannot read the account from the source connection string';
+  if (targetAccount === sourceAccount) {
     return `source and target are the same account "${targetAccount}"`;
   }
   return undefined;

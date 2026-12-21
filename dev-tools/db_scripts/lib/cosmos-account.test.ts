@@ -33,6 +33,18 @@ describe('refuseUnlessDevAccount', () => {
     );
   });
 
+  test('refuses the same account written in different case', () => {
+    expect(refuseUnlessDevAccount(DEV, DEV.toUpperCase())).toBe(
+      'source and target are the same account "cosmos-mongo-ustp-cams-dev"',
+    );
+  });
+
+  test('refuses when the source connection string has no readable account', () => {
+    expect(refuseUnlessDevAccount(DEV, 'not a connection string')).toBe(
+      'cannot read the account from the source connection string',
+    );
+  });
+
   test.each([
     ['does not parse', 'not a connection string'],
     ['has no host', 'mongodb://'],
