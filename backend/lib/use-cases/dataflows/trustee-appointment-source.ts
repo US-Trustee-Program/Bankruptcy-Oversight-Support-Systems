@@ -121,7 +121,6 @@ export class AcmsTrusteeAppointmentSource implements TrusteeAppointmentSource {
       context,
       lastId ? Number(lastId) : 0,
       DEFAULT_FETCH_SIZE,
-      null,
       regionId,
       changeDate,
     );

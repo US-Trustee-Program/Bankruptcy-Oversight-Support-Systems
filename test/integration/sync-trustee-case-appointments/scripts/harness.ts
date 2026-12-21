@@ -1322,7 +1322,6 @@ async function runQueryGrounding(context: ApplicationContext, s: Scenario): Prom
           context,
           0,
           1000,
-          null,
           region,
           pass.changeDate,
         );
@@ -1598,14 +1597,7 @@ async function replay() {
     let returned = 0;
     let lastId = 0;
     for (let page = 0; page < 10000; page += 1) {
-      const rows = await gateway.getCmmapAppointmentsRaw(
-        context,
-        lastId,
-        500,
-        null,
-        region,
-        changeDate,
-      );
+      const rows = await gateway.getCmmapAppointmentsRaw(context, lastId, 500, region, changeDate);
       if (rows.length === 0) break;
       returned += rows.length;
       lastId = Math.max(...rows.map((r) => Number(r.id)));

@@ -452,34 +452,15 @@ export class AcmsGatewayImpl extends AbstractMssqlClient implements AcmsGateway 
     context: ApplicationContext,
     lastId: number,
     pageSize: number,
-    cutoffDate: string | null,
-    regionId?: string,
-    changeDate?: string,
+    regionId: string,
+    changeDate: string,
   ): Promise<AcmsCaseAppointmentRawRecord[]> {
     const input: DbTableFieldSpec[] = [
       { name: 'lastId', type: mssql.BigInt, value: lastId },
       { name: 'pageSize', type: mssql.Int, value: pageSize },
+      { name: 'regionId', type: mssql.Char, value: regionId },
+      { name: 'changeDate', type: mssql.Int, value: parseInt(changeDate.replace(/-/g, ''), 10) },
     ];
-
-    let cutoffClause = '';
-    if (cutoffDate !== null) {
-      const cutoffInt = parseInt(cutoffDate.replace(/-/g, ''), 10);
-      input.push({ name: 'cutoffDate', type: mssql.Int, value: cutoffInt });
-      cutoffClause = 'AND m.APPT_DATE >= @cutoffDate';
-    }
-
-    let regionClause = '';
-    if (regionId !== undefined) {
-      input.push({ name: 'regionId', type: mssql.Char, value: regionId });
-      regionClause = 'AND m.REGION_CODE = @regionId';
-    }
-
-    let changeDateClause = '';
-    if (changeDate !== undefined) {
-      const changeDateInt = parseInt(changeDate.replace(/-/g, ''), 10);
-      input.push({ name: 'changeDate', type: mssql.Int, value: changeDateInt });
-      changeDateClause = `AND ${CMMAP_CHANGE_DATE_EQUALS}`;
-    }
 
     // Paginate the CMMAP+CMMDB+CMMPR join first (inner query), then join CMMKE against
     // only the paged rows. Without this subquery pattern the LEFT OUTER JOIN on
@@ -537,9 +518,8 @@ export class AcmsGatewayImpl extends AbstractMssqlClient implements AcmsGateway 
           AND m.PROF_CODE = p.UST_PROF_CODE
         WHERE m.id > @lastId
           AND ${CMMAP_ROW_INCLUSION_FILTERS}
-          ${cutoffClause}
-          ${regionClause}
-          ${changeDateClause}
+          AND m.REGION_CODE = @regionId
+          AND ${CMMAP_CHANGE_DATE_EQUALS}
         ORDER BY m.id
         OFFSET 0 ROWS FETCH NEXT @pageSize ROWS ONLY
       ) AS x
@@ -617,8 +597,9 @@ export class AcmsGatewayImpl extends AbstractMssqlClient implements AcmsGateway 
     try {
       const { results } = await this.executeQuery<ResultType>(context, query, input);
       const recordset = (results as mssql.IResult<ResultType>).recordset;
-      const latest = recordset[0]?.CHANGE_DATE;
-      return latest ? formatAcmsDate(latest) : undefined;
+      // MAX with no GROUP BY always returns one row; its date is NULL when nothing matched.
+      const latest = recordset[0].CHANGE_DATE;
+      return latest === null ? undefined : formatAcmsDate(latest);
     } catch (originalError) {
       throwCamsError(originalError);
     }

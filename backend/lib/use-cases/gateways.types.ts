@@ -410,18 +410,16 @@ export interface AcmsGateway {
     ustProfCode: number,
   ): Promise<AcmsActiveAppointment[]>;
   /**
-   * regionId and changeDate are optional, additive WHERE filters (CMMAP.REGION_CODE and the row's
-   * change date respectively: CDB_UPDATE_DATE, or CDB_CREATE_DATE for a row never updated, whose
-   * CDB_UPDATE_DATE is 0) for the per-region ACMS source; omitted, the query spans all regions and
-   * dates. No production caller omits them.
+   * One page, after lastId, of the region's CMMAP rows that changed on changeDate (ISO). A row's
+   * change date is CDB_UPDATE_DATE, or CDB_CREATE_DATE for a row never updated, whose
+   * CDB_UPDATE_DATE is 0.
    */
   getCmmapAppointmentsRaw(
     context: ApplicationContext,
     lastId: number,
     pageSize: number,
-    cutoffDate: string | null,
-    regionId?: string,
-    changeDate?: string,
+    regionId: string,
+    changeDate: string,
   ): Promise<AcmsCaseAppointmentRawRecord[]>;
   /**
    * Most recent CMMAP change date (ISO; CDB_UPDATE_DATE, or CDB_CREATE_DATE for a row never

@@ -104,7 +104,6 @@ describe('RegionDriver.runRegionDriver', () => {
       _context: unknown,
       lastId: number,
       _pageSize: number,
-      _cutoffDate: unknown,
       _regionId: string,
       changeDate: string,
     ) => {
@@ -229,7 +228,7 @@ describe('RegionDriver.runRegionDriver', () => {
     expect(result.processedRegions).toEqual(['02']);
     // Only ever asked for dates strictly before the run date.
     for (const call of getCmmapAppointmentsRaw.mock.calls) {
-      expect(call[5]).not.toBe('2026-07-05');
+      expect(call[4]).not.toBe('2026-07-05');
     }
     // 07-02 (data) and 07-03 (empty) are complete; 07-04 is the newest walked date and stays unbookmarked.
     expect(mockRegionStateRepo.setField).toHaveBeenCalledTimes(2);
@@ -279,7 +278,7 @@ describe('RegionDriver.runRegionDriver', () => {
 
     await RegionDriver.runRegionDriver(context, options);
 
-    const datesRead = new Set(getCmmapAppointmentsRaw.mock.calls.map((call) => call[5]));
+    const datesRead = new Set(getCmmapAppointmentsRaw.mock.calls.map((call) => call[4]));
     expect(datesRead).toEqual(new Set(['2026-07-08']));
   });
 
@@ -306,7 +305,6 @@ describe('RegionDriver.runRegionDriver', () => {
       expect.anything(),
       expect.anything(),
       expect.anything(),
-      expect.anything(),
       '03',
       expect.anything(),
     );
@@ -324,7 +322,7 @@ describe('RegionDriver.runRegionDriver', () => {
     const region02 = respectingCursor({ '2026-07-01': makeRawRow(1, '2026-07-01', '02') });
     const region03 = respectingCursor({ '2026-07-02': makeRawRow(1, '2026-07-02', '03') });
     getCmmapAppointmentsRaw.mockImplementation(async (...args) => {
-      const regionId = args[4] as string;
+      const regionId = args[3] as string;
       return regionId === '02'
         ? region02(...(args as Parameters<typeof region02>))
         : region03(...(args as Parameters<typeof region03>));
@@ -358,7 +356,6 @@ describe('RegionDriver.runRegionDriver', () => {
       context,
       0,
       expect.any(Number),
-      null,
       '02',
       CUTOVER_DATE,
     );
@@ -374,7 +371,6 @@ describe('RegionDriver.runRegionDriver', () => {
       context,
       0,
       expect.any(Number),
-      null,
       '02',
       CUTOVER_DATE,
     );
@@ -461,7 +457,7 @@ describe('RegionDriver.runRegionDriver', () => {
       const rows = await region02(...(args as Parameters<typeof region02>));
       // Region '02''s last read (its newest date, 07-02, comes back empty) finishes it within
       // budget; the budget is spent by the time region '03' starts.
-      if (args[5] === '2026-07-02') now = 5_000;
+      if (args[4] === '2026-07-02') now = 5_000;
       return rows;
     });
 
@@ -600,7 +596,7 @@ describe('RegionDriver.runRegionDriver', () => {
   test("a stop part-way through a date returns that date's results, while finished dates were handed off", async () => {
     getLatestCmmapChangeDateForRegion.mockResolvedValue('2026-07-03');
     getCmmapAppointmentsRaw.mockImplementation(
-      async (_context, lastId: number, _size, _cutoff, _region, changeDate: string) => {
+      async (_context, lastId: number, _size, _region, changeDate: string) => {
         if (changeDate === '2026-07-01' && lastId === 0) return [makeRawRow(1, '2026-07-01')];
         if (changeDate === '2026-07-02' && lastId === 0) return [makeRawRow(2, '2026-07-02')];
         if (changeDate === '2026-07-02') throw new Error('Timeout: query exceeded limit');
@@ -763,7 +759,6 @@ describe('RegionDriver.runRegionDriver', () => {
       context,
       1001,
       expect.any(Number),
-      null,
       '02',
       '2026-07-02',
     );
