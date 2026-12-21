@@ -145,7 +145,7 @@ describe('SystemConfiguration', () => {
 
     await waitFor(() =>
       expect(update).toHaveBeenCalledWith({
-        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeEnabled: false,
         dataflowFailureNoticeWebhookUrl: '',
       }),
     );
@@ -204,7 +204,8 @@ describe('SystemConfiguration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     const alert = await screen.findByText(/Changes could not be saved/);
-    expect(alert.textContent).toContain(`Saved settings: notices on; webhook URL ${WEBHOOK_URL}.`);
+    expect(alert.textContent).toContain('Saved settings: notices on; webhook URL set.');
+    expect(alert.textContent).not.toContain(WEBHOOK_URL);
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 

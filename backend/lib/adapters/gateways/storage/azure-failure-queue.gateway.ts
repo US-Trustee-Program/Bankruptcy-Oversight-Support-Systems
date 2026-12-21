@@ -42,21 +42,26 @@ export class AzureFailureQueueGateway implements FailureQueueGateway {
     const seen = new Map<string, Date>();
     let complete = false;
     try {
-      while (seen.size < maxMessages) {
+      for (;;) {
         const response = await receive();
         if (response.receivedMessageItems.length === 0) {
           complete = true;
           break;
         }
         let added = false;
+        let overflow = false;
         for (const item of response.receivedMessageItems) {
-          if (!seen.has(item.messageId)) {
-            seen.set(item.messageId, item.insertedOn);
-            added = true;
+          if (seen.has(item.messageId)) {
+            continue;
           }
+          if (seen.size >= maxMessages) {
+            overflow = true;
+            break;
+          }
+          seen.set(item.messageId, item.insertedOn);
+          added = true;
         }
-        if (!added) {
-          complete = true;
+        if (overflow || !added) {
           break;
         }
       }

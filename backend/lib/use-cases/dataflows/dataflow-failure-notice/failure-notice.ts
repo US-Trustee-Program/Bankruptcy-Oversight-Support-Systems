@@ -42,10 +42,6 @@ export function groupFailures(scans: QueueScan[]): FailureGroup[] {
 }
 
 export function formatFailureNotice(groups: FailureGroup[], siteName?: string): string {
-  if (groups.length === 0) {
-    return '';
-  }
-
   const lines = groups.map(
     (group) =>
       `${group.queue}: ${group.count} failed messages, earliest ${group.earliest.toISOString()}, latest ${group.latest.toISOString()}`,

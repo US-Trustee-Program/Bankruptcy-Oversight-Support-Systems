@@ -1379,7 +1379,7 @@ export type FailureNoticeGateway = {
  */
 export type SystemConfigState = RuntimeState & {
   documentType: 'SYSTEM_CONFIG';
-  /** Absent means enabled. Setting false stops the failure notice from posting to Slack. */
+  /** Absent means disabled (the default). Setting true turns the failure notice on. */
   dataflowFailureNoticeEnabled?: boolean;
   /** Slack incoming-webhook URL. Absent or empty until an administrator sets it. */
   dataflowFailureNoticeWebhookUrl?: string;

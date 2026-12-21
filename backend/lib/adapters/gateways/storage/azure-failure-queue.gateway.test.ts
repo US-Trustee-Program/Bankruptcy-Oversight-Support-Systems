@@ -106,16 +106,28 @@ describe('AzureFailureQueueGateway', () => {
     expect(receiveMessages).toHaveBeenCalledTimes(2);
   });
 
-  test('stops at the cap and reports the scan as incomplete', async () => {
+  test('reports a queue with more messages than the cap as incomplete, with exactly the cap read', async () => {
     receiveMessages.mockResolvedValueOnce(
       batch([item('m1', '2026-12-08T00:00:00Z'), item('m2', '2026-12-08T00:00:01Z')]),
     );
+    receiveMessages.mockResolvedValueOnce(batch([item('m3', '2026-12-08T00:00:02Z')]));
+
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 2);
+
+    expect(scan.messages.map((message) => message.messageId)).toEqual(['m1', 'm2']);
+    expect(scan.complete).toBe(false);
+  });
+
+  test('reports a queue with exactly the cap as complete', async () => {
+    receiveMessages.mockResolvedValueOnce(
+      batch([item('m1', '2026-12-08T00:00:00Z'), item('m2', '2026-12-08T00:00:01Z')]),
+    );
+    receiveMessages.mockResolvedValueOnce(batch([]));
 
     const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 2);
 
     expect(scan.messages).toHaveLength(2);
-    expect(scan.complete).toBe(false);
-    expect(receiveMessages).toHaveBeenCalledTimes(1);
+    expect(scan.complete).toBe(true);
   });
 
   test('fails clearly when the storage connection is not configured', async () => {

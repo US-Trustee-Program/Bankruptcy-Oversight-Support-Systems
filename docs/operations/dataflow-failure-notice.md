@@ -45,7 +45,7 @@ The production Function App must reach `hooks.slack.com` on port 443. Outbound c
 only. Any other destination is rejected by the gateway before a request is made. Confirm that USTP
 outbound HTTPS from the dataflows Function App subnet to `hooks.slack.com:443` is allowed, or ask
 the USTP network admins to open it. If it is blocked, each run ends `send-failed` with a network
-error, visible only in traces.
+error. The run is traced as unsuccessful, and the failure is shown on System Configuration.
 
 ## Setup per environment
 
@@ -59,6 +59,22 @@ No Key Vault secret or deploy setting is needed for the webhook.
    default, so production needs it turned on once after deployment.
 
 Until a URL is saved, the timer sends nothing and writes no log or trace.
+
+## Clearing failures
+
+Clearing a queue removes its messages, so do it only after the cause is fixed or the message is
+known to be safe to drop. Nothing in the app clears a queue. Use the Azure CLI, which empties a
+whole queue at once:
+
+```bash
+az storage message clear --account-name <account> --queue-name <queue> --auth-mode login
+```
+
+Before turning notices on in a new environment, check the first notice. Queues left over from
+retired dataflows will appear in it and repeat daily until they are cleared.
+
+Who clears queues, and whether single messages can be removed or requeued, is still open (bead
+`cams-2e5xt`).
 
 ## Rotation
 
@@ -75,8 +91,9 @@ Until a URL is saved, the timer sends nothing and writes no log or trace.
 - Notices contain queue names, counts and insertion times only. They never include message bodies,
   message ids, case data or the webhook URL.
 - Nothing is stored about past notices. Each daily notice lists every message still in the failure
-  queues, so a message appears in every notice until someone clears it from its queue. The timer
-  does not remove messages.
+  queues, so a message appears in every notice until someone clears it from its queue. Each read
+  hides a message for 60 seconds and adds one to its dequeue count, so the notice moves a message
+  toward the poison queue. That is one of the reasons to clear the queues promptly.
 - Each run reads at most 2,000 messages per queue. If a queue holds more, the count for it is capped
   at 2,000, and the rest are not reported until the first 2,000 are cleared.
 - A failed send is recorded on the System Configuration screen, and the next daily run tries again.

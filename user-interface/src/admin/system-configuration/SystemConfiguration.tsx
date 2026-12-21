@@ -29,7 +29,7 @@ export function SystemConfiguration() {
   const globalAlert = useGlobalAlert();
   const [isSaving, setIsSaving] = useState(false);
   const [saved, setSaved] = useState<SystemConfigStatus | null>(null);
-  const [failureNoticeEnabled, setFailureNoticeEnabled] = useState(true);
+  const [failureNoticeEnabled, setFailureNoticeEnabled] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookStatus, setWebhookStatus] = useState<DataflowFailureNoticeWebhookStatus | null>(
     null,
@@ -73,7 +73,7 @@ export function SystemConfiguration() {
     setSaveError(null);
     try {
       const response = await Api2.updateSystemConfig({
-        dataflowFailureNoticeEnabled: failureNoticeEnabled,
+        dataflowFailureNoticeEnabled: failureNoticeEnabled && webhookUrl.trim() !== '',
         dataflowFailureNoticeWebhookUrl: webhookUrl.trim(),
       });
       applyConfig(response.data as SystemConfigStatus);
@@ -125,7 +125,7 @@ export function SystemConfiguration() {
       {saveError && (
         <Alert
           id="system-configuration-save-error"
-          message={`Changes could not be saved: ${saveError} Saved settings: notices ${saved?.dataflowFailureNoticeEnabled ? 'on' : 'off'}; webhook URL ${saved?.dataflowFailureNoticeWebhookUrl || 'not set'}. Correct the changes and save again, or cancel to restore the saved settings.`}
+          message={`Changes could not be saved: ${saveError} Saved settings: notices ${saved?.dataflowFailureNoticeEnabled ? 'on' : 'off'}; webhook URL ${saved?.dataflowFailureNoticeWebhookUrl ? 'set' : 'not set'}. Correct the changes and save again, or cancel to restore the saved settings.`}
           type={UswdsAlertStyle.Error}
           role="alert"
           slim

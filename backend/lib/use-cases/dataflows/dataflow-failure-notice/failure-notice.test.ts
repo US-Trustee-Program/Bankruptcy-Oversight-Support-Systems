@@ -50,10 +50,6 @@ describe('groupFailures', () => {
 });
 
 describe('formatFailureNotice', () => {
-  test('returns an empty string when there are no groups', () => {
-    expect(formatFailureNotice([])).toBe('');
-  });
-
   test('formats each queue with its count and UTC times', () => {
     const text = formatFailureNotice(
       groupFailures([
