@@ -169,6 +169,7 @@ function DatePicker_(props: DatePickerProps, ref: React.Ref<InputRef>) {
   }
 
   function resetValue() {
+    cancelPendingClear();
     setErrorMessage('');
     const resetTo = getResetValue();
     setDateValue(resetTo);
