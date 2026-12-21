@@ -1056,6 +1056,157 @@ describe('sync-trustee-case-appointments handleStart', () => {
     });
   });
 
+  // runFrom reloads from a date without deleting: the bookmarks move, appointments stay.
+  describe('runFrom', () => {
+    test('rewinds the named regions to runFrom, deletes nothing, and runs the driver from the bookmarks', async () => {
+      const { runRegionDriverSpy, deleteAppointmentsSpy, mockContext } = await setupMocks();
+      const rewindSpy = vi
+        .spyOn(RegionDriverModule.default, 'rewindBookmarks')
+        .mockResolvedValue(['02', '03']);
+
+      await handleStart(
+        { regions: ['02', '03'], runDate: '2026-12-21', runFrom: '2026-07-01' },
+        makeInvocationContext(),
+      );
+
+      expect(rewindSpy).toHaveBeenCalledWith(mockContext, {
+        regions: ['02', '03'],
+        runFrom: '2026-07-01',
+      });
+      expect(deleteAppointmentsSpy).not.toHaveBeenCalled();
+      expect(rewindSpy.mock.invocationCallOrder[0]).toBeLessThan(
+        runRegionDriverSpy.mock.invocationCallOrder[0],
+      );
+    });
+
+    // A resume point is from before the rewind; following it would skip dates the reload covers.
+    test('ignores a resumeFrom that came with it', async () => {
+      const { runRegionDriverSpy } = await setupMocks();
+      vi.spyOn(RegionDriverModule.default, 'rewindBookmarks').mockResolvedValue(['02']);
+
+      await handleStart(
+        {
+          regions: ['02'],
+          runDate: '2026-12-21',
+          runFrom: '2026-07-01',
+          resumeFrom: { regionId: '02', date: '2026-11-01' },
+        },
+        makeInvocationContext(),
+      );
+
+      expect(runRegionDriverSpy).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ resumeFrom: undefined }),
+      );
+    });
+
+    test('does not rewind when another run holds the lock', async () => {
+      await setupMocks();
+      vi.spyOn(TrusteeAppointmentSyncRun, 'claimRun').mockResolvedValue({
+        claimed: false,
+        activeRunId: 'run-0',
+      });
+      const rewindSpy = vi.spyOn(RegionDriverModule.default, 'rewindBookmarks');
+
+      await handleStart(
+        { regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
+        makeInvocationContext(),
+      );
+
+      expect(rewindSpy).not.toHaveBeenCalled();
+    });
+
+    test('clears runFrom on the re-enqueued message once the rewind has run, so a later failure cannot repeat it', async () => {
+      const { mockSendMessage, runRegionDriverSpy } = await setupMocks();
+      vi.spyOn(RegionDriverModule.default, 'rewindBookmarks').mockResolvedValue(['02']);
+      runRegionDriverSpy.mockRejectedValue(new TooManyRequestsError('TEST'));
+
+      await handleStart(
+        { regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
+        makeInvocationContext(),
+      );
+
+      const body = JSON.parse(mockSendMessage.mock.calls[0][0]);
+      expect(body).not.toHaveProperty('runFrom');
+      expect(body.transientRetryCount).toBe(1);
+    });
+
+    test('keeps runFrom on the re-enqueued message when the rewind itself failed transiently, and does not run the driver', async () => {
+      const { mockSendMessage, runRegionDriverSpy } = await setupMocks();
+      vi.spyOn(RegionDriverModule.default, 'rewindBookmarks').mockRejectedValue(
+        new TooManyRequestsError('TEST'),
+      );
+
+      await handleStart(
+        { regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
+        makeInvocationContext(),
+      );
+
+      expect(runRegionDriverSpy).not.toHaveBeenCalled();
+      expect(JSON.parse(mockSendMessage.mock.calls[0][0])).toMatchObject({
+        runFrom: '2026-07-01',
+        transientRetryCount: 1,
+      });
+    });
+
+    test('records runFrom and the regions rewound in the trace', async () => {
+      await setupMocks();
+      vi.spyOn(RegionDriverModule.default, 'rewindBookmarks').mockResolvedValue(['02', '03']);
+      const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+
+      await handleStart(
+        { regions: ['02', '03'], runDate: '2026-12-21', runFrom: '2026-07-01' },
+        makeInvocationContext(),
+      );
+
+      expect(telemetrySpy).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        'SYNC-TRUSTEE-CASE-APPOINTMENTS',
+        'handleStart',
+        expect.anything(),
+        expect.objectContaining({
+          details: expect.objectContaining({ runFrom: '2026-07-01', rewoundRegions: '02,03' }),
+        }),
+      );
+    });
+
+    test.each([
+      ['a date not in YYYY-MM-DD form', { regions: ['02'], runFrom: '2026/07/01' }],
+      ['an impossible date', { regions: ['02'], runFrom: '2026-02-30' }],
+      ['a date that is not a string', { regions: ['02'], runFrom: 20260701 }],
+      ['a date before the cutover date', { regions: ['02'], runFrom: '2026-06-30' }],
+      [
+        'a date after the run date',
+        { regions: ['02'], runDate: '2026-12-21', runFrom: '2026-12-22' },
+      ],
+      [
+        'a delete as well',
+        { regions: ['02'], runFrom: '2026-07-01', delete: { from: '2026-07-01' } },
+      ],
+      ['a region id that is not two digits', { regions: ['9'], runFrom: '2026-07-01' }],
+    ])(
+      'dead-letters a start message with runFrom and %s, rewinding nothing',
+      async (_label, startMessage) => {
+        const invocationContext = makeInvocationContext();
+        const extraOutputsSetSpy = vi.spyOn(invocationContext.extraOutputs, 'set');
+        const { runRegionDriverSpy } = await setupMocks();
+        const rewindSpy = vi.spyOn(RegionDriverModule.default, 'rewindBookmarks');
+        const claimRunSpy = vi.spyOn(TrusteeAppointmentSyncRun, 'claimRun');
+
+        await handleStart(startMessage as never, invocationContext);
+
+        expect(rewindSpy).not.toHaveBeenCalled();
+        expect(runRegionDriverSpy).not.toHaveBeenCalled();
+        expect(claimRunSpy).not.toHaveBeenCalled();
+        expect(extraOutputsSetSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
+          expect.objectContaining({ type: 'QUEUE_ERROR', startMessage }),
+        );
+      },
+    );
+  });
+
   // A malformed delete must not run with a silently different scope (PR #3283 review).
   test.each([
     ['an unknown key', { regions: ['02'], delete: { frm: '2026-08-01' } }],
@@ -1254,6 +1405,23 @@ describe('sync-trustee-case-appointments handleStart fan-out', () => {
     expect(mockSendMessage).toHaveBeenCalledTimes(2);
     const sentMessages = mockSendMessage.mock.calls.map(([body]) => JSON.parse(body));
     expect(sentMessages.map((m) => m.runDate)).toEqual(['2026-07-05', '2026-07-05']);
+  });
+
+  test('a runFrom kickoff rewinds every region once and sends lane messages that do not carry runFrom', async () => {
+    const { mockSendMessage, mockContext } = await setupFanOutMocks(['01', '02']);
+    const rewindSpy = vi
+      .spyOn(RegionDriverModule.default, 'rewindBookmarks')
+      .mockResolvedValue(['01', '02']);
+
+    await handleStart({ runDate: '2026-12-21', runFrom: '2026-07-01' }, makeInvocationContext());
+
+    expect(rewindSpy).toHaveBeenCalledTimes(1);
+    expect(rewindSpy).toHaveBeenCalledWith(mockContext, { runFrom: '2026-07-01' });
+    const sentMessages = mockSendMessage.mock.calls.map(([body]) => JSON.parse(body));
+    expect(sentMessages.flatMap((m) => m.regions).sort()).toEqual(['01', '02']);
+    for (const message of sentMessages) {
+      expect(message).not.toHaveProperty('runFrom');
+    }
   });
 
   test('a delete kickoff deletes once across every region and sends lane messages that do not carry delete', async () => {

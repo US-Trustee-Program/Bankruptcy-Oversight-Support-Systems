@@ -167,6 +167,38 @@ describe('RegionDriver.runRegionDriver', () => {
       });
   });
 
+  // An operator reload (start message runFrom): every region in scope re-reads from runFrom,
+  // whatever its bookmark was, and keeps its configured source.
+  describe('rewindBookmarks', () => {
+    test("sets each named region's bookmark to the day before runFrom, whether it was later, earlier or unset", async () => {
+      mockRegionStateRepo.read.mockResolvedValue(
+        stateWith({ '02': { lastSyncDate: '2026-12-01' }, '03': { lastSyncDate: '2026-06-30' } }),
+      );
+
+      await RegionDriver.rewindBookmarks(context, {
+        regions: ['02', '03', '04'],
+        runFrom: '2026-07-01',
+      });
+
+      expect(mockRegionStateRepo.setField.mock.calls).toEqual([
+        ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.02.lastSyncDate', '2026-06-30'],
+        ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.03.lastSyncDate', '2026-06-30'],
+        ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.04.lastSyncDate', '2026-06-30'],
+      ]);
+    });
+
+    test('rewinds every CAMS region when no regions are named', async () => {
+      const regionIds = await RegionDriver.rewindBookmarks(context, { runFrom: '2026-07-01' });
+
+      expect(regionIds).toEqual(['02']);
+      expect(mockRegionStateRepo.setField).toHaveBeenCalledWith(
+        'TRUSTEE_APPOINTMENT_REGION_SYNC_STATE',
+        'region.02.lastSyncDate',
+        '2026-06-30',
+      );
+    });
+  });
+
   test('a region with no data at all is skipped with no bookmark write', async () => {
     const result = await RegionDriver.runRegionDriver(context, {
       regions: ['02'],
@@ -884,6 +916,29 @@ describe('RegionDriver.runRegionDriver', () => {
         getLatestTrusteeAppointmentTxDateForRegion,
         getTrusteeAppointmentEventsForRegionDate,
       } as unknown as ReturnType<typeof factory.getCasesGateway>);
+    });
+
+    // A reload (start message runFrom) moves only the bookmark; the region keeps its source.
+    test('after rewindBookmarks, is read from DXTR starting at runFrom', async () => {
+      let region: TrusteeAppointmentRegionSyncState['region'] = {
+        '01': { lastSyncDate: '2026-09-14', source: DXTR_SOURCE },
+      };
+      mockRegionStateRepo.read.mockImplementation(async () => stateWith(region));
+      mockRegionStateRepo.setField.mockImplementation(
+        async (_type: string, _path: string, lastSyncDate: string) => {
+          region = { '01': { ...region['01'], lastSyncDate } };
+        },
+      );
+      getLatestTrusteeAppointmentTxDateForRegion.mockResolvedValue('2026-07-03');
+
+      await RegionDriver.rewindBookmarks(context, { regions: ['01'], runFrom: '2026-07-01' });
+      await RegionDriver.runRegionDriver(context, { regions: ['01'], runDate: '2026-09-20' });
+
+      expect(region['01'].source).toEqual(DXTR_SOURCE);
+      expect(getTrusteeAppointmentEventsForRegionDate.mock.calls[0][1]).toMatchObject({
+        txDate: '2026-07-01',
+      });
+      expect(getCmmapAppointmentsRaw).not.toHaveBeenCalled();
     });
 
     test('is read from DXTR while a region with no source record is read from ACMS in the same run', async () => {

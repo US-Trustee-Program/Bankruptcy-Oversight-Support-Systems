@@ -7,6 +7,7 @@ import SyncTrusteeCaseAppointmentsUseCase from '../../../lib/use-cases/dataflows
 import TrusteeAppointmentSyncRun from '../../../lib/use-cases/dataflows/trustee-appointment-sync-run';
 import HealParkedCaseAppointments from '../../../lib/use-cases/dataflows/heal-parked-case-appointments';
 import RegionDriver, {
+  CUTOVER_DATE,
   isTransientError,
   RegionDriverResumePoint,
 } from '../../../lib/use-cases/dataflows/trustee-appointment-region-driver';
@@ -106,6 +107,12 @@ type SyncTrusteeCaseAppointmentsStartMessage = StartMessage & {
    * (both bounds optional, inclusive). An empty object deletes every appointment in scope.
    */
   delete?: { from?: string; to?: string };
+  /**
+   * Reloads from this ISO date without deleting: sets the bookmark of every region in scope (this
+   * message's regions, or every region when absent) to the day before, then syncs as usual. Each
+   * region keeps its configured source. Runs once; lanes, continuations and requeues do not carry it.
+   */
+  runFrom?: string;
   flushQueues?: boolean;
 };
 
@@ -255,6 +262,34 @@ function invalidDeleteRequest(
   return undefined;
 }
 
+/**
+ * Why a start message's runFrom cannot run as written, or undefined when it can. Dead-lettered
+ * rather than run: a date before the cutover would re-read history the migration already loaded,
+ * and a date after the run date would hold every bookmark in the future, stopping the sync.
+ */
+function invalidRunFromRequest(
+  startMessage: SyncTrusteeCaseAppointmentsStartMessage,
+): string | undefined {
+  const runFrom: unknown = startMessage.runFrom;
+  if (runFrom === undefined) return undefined;
+  if (
+    typeof runFrom !== 'string' ||
+    !ISO_DATE_ONLY.test(runFrom) ||
+    !DateHelper.isValidDateString(runFrom)
+  ) {
+    return 'runFrom must be a YYYY-MM-DD date';
+  }
+  if (runFrom < CUTOVER_DATE) return `runFrom is before the cutover date ${CUTOVER_DATE}`;
+  const runDate = startMessage.runDate ?? DateHelper.getTodaysIsoDate();
+  if (runFrom > runDate) return `runFrom is after the run date ${runDate}`;
+  if (startMessage.delete)
+    return 'runFrom cannot be combined with delete, which rewinds on its own';
+  // An unpadded id would write a bookmark no region reads (region.9 instead of region.09).
+  const badRegions = (startMessage.regions ?? []).filter((regionId) => !/^\d{2}$/.test(regionId));
+  if (badRegions.length > 0) return `region id(s) ${badRegions.join(', ')} must be two digits`;
+  return undefined;
+}
+
 type StartQueueError = QueueError & { startMessage: SyncTrusteeCaseAppointmentsStartMessage };
 
 /**
@@ -371,6 +406,8 @@ async function handleStart(
   // Set once the delete completes, so a later requeue of this invocation does not repeat it.
   let deleteDone = false;
   let deleteDetails: Record<string, string> = {};
+  let runFromDone = false;
+  let runFromDetails: Record<string, string> = {};
   // Minted up front so a requeue after a partly finished claim carries it and can pick its own lock back up.
   let runId = startMessage.runId ?? randomUUID();
   try {
@@ -400,6 +437,10 @@ async function handleStart(
     const invalidDelete = invalidDeleteRequest(startMessage);
     if (invalidDelete) {
       throw new Error(`Invalid delete request: ${invalidDelete}`);
+    }
+    const invalidRunFrom = invalidRunFromRequest(startMessage);
+    if (invalidRunFrom) {
+      throw new Error(`Invalid runFrom request: ${invalidRunFrom}`);
     }
 
     // A resume point only makes sense within a fixed region list; fanning out here would ignore
@@ -469,6 +510,19 @@ async function handleStart(
       };
     }
 
+    if (startMessage.runFrom) {
+      const rewoundRegions = await RegionDriver.rewindBookmarks(context, {
+        ...(startMessage.regions ? { regions: startMessage.regions } : {}),
+        runFrom: startMessage.runFrom,
+      });
+      runFromDone = true;
+      logger.info(
+        MODULE_NAME,
+        `runFrom ${startMessage.runFrom}: rewound the bookmarks of ${rewoundRegions.length} region(s) [${rewoundRegions.join(',')}].`,
+      );
+      runFromDetails = { runFrom: startMessage.runFrom, rewoundRegions: rewoundRegions.join(',') };
+    }
+
     const runDate = startMessage.runDate ?? DateHelper.getTodaysIsoDate();
 
     if (!startMessage.regions) {
@@ -496,13 +550,15 @@ async function handleStart(
           lanesCreated: String(fanOutResult.lanesCreated),
           regionsScheduled: String(fanOutResult.regionsScheduled),
           ...deleteDetails,
+          ...runFromDetails,
         },
       });
       return;
     }
 
-    // A resume point from before the delete would skip the range the delete just cleared.
-    const resumeFrom = startMessage.delete ? undefined : startMessage.resumeFrom;
+    // A resume point from before a delete or rewind would skip the dates it just reopened.
+    const resumeFrom =
+      startMessage.delete || startMessage.runFrom ? undefined : startMessage.resumeFrom;
     // Each date's results are sent before the driver bookmarks the date (cams-fd8qd.33); results
     // for a date the driver did not finish come back on the result and are sent below.
     let dlqMessagesSent = 0;
@@ -593,6 +649,7 @@ async function handleStart(
         laneId: String(startMessage.laneId ?? ''),
         parkedCount: String(result.parkedCount),
         ...deleteDetails,
+        ...runFromDetails,
       },
       additionalMetrics: [{ name: 'TrusteeParkedCount', value: result.parkedCount }],
     });
@@ -610,12 +667,14 @@ async function handleStart(
       return;
     }
     // Requeues the original message, not a continuation: nothing about this invocation's progress
-    // is known here, so the count simply extends the streak. delete is dropped once it has run.
+    // is known here, so the count simply extends the streak. delete and runFrom are dropped once
+    // they have run.
     await requeueAfterTransientError(invocationContext, logger, connectionString, {
       ...startMessage,
       runId,
       transientRetryCount: (startMessage.transientRetryCount ?? 0) + 1,
       delete: deleteDone ? undefined : startMessage.delete,
+      runFrom: runFromDone ? undefined : startMessage.runFrom,
     });
   }
 }
