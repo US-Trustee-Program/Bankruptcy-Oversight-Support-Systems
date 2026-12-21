@@ -211,11 +211,33 @@ describe('DataflowFailureNoticeUseCase', () => {
 
     const summary = await new DataflowFailureNoticeUseCase().run(context);
 
-    expect(summary).toEqual({ outcome: 'sent', messages: 1 });
+    expect(summary).toEqual({ outcome: 'read-failed', messages: 1 });
     expect(notices.sent[0]).toContain(OTHER_DLQ);
+    expect(store.get(LAST_FAILURE_KEY)).toEqual(
+      expect.objectContaining({ reason: 'could not read 1 queue(s)' }),
+    );
     expect(error).toHaveBeenCalledWith(
       expect.any(String),
       expect.stringContaining(`Queue ${SYNC_CASES_DLQ} could not be read: storage throttled`),
+    );
+  });
+
+  test('keeps the failure recorded and sends nothing when every queue cannot be read', async () => {
+    queues.seed(SYNC_CASES_DLQ, [at('a', SAME_SECOND)]);
+    queues.seed(OTHER_DLQ, [at('b', SAME_SECOND)]);
+    vi.spyOn(queues, 'scanQueue').mockRejectedValue(new Error('storage unavailable'));
+    store.set(LAST_FAILURE_KEY, {
+      documentType: LAST_FAILURE_KEY,
+      failedAt: '2026-12-10T00:00:00.000Z',
+      reason: 'http-refused, HTTP 500',
+    });
+
+    const summary = await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(summary).toEqual({ outcome: 'read-failed', messages: 0 });
+    expect(notices.sent).toHaveLength(0);
+    expect(store.get(LAST_FAILURE_KEY)).toEqual(
+      expect.objectContaining({ reason: 'could not read 2 queue(s)' }),
     );
   });
 

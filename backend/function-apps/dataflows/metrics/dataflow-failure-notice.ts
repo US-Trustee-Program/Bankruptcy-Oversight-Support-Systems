@@ -43,7 +43,8 @@ export async function timerTrigger(
     if (SILENT_OUTCOMES.includes(summary.outcome)) {
       return;
     }
-    const failed = summary.outcome === 'send-failed';
+    const failed = summary.outcome === 'send-failed' || summary.outcome === 'read-failed';
+    const reported = summary.outcome === 'sent' || summary.outcome === 'read-failed';
     completeDataflowTrace(
       context.observability,
       trace,
@@ -51,8 +52,8 @@ export async function timerTrigger(
       'timerTrigger',
       context.logger,
       {
-        documentsWritten: summary.outcome === 'sent' ? summary.messages : 0,
-        documentsFailed: failed ? summary.messages : 0,
+        documentsWritten: reported ? summary.messages : 0,
+        documentsFailed: summary.outcome === 'send-failed' ? summary.messages : 0,
         success: !failed && summary.outcome !== 'invalid-url',
         details: { outcome: summary.outcome },
         ...(summary.outcome === 'invalid-url' ? { error: summary.outcome } : {}),

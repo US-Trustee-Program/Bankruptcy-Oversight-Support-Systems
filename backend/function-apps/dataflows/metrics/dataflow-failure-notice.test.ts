@@ -169,6 +169,16 @@ describe('dataflow-failure-notice timerTrigger', () => {
       },
     },
     {
+      outcome: 'read-failed',
+      messages: 2,
+      expected: {
+        documentsWritten: 2,
+        documentsFailed: 0,
+        success: false,
+        details: { outcome: 'read-failed' },
+      },
+    },
+    {
       outcome: 'invalid-url',
       messages: 0,
       expected: {

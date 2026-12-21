@@ -13,7 +13,7 @@ const MODULE_NAME = 'DATAFLOW-FAILURE-NOTICE';
 export const MAX_MESSAGES_PER_QUEUE = 2000;
 
 type DataflowFailureNoticeOutcome =
-  'disabled' | 'not-configured' | 'invalid-url' | 'empty' | 'sent' | 'send-failed';
+  'disabled' | 'not-configured' | 'invalid-url' | 'empty' | 'sent' | 'send-failed' | 'read-failed';
 
 export type DataflowFailureNoticeSummary = {
   outcome: DataflowFailureNoticeOutcome;
@@ -43,6 +43,7 @@ export class DataflowFailureNoticeUseCase {
     const queueGateway = factory.getFailureQueueGateway(context);
     const queueNames = (await queueGateway.listQueues()).filter(isReportedFailureQueue).sort();
     const scans: QueueScan[] = [];
+    const unreadable: string[] = [];
     for (const queue of queueNames) {
       let scan: FailureQueueScan;
       try {
@@ -53,9 +54,10 @@ export class DataflowFailureNoticeUseCase {
           MODULE_NAME,
           `Queue ${queue} could not be read: ${(error as Error).message}`,
         );
+        unreadable.push(queue);
         scan = { messages: [], complete: false };
       }
-      if (!scan.complete) {
+      if (!scan.complete && !unreadable.includes(queue)) {
         context.logger.info(
           MODULE_NAME,
           `Queue ${queue} has more than ${MAX_MESSAGES_PER_QUEUE} messages; only the first ${MAX_MESSAGES_PER_QUEUE} are read. The rest are not reported until the first ${MAX_MESSAGES_PER_QUEUE} are cleared.`,
@@ -64,8 +66,15 @@ export class DataflowFailureNoticeUseCase {
       scans.push({ queue, ...scan });
     }
 
+    const readFailure =
+      unreadable.length > 0 ? `could not read ${unreadable.length} queue(s)` : undefined;
+
     const groups = groupFailures(scans);
     if (groups.length === 0) {
+      if (readFailure) {
+        await recordDataflowFailureNoticeFailure(context, readFailure);
+        return { outcome: 'read-failed', messages: 0 };
+      }
       await clearDataflowFailureNoticeFailure(context);
       return { outcome: 'empty', messages: 0 };
     }
@@ -84,6 +93,10 @@ export class DataflowFailureNoticeUseCase {
       return { outcome: 'send-failed', messages };
     }
 
+    if (readFailure) {
+      await recordDataflowFailureNoticeFailure(context, readFailure);
+      return { outcome: 'read-failed', messages };
+    }
     await clearDataflowFailureNoticeFailure(context);
     return { outcome: 'sent', messages };
   }
