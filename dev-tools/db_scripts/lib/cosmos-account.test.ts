@@ -11,6 +11,12 @@ describe('refuseUnlessDevAccount', () => {
     expect(refuseUnlessDevAccount(DEV, MAIN)).toBeUndefined();
   });
 
+  test('allows a dev account whose name spells "dev" in capitals', () => {
+    expect(
+      refuseUnlessDevAccount('mongodb://u:p@COSMOS-CAMS-DEV.example.com/', MAIN),
+    ).toBeUndefined();
+  });
+
   test('refuses a target whose account name has no "dev"', () => {
     expect(refuseUnlessDevAccount(MAIN, DEV)).toBe(
       'account "cosmos-mongo-ustp-cams" does not look like a dev account',
@@ -23,8 +29,11 @@ describe('refuseUnlessDevAccount', () => {
     );
   });
 
-  test('refuses a connection string it cannot read an account from', () => {
-    expect(refuseUnlessDevAccount('not a connection string', MAIN)).toBe(
+  test.each([
+    ['does not parse', 'not a connection string'],
+    ['has no host', 'mongodb://'],
+  ])('refuses a connection string that %s', (_, target) => {
+    expect(refuseUnlessDevAccount(target, MAIN)).toBe(
       'cannot read the account from the target connection string',
     );
   });
