@@ -37,6 +37,9 @@ describe('DataflowFailureNoticeUseCase', () => {
     vi.spyOn(factory, 'getFailureNoticeGateway').mockReturnValue(notices);
     vi.spyOn(MockMongoRepository.prototype, 'read').mockImplementation(async (documentType) => {
       const state = store.get(documentType as string);
+      if (!state && documentType === 'SYSTEM_CONFIG') {
+        return { documentType, dataflowFailureNoticeEnabled: true } as never;
+      }
       if (!state) throw new NotFoundError('state');
       return state as never;
     });
@@ -236,6 +239,9 @@ describe('DataflowFailureNoticeUseCase', () => {
     vi.spyOn(MockMongoRepository.prototype, 'read').mockImplementation(async (documentType) => {
       if (documentType === 'DATAFLOW_FAILURE_NOTICE_STATE') {
         throw new Error('Cosmos unavailable');
+      }
+      if (documentType === 'SYSTEM_CONFIG') {
+        return { documentType, dataflowFailureNoticeEnabled: true } as never;
       }
       throw new NotFoundError('state');
     });

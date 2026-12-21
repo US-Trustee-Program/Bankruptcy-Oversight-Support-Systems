@@ -91,16 +91,16 @@ describe('system config use case', () => {
     expect(store.has(LAST_FAILURE_KEY)).toBe(true);
   });
 
-  test('defaults to enabled with no webhook URL when no configuration is stored', async () => {
+  test('defaults to disabled with no webhook URL when no configuration is stored', async () => {
     await expect(getSystemConfig(context)).resolves.toEqual({
-      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: '',
     });
   });
 
   test('reports not-configured when no webhook URL is stored', async () => {
     await expect(getSystemConfigStatus(context)).resolves.toEqual({
-      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: '',
       dataflowFailureNoticeWebhookStatus: 'not-configured',
     });
@@ -177,7 +177,7 @@ describe('system config use case', () => {
     });
 
     await expect(getSystemConfigStatus(context)).resolves.toEqual({
-      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
       dataflowFailureNoticeWebhookStatus: 'configured',
     });

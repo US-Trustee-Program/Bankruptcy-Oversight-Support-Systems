@@ -82,7 +82,7 @@ export async function clearDataflowFailureNoticeFailure(
 export async function getSystemConfig(context: ApplicationContext): Promise<SystemConfig> {
   const state = await readState(context);
   return {
-    dataflowFailureNoticeEnabled: state?.dataflowFailureNoticeEnabled ?? true,
+    dataflowFailureNoticeEnabled: state?.dataflowFailureNoticeEnabled ?? false,
     dataflowFailureNoticeWebhookUrl: state?.dataflowFailureNoticeWebhookUrl ?? '',
   };
 }

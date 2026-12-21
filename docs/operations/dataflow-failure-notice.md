@@ -27,9 +27,9 @@ When the last notice could not be delivered, the screen shows that failure with 
 The warning clears once a later notice is delivered or the webhook URL changes.
 
 Whether notices are posted is controlled by the **Dataflow failure notices** toggle on the
-Administration > System Configuration screen (superusers only). It is on by default. When it is off,
-the timer runs, records a `disabled` outcome, and sends nothing. Turning it off does not discard
-failures: they stay in the queues and are reported once the toggle is back on.
+Administration > System Configuration screen (superusers only). It is off by default. When it is
+off, the timer runs, records a `disabled` outcome, and sends nothing. Turning it off does not
+discard failures: they stay in the queues and are reported once the toggle is back on.
 
 If no webhook is stored, the run is traced as unsuccessful, the reason is logged, and nothing is
 sent.
@@ -50,8 +50,8 @@ No Key Vault secret or deploy setting is needed for the webhook.
    Flexion-owned workspace.
 2. Sign in as a superuser, open Administration > System Configuration, and paste the webhook URL
    into **Slack webhook URL**. Save. The warning clears once the URL is accepted.
-3. Confirm the **Dataflow failure notices** toggle is set as intended for the environment. It is on
-   by default, so a non-production environment that should not post needs the toggle turned off.
+3. Turn on the **Dataflow failure notices** toggle if this environment should post. It is off by
+   default, so production needs it turned on once after deployment.
 
 Until a URL is saved, the timer records `not-configured` and sends nothing.
 
