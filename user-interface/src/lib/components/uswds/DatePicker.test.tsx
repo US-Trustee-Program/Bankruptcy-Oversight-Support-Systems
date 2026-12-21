@@ -116,6 +116,26 @@ describe('Test DatePicker component', async () => {
     });
   });
 
+  test('should keep a date entered right after clearValue() is called', async () => {
+    const view = renderWithProps({ value: '2024-01-01' });
+
+    act(() => view.clearValue());
+    fireEvent.change(getInput(DEFAULT_ID), { target: { value: '2024-02-02' } });
+    await waitForValidation(IMMEDIATE_MS * 2);
+
+    expect(getInput(DEFAULT_ID).value).toEqual('2024-02-02');
+  });
+
+  test('should keep a date set right after clearValue() is called', async () => {
+    const view = renderWithProps({ value: '2024-01-01' });
+
+    act(() => view.clearValue());
+    act(() => view.setValue('2024-02-02'));
+    await waitForValidation(IMMEDIATE_MS * 2);
+
+    expect(getInput(DEFAULT_ID).value).toEqual('2024-02-02');
+  });
+
   test('should set the value when setValue() is called', async () => {
     const initialValue = '2024-01-01';
     const updatedValue = '2024-01-02';

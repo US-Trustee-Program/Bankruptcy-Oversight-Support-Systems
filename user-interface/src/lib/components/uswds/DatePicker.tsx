@@ -146,11 +146,15 @@ function DatePicker_(props: DatePickerProps, ref: React.Ref<InputRef>) {
     return `usa-input ${props.className} ${displayErrorMessage.length ? 'usa-input--error' : ''}`;
   }
 
-  function clearDateValue() {
-    // Clear any existing timeout
+  // A value set or entered after clearValue() must outlive its deferred clear.
+  function cancelPendingClear() {
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
     }
+  }
+
+  function clearDateValue() {
+    cancelPendingClear();
 
     // This is one wierd trick to make the DatePicker work. The data value must be set to '' then a moment later set to null.
     setDateValue('');
@@ -172,6 +176,7 @@ function DatePicker_(props: DatePickerProps, ref: React.Ref<InputRef>) {
 
   function setValue(value: string) {
     if (value.length > 0) {
+      cancelPendingClear();
       setDateValue(value);
     } else {
       clearDateValue();
@@ -188,6 +193,7 @@ function DatePicker_(props: DatePickerProps, ref: React.Ref<InputRef>) {
 
   function handleChange(ev: React.ChangeEvent<HTMLInputElement>) {
     const rawValue = ev.target.value;
+    cancelPendingClear();
 
     setDateValue(rawValue || null);
 
