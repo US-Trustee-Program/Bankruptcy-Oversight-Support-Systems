@@ -25,6 +25,7 @@ import { MongoClient } from 'mongodb';
 import { config } from 'dotenv';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { refuseUnlessDevAccount } from './db_scripts/lib/cosmos-account.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -44,6 +45,13 @@ if (!PROD_URI) {
 
 if (!DEV_URI) {
   console.error('❌ MONGO_CONNECTION_STRING not found in .env-dev-local');
+  process.exit(1);
+}
+
+// Safety check before connecting: the copy overwrites the target, so it must be a separate dev account
+const refusal = refuseUnlessDevAccount(DEV_URI, PROD_URI);
+if (refusal) {
+  console.error(`❌ Refusing to delete: ${refusal}.`);
   process.exit(1);
 }
 
@@ -79,12 +87,9 @@ async function syncUserGroups() {
     });
     console.log();
 
-    // Step 3: Safety checks before destructive delete
-    const devDbName = devDb.databaseName;
-    if (!/dev/i.test(devDbName)) {
-      console.error(
-        `❌ Refusing to delete: database "${devDbName}" does not look like a dev database.`,
-      );
+    // Step 3: Never replace dev groups with nothing
+    if (prodGroups.length === 0) {
+      console.error('❌ Refusing to delete: production has no user-groups to copy.');
       process.exit(1);
     }
 
@@ -94,11 +99,9 @@ async function syncUserGroups() {
     console.log(`   Deleted ${deleteResult.deletedCount} documents\n`);
 
     // Step 5: Copy production to dev
-    if (prodGroups.length > 0) {
-      console.log('📝 Copying production user-groups to dev...');
-      const insertResult = await devDb.collection('user-groups').insertMany(prodGroups);
-      console.log(`   Inserted ${insertResult.insertedCount} documents\n`);
-    }
+    console.log('📝 Copying production user-groups to dev...');
+    const insertResult = await devDb.collection('user-groups').insertMany(prodGroups);
+    console.log(`   Inserted ${insertResult.insertedCount} documents\n`);
 
     // Step 6: Verify
     console.log('✅ Verification...');
