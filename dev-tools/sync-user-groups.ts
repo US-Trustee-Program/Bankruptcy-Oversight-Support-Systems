@@ -48,6 +48,13 @@ if (!DEV_URI) {
   process.exit(1);
 }
 
+// Safety check before connecting: the copy overwrites the target, so it must be a separate dev account
+const refusal = refuseUnlessDevAccount(DEV_URI, PROD_URI);
+if (refusal) {
+  console.error(`❌ Refusing to delete: ${refusal}.`);
+  process.exit(1);
+}
+
 async function syncUserGroups() {
   console.log('🔄 Syncing user-groups from production to dev...\n');
 
@@ -80,10 +87,9 @@ async function syncUserGroups() {
     });
     console.log();
 
-    // Step 3: Safety checks before destructive delete
-    const refusal = refuseUnlessDevAccount(DEV_URI as string, PROD_URI as string);
-    if (refusal) {
-      console.error(`❌ Refusing to delete: ${refusal}.`);
+    // Step 3: Never replace dev groups with nothing
+    if (prodGroups.length === 0) {
+      console.error('❌ Refusing to delete: production has no user-groups to copy.');
       process.exit(1);
     }
 
@@ -93,11 +99,9 @@ async function syncUserGroups() {
     console.log(`   Deleted ${deleteResult.deletedCount} documents\n`);
 
     // Step 5: Copy production to dev
-    if (prodGroups.length > 0) {
-      console.log('📝 Copying production user-groups to dev...');
-      const insertResult = await devDb.collection('user-groups').insertMany(prodGroups);
-      console.log(`   Inserted ${insertResult.insertedCount} documents\n`);
-    }
+    console.log('📝 Copying production user-groups to dev...');
+    const insertResult = await devDb.collection('user-groups').insertMany(prodGroups);
+    console.log(`   Inserted ${insertResult.insertedCount} documents\n`);
 
     // Step 6: Verify
     console.log('✅ Verification...');

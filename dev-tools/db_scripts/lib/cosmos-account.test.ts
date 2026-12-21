@@ -1,10 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { refuseUnlessDevAccount } from './cosmos-account.js';
 
-const MAIN =
-  'mongodb://cosmos-mongo-ustp-cams:secret@cosmos-mongo-ustp-cams.mongo.cosmos.azure.us:10255/?ssl=true';
-const DEV =
-  'mongodb://cosmos-mongo-ustp-cams-dev:secret@cosmos-mongo-ustp-cams-dev.mongo.cosmos.azure.us:10255/?ssl=true';
+const MAIN = 'mongodb://cosmos-mongo-ustp-cams.mongo.cosmos.azure.us:10255/?ssl=true';
+const DEV = 'mongodb://cosmos-mongo-ustp-cams-dev.mongo.cosmos.azure.us:10255/?ssl=true';
 
 describe('refuseUnlessDevAccount', () => {
   test('allows a target on a dev account that differs from the source', () => {
@@ -25,6 +23,12 @@ describe('refuseUnlessDevAccount', () => {
 
   test('refuses a target on the same account as the source', () => {
     expect(refuseUnlessDevAccount(DEV, DEV)).toBe(
+      'source and target are the same account "cosmos-mongo-ustp-cams-dev"',
+    );
+  });
+
+  test('refuses the same account reached through a different connection string', () => {
+    expect(refuseUnlessDevAccount(DEV, `${DEV}&replicaSet=globaldb`)).toBe(
       'source and target are the same account "cosmos-mongo-ustp-cams-dev"',
     );
   });

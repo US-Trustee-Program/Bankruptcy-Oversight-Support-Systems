@@ -5,7 +5,7 @@
  */
 function accountOf(connectionString: string): string | undefined {
   try {
-    return new URL(connectionString).hostname.split('.')[0] || undefined;
+    return new URL(connectionString).hostname.split('.')[0];
   } catch {
     return undefined;
   }
