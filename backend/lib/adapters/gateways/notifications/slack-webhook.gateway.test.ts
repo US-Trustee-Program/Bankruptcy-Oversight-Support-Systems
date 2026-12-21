@@ -1,7 +1,7 @@
 import { SlackWebhookFailureNoticeGateway } from './slack-webhook.gateway';
 
 const WEBHOOK_URL = 'https://hooks.slack.com/services/T000/B000/secret-token-value'; // pragma: allowlist secret
-const NOTICE = 'Failed production dataflow work (times UTC):';
+const NOTICE = 'Failed dataflow work (times UTC):';
 
 function spyOnFetch() {
   return vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected fetch call'));

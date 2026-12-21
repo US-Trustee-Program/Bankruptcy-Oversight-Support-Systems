@@ -104,6 +104,7 @@ export const UNCONSUMED_FAILURE_QUEUES: readonly FailureQueue[] = [
   { dataflow: 'HEAL-SENTINEL-CASE-APPOINTMENTS', queue: 'heal-sentinel-case-appointments-dlq' },
   { dataflow: 'HEAL-SENTINEL-CASE-APPOINTMENTS', queue: 'heal-sentinel-case-appointments-poison' },
   { dataflow: 'IMPORT-ZOOM-CSV', queue: 'import-zoom-csv-start-poison' },
+  { dataflow: 'MIGRATE-AD-PERMISSIONS', queue: 'migrate-ad-permissions-start-poison' },
   { dataflow: 'MIGRATE-ASSIGNEES', queue: 'migrate-assignees-start-poison' },
   { dataflow: 'MIGRATE-CASES', queue: 'migrate-cases-dlq-poison' },
   { dataflow: 'MIGRATE-CASES', queue: 'migrate-cases-hard-stop' },

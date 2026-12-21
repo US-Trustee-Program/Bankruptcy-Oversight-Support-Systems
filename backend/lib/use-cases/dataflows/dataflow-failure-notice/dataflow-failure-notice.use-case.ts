@@ -91,7 +91,9 @@ export class DataflowFailureNoticeUseCase {
     }
     const messages = groups.reduce((total, group) => total + group.count, 0);
 
-    const result = await gateway.send(formatFailureNotice(groups));
+    const result = await gateway.send(
+      formatFailureNotice(groups, context.config.get('siteName') as string | undefined),
+    );
     if (result.sent === false) {
       const reason = describeSendFailure(result);
       const earliest = new Date(Math.min(...groups.map((group) => group.earliest.getTime())));

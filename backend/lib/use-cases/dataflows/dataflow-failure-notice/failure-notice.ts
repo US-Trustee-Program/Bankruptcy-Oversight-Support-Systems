@@ -79,7 +79,7 @@ export function nextReportedIds(scans: QueueScan[], reported: ReportedIds): Repo
   return next;
 }
 
-export function formatFailureNotice(groups: FailureGroup[]): string {
+export function formatFailureNotice(groups: FailureGroup[], siteName?: string): string {
   const listed = groups.filter((group) => allowList.get(group.queue)?.dataflow === group.dataflow);
   if (listed.length === 0) {
     return '';
@@ -90,5 +90,8 @@ export function formatFailureNotice(groups: FailureGroup[]): string {
       `${group.dataflow} / ${group.queue}: ${group.count} failed messages, earliest ${group.earliest.toISOString()}, latest ${group.latest.toISOString()}`,
   );
 
-  return ['Failed production dataflow work (times UTC):', ...lines].join('\n');
+  const header = siteName
+    ? `Failed dataflow work on ${siteName} (times UTC):`
+    : 'Failed dataflow work (times UTC):';
+  return [header, ...lines].join('\n');
 }

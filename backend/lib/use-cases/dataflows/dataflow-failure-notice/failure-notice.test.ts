@@ -114,9 +114,28 @@ describe('formatFailureNotice', () => {
 
     expect(text).toBe(
       [
-        'Failed production dataflow work (times UTC):',
+        'Failed dataflow work (times UTC):',
         'SYNC-CASES / sync-cases-dlq: 3 failed messages, earliest 2026-12-08T09:30:00.000Z, latest 2026-12-10T12:00:00.000Z',
       ].join('\n'),
+    );
+  });
+
+  test('names the site in the header when one is given', () => {
+    const text = formatFailureNotice(
+      [
+        {
+          dataflow: 'SYNC-CASES',
+          queue: SYNC_CASES_DLQ,
+          count: 1,
+          earliest: new Date('2026-12-08T09:30:00Z'),
+          latest: new Date('2026-12-08T09:30:00Z'),
+        },
+      ],
+      'func-ustp-cams-dev-dataflows',
+    );
+
+    expect(text.split('\n')[0]).toBe(
+      'Failed dataflow work on func-ustp-cams-dev-dataflows (times UTC):',
     );
   });
 
