@@ -25,6 +25,7 @@ import { MongoClient } from 'mongodb';
 import { config } from 'dotenv';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { refuseUnlessDevAccount } from './db_scripts/lib/cosmos-account.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -80,11 +81,9 @@ async function syncUserGroups() {
     console.log();
 
     // Step 3: Safety checks before destructive delete
-    const devDbName = devDb.databaseName;
-    if (!/dev/i.test(devDbName)) {
-      console.error(
-        `❌ Refusing to delete: database "${devDbName}" does not look like a dev database.`,
-      );
+    const refusal = refuseUnlessDevAccount(DEV_URI as string, PROD_URI as string);
+    if (refusal) {
+      console.error(`❌ Refusing to delete: ${refusal}.`);
       process.exit(1);
     }
 
