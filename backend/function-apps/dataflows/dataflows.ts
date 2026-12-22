@@ -32,6 +32,7 @@ import SyncAcmsProfessionalIds from './import/sync-acms-professional-ids';
 import SyncTrusteeNotesMetrics from './metrics/sync-trustee-notes-metrics';
 import SyncTrusteeDueDateMetrics from './metrics/sync-trustee-due-date-metrics';
 import DailyZoomDigest from './metrics/daily-zoom-digest';
+import DataflowFailureNotice from './metrics/dataflow-failure-notice';
 import PollNotificationBounces from './metrics/poll-notification-bounces';
 import TrusteeVerificationRemap from './trustee-verification-remap';
 import TrusteeDataReport from './migrations/trustee-data-report';
@@ -142,6 +143,7 @@ dataflows.register(
   BackfillUnassignedOn,
   PollNotificationBounces,
   DailyZoomDigest,
+  DataflowFailureNotice,
 );
 
 const registeredDataflows = dataflows.list().join(', ').replaceAll('-', '_');

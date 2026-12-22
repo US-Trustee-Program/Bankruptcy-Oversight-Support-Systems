@@ -10,6 +10,7 @@ import { checkCaseForDivisionChange } from '../../../lib/use-cases/dataflows/han
 import { buildQueueError } from '../../../lib/use-cases/dataflows/queue-types';
 import { FIX_QUEUE_NAME } from './division-change-cleanup';
 import factory from '../../../lib/factory';
+import { CASE_ID_REGEX } from '@common/cams/regex';
 import { filterToExtendedAscii } from '@common/cams/sanitization';
 
 const MODULE_NAME = 'HANDLE-MISSED-DIVISION-CHANGES';
@@ -186,6 +187,13 @@ async function handleCheck(message: CheckMessage, invocationContext: InvocationC
   }
 }
 
+function describeCaseId(id: unknown): string {
+  if (id === undefined || id === null || id === '') {
+    return 'unknown';
+  }
+  return typeof id === 'string' && CASE_ID_REGEX.test(id) ? id : 'invalid';
+}
+
 async function handleCheckPoison(
   message: Record<string, unknown>,
   invocationContext: InvocationContext,
@@ -194,7 +202,8 @@ async function handleCheckPoison(
   const { logger } = context;
   const trace = context.observability.startTrace(invocationContext.invocationId);
 
-  logger.error(MODULE_NAME, `Poison message on check queue: ${JSON.stringify(message)}`);
+  const { caseId } = (message ?? {}) as Partial<CheckMessage>;
+  logger.error(MODULE_NAME, `Poison message on check queue, case ID: ${describeCaseId(caseId)}`);
   invocationContext.extraOutputs.set(DLQ, [
     buildQueueError(
       getCamsError(new Error('poison-message'), MODULE_NAME, 'handleCheckPoison'),

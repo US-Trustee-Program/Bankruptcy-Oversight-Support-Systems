@@ -5,6 +5,10 @@ import {
 } from '@common/cams/user-access';
 import { CamsRoleType } from '@common/cams/roles';
 import {
+  DataflowFailureNoticeLastFailureKind,
+  DataflowFailureNoticeWebhookStatus,
+} from '@common/cams/system-config';
+import {
   TrusteeDataDifference,
   TrusteeDataDifferenceCategory,
   TrusteeDataReportRun,
@@ -934,7 +938,9 @@ export type RuntimeStateDocumentType =
   | 'TRUSTEE_APPOINTMENT_REGION_SYNC_STATE'
   | 'TRUSTEE_APPOINTMENT_SYNC_RUN'
   | 'TRUSTEE_DATA_REPORT_RUN'
-  | 'DAILY_ZOOM_DIGEST_STATE';
+  | 'DAILY_ZOOM_DIGEST_STATE'
+  | 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE'
+  | 'SYSTEM_CONFIG';
 
 export type RuntimeState = {
   id?: string;
@@ -1336,4 +1342,59 @@ export interface RoleAssignmentAuditRepository extends Releasable {
 export type ObjectStorageGateway = {
   readObject(containerName: string, objectName: string): Promise<string | null>;
   writeObject(containerName: string, objectName: string, content: string): Promise<void>;
+};
+
+/** Only the identity and insertion time of a failed message. Bodies never leave the gateway. */
+export type FailureQueueMessage = {
+  messageId: string;
+  insertedOn: Date;
+};
+
+export type FailureQueueScan = {
+  messages: FailureQueueMessage[];
+  /** False when the scan stopped at its cap, so some messages were not read. */
+  complete: boolean;
+};
+
+export type FailureQueueGateway = {
+  listQueues(): Promise<string[]>;
+  scanQueue(queueName: string, maxMessages: number): Promise<FailureQueueScan>;
+};
+
+export type FailureNoticeConfigStatus = DataflowFailureNoticeWebhookStatus;
+
+type FailureNoticeFailure =
+  | { sent: false; reason: 'not-configured' | 'invalid-url' }
+  | { sent: false; reason: 'network-error'; detail?: string }
+  | { sent: false; reason: 'http-refused'; status: number };
+
+export type FailureNoticeSendResult = { sent: true } | FailureNoticeFailure;
+
+export type FailureNoticeGateway = {
+  /** Host name only, safe to log. Never includes credentials, path or token. */
+  readonly destination: string;
+  configStatus(): FailureNoticeConfigStatus;
+  send(text: string): Promise<FailureNoticeSendResult>;
+};
+
+/**
+ * Administrator-set system configuration. A missing document means every setting is at its default.
+ */
+export type SystemConfigState = RuntimeState & {
+  documentType: 'SYSTEM_CONFIG';
+  /** Absent means disabled (the default). Setting true turns the failure notice on. */
+  dataflowFailureNoticeEnabled?: boolean;
+  /** Slack incoming-webhook URL. Absent or empty until an administrator sets it. */
+  dataflowFailureNoticeWebhookUrl?: string;
+  /** Who last saved the configuration, and when. */
+  updatedBy?: CamsUserReference;
+  updatedOn?: string;
+};
+
+/** The last failed send, kept until a later run sends, has nothing to report, or the webhook changes. */
+export type FailureNoticeLastFailureState = RuntimeState & {
+  documentType: 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE';
+  failedAt: string;
+  kind: DataflowFailureNoticeLastFailureKind;
+  reason: string;
 };
