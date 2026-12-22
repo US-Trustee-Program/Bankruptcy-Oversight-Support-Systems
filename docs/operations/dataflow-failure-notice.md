@@ -43,15 +43,24 @@ outbound HTTPS from the dataflows Function App subnet to `hooks.slack.com:443` i
 the USTP network admins to open it. If it is blocked, each run ends `send-failed` with a network
 error. The run is traced as unsuccessful, and the failure is shown on System Configuration.
 
+## Enabling the timer
+
+The timer is not in the default dataflows. It is registered only when `DATAFLOW_FAILURE_NOTICE` is
+in `CAMS_ENABLED_DATAFLOWS` on the dataflows Function App (see [deployment.md](deployment.md)).
+Without it, nothing runs, whatever the toggle says. Add the name to the existing comma-separated
+list rather than replacing it.
+
 ## Setup per environment
 
-No Key Vault secret or deploy setting is needed for the webhook.
+No Key Vault secret is needed for the webhook.
 
-1. Create the Slack incoming webhook for the channel that will receive failure notices in the
+1. Add `DATAFLOW_FAILURE_NOTICE` to `CAMS_ENABLED_DATAFLOWS` on the dataflows Function App, and
+   deploy or restart so the setting is read.
+2. Create the Slack incoming webhook for the channel that will receive failure notices in the
    Flexion-owned workspace.
-2. Sign in as a superuser, open Administration > System Configuration, and paste the webhook URL
+3. Sign in as a superuser, open Administration > System Configuration, and paste the webhook URL
    into **Slack webhook URL**. Save. The warning clears once the URL is accepted.
-3. Turn on the **Dataflow failure notices** toggle if this environment should post. It is off by
+4. Turn on the **Dataflow failure notices** toggle if this environment should post. It is off by
    default, so production needs it turned on once after deployment.
 
 Until a URL is saved, the timer sends nothing and writes no log or trace.
@@ -70,7 +79,8 @@ Before turning notices on in a new environment, check the first notice. Queues l
 retired dataflows will appear in it and repeat daily until they are cleared.
 
 Who clears queues, and whether single messages can be removed or requeued, is still open (bead
-`cams-2e5xt`).
+`cams-2e5xt`). Reading queues that live consumers also read, and the dequeue-count side effect, is
+tracked in CAMS-967.
 
 ## Rotation
 

@@ -153,7 +153,6 @@ const DEFAULT_DATAFLOWS = listDataflowNames(
   CaseAssignmentEvent,
   CaseClosedEvent,
   DailyZoomDigest,
-  DataflowFailureNotice,
   PollNotificationBounces,
   SyncCases,
   SyncDeletedCases,
