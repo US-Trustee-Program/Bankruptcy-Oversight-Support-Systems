@@ -6,7 +6,7 @@ import MockUserGroupGateway from '../../testing/mock-gateways/mock-user-group-ga
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { getCamsUserReference } from '@common/cams/session';
 import { CamsUserReference } from '@common/cams/users';
-import { AD_MIGRATION_USER_REFERENCE } from '@common/cams/auditable';
+import { AD_MIGRATION_USER_REFERENCE, AD_OFFBOARDING_USER_REFERENCE } from '@common/cams/auditable';
 import {
   RoleAssignmentAuditEntry,
   PermissionRemovalRequest,
@@ -1330,6 +1330,34 @@ describe('UserAccessUseCase', () => {
       expect(invalidateSpy).toHaveBeenCalledWith(selfId);
     });
 
+    describe('with a systemPerformer, as the AD offboarding dataflow', () => {
+      // A dataflow has no signed-in session.
+      const dataflowContext = () => ({ ...context, session: undefined }) as ApplicationContext;
+
+      test('should name the performer on the audit, with no signed-in session', async () => {
+        const { createSpy } = spyOnRemoval();
+
+        await useCase.removePermission(dataflowContext(), request, AD_OFFBOARDING_USER_REFERENCE);
+
+        expect(createSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            performedBy: 'SYSTEM_AD_SYNC',
+            performedByName: 'System — AD Sync',
+          }),
+        );
+      });
+
+      test('should not apply the self-removal guard, even when the request’s userId would match', async () => {
+        const { deactivateSpy } = spyOnRemoval();
+
+        await expect(
+          useCase.removePermission(dataflowContext(), request, AD_OFFBOARDING_USER_REFERENCE),
+        ).resolves.toBeUndefined();
+
+        expect(deactivateSpy).toHaveBeenCalledWith({ userId: 'user-a', id: held.id });
+      });
+    });
+
     describe('a Super User permission', () => {
       const superUser: UserRoleAssignment = {
         ...held,
@@ -1377,6 +1405,30 @@ describe('UserAccessUseCase', () => {
 
         const error = await getTheThrownError(() =>
           useCase.removePermission(context, superUserRequest),
+        );
+
+        expect(error).toEqual(
+          expect.objectContaining({
+            status: 400,
+            message: 'CAMS must keep at least one Super User.',
+          }),
+        );
+        expect(reactivateSpy).toHaveBeenCalledWith(removedSuperUser);
+        expect(createSpy).not.toHaveBeenCalled();
+        expect(invalidateSpy).not.toHaveBeenCalled();
+      });
+
+      test('should restore it and refuse a system-attributed removal when no other Super User remains', async () => {
+        const dataflowContext = { ...context, session: undefined } as ApplicationContext;
+        const { createSpy, invalidateSpy } = spyOnRemoval(removedSuperUser);
+        const { reactivateSpy } = spyOnSuperUsersLeft(0);
+
+        const error = await getTheThrownError(() =>
+          useCase.removePermission(
+            dataflowContext,
+            superUserRequest,
+            AD_OFFBOARDING_USER_REFERENCE,
+          ),
         );
 
         expect(error).toEqual(

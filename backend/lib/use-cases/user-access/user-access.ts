@@ -361,12 +361,21 @@ export class UserAccessUseCase {
    * nothing. The user need not still be a CAMS user: removal only reduces access. A Super User
    * cannot remove their own Super User permission (their other permissions they can), and a removal
    * that leaves no Super User is undone and refused (best effort; see keepASuperUser).
+   *
+   * The performer is the signed-in user. A caller with no session, such as the AD offboarding
+   * dataflow, passes its own systemPerformer instead; that also bypasses the self-removal check,
+   * which only protects an interactive user from removing their own Super User permission.
    */
-  async removePermission(context: ApplicationContext, request: PermissionRemovalRequest) {
+  async removePermission(
+    context: ApplicationContext,
+    request: PermissionRemovalRequest,
+    systemPerformer?: CamsUserReference,
+  ) {
     validateRequest(permissionRemovalRequestSpec, request);
     // A Super User never removes their own Super User access; the last-Super-User check below
     // covers the rest. One already removed falls through and, like any other, changes nothing.
-    if (request.userId === context.session.user.id) {
+    // A system-attributed removal (no signed-in session) is never "removing your own permission".
+    if (!systemPerformer && request.userId === context.session.user.id) {
       const [own] = await this.assignmentRepository.findByIds([
         { userId: request.userId, id: request.permissionId },
       ]);
@@ -385,7 +394,7 @@ export class UserAccessUseCase {
       await this.keepASuperUser(context, deactivated);
     }
 
-    const performer = getCamsUserReference(context.session.user);
+    const performer = systemPerformer ?? getCamsUserReference(context.session.user);
     const now = new Date().toISOString();
     await this.writeAudit(
       context,
