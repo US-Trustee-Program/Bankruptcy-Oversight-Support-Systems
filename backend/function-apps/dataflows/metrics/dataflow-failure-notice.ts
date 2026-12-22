@@ -8,7 +8,8 @@ import ModuleNames from '../module-names';
 
 const MODULE_NAME = ModuleNames.DATAFLOW_FAILURE_NOTICE;
 
-const SCHEDULE = '%DATAFLOW_FAILURE_NOTICE_SCHEDULE%';
+// Must include the run at 10:00 AM Central that isNoticeHour checks, or no notice is sent.
+const SCHEDULE = '0 0 15,16 * * *';
 
 // Runs with no notice to send or no webhook saved are not logged or traced.
 const SILENT_OUTCOMES = ['disabled', 'not-configured'];

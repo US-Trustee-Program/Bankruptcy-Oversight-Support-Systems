@@ -249,7 +249,6 @@ The contents of these files must be:
   "IsEncrypted": false,
   "Values": {
     "MyTaskHub": "--A NAME UNIQUE TO YOU--",
-    "DATAFLOW_FAILURE_NOTICE_SCHEDULE": "0 0 15,16 * * *",
     "FUNCTIONS_WORKER_RUNTIME": "node",
     "AzureWebJobsStorage": "--SEE Storage Connections BELOW--",
     "AzureWebJobsDataflowsStorage": "--SEE Storage Connections BELOW--"

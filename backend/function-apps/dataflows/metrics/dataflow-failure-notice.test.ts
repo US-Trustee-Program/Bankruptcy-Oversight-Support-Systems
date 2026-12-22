@@ -239,14 +239,14 @@ describe('dataflow-failure-notice timerTrigger', () => {
     );
   });
 
-  test('registers the timer with its schedule setting and this handler', () => {
+  test('registers the timer with a literal schedule and this handler', () => {
     const timer = vi.spyOn(app, 'timer').mockReturnValue(undefined as never);
 
     DataflowFailureNotice.setup();
 
     expect(timer).toHaveBeenCalledWith(
       buildFunctionName(ModuleNames.DATAFLOW_FAILURE_NOTICE, 'timerTrigger'),
-      { schedule: '%DATAFLOW_FAILURE_NOTICE_SCHEDULE%', handler: timerTrigger },
+      { schedule: '0 0 15,16 * * *', handler: timerTrigger },
     );
   });
 });
