@@ -9,10 +9,15 @@
  *
  * Expected results from these trustees alone (other TOD and CAMS trustees in the environment add
  * to the counts):
- *   - 9 trustees compared: 1 exact match [S01], 1 merged from two TOD records with no difference
- *     [S57], 1 whose street is on one line in TOD (joined by a comma) and on two in CAMS, which is
- *     not a difference, and 6 that each differ in one field: name [S12], company name [S13],
- *     public address [S14], internal address [S15], phone [S16], email [S17]
+ *   - 13 trustees compared: 1 exact match [S01], 5 merged from two TOD records with no profile
+ *     difference (one [S57]; one holding the less complete record's contact [S27]; one holding
+ *     the later record's public contact and the earlier's internal address [S74]; one whose
+ *     second record was edited in TOD [S75]; one with a record per chapter, each with its own
+ *     office [S76]), 1 whose street is on one line in TOD (joined by a comma) and on two in CAMS,
+ *     which is not a difference, and 6 that each differ in one field: name [S12], company name
+ *     [S13], public address [S14], internal address [S15], phone [S16], email [S17]
+ *   - 3 trustees whose linked TOD records disagree (a finding about TOD alone): email [S74],
+ *     email [S75], public address and phone [S76]
  *   - 3 in TOD only: active [S20], active only through 12CBC status 2 [S44], and an empty status,
  *     flagged "Status missing, needs review" [S41]
  *   - 1 in CAMS only: a CAMS trustee whose TOD ID does not exist in TOD
@@ -31,6 +36,8 @@
  *   - merged [S57]: linked to two TOD records that both have chapter 7 panel. CAMS holds the
  *     first's (in truIds order), as the load kept it, so nothing is reported; comparing with the
  *     second's would report status and both dates. Chapter 13 standing comes from the second.
+ *   - merged-less-complete [S27], merged-internal-address [S74], merged-twin-edited [S75],
+ *     merged-two-offices [S76]: chapter 7 panel matches exactly
  * Totals: 2 appointments in TOD only, 2 in CAMS only, 3 field differences, 1 divisions narrowed,
  * 1 TOD appointment not translated. If dev's DXTR lists other divisions for 0208, the seeded
  * full-district appointments are also noted as narrowed.
@@ -380,6 +387,131 @@ const LINKED: {
       camsCh7Panel({ appointedDate: '2019-01-01', effectiveDate: '2019-01-01' }),
       camsCh13Standing(),
     ],
+  },
+  {
+    // [S27] CAMS holds the less complete, earlier record's contact. A clean load keeps the record
+    // it read last (501), so this stands for any other way a merged trustee ends up with an
+    // earlier record's contact, such as a TOD ID linked after the load. The report compares with
+    // the linked record CAMS matches, so nothing is reported. The harness makes the second record
+    // more complete with address line 2 and ZIP+4; this seed's TOD rows have neither column, so a
+    // company name does it instead. A value on one record and none on another is not listed as
+    // records that disagree.
+    slug: 'merged-less-complete',
+    tod: linkedTod(41, 'Vale', 'Pageorder', {
+      street: '4100 Merge St',
+      phone: '217-555-0141',
+      email: 'vale.pageorder@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    alsoLinkedTo: linkedTod(501, 'Vale', 'Pageorder', {
+      company: 'Pageorder Trustee LLC',
+      street: '4100 Merge St',
+      phone: '217-555-0141',
+      email: 'vale.pageorder@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    cams: {
+      name: 'Vale Pageorder',
+      firstName: 'Vale',
+      lastName: 'Pageorder',
+      public: {
+        address: springfield('4100 Merge St'),
+        phone: { number: '217-555-0141' },
+        email: 'vale.pageorder@example.com',
+      },
+    },
+    camsAppointments: [camsCh7Panel()],
+  },
+  {
+    // [S74] The later record (on a later load page) has no A2 address, so the load took its public
+    // contact and kept the earlier record's internal address. No profile difference; the records'
+    // emails differ, so the trustee is listed as having records that disagree.
+    slug: 'merged-internal-address',
+    tod: linkedTod(55, 'Lark', 'Mixed', {
+      street: '5500 Merge St',
+      internalStreet: '5501 Back St',
+      internalZip: '62702',
+      phone: '217-555-0156',
+      email: 'lark.old@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    alsoLinkedTo: linkedTod(506, 'Lark', 'Mixed', {
+      street: '5500 Merge St',
+      phone: '217-555-0156',
+      email: 'lark.mixed@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    cams: {
+      name: 'Lark Mixed',
+      firstName: 'Lark',
+      lastName: 'Mixed',
+      public: {
+        address: springfield('5500 Merge St'),
+        phone: { number: '217-555-0156' },
+        email: 'lark.mixed@example.com',
+      },
+      internal: { address: springfield('5501 Back St', '62702') },
+    },
+    camsAppointments: [camsCh7Panel()],
+  },
+  {
+    // [S75] Both records matched CAMS; then the Office of Oversight edited the email on one of
+    // them only. The untouched record still matches CAMS, so there is no profile difference, but
+    // the trustee is listed as having records that disagree.
+    slug: 'merged-twin-edited',
+    tod: linkedTod(57, 'Moss', 'Twin', {
+      street: '5700 Twin St',
+      phone: '217-555-0157',
+      email: 'moss.twin@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    alsoLinkedTo: linkedTod(58, 'Moss', 'Twin', {
+      street: '5700 Twin St',
+      phone: '217-555-0157',
+      email: 'moss.edited@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    cams: {
+      name: 'Moss Twin',
+      firstName: 'Moss',
+      lastName: 'Twin',
+      public: {
+        address: springfield('5700 Twin St'),
+        phone: { number: '217-555-0157' },
+        email: 'moss.twin@example.com',
+      },
+    },
+    camsAppointments: [camsCh7Panel()],
+  },
+  {
+    // [S76] One record per chapter (a Chapter 7 record and a Subchapter V record), each with its
+    // own office, as the Office of Oversight keeps them. CAMS holds the later record's contact,
+    // so there is no profile difference; the records' address and phone are listed as disagreeing.
+    // Only the contact is modelled: both records carry the same chapter 7 panel appointment.
+    slug: 'merged-two-offices',
+    tod: linkedTod(59, 'Nell', 'Twooffice', {
+      street: '5900 Panel St',
+      phone: '217-555-0159',
+      email: 'nell.twooffice@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    alsoLinkedTo: linkedTod(507, 'Nell', 'Twooffice', {
+      street: '5070 Subv Ave',
+      phone: '217-555-0177',
+      email: 'nell.twooffice@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    cams: {
+      name: 'Nell Twooffice',
+      firstName: 'Nell',
+      lastName: 'Twooffice',
+      public: {
+        address: springfield('5070 Subv Ave'),
+        phone: { number: '217-555-0177' },
+        email: 'nell.twooffice@example.com',
+      },
+    },
+    camsAppointments: [camsCh7Panel()],
   },
 ];
 

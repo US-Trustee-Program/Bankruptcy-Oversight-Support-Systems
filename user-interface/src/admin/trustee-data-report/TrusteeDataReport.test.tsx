@@ -33,6 +33,7 @@ const SUMMARY: TrusteeDataReportSummary = {
   appointmentFieldDifferencesByField: { status: 14, appointedDate: 16, effectiveDate: 17 },
   appointmentsDivisionsNarrowed: 13,
   todAppointmentsNotTranslated: 10,
+  todRecordsDisagree: 11,
   changedOrCreatedInCams: 200,
   differedSinceLoad: 19,
   emailOutcomes: {
@@ -124,6 +125,7 @@ describe('TrusteeDataReport', () => {
       ['appointment-field-differences', 'Appointment differences', '47'],
       ['appointments-divisions-narrowed', 'Divisions narrowed in CAMS', '13'],
       ['tod-appointments-not-translated', 'TOD appointments not translated', '10'],
+      ['tod-records-disagree', 'Linked TOD records disagree', '11'],
       ['changed-or-created-in-cams', 'Changed or created in CAMS', '200'],
       ['differed-since-load', 'Differed since load', '19'],
     ];
@@ -161,14 +163,15 @@ describe('TrusteeDataReport', () => {
       'kind=appointment-divisions-narrowed',
     );
     expect(href('10 TOD appointments not translated')).toBe('kind=tod-appointment-not-translated');
+    expect(href('11 trustees whose linked TOD records disagree')).toBe('kind=tod-records-disagree');
     expect(screen.getByRole('link', { name: '7 trustees in TOD only' })).toHaveAttribute(
       'href',
       '/admin/trustee-data-report/differences?kind=tod-only',
     );
-    // 9 counts link; Compared does not.
+    // 10 counts link; Compared does not.
     expect(
       within(screen.getByTestId('trustee-data-report-results')).getAllByRole('link'),
-    ).toHaveLength(9);
+    ).toHaveLength(10);
     expect(
       within(screen.getByTestId('trustee-data-report-count-trustees-compared')).queryByRole('link'),
     ).toBeNull();

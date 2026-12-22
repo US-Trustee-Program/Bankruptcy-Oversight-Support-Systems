@@ -3814,6 +3814,7 @@ const MOCK_TRUSTEE_DATA_REPORT_SUMMARY: TrusteeDataReportSummary = {
   appointmentFieldDifferencesByField: { status: 7, appointedDate: 2, effectiveDate: 3 },
   appointmentsDivisionsNarrowed: 9,
   todAppointmentsNotTranslated: 4,
+  todRecordsDisagree: 3,
   changedOrCreatedInCams: 13,
   differedSinceLoad: 47,
   emailOutcomes: {
@@ -3888,6 +3889,8 @@ function mockDifferencesCount(
       return summary.appointmentsDivisionsNarrowed;
     case 'tod-appointment-not-translated':
       return summary.todAppointmentsNotTranslated;
+    case 'tod-records-disagree':
+      return summary.todRecordsDisagree;
   }
 }
 
@@ -3986,6 +3989,32 @@ function mockDifferenceRow(
       };
     case 'appointment-cams-only':
       return { kind, ...inCams, todIds: [todId], appointment, cause: mockCause(n) };
+    case 'tod-records-disagree': {
+      // A Chapter 7 record and a Subchapter V record with different office addresses.
+      const otherTodId = String(2000 + n);
+      return {
+        kind,
+        ...inCams,
+        todIds: [todId, otherTodId],
+        disagreeingFields: ['publicAddress', 'phone'],
+        todRecords: [
+          {
+            todId,
+            values: {
+              publicAddress: `${n + 100} West Liberty Street\nCharles Town, WV 25414`,
+              phone: '304-555-0100',
+            },
+          },
+          {
+            todId: otherTodId,
+            values: {
+              publicAddress: `${n + 200} Main Street\nMartinsburg, WV 25401`,
+              phone: '304-555-0199',
+            },
+          },
+        ],
+      };
+    }
     default:
       return { kind, ...inCams, todIds: [todId], appointment };
   }

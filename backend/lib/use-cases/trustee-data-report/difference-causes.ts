@@ -146,6 +146,7 @@ function causeOf(
     case 'tod-only':
     case 'appointment-tod-only':
     case 'tod-appointment-not-translated':
+    case 'tod-records-disagree':
       return undefined;
     default:
       return assertNever(row.kind);

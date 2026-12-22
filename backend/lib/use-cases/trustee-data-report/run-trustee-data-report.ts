@@ -15,6 +15,7 @@ import {
 } from '../../adapters/types/ats.types';
 import {
   compareTrusteeProfile,
+  findDisagreeingTodRecords,
   findCamsOnly,
   findTodOnly,
   summarize,
@@ -69,6 +70,7 @@ function addSummaries(
     appointmentsDivisionsNarrowed:
       a.appointmentsDivisionsNarrowed + b.appointmentsDivisionsNarrowed,
     todAppointmentsNotTranslated: a.todAppointmentsNotTranslated + b.todAppointmentsNotTranslated,
+    todRecordsDisagree: a.todRecordsDisagree + b.todRecordsDisagree,
     changedOrCreatedInCams: a.changedOrCreatedInCams + b.changedOrCreatedInCams,
     differedSinceLoad: a.differedSinceLoad + b.differedSinceLoad,
     emailOutcomes: addCounts(a.emailOutcomes, b.emailOutcomes),
@@ -395,7 +397,10 @@ async function processPage(
     const lowestId = Math.min(...linkedRecords.map((record) => record.ID));
     if (!pageIds.has(String(lowestId))) continue;
     compared.push({ trustee, truIds });
-    differences.push(...compareTrusteeProfile(trustee, linkedRecords));
+    differences.push(
+      ...compareTrusteeProfile(trustee, linkedRecords),
+      ...findDisagreeingTodRecords(trustee, linkedRecords),
+    );
   }
   differences.push(...(await compareAppointments(context, compared)));
   const trusteesCompared = compared.length;

@@ -474,6 +474,19 @@ function comparable(difference: DifferenceDocument | ExpectedDifference) {
       };
     case 'cams-only':
       return { kind: d.kind, todIds: d.todIds };
+    case 'tod-records-disagree':
+      return {
+        kind: d.kind,
+        disagreeingFields: d.disagreeingFields,
+        // Values in field order, so the comparison does not depend on how they were stored.
+        todRecords: d.todRecords.map(({ todId, values }) => ({
+          todId,
+          values: Object.fromEntries(
+            d.disagreeingFields.filter((field) => field in values).map((f) => [f, values[f]]),
+          ),
+        })),
+        todIds: d.todIds,
+      };
     case 'tod-appointment-not-translated': {
       const { district, state, chapter, status } = d.todAppointment;
       return {

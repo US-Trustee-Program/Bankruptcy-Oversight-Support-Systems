@@ -424,17 +424,19 @@ describe('assignCauses', () => {
     });
   });
 
-  test.each(['tod-only', 'appointment-tod-only', 'tod-appointment-not-translated'] as const)(
-    'should give a %s row no cause',
-    (kind) => {
-      const row: TrusteeDataDifference = {
-        kind,
-        camsTrusteeId: TRUSTEE_ID,
-        todIds: ['1'],
-        trusteeName: 'Pat Example',
-      };
-      const [result] = assignCauses([row], [nameEdit(undefined, 'Pat Example')]);
-      expect(result).not.toHaveProperty('cause');
-    },
-  );
+  test.each([
+    'tod-only',
+    'appointment-tod-only',
+    'tod-appointment-not-translated',
+    'tod-records-disagree',
+  ] as const)('should give a %s row no cause', (kind) => {
+    const row: TrusteeDataDifference = {
+      kind,
+      camsTrusteeId: TRUSTEE_ID,
+      todIds: ['1'],
+      trusteeName: 'Pat Example',
+    };
+    const [result] = assignCauses([row], [nameEdit(undefined, 'Pat Example')]);
+    expect(result).not.toHaveProperty('cause');
+  });
 });

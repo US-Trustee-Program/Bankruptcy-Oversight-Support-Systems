@@ -85,39 +85,44 @@ CAMS (`trustees`, `trustee-appointments`). Run the report from Admin → Trustee
 TOD and CAMS trustees in the environment add to the counts. All appointments are in the Southern
 District of New York (0208); TOD rows use district `Southern`, serving state `New York`.
 
-| CAMS trustee (TOD ID)                  | Profile result                                                                   | Appointment result                                                                                                              |
-| -------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| **Avery Exact** (9900010)              | No difference                                                                    | Ch 7 panel matches; Ch 13 standing covers only division 081 in CAMS: "Divisions narrowed in CAMS"                               |
-| **Robert Brown** (9900021)             | Name differs                                                                     | Ch 7 matches; Ch 13 standing is in TOD only                                                                                     |
-| **Jamie Firm** (9900022)               | Company name differs                                                             | Ch 13 standing is in CAMS only; the TOD row's district can't be mapped: 1 TOD appointment not translated                        |
-| **Kai Mover** (9900023)                | Public address differs                                                           | Ch 7 panel in TOD is off-panel in CAMS: one appointment in TOD only and one in CAMS only                                        |
-| **Lane Backoffice** (9900024)          | Internal address differs                                                         | Ch 7 status differs (active in TOD, voluntarily suspended in CAMS)                                                              |
-| **Morgan Caller** (9900025)            | Phone differs                                                                    | Ch 7 appointed date differs                                                                                                     |
-| **Noel Mailer** (9900026)              | Email differs                                                                    | Ch 7 status effective date differs                                                                                              |
-| **Sam Splitstreet** (9900027)          | No difference: TOD has `2700 Split Ave, Suite 3` on one line, CAMS has it on two | Ch 7 panel matches                                                                                                              |
-| **Jude Apptmerged** (9900069, 9900070) | No difference (merged from two TOD records)                                      | No difference: Ch 7 panel matches 9900069's, the first in truIds, not 9900070's resigned one; Ch 13 standing comes from 9900070 |
-| TOD only: 9900030, 9900051, 9900054    | In TOD only (9900051 flagged "In TOD only, status missing (needs review)")       | Not compared                                                                                                                    |
-| **Xen Native** (TOD ID 9900099)        | In CAMS only                                                                     | Not compared                                                                                                                    |
+| CAMS trustee (TOD ID)                  | Profile result                                                                                    | Appointment result                                                                                                              |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Avery Exact** (9900010)              | No difference                                                                                     | Ch 7 panel matches; Ch 13 standing covers only division 081 in CAMS: "Divisions narrowed in CAMS"                               |
+| **Robert Brown** (9900021)             | Name differs                                                                                      | Ch 7 matches; Ch 13 standing is in TOD only                                                                                     |
+| **Jamie Firm** (9900022)               | Company name differs                                                                              | Ch 13 standing is in CAMS only; the TOD row's district can't be mapped: 1 TOD appointment not translated                        |
+| **Kai Mover** (9900023)                | Public address differs                                                                            | Ch 7 panel in TOD is off-panel in CAMS: one appointment in TOD only and one in CAMS only                                        |
+| **Lane Backoffice** (9900024)          | Internal address differs                                                                          | Ch 7 status differs (active in TOD, voluntarily suspended in CAMS)                                                              |
+| **Morgan Caller** (9900025)            | Phone differs                                                                                     | Ch 7 appointed date differs                                                                                                     |
+| **Noel Mailer** (9900026)              | Email differs                                                                                     | Ch 7 status effective date differs                                                                                              |
+| **Sam Splitstreet** (9900027)          | No difference: TOD has `2700 Split Ave, Suite 3` on one line, CAMS has it on two                  | Ch 7 panel matches                                                                                                              |
+| **Jude Apptmerged** (9900069, 9900070) | No difference (merged from two TOD records)                                                       | No difference: Ch 7 panel matches 9900069's, the first in truIds, not 9900070's resigned one; Ch 13 standing comes from 9900070 |
+| **Vale Pageorder** (9900041, 9900501)  | No difference: CAMS holds 9900041's contact; 9900501 only adds a company                          | Ch 7 panel matches                                                                                                              |
+| **Lark Mixed** (9900055, 9900506)      | No difference: 9900506's public contact, 9900055's internal address; the records' emails disagree | Ch 7 panel matches                                                                                                              |
+| **Moss Twin** (9900057, 9900058)       | No difference: CAMS matches 9900057; 9900058's email was edited, so the records' emails disagree  | Ch 7 panel matches                                                                                                              |
+| **Nell Twooffice** (9900059, 9900507)  | No difference: CAMS holds 9900507's office; the records' address and phone disagree               | Ch 7 panel matches                                                                                                              |
+| TOD only: 9900030, 9900051, 9900054    | In TOD only (9900051 flagged "In TOD only, status missing (needs review)")                        | Not compared                                                                                                                    |
+| **Xen Native** (TOD ID 9900099)        | In CAMS only                                                                                      | Not compared                                                                                                                    |
 
-Totals from these trustees: 9 compared, 3 in TOD only, 1 in CAMS only, 6 profile differences; 2
-appointments in TOD only, 2 in CAMS only, 3 appointment differences, 1 divisions narrowed, 1 TOD
-appointment not translated. SDNY's divisions come from DXTR; if dev lists other than 081, 084 and
-087 for 0208, the seeded full-district appointments are also noted as narrowed.
+Totals from these trustees: 13 compared, 3 in TOD only, 1 in CAMS only, 6 profile differences, 3
+with linked TOD records that disagree (Lark Mixed, Moss Twin, Nell Twooffice); 2 appointments in TOD
+only, 2 in CAMS only, 3 appointment differences, 1 divisions narrowed, 1 TOD appointment not
+translated. SDNY's divisions come from DXTR; if dev lists other than 081, 084 and 087 for 0208, the
+seeded full-district appointments are also noted as narrowed.
 
 **Causes.** The original load wrote no trustee history, so a difference has a CAMS cause only where
 the scenario seeds history (`AUDIT_*` documents in `trustees`, all by the seeded editor **Casey
 Clerk**, on 2026-11-25 unless noted). Every other row with a cause reads "Differed since load".
 
-| Trustee                  | Seeded history                                     | Cause shown                                                                      |
-| ------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------- |
-| **Morgan Caller**        | Casey Clerk changed the phone                      | Phone difference: "Changed in CAMS by Casey Clerk on 11/25/2026"                 |
-| **Kai Mover**            | Casey Clerk changed only the email                 | Address difference: "Differed since load" (the email edit is not blamed)         |
-| **Noel Mailer**          | The system changed the email                       | Email difference: "Differed since load" (system edits are not CAMS user changes) |
-| **Lane Backoffice**      | Casey Clerk changed the Ch 7 appointment status    | Status difference: "Changed in CAMS by Casey Clerk on 11/25/2026"                |
-| **Xen Native**           | Casey Clerk created the trustee                    | In CAMS only: "Created in CAMS by Casey Clerk on 11/25/2026"                     |
-| **Jamie Firm**           | Casey Clerk changed the company name on 2026-05-15 | Company name difference: "Changed in CAMS by Casey Clerk on 05/15/2026"          |
-| Everyone else            | None                                               | "Differed since load"                                                            |
-| TOD only, not translated | None                                               | No cause (nothing in CAMS to attribute them to)                                  |
+| Trustee                                               | Seeded history                                     | Cause shown                                                                      |
+| ----------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------- |
+| **Morgan Caller**                                     | Casey Clerk changed the phone                      | Phone difference: "Changed in CAMS by Casey Clerk on 11/25/2026"                 |
+| **Kai Mover**                                         | Casey Clerk changed only the email                 | Address difference: "Differed since load" (the email edit is not blamed)         |
+| **Noel Mailer**                                       | The system changed the email                       | Email difference: "Differed since load" (system edits are not CAMS user changes) |
+| **Lane Backoffice**                                   | Casey Clerk changed the Ch 7 appointment status    | Status difference: "Changed in CAMS by Casey Clerk on 11/25/2026"                |
+| **Xen Native**                                        | Casey Clerk created the trustee                    | In CAMS only: "Created in CAMS by Casey Clerk on 11/25/2026"                     |
+| **Jamie Firm**                                        | Casey Clerk changed the company name on 2026-05-15 | Company name difference: "Changed in CAMS by Casey Clerk on 05/15/2026"          |
+| Everyone else                                         | None                                               | "Differed since load"                                                            |
+| TOD only, not translated, linked TOD records disagree | None                                               | No cause (nothing in CAMS to attribute them to)                                  |
 
 Cause totals from these trustees: 4 changed or created in CAMS (Morgan's phone, Lane's status,
 Jamie's company name, Xen) and 9 differed since load (4 other profile differences, 2 appointments in
