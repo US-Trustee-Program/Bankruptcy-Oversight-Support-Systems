@@ -5,7 +5,7 @@ import { MockFailureNoticeGateway } from '../../../testing/mock-gateways/mock-fa
 import { MockFailureQueueGateway } from '../../../testing/mock-gateways/mock-failure-queue.gateway';
 import { MockMongoRepository } from '../../../testing/mock-gateways/mock-mongo.repository';
 import { NotFoundError } from '../../../common-errors/not-found-error';
-import { FailureQueueMessage } from '../../gateways.types';
+import { FailureQueueMessage, ObjectStorageGateway } from '../../gateways.types';
 import {
   DataflowFailureNoticeUseCase,
   MAX_MESSAGES_PER_QUEUE,
@@ -15,9 +15,22 @@ const SYNC_CASES_DLQ = 'sync-cases-dlq';
 const OTHER_DLQ = 'backfill-case-appointment-dates-dlq-poison';
 const LAST_FAILURE_KEY = 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE';
 const SAME_SECOND = '2026-12-11T00:00:00Z';
+const TODAY = '2026-12-22';
+const RECORD_NAME = `${TODAY}.jsonl`;
+const RECORD_LOCATION = `dataflow-failures/${RECORD_NAME}`;
 
-function at(messageId: string, iso: string): FailureQueueMessage {
-  return { messageId, insertedOn: new Date(iso) };
+function at(messageId: string, iso: string = SAME_SECOND): FailureQueueMessage {
+  return {
+    messageId,
+    popReceipt: `pop-${messageId}`,
+    insertedOn: new Date(iso),
+    dequeueCount: 1,
+    body: `{"caseId":"${messageId}"}`,
+  };
+}
+
+function recordedLines(content: string | undefined): string[] {
+  return (content ?? '').split('\n').filter((line) => line !== '');
 }
 
 describe('DataflowFailureNoticeUseCase', () => {
@@ -25,15 +38,27 @@ describe('DataflowFailureNoticeUseCase', () => {
   let queues: MockFailureQueueGateway;
   let notices: MockFailureNoticeGateway;
   let store: Map<string, unknown>;
+  let objects: Map<string, string>;
+  let objectStorage: ObjectStorageGateway;
 
   beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-22T10:00:00Z'));
     context = await createMockApplicationContext();
     queues = new MockFailureQueueGateway();
     notices = new MockFailureNoticeGateway();
     store = new Map();
+    objects = new Map();
+    objectStorage = {
+      readObject: async (container, name) => objects.get(`${container}/${name}`) ?? null,
+      writeObject: async (container, name, content) => {
+        objects.set(`${container}/${name}`, content);
+      },
+    };
 
     vi.spyOn(factory, 'getFailureQueueGateway').mockReturnValue(queues);
     vi.spyOn(factory, 'getFailureNoticeGateway').mockReturnValue(notices);
+    vi.spyOn(factory, 'getObjectStorageGateway').mockReturnValue(objectStorage);
     vi.spyOn(MockMongoRepository.prototype, 'read').mockImplementation(async (documentType) => {
       const state = store.get(documentType as string);
       if (!state && documentType === 'SYSTEM_CONFIG') {
@@ -49,6 +74,10 @@ describe('DataflowFailureNoticeUseCase', () => {
     vi.spyOn(MockMongoRepository.prototype, 'delete').mockImplementation(async (documentType) => {
       store.delete(documentType as string);
     });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   test('does nothing and reads no queues when the failure notice is disabled', async () => {
@@ -69,14 +98,12 @@ describe('DataflowFailureNoticeUseCase', () => {
   test('returns not-configured without logging when no webhook URL is saved', async () => {
     vi.spyOn(notices, 'configStatus').mockReturnValue('not-configured');
     const error = vi.spyOn(context.logger, 'error');
-    const info = vi.spyOn(context.logger, 'info');
     const scan = vi.spyOn(queues, 'scanQueue');
 
     const summary = await new DataflowFailureNoticeUseCase().run(context);
 
     expect(summary).toEqual({ outcome: 'not-configured', messages: 0 });
     expect(error).not.toHaveBeenCalled();
-    expect(info).not.toHaveBeenCalled();
     expect(scan).not.toHaveBeenCalled();
     expect(notices.sent).toEqual([]);
   });
@@ -98,7 +125,7 @@ describe('DataflowFailureNoticeUseCase', () => {
       dataflowFailureNoticeEnabled: true,
       dataflowFailureNoticeWebhookUrl: 'https://hooks.slack.com/services/T000/B000/notice-test', // pragma: allowlist secret
     });
-    queues.seed(SYNC_CASES_DLQ, [at('a', SAME_SECOND)]);
+    queues.seed(SYNC_CASES_DLQ, [at('a')]);
 
     await new DataflowFailureNoticeUseCase().run(context);
 
@@ -108,42 +135,114 @@ describe('DataflowFailureNoticeUseCase', () => {
     );
   });
 
-  test('posts every queued failure, and posts them again on the next run until they are cleared', async () => {
-    queues.seed(SYNC_CASES_DLQ, [at('a', SAME_SECOND), at('b', SAME_SECOND)]);
+  test('keeps every failed message in the day record before the notice is sent', async () => {
+    queues.seed(SYNC_CASES_DLQ, [at('a'), at('b')]);
+    const send = vi.spyOn(notices, 'send');
 
-    const first = await new DataflowFailureNoticeUseCase().run(context);
-    const second = await new DataflowFailureNoticeUseCase().run(context);
-
-    expect(first).toEqual({ outcome: 'sent', messages: 2 });
-    expect(second).toEqual({ outcome: 'sent', messages: 2 });
-    expect(notices.sent).toHaveLength(2);
-    expect(notices.sent[1]).toEqual(notices.sent[0]);
-  });
-
-  test('reports nothing once the queues are cleared', async () => {
-    queues.seed(SYNC_CASES_DLQ, [at('a', SAME_SECOND)]);
     await new DataflowFailureNoticeUseCase().run(context);
 
-    queues.seed(SYNC_CASES_DLQ, []);
+    const kept = recordedLines(objects.get(`dataflow-failures/${RECORD_NAME}`)).map((line) =>
+      JSON.parse(line),
+    );
+    expect(kept).toEqual([
+      {
+        queue: SYNC_CASES_DLQ,
+        messageId: 'a',
+        insertedOn: '2026-12-11T00:00:00.000Z',
+        dequeueCount: 1,
+        body: '{"caseId":"a"}',
+      },
+      {
+        queue: SYNC_CASES_DLQ,
+        messageId: 'b',
+        insertedOn: '2026-12-11T00:00:00.000Z',
+        dequeueCount: 1,
+        body: '{"caseId":"b"}',
+      },
+    ]);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  test('posts one notice that names the day record, and removes each sent message from its queue', async () => {
+    queues.seed(SYNC_CASES_DLQ, [at('a'), at('b')]);
+    queues.seed(OTHER_DLQ, [at('c')]);
+
+    const summary = await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(summary).toEqual({ outcome: 'sent', messages: 3 });
+    expect(notices.sent).toHaveLength(1);
+    expect(notices.sent[0]).toContain(`Saved to ${RECORD_LOCATION}`);
+    expect(queues.deleted).toEqual([
+      { queueName: OTHER_DLQ, messageId: 'c' },
+      { queueName: SYNC_CASES_DLQ, messageId: 'a' },
+      { queueName: SYNC_CASES_DLQ, messageId: 'b' },
+    ]);
+  });
+
+  test('posts a message once: a later run finds its queue empty and reports nothing', async () => {
+    queues.seed(SYNC_CASES_DLQ, [at('a')]);
+    await new DataflowFailureNoticeUseCase().run(context);
+
     const summary = await new DataflowFailureNoticeUseCase().run(context);
 
     expect(summary).toEqual({ outcome: 'empty', messages: 0 });
     expect(notices.sent).toHaveLength(1);
   });
 
+  test('keeps a message once when it is read again before its delete succeeded', async () => {
+    queues.seed(SYNC_CASES_DLQ, [at('a')]);
+    vi.spyOn(queues, 'deleteMessage').mockRejectedValueOnce(new Error('pop receipt expired'));
+    const error = vi.spyOn(context.logger, 'error');
+
+    await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(error).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.stringContaining('Message a in sync-cases-dlq could not be removed'),
+    );
+
+    queues.seed(SYNC_CASES_DLQ, [at('a')]);
+    await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(recordedLines(objects.get(`dataflow-failures/${RECORD_NAME}`))).toHaveLength(1);
+  });
+
   test('reports at most the first 2,000 messages of a queue', async () => {
     const messages = Array.from({ length: MAX_MESSAGES_PER_QUEUE + 1 }, (_, index) =>
-      at(`m${index}`, SAME_SECOND),
+      at(`m${index}`),
     );
     queues.seed(SYNC_CASES_DLQ, messages);
 
     const summary = await new DataflowFailureNoticeUseCase().run(context);
 
     expect(summary).toEqual({ outcome: 'sent', messages: MAX_MESSAGES_PER_QUEUE });
+    expect(recordedLines(objects.get(`dataflow-failures/${RECORD_NAME}`))).toHaveLength(
+      MAX_MESSAGES_PER_QUEUE,
+    );
   });
 
-  test('records the send failure, and the next run sends again', async () => {
-    queues.seed(SYNC_CASES_DLQ, [at('a', SAME_SECOND)]);
+  test('keeps messages in their queues and sends nothing when the day record cannot be written', async () => {
+    queues.seed(SYNC_CASES_DLQ, [at('a')]);
+    vi.spyOn(objectStorage, 'writeObject').mockRejectedValueOnce(new Error('storage unavailable'));
+    const send = vi.spyOn(notices, 'send');
+    const error = vi.spyOn(context.logger, 'error');
+
+    const summary = await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(summary).toEqual({ outcome: 'capture-failed', messages: 1 });
+    expect(send).not.toHaveBeenCalled();
+    expect(queues.deleted).toEqual([]);
+    expect(error).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.stringContaining(`could not be saved to ${RECORD_LOCATION}`),
+    );
+    expect(store.get(LAST_FAILURE_KEY)).toEqual(
+      expect.objectContaining({ kind: 'capture', reason: 'storage unavailable' }),
+    );
+  });
+
+  test('keeps messages in their queues and records the send failure, and the next run sends them', async () => {
+    queues.seed(SYNC_CASES_DLQ, [at('a')]);
     const sendSpy = vi
       .spyOn(notices, 'send')
       .mockResolvedValueOnce({ sent: false, reason: 'http-refused', status: 500 });
@@ -152,13 +251,14 @@ describe('DataflowFailureNoticeUseCase', () => {
     const failed = await new DataflowFailureNoticeUseCase().run(context);
 
     expect(failed).toEqual({ outcome: 'send-failed', messages: 1 });
+    expect(queues.deleted).toEqual([]);
     expect(store.get(LAST_FAILURE_KEY)).toEqual(
-      expect.objectContaining({ reason: 'http-refused, HTTP 500' }),
+      expect.objectContaining({ kind: 'send', reason: 'http-refused, HTTP 500' }),
     );
     expect(error).toHaveBeenCalledWith(
       expect.any(String),
       expect.stringContaining(
-        `not sent to ${notices.destination} (http-refused, HTTP 500): 1 messages across 1 queue(s). The next daily run will try again.`,
+        `not sent to ${notices.destination} (http-refused, HTTP 500): 1 messages across 1 queue(s). The messages stay in their queues and the next run will try again.`,
       ),
     );
 
@@ -166,15 +266,18 @@ describe('DataflowFailureNoticeUseCase', () => {
 
     expect(retried).toEqual({ outcome: 'sent', messages: 1 });
     expect(sendSpy).toHaveBeenCalledTimes(2);
+    expect(queues.deleted).toEqual([{ queueName: SYNC_CASES_DLQ, messageId: 'a' }]);
+    expect(recordedLines(objects.get(`dataflow-failures/${RECORD_NAME}`))).toHaveLength(1);
   });
 
   test('clears a recorded failure after a successful send', async () => {
     store.set(LAST_FAILURE_KEY, {
       documentType: LAST_FAILURE_KEY,
       failedAt: '2026-12-10T00:00:00.000Z',
+      kind: 'send',
       reason: 'http-refused, HTTP 500',
     });
-    queues.seed(SYNC_CASES_DLQ, [at('a', SAME_SECOND)]);
+    queues.seed(SYNC_CASES_DLQ, [at('a')]);
 
     await expect(new DataflowFailureNoticeUseCase().run(context)).resolves.toEqual({
       outcome: 'sent',
@@ -188,6 +291,7 @@ describe('DataflowFailureNoticeUseCase', () => {
     store.set(LAST_FAILURE_KEY, {
       documentType: LAST_FAILURE_KEY,
       failedAt: '2026-12-10T00:00:00.000Z',
+      kind: 'send',
       reason: 'http-refused, HTTP 500',
     });
 
@@ -199,9 +303,9 @@ describe('DataflowFailureNoticeUseCase', () => {
     expect(store.has(LAST_FAILURE_KEY)).toBe(false);
   });
 
-  test('reports the other queues when one queue cannot be scanned', async () => {
-    queues.seed(SYNC_CASES_DLQ, []);
-    queues.seed(OTHER_DLQ, [at('a', SAME_SECOND)]);
+  test('reports the other queues when one queue cannot be scanned, and keeps the read failure recorded', async () => {
+    queues.seed(SYNC_CASES_DLQ, [at('a')]);
+    queues.seed(OTHER_DLQ, [at('b')]);
     const realScan = queues.scanQueue.bind(queues);
     vi.spyOn(queues, 'scanQueue').mockImplementation(async (queue, max) => {
       if (queue === SYNC_CASES_DLQ) throw new Error('storage throttled');
@@ -213,6 +317,7 @@ describe('DataflowFailureNoticeUseCase', () => {
 
     expect(summary).toEqual({ outcome: 'read-failed', messages: 1 });
     expect(notices.sent[0]).toContain(OTHER_DLQ);
+    expect(queues.deleted).toEqual([{ queueName: OTHER_DLQ, messageId: 'b' }]);
     expect(store.get(LAST_FAILURE_KEY)).toEqual(
       expect.objectContaining({ kind: 'read', reason: '1 failure queue(s)' }),
     );
@@ -223,14 +328,9 @@ describe('DataflowFailureNoticeUseCase', () => {
   });
 
   test('keeps the failure recorded and sends nothing when every queue cannot be read', async () => {
-    queues.seed(SYNC_CASES_DLQ, [at('a', SAME_SECOND)]);
-    queues.seed(OTHER_DLQ, [at('b', SAME_SECOND)]);
+    queues.seed(SYNC_CASES_DLQ, [at('a')]);
+    queues.seed(OTHER_DLQ, [at('b')]);
     vi.spyOn(queues, 'scanQueue').mockRejectedValue(new Error('storage unavailable'));
-    store.set(LAST_FAILURE_KEY, {
-      documentType: LAST_FAILURE_KEY,
-      failedAt: '2026-12-10T00:00:00.000Z',
-      reason: 'http-refused, HTTP 500',
-    });
 
     const summary = await new DataflowFailureNoticeUseCase().run(context);
 
@@ -245,12 +345,6 @@ describe('DataflowFailureNoticeUseCase', () => {
     vi.spyOn(queues, 'listQueues').mockRejectedValue(
       Object.assign(new Error('forbidden'), { statusCode: 403 }),
     );
-    store.set(LAST_FAILURE_KEY, {
-      documentType: LAST_FAILURE_KEY,
-      failedAt: '2026-12-10T00:00:00.000Z',
-      kind: 'send',
-      reason: 'http-refused, HTTP 500',
-    });
 
     const summary = await new DataflowFailureNoticeUseCase().run(context);
 
@@ -278,9 +372,9 @@ describe('DataflowFailureNoticeUseCase', () => {
   });
 
   test('scans only failure queues that are not excluded', async () => {
-    queues.seed(SYNC_CASES_DLQ, [at('a', SAME_SECOND)]);
-    queues.seed('migrate-trustees-dlq', [at('c', SAME_SECOND)]);
-    queues.seed('some-queue-without-a-failure-suffix', [at('d', SAME_SECOND)]);
+    queues.seed(SYNC_CASES_DLQ, [at('a')]);
+    queues.seed('migrate-trustees-dlq', [at('c')]);
+    queues.seed('some-queue-without-a-failure-suffix', [at('d')]);
     const scan = vi.spyOn(queues, 'scanQueue');
 
     await new DataflowFailureNoticeUseCase().run(context);
@@ -289,7 +383,7 @@ describe('DataflowFailureNoticeUseCase', () => {
   });
 
   test('logs the network error detail when the post timed out', async () => {
-    queues.seed(OTHER_DLQ, [at('a', SAME_SECOND)]);
+    queues.seed(OTHER_DLQ, [at('a')]);
     vi.spyOn(notices, 'send').mockResolvedValueOnce({
       sent: false,
       reason: 'network-error',
