@@ -3,3 +3,21 @@
 .cams-table--responsive .cams-table__cell.trustee-data-report-differences__wide {
   flex-grow: 2;
 }
+
+.trustee-data-report-differences__tod-record {
+  & + & {
+    margin-top: 0.5rem;
+  }
+
+  dl {
+    margin: 0;
+  }
+
+  dt {
+    font-weight: bold;
+  }
+
+  dd {
+    margin: 0 0 0 1rem;
+  }
+}

@@ -964,6 +964,28 @@ describe('RunTrusteeDataReport', () => {
       expect((await reportRepo.readRun(RUN_ID))?.summary?.trusteesCompared).toBe(1);
     });
 
+    test('should list a trustee whose linked TOD records disagree once, with every record across pages', async () => {
+      // The mock records 2 and 5 hold different names, contacts and addresses.
+      const merged = migrated(2, { legacy: { truIds: ['2', '5'] } });
+      camsTrustees = [merged];
+
+      await runToCompletion(2);
+
+      expect(
+        reportRepo.rowsFor(RUN_ID).filter((row) => row.kind === 'tod-records-disagree'),
+      ).toEqual([
+        expect.objectContaining({
+          camsTrusteeId: merged.trusteeId,
+          todIds: ['2', '5'],
+          todRecords: [
+            expect.objectContaining({ todId: '2' }),
+            expect.objectContaining({ todId: '5' }),
+          ],
+        }),
+      ]);
+      expect((await reportRepo.readRun(RUN_ID))?.summary?.todRecordsDisagree).toBe(1);
+    });
+
     test('should replace the previously completed run and its rows', async () => {
       const previous: TrusteeDataReportRun = {
         ...queuedRun('run-old'),

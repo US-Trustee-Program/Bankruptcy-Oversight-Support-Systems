@@ -7,6 +7,7 @@ import { transformTrusteeRecord } from '../../adapters/gateways/ats/cleansing/at
 import {
   compareTrusteeProfile,
   findCamsOnly,
+  findDisagreeingTodRecords,
   findTodOnly,
   normalizeForComparison,
   summarize,
@@ -198,6 +199,7 @@ describe('compareTrusteeProfile', () => {
           todIds: ['101'],
           trusteeName: cams.name,
           field: field as TrusteeDataDifference['field'],
+          comparedTodId: '101',
           camsValue,
           todValue,
         },
@@ -324,16 +326,59 @@ describe('compareTrusteeProfile', () => {
     });
 
     test('should report differences against the linked record closest to CAMS when none matches', () => {
-      const base = migratedTrustee(incomplete(), ['101', '102']);
+      // The farther record comes first both as given and in selectPrimaryRecord's order, and each
+      // record has its own phone, so the row shows which record was chosen.
+      const farther = todRecord({
+        ID: 101,
+        EMAIL_ADDRESS: 'farther@example.com',
+        TELEPHONE: '555-010-0101',
+      });
+      const closer = todRecord({ ID: 102, TELEPHONE: '555-010-0102' });
+      const base = migratedTrustee(closer, ['101', '102']);
       const cams = { ...base, public: { ...base.public, phone: { number: '555-010-0199' } } };
 
-      expect(compareTrusteeProfile(cams, [incomplete(), complete()])).toEqual([
+      expect(compareTrusteeProfile(cams, [farther, closer])).toEqual([
         expect.objectContaining({
           field: 'phone',
           todIds: ['101', '102'],
+          comparedTodId: '102',
           camsValue: '555-010-0199',
-          todValue: '555-010-0100',
+          todValue: '555-010-0102',
         }),
+      ]);
+    });
+
+    test('should keep the closest record found so far when a later record is closer than the first but not the best', () => {
+      const twoOff = todRecord({
+        ID: 101,
+        EMAIL_ADDRESS: 'two@example.com',
+        TELEPHONE: '555-010-0101',
+      });
+      const exact = todRecord({ ID: 102 });
+      const oneOff = todRecord({ ID: 103, EMAIL_ADDRESS: 'one@example.com' });
+      const cams = migratedTrustee(exact, ['101', '102', '103']);
+
+      expect(compareTrusteeProfile(cams, [twoOff, exact, oneOff])).toEqual([]);
+    });
+
+    test('should prefer the record whose internal address matches when every other field ties', () => {
+      const lower = todRecord({ ID: 101 });
+      const higher = todRecord({ ID: 102, STREET_A2: '300 Other St' });
+      const cams = migratedTrustee(higher, ['101', '102']);
+
+      expect(compareTrusteeProfile(cams, [lower, higher])).toEqual([]);
+    });
+
+    test('should not report an edit to one of two records that were identical when CAMS was loaded', () => {
+      // The trade-off of comparing with the closest record: the untouched twin still matches
+      // CAMS. findDisagreeingTodRecords lists this trustee instead, so the edit is not lost.
+      const untouched = todRecord({ ID: 101 });
+      const edited = todRecord({ ID: 102, EMAIL_ADDRESS: 'new@example.com' });
+      const cams = migratedTrustee(untouched, ['101', '102']);
+
+      expect(compareTrusteeProfile(cams, [untouched, edited])).toEqual([]);
+      expect(findDisagreeingTodRecords(cams, [untouched, edited])).toEqual([
+        expect.objectContaining({ kind: 'tod-records-disagree', disagreeingFields: ['email'] }),
       ]);
     });
 
@@ -432,6 +477,85 @@ describe('compareTrusteeProfile', () => {
         expect.objectContaining({ field: 'internalAddress', todValue: undefined }),
       ]);
     });
+  });
+});
+
+describe('findDisagreeingTodRecords', () => {
+  const cams = (truIds: string[]) =>
+    MockData.getTrustee({ trusteeId: 'trustee-1', name: 'Pat Q Example', legacy: { truIds } });
+
+  test('should list nothing for a trustee with one TOD record', () => {
+    expect(findDisagreeingTodRecords(cams(['101']), [todRecord()])).toEqual([]);
+  });
+
+  test('should list nothing when the records differ only in formatting', () => {
+    const first = todRecord({ ID: 101, TELEPHONE: '(555) 010-0100' });
+    const second = todRecord({ ID: 102, EMAIL_ADDRESS: 'PAT@example.com ' });
+
+    expect(findDisagreeingTodRecords(cams(['101', '102']), [first, second])).toEqual([]);
+  });
+
+  test('should not count a value on one record and none on another as disagreeing', () => {
+    const full = todRecord({ ID: 101 });
+    const sparse = todRecord({
+      ID: 102,
+      COMPANY: undefined,
+      STREET_A2: undefined,
+      ZIP_A2: undefined,
+      CITY_A2: undefined,
+      STATE_A2: undefined,
+    });
+
+    expect(findDisagreeingTodRecords(cams(['101', '102']), [full, sparse])).toEqual([]);
+  });
+
+  test("should list a trustee once with the fields that disagree and each record's values, in TOD ID order", () => {
+    const first = todRecord({ ID: 101 });
+    const second = todRecord({
+      ID: 102,
+      TELEPHONE: '555-010-0102',
+      EMAIL_ADDRESS: 'second@example.com',
+      STREET_A2: undefined,
+      CITY_A2: undefined,
+      STATE_A2: undefined,
+      ZIP_A2: undefined,
+    });
+    const third = todRecord({ ID: 103 });
+
+    const expected: TrusteeDataDifference[] = [
+      {
+        kind: 'tod-records-disagree',
+        camsTrusteeId: 'trustee-1',
+        todIds: ['103', '101', '102'],
+        trusteeName: 'Pat Q Example',
+        disagreeingFields: ['phone', 'email'],
+        todRecords: [
+          { todId: '101', values: { phone: '555-010-0100', email: 'pat@example.com' } },
+          { todId: '102', values: { phone: '555-010-0102', email: 'second@example.com' } },
+          { todId: '103', values: { phone: '555-010-0100', email: 'pat@example.com' } },
+        ],
+      },
+    ];
+    expect(findDisagreeingTodRecords(cams(['103', '101', '102']), [third, first, second])).toEqual(
+      expected,
+    );
+  });
+
+  test('should leave out a value a record does not have', () => {
+    const first = todRecord({ ID: 101, COMPANY: 'First LLC' });
+    const second = todRecord({ ID: 102, COMPANY: 'Second LLC' });
+    const third = todRecord({ ID: 103, COMPANY: undefined });
+
+    expect(findDisagreeingTodRecords(cams(['101', '102', '103']), [first, second, third])).toEqual([
+      expect.objectContaining({
+        disagreeingFields: ['companyName'],
+        todRecords: [
+          { todId: '101', values: { companyName: 'First LLC' } },
+          { todId: '102', values: { companyName: 'Second LLC' } },
+          { todId: '103', values: {} },
+        ],
+      }),
+    ]);
   });
 });
 
@@ -551,6 +675,13 @@ describe('summarize', () => {
         camsValue: 'a',
         todValue: 'b',
       },
+      {
+        kind: 'tod-records-disagree',
+        todIds: ['6', '7'],
+        trusteeName: 'F',
+        disagreeingFields: ['email', 'phone'],
+        todRecords: [],
+      },
     ];
 
     expect(summarize(differences, 10)).toEqual({
@@ -573,6 +704,7 @@ describe('summarize', () => {
       appointmentFieldDifferencesByField: { status: 0, appointedDate: 0, effectiveDate: 0 },
       appointmentsDivisionsNarrowed: 0,
       todAppointmentsNotTranslated: 0,
+      todRecordsDisagree: 1,
       changedOrCreatedInCams: 0,
       differedSinceLoad: 0,
       emailOutcomes: {

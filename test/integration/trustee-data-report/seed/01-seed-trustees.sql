@@ -5,10 +5,10 @@
 -- serves; the matching CAMS trustees and every expected result are in
 -- scripts/trustee-data-report-fixtures.ts.
 --
--- ID layout: the report reads TOD 100 trustees per page in ID order. Scenario rows are 10-56,
--- filler rows 200-299 (03-seed-filler.sql), and 500-503 hold the later records of merged
--- trustees, so those land on page 2 while their first records are on page 1. 504 and 505 are
--- scenarios that live only on page 2, so a defect in a later page's results shows up.
+-- ID layout: the report reads TOD 100 trustees per page in ID order. Scenario rows are 10-59,
+-- filler rows 200-299 (03-seed-filler.sql), and 500-503, 506 and 507 hold the later records of
+-- merged trustees, so those land on page 2 while their first records are on page 1. 504 and 505
+-- are scenarios that live only on page 2, so a defect in a later page's results shows up.
 
 DELETE FROM CHAPTER_DETAILS
 GO
@@ -184,15 +184,23 @@ VALUES
   (54, 'Casebycase', 'Kit', NULL, NULL,
    '5400 Code St', NULL, 'Springfield', 'IL', '62701', NULL, 'Y', 'N',
    NULL, NULL, NULL, NULL, NULL, NULL, '217-555-0154', 'kit.casebycase@example.com'),
-  -- S74 merged from two records: CAMS holds 56's public contact and 55's internal address,
-  -- because the load kept the earlier internal contact when the later record had no A2 address
+  -- S74 merged from two records on different pages: the later one (506) has no A2 address,
+  -- so the load took its public contact and kept 55's internal contact
   (55, 'Mixed', 'Lark', NULL, NULL,
    '5500 Merge St', NULL, 'Springfield', 'IL', '62701', NULL, 'Y', 'N',
    '5501 Back St', NULL, 'Springfield', 'IL', '62702', NULL,
    '217-555-0156', 'lark.old@example.com'),
-  (56, 'Mixed', 'Lark', NULL, NULL,
-   '5500 Merge St', NULL, 'Springfield', 'IL', '62701', NULL, 'Y', 'N',
-   NULL, NULL, NULL, NULL, NULL, NULL, '217-555-0156', 'lark.mixed@example.com'),
+  -- S75 two records that matched CAMS, then one (58) had its email edited in TOD
+  (57, 'Twin', 'Moss', NULL, NULL,
+   '5700 Twin St', NULL, 'Springfield', 'IL', '62701', NULL, 'Y', 'N',
+   NULL, NULL, NULL, NULL, NULL, NULL, '217-555-0157', 'moss.twin@example.com'),
+  (58, 'Twin', 'Moss', NULL, NULL,
+   '5700 Twin St', NULL, 'Springfield', 'IL', '62701', NULL, 'Y', 'N',
+   NULL, NULL, NULL, NULL, NULL, NULL, '217-555-0157', 'moss.edited@example.com'),
+  -- S76 a Chapter 7 panel record; its Subchapter V record (507), with another office, is on page 2
+  (59, 'Twooffice', 'Nell', NULL, NULL,
+   '5900 Panel St', NULL, 'Springfield', 'IL', '62701', NULL, 'Y', 'N',
+   NULL, NULL, NULL, NULL, NULL, NULL, '217-555-0159', 'nell.twooffice@example.com'),
   -- S42 merged from three records, the last two on page 2; CAMS holds the most complete (503)
   (52, 'Triple', 'Iris', NULL, NULL,
    '5200 Merge St', NULL, 'Springfield', 'IL', '62701', NULL, 'Y', 'N',
@@ -204,6 +212,14 @@ VALUES
   (501, 'Pageorder', 'Vale', NULL, NULL,
    '4100 Merge St', 'Floor 4', 'Springfield', 'IL', '62701', '4100', 'Y', 'N',
    NULL, NULL, NULL, NULL, NULL, NULL, '217-555-0141', 'vale.pageorder@example.com'),
+  -- S74 second record: no A2 address and a newer email
+  (506, 'Mixed', 'Lark', NULL, NULL,
+   '5500 Merge St', NULL, 'Springfield', 'IL', '62701', NULL, 'Y', 'N',
+   NULL, NULL, NULL, NULL, NULL, NULL, '217-555-0156', 'lark.mixed@example.com'),
+  -- S76 Subchapter V record, with its own office and phone
+  (507, 'Twooffice', 'Nell', NULL, NULL,
+   '5070 Subv Ave', NULL, 'Springfield', 'IL', '62701', NULL, 'Y', 'N',
+   NULL, NULL, NULL, NULL, NULL, NULL, '217-555-0177', 'nell.twooffice@example.com'),
   -- S42 second and third records
   (502, 'Triple', 'Iris', NULL, NULL,
    '5200 Merge St', 'Floor 5', 'Springfield', 'IL', '62701', NULL, 'Y', 'N',

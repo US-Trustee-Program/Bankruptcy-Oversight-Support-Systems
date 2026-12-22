@@ -72,8 +72,8 @@ appointment scenarios (S48–S57) in `seed/05-seed-appointments.sql`; CAMS trust
 appointments and expected results in `scripts/trustee-data-report-fixtures.ts`. Appointment
 scenarios are in the Southern District of New York (0208), which `DXTR_INT` gives divisions 081
 and 087. The report reads TOD 100 trustees per page; 100 filler rows (`seed/03-seed-filler.sql`)
-push TOD IDs 500–505 onto page 2 so S26, S27 and S42 are merged across pages, and S46 and S47 write
-their results from page 2.
+push TOD IDs 500–507 onto page 2 so S26, S27, S42, S74 and S76 are merged across pages, and S46 and
+S47 write their results from page 2.
 
 Each scenario asserts the exact set of difference rows the run records for it: none, or the listed
 ones with their values.
@@ -105,10 +105,12 @@ ones with their values.
 | S23 | The same person twice in TOD, neither record linked                               | TOD only, once per record                                                   | Pass            |
 | S24 | An unlinked TOD record for a person CAMS links to a different TOD record          | The unlinked record is TOD only; the linked one matches                     | Pass            |
 | S25 | Unlinked TOD trustee active through a converted-case (`O`) appointment            | TOD only                                                                    | Pass            |
-| S26 | Merged trustee, TOD records on pages 1 and 2, CAMS holds the most complete record | Nothing reported; compared once                                             | Pass            |
-| S27 | Merged trustee across pages, CAMS holds the less complete record                  | Nothing reported: compared against the linked record it matches             | Pass            |
-| S28 | Merged trustee, both records on page 1, CAMS holds the more complete record       | Nothing reported                                                            | Pass            |
-| S74 | Merged trustee: CAMS holds one record's public contact, the other's A2 address    | Nothing reported                                                            | Pass            |
+| S26 | Merged trustee, TOD records on pages 1 and 2, CAMS holds the most complete record | Compared once; only the records' differing public addresses are listed      | Pass            |
+| S27 | Merged trustee across pages, CAMS holds the less complete record                  | Compared against the record it matches; differing addresses listed          | Pass            |
+| S28 | Merged trustee, both records on page 1, CAMS holds the more complete record       | Only the records' differing public addresses are listed                     | Pass            |
+| S74 | Merged across pages: CAMS holds the later record's contact, the earlier's A2      | Only the records' differing emails are listed                               | Pass            |
+| S75 | Two records matched CAMS; then one record's email was edited in TOD               | No profile difference; the records' differing emails are listed             | Pass            |
+| S76 | A Chapter 7 record and a Subchapter V record with different offices               | Compared against the one CAMS holds; differing address and phone listed     | Pass            |
 | S29 | CAMS-native trustee with no TOD IDs                                               | CAMS only                                                                   | Pass            |
 | S30 | CAMS trustee whose only TOD ID no longer exists                                   | CAMS only                                                                   | Pass            |
 | S31 | CAMS trustee whose only TOD ID is not a number (none in CAMS today)               | CAMS only                                                                   | Pass            |
@@ -122,7 +124,7 @@ ones with their values.
 | S43 | Unlinked TOD trustee active through chapter 13 standing (`1`)                     | TOD only                                                                    | Pass            |
 | S44 | Unlinked TOD trustee active through chapter 12 case-by-case (`2`)                 | TOD only                                                                    | Pass            |
 | S41 | Unlinked TOD trustee whose only status is empty                                   | TOD only, flagged for review                                                | Pass            |
-| S42 | Merged from three TOD records, two on page 2; CAMS holds the most complete        | Nothing reported                                                            | Pass            |
+| S42 | Merged from three TOD records, two on page 2; CAMS holds the most complete        | Only the records' differing public addresses are listed                     | Pass            |
 | S46 | Unlinked active TOD trustee on page 2 only                                        | TOD only                                                                    | Pass            |
 | S47 | Trustee linked to one TOD record on page 2 only; email differs                    | One `email` difference                                                      | Pass            |
 | S32 | Filler TOD trustees, and anything outside the scenarios                           | Nothing reported                                                            | Pass            |
@@ -185,12 +187,16 @@ ones with their values.
   (`CBC_STATUS_MAP`); ATS_SUB has 3 such appointment rows. An unlinked TOD trustee with no active
   status and an empty status is reported as TOD only and flagged for review (`todStatusMissing`);
   ATS_SUB has 10 empty-status appointment rows.
-- **S27 and S74 (merged trustees, passing since 2026-12-14).** The migration read TOD 50 trustees at
-  a time and, for a trustee merged from several TOD records, kept the contact of whichever record it
-  processed last, not the most complete one. When the later record had no A2 address it kept the
-  earlier record's internal address. So the report compares a merged trustee against the linked
-  record it matches best, and accepts an internal address from any linked record when that record
-  has none. Before then S27 reported a false `publicAddress` difference.
+- **Merged trustees (S26-S28, S42, S74-S76; product decision 2026-12-22).** A trustee can have
+  several TOD records on purpose: one per chapter or region, or a new one after a reappointment. The
+  Office of Oversight updates only the record a change was asked for and keeps old records as
+  history, so no record is known to be the current one. CAMS holds one contact: the load kept the
+  record it processed last, and kept an earlier record's internal address when the later one had
+  none. So the report compares a merged trustee with the linked record it matches best, and accepts
+  an internal address from any linked record when that record has none. Because an edit to one
+  record can then match an untouched one (S75), every trustee whose linked records hold different
+  values is also listed (`tod-records-disagree`), as the Office of Oversight asked. A value on one
+  record and none on another is not a disagreement; a partial address against a full one is.
 - **S07 and S29 (product decisions, passing).** Confirmed by the product owner (2026-11-18): a
   linked TOD record with no name (3 in ATS_SUB) is compared as "Unknown" and flagged with a `name`
   difference, and a CAMS-native trustee with no TOD IDs is reported as CAMS only.

@@ -45,6 +45,13 @@ export type ExpectedDifference =
       camsValue: string;
       todValue: string;
       todIds: string[];
+    }
+  | {
+      /** A finding about TOD alone: the trustee's linked records hold different values. */
+      kind: 'tod-records-disagree';
+      disagreeingFields: Field[];
+      todRecords: { todId: string; values: Partial<Record<Field, string>> }[];
+      todIds: string[];
     };
 
 export type CamsAppointmentFixture = AppointmentIdentity & {
@@ -113,6 +120,22 @@ function address(
 }
 
 const springfield = (street: string, zip = '62701') => address(street, 'Springfield', 'IL', zip);
+
+/** A merged trustee whose linked TOD records hold different public addresses, by TOD ID. */
+function publicAddressDisagrees(
+  todIds: string[],
+  addressByTodId: Record<string, string>,
+): ExpectedDifference {
+  return {
+    kind: 'tod-records-disagree',
+    disagreeingFields: ['publicAddress'],
+    todRecords: todIds.map((todId) => ({
+      todId,
+      values: { publicAddress: addressByTodId[todId] },
+    })),
+    todIds,
+  };
+}
 
 function linked(
   id: string,
@@ -569,62 +592,88 @@ export const SCENARIOS: Scenario[] = [
   {
     id: 'S26',
     title:
-      'A trustee merged from TOD records on different pages, holding the most complete record, reports nothing and is compared once',
+      'A trustee merged from TOD records on different pages, holding the most complete record, is compared once with no profile difference; its records are listed as disagreeing',
     cams: linked('S26', 'Uma', 'Merged', ['40', '500'], {
       address: address('4000 Merge St', 'Springfield', 'IL', '62701-4000', 'Floor 3'),
       phone: { number: '217-555-0140' },
       email: 'uma.merged@example.com',
     }),
     compared: true,
-    expected: [],
+    expected: [
+      publicAddressDisagrees(['40', '500'], {
+        '40': '4000 Merge St\nSpringfield, IL 62701',
+        '500': '4000 Merge St\nFloor 3\nSpringfield, IL 62701-4000',
+      }),
+    ],
   },
   {
     id: 'S27',
     title:
-      'A trustee merged across pages that holds the less complete record matches that record and reports nothing',
+      'A trustee merged across pages that holds the less complete record matches that record, so only the disagreeing records are listed',
+    // A clean load keeps the record read last (501). CAMS holds 41 here to stand for any other way
+    // a merged trustee ends up with an earlier record's contact, such as a TOD ID linked to the
+    // trustee after the load or a contact edited back in CAMS: the report must handle it either way.
     cams: linked('S27', 'Vale', 'Pageorder', ['41', '501'], {
       address: springfield('4100 Merge St'),
       phone: { number: '217-555-0141' },
       email: 'vale.pageorder@example.com',
     }),
     compared: true,
-    expected: [],
+    expected: [
+      publicAddressDisagrees(['41', '501'], {
+        '41': '4100 Merge St\nSpringfield, IL 62701',
+        '501': '4100 Merge St\nFloor 4\nSpringfield, IL 62701-4100',
+      }),
+    ],
   },
   {
     id: 'S28',
     title:
-      'A trustee merged from two records on the same page, holding the more complete one, reports nothing',
+      'A trustee merged from two records on the same page, holding the more complete one, has no profile difference; its records are listed as disagreeing',
     cams: linked('S28', 'Wren', 'Samepage', ['42', '43'], {
       address: address('4200 Merge St', 'Springfield', 'IL', '62701-4200', 'Floor 2'),
       phone: { number: '217-555-0142' },
       email: 'wren.samepage@example.com',
     }),
     compared: true,
-    expected: [],
+    expected: [
+      publicAddressDisagrees(['42', '43'], {
+        '42': '4200 Merge St\nSpringfield, IL 62701',
+        '43': '4200 Merge St\nFloor 2\nSpringfield, IL 62701-4200',
+      }),
+    ],
   },
 
   {
     id: 'S42',
     title:
-      'A trustee merged from three TOD records, two of them on page 2, holding the most complete one, reports nothing',
+      'A trustee merged from three TOD records, two of them on page 2, holding the most complete one, has no profile difference; its records are listed as disagreeing',
     cams: linked('S42', 'Iris', 'Triple', ['52', '502', '503'], {
       address: address('5200 Merge St', 'Springfield', 'IL', '62701-5200', 'Floor 5'),
       phone: { number: '217-555-0152' },
       email: 'iris.triple@example.com',
     }),
     compared: true,
-    expected: [],
+    expected: [
+      publicAddressDisagrees(['52', '502', '503'], {
+        '52': '5200 Merge St\nSpringfield, IL 62701',
+        '502': '5200 Merge St\nFloor 5\nSpringfield, IL 62701',
+        '503': '5200 Merge St\nFloor 5\nSpringfield, IL 62701-5200',
+      }),
+    ],
   },
 
   {
     id: 'S74',
     title:
-      "A merged trustee holding one record's public contact and the other record's internal address reports nothing",
+      "A merged trustee holding the later record's public contact and the earlier record's internal address matches, so only the disagreeing email is listed",
+    // What a clean load leaves: 506, read last, has no A2 address, so the merge kept 55's
+    // internal contact while taking 506's public contact.
     cams: linked(
       'S74',
       'Lark',
       'Mixed',
-      ['55', '56'],
+      ['55', '506'],
       {
         address: springfield('5500 Merge St'),
         phone: { number: '217-555-0156' },
@@ -633,7 +682,73 @@ export const SCENARIOS: Scenario[] = [
       { internal: { address: springfield('5501 Back St', '62702') } },
     ),
     compared: true,
-    expected: [],
+    expected: [
+      {
+        kind: 'tod-records-disagree',
+        disagreeingFields: ['email'],
+        todRecords: [
+          { todId: '55', values: { email: 'lark.old@example.com' } },
+          { todId: '506', values: { email: 'lark.mixed@example.com' } },
+        ],
+        todIds: ['55', '506'],
+      },
+    ],
+  },
+  {
+    id: 'S75',
+    title:
+      'An edit to one of two records that matched CAMS is not a profile difference, because the untouched record still matches, but the records are listed as disagreeing',
+    cams: linked('S75', 'Moss', 'Twin', ['57', '58'], {
+      address: springfield('5700 Twin St'),
+      phone: { number: '217-555-0157' },
+      email: 'moss.twin@example.com',
+    }),
+    compared: true,
+    expected: [
+      {
+        kind: 'tod-records-disagree',
+        disagreeingFields: ['email'],
+        todRecords: [
+          { todId: '57', values: { email: 'moss.twin@example.com' } },
+          { todId: '58', values: { email: 'moss.edited@example.com' } },
+        ],
+        todIds: ['57', '58'],
+      },
+    ],
+  },
+  {
+    id: 'S76',
+    title:
+      'A trustee with a Chapter 7 record and a Subchapter V record holding different offices matches the one CAMS holds, and the records are listed as disagreeing',
+    cams: linked('S76', 'Nell', 'Twooffice', ['59', '507'], {
+      address: springfield('5070 Subv Ave'),
+      phone: { number: '217-555-0177' },
+      email: 'nell.twooffice@example.com',
+    }),
+    compared: true,
+    expected: [
+      {
+        kind: 'tod-records-disagree',
+        disagreeingFields: ['publicAddress', 'phone'],
+        todRecords: [
+          {
+            todId: '59',
+            values: {
+              publicAddress: '5900 Panel St\nSpringfield, IL 62701',
+              phone: '217-555-0159',
+            },
+          },
+          {
+            todId: '507',
+            values: {
+              publicAddress: '5070 Subv Ave\nSpringfield, IL 62701',
+              phone: '217-555-0177',
+            },
+          },
+        ],
+        todIds: ['59', '507'],
+      },
+    ],
   },
 
   // ── Results written from TOD page 2 ──────────────────────────────────────────
@@ -1194,6 +1309,7 @@ export function expectedSummary(rowsWithoutDistrict: number, knownGaps = false) 
     appointmentFieldDifferencesByField,
     appointmentsDivisionsNarrowed: count('appointment-divisions-narrowed'),
     todAppointmentsNotTranslated: rowsWithoutDistrict + count('tod-appointment-not-translated'),
+    todRecordsDisagree: count('tod-records-disagree'),
     changedOrCreatedInCams: changedOrCreatedCount(),
     differedSinceLoad: all.filter(({ kind }) => hasCause(kind)).length - changedOrCreatedCount(),
     emailOutcomes: emailOutcomeCounts(),

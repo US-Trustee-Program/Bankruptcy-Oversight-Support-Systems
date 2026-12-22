@@ -114,15 +114,16 @@ export function compareTrusteeProfile(
   linkedTodRecords: AtsTrusteeRecord[],
 ): TrusteeDataDifference[] {
   const todIds = linkedTodRecords.map((record) => record.ID.toString());
-  const candidates = orderByPrimary(linkedTodRecords).map((record) =>
-    transformTrusteeRecord(record),
-  );
+  const candidates = orderByPrimary(linkedTodRecords).map((record) => ({
+    todId: record.ID.toString(),
+    profile: transformTrusteeRecord(record),
+  }));
 
   const differingFields = (expected: TrusteeInput): TrusteeProfileField[] =>
     TRUSTEE_PROFILE_FIELDS.filter((field) => {
       if (sameValue(field, camsTrustee, expected)) return false;
       if (field !== 'internalAddress' || profileValue(expected, field)) return true;
-      return !candidates.some((candidate) => sameValue(field, camsTrustee, candidate));
+      return !candidates.some(({ profile }) => sameValue(field, camsTrustee, profile));
     });
 
   // Fewest differing fields other than the internal address first, then a matching internal
@@ -132,7 +133,7 @@ export function compareTrusteeProfile(
     return (fields.length - internal) * 2 + internal;
   };
   const closest = candidates
-    .map((expected) => ({ expected, fields: differingFields(expected) }))
+    .map(({ todId, profile }) => ({ todId, expected: profile, fields: differingFields(profile) }))
     .reduce((best, next) => (rank(next.fields) < rank(best.fields) ? next : best));
 
   return closest.fields.map((field) => {
@@ -144,11 +145,58 @@ export function compareTrusteeProfile(
       todIds,
       trusteeName: camsTrustee.name,
       field,
+      comparedTodId: closest.todId,
       camsValue: displayValue(camsValue),
       todValue: displayValue(todValue),
     };
     return difference;
   });
+}
+
+/**
+ * Lists a trustee whose linked TOD records hold different values for a profile field, so the
+ * Office of Oversight can review them. A trustee can have several records on purpose (one per
+ * chapter or region, or one per appointment after a reappointment), and staff update only the
+ * record a change was asked for, so the records can drift apart. Values are compared as the report
+ * compares CAMS with TOD; a record with no value for a field does not disagree with one that has.
+ */
+export function findDisagreeingTodRecords(
+  camsTrustee: Trustee,
+  linkedTodRecords: AtsTrusteeRecord[],
+): TrusteeDataDifference[] {
+  if (linkedTodRecords.length < 2) return [];
+  const records = [...linkedTodRecords]
+    .sort((a, b) => a.ID - b.ID)
+    .map((record) => ({ todId: record.ID.toString(), profile: transformTrusteeRecord(record) }));
+
+  const disagreeingFields = TRUSTEE_PROFILE_FIELDS.filter((field) => {
+    const values = new Set(
+      records
+        .map(({ profile }) => normalizeForComparison(field, profileValue(profile, field)))
+        .filter(Boolean),
+    );
+    return values.size > 1;
+  });
+  if (disagreeingFields.length === 0) return [];
+
+  return [
+    {
+      kind: 'tod-records-disagree',
+      camsTrusteeId: camsTrustee.trusteeId,
+      todIds: linkedTodRecords.map((record) => record.ID.toString()),
+      trusteeName: camsTrustee.name,
+      disagreeingFields,
+      todRecords: records.map(({ todId, profile }) => ({
+        todId,
+        values: Object.fromEntries(
+          disagreeingFields.flatMap((field) => {
+            const value = displayValue(profileValue(profile, field));
+            return value ? [[field, value]] : [];
+          }),
+        ),
+      })),
+    },
+  ];
 }
 
 export function findTodOnly(
@@ -201,6 +249,7 @@ export function summarize(
     ) as Record<TrusteeAppointmentField, number>,
     appointmentsDivisionsNarrowed: 0,
     todAppointmentsNotTranslated: 0,
+    todRecordsDisagree: 0,
     changedOrCreatedInCams: 0,
     differedSinceLoad: 0,
     emailOutcomes: Object.fromEntries(
@@ -233,6 +282,7 @@ export function summarize(
     if (difference.kind === 'tod-appointment-not-translated') {
       summary.todAppointmentsNotTranslated++;
     }
+    if (difference.kind === 'tod-records-disagree') summary.todRecordsDisagree++;
   }
 
   return summary;

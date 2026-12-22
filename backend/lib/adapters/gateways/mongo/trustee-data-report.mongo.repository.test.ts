@@ -207,6 +207,7 @@ describe('TrusteeDataReportMongoRepository', () => {
       appointmentFieldDifferencesByField: { status: 0, appointedDate: 0, effectiveDate: 0 },
       appointmentsDivisionsNarrowed: 0,
       todAppointmentsNotTranslated: 0,
+      todRecordsDisagree: 0,
       changedOrCreatedInCams: 0,
       differedSinceLoad: 0,
       emailOutcomes: {

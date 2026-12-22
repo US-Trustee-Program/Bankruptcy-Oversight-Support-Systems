@@ -151,6 +151,8 @@ describe('trustee-data-report scenario', () => {
       ['merged', []],
       ['merged-less-complete', []],
       ['merged-internal-address', []],
+      ['merged-twin-edited', []],
+      ['merged-two-offices', []],
     ])('should give the %s trustee exactly the findings %j', async (slug, expected) => {
       expect(await findings(slug)).toEqual(expected);
     });
@@ -176,10 +178,12 @@ describe('trustee-data-report scenario', () => {
     });
   });
 
-  describe('merged trustees whose CAMS contact is not the most complete record', () => {
-    // CAMS must equal the TOD record it should match on every field the report compares, or
-    // the report would show a difference where the scenario documents none. An empty TOD column
-    // is left out, and the CAMS key must then be absent too (checked with toEqual below).
+  describe('merged trustees whose linked TOD records differ', () => {
+    // These check the seed data only: CAMS equals the TOD record it should match, column by
+    // column. The helpers below are a simple reading of a TOD row, not the load's mapping, so
+    // that the report finds no profile difference for these trustees is checked by the
+    // integration harness scenarios S27 and S74-S76, not here. An empty TOD column is left out,
+    // and the CAMS key must then be absent too (checked with toEqual below).
     const present = (key: string, value: unknown) => (value ? { [key]: value } : {});
     const publicContactOf = (row: Row) => ({
       address: {
@@ -230,9 +234,28 @@ describe('trustee-data-report scenario', () => {
       expect(trustee.public).toEqual(publicContactOf(second));
       expect(trustee.internal?.address).toEqual(internalAddressOf(first));
     });
+
+    test('should hold every field of the untouched record, whose twin has another email', async () => {
+      const { trustee, first, second } = await seeded('merged-twin-edited');
+
+      expect({ ...second, ID: first.ID, EMAIL_ADDRESS: first.EMAIL_ADDRESS }).toEqual(first);
+      expect(second.EMAIL_ADDRESS).not.toBe(first.EMAIL_ADDRESS);
+      expect(trustee.public).toEqual(publicContactOf(first));
+      expect(trustee.internal).toBeUndefined();
+    });
+
+    test("should hold every field of the second record, whose office and phone are not the first's", async () => {
+      const { trustee, first, second } = await seeded('merged-two-offices');
+
+      expect(second.STREET).not.toBe(first.STREET);
+      expect(second.TELEPHONE).not.toBe(first.TELEPHONE);
+      expect(second.EMAIL_ADDRESS).toBe(first.EMAIL_ADDRESS);
+      expect(trustee.public).toEqual(publicContactOf(second));
+      expect(trustee.internal).toBeUndefined();
+    });
   });
 
-  test('should link 11 CAMS trustees to TOD, leave 3 TOD trustees unlinked, and add 1 CAMS-only trustee', async () => {
+  test('should link 13 CAMS trustees to TOD, leave 3 TOD trustees unlinked, and add 1 CAMS-only trustee', async () => {
     const ops = await generate();
     const todIds = new Set(rowsOf(ops, 'TRUSTEES').map((row) => String(row.ID)));
     const cams = trusteesOf(ops);
@@ -240,7 +263,7 @@ describe('trustee-data-report scenario', () => {
     const camsOnly = cams.filter((trustee) => !linked.includes(trustee));
     const linkedTodIds = new Set(linked.flatMap((trustee) => trustee.legacy.truIds));
 
-    expect(linked).toHaveLength(11);
+    expect(linked).toHaveLength(13);
     expect([...todIds].filter((id) => !linkedTodIds.has(id))).toHaveLength(3);
     expect(camsOnly.map((trustee) => trustee.legacy.truIds)).toEqual([[String(MISSING_TOD_ID)]]);
   });
