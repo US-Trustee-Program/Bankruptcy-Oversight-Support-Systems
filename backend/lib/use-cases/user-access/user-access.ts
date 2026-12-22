@@ -51,6 +51,7 @@ export type AuditWriteRetry = (write: () => Promise<unknown>) => Promise<unknown
 export type OffboardAdLeaversSummary = {
   departedUserIds: string[];
   permissionsRemoved: number;
+  superUsersKept: number;
 };
 
 // The "USTP Cams Users" member list, cached per process. Assignments are never cached.
@@ -72,6 +73,8 @@ const DEACTIVATION_FAILED_MESSAGE = 'ROLE_ASSIGNMENT_DEACTIVATION failed';
 const SUPER_USER_RESTORE_FAILED_MESSAGE = 'SUPER_USER_RESTORE failed';
 const SESSION_INVALIDATION_FAILED_MESSAGE = 'USER_SESSION_CACHE_INVALIDATION failed';
 const AD_OFFBOARDING_REMOVAL_FAILED_MESSAGE = 'AD_OFFBOARDING_REMOVAL failed';
+const AD_OFFBOARDING_KEPT_SUPER_USER_MESSAGE =
+  'AD_OFFBOARDING_REMOVAL kept the Super User permission';
 
 function badRequest(message: string) {
   return new BadRequestError(MODULE_NAME, { message });
@@ -167,6 +170,13 @@ function auditEntry(
     newState,
     ...replacementLink,
   };
+}
+
+/** Thrown by keepASuperUser when a removal would leave no active Super User; the removal is already undone. */
+class LastSuperUserError extends BadRequestError {
+  constructor(module: string) {
+    super(module, { message: 'CAMS must keep at least one Super User.' });
+  }
 }
 
 export class UserAccessUseCase {
@@ -434,9 +444,7 @@ export class UserAccessUseCase {
     }
     if (remaining > 0) return;
     await this.restoreSuperUser(context, deactivated);
-    throw new BadRequestError(MODULE_NAME, {
-      message: 'CAMS must keep at least one Super User.',
-    });
+    throw new LastSuperUserError(MODULE_NAME);
   }
 
   /** A failed restore leaves the permission removed, unaudited; the log names it for a manual fix. */
@@ -543,11 +551,12 @@ export class UserAccessUseCase {
     );
 
     if (departedUserIds.length === 0) {
-      return { departedUserIds: [], permissionsRemoved: 0 };
+      return { departedUserIds: [], permissionsRemoved: 0, superUsersKept: 0 };
     }
 
     const assignments = await this.assignmentRepository.findActiveByUserIds(departedUserIds);
     let permissionsRemoved = 0;
+    let superUsersKept = 0;
     for (const assignment of assignments) {
       try {
         await this.removePermission(
@@ -557,22 +566,29 @@ export class UserAccessUseCase {
         );
         permissionsRemoved++;
       } catch (error) {
-        context.logger.error(
-          MODULE_NAME,
-          `${AD_OFFBOARDING_REMOVAL_FAILED_MESSAGE}: ${error.message}`,
-          {
-            userId: assignment.userId,
-            permissionId: assignment.id,
-          },
-        );
+        const details = { userId: assignment.userId, permissionId: assignment.id };
+        if (error instanceof LastSuperUserError) {
+          superUsersKept++;
+          context.logger.info(
+            MODULE_NAME,
+            `${AD_OFFBOARDING_KEPT_SUPER_USER_MESSAGE}: ${assignment.userId} is the sole remaining Super User.`,
+            details,
+          );
+        } else {
+          context.logger.error(
+            MODULE_NAME,
+            `${AD_OFFBOARDING_REMOVAL_FAILED_MESSAGE}: ${error.message}`,
+            details,
+          );
+        }
       }
     }
 
     context.logger.info(
       MODULE_NAME,
-      `AD offboarding: ${departedUserIds.length} user(s) departed, ${permissionsRemoved} permission(s) removed.`,
+      `AD offboarding: ${departedUserIds.length} user(s) departed, ${permissionsRemoved} permission(s) removed, ${superUsersKept} Super User permission(s) kept.`,
     );
-    return { departedUserIds, permissionsRemoved };
+    return { departedUserIds, permissionsRemoved, superUsersKept };
   }
 
   private trackAudit(context: ApplicationContext, audit: RoleAssignmentAuditEntry, saved: boolean) {

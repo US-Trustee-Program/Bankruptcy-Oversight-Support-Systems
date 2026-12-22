@@ -14,7 +14,8 @@ async function timerTrigger(_ignore: Timer, invocationContext: InvocationContext
   const trace = context.observability.startTrace(invocationContext.invocationId);
   try {
     const useCase = new UserAccessUseCase(context);
-    const { departedUserIds, permissionsRemoved } = await useCase.offboardAdLeavers(context);
+    const { departedUserIds, permissionsRemoved, superUsersKept } =
+      await useCase.offboardAdLeavers(context);
     completeDataflowTrace(
       context.observability,
       trace,
@@ -25,7 +26,10 @@ async function timerTrigger(_ignore: Timer, invocationContext: InvocationContext
         documentsWritten: permissionsRemoved,
         documentsFailed: 0,
         success: true,
-        additionalMetrics: [{ name: 'DepartedUsers', value: departedUserIds.length }],
+        additionalMetrics: [
+          { name: 'DepartedUsers', value: departedUserIds.length },
+          { name: 'SuperUsersKept', value: superUsersKept },
+        ],
       },
     );
   } catch (error) {

@@ -24,7 +24,7 @@ describe('offboard-ad-leavers timerTrigger', () => {
     );
     const offboardSpy = vi
       .spyOn(UserAccessUseCase.prototype, 'offboardAdLeavers')
-      .mockResolvedValue({ departedUserIds: ['user-1'], permissionsRemoved: 1 });
+      .mockResolvedValue({ departedUserIds: ['user-1'], permissionsRemoved: 1, superUsersKept: 0 });
     const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
 
     await runTimer();

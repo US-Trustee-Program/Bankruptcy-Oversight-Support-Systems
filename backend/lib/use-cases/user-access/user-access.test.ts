@@ -18,6 +18,7 @@ import {
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
 import { UserAccessUseCase, resetCamsUsersCache } from './user-access';
 import { CamsError } from '../../common-errors/cams-error';
+import { BadRequestError } from '../../common-errors/bad-request';
 import { MockOfficesGateway } from '../../testing/mock-gateways/mock.offices.gateway';
 
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
@@ -1418,6 +1419,27 @@ describe('UserAccessUseCase', () => {
         expect(invalidateSpy).not.toHaveBeenCalled();
       });
 
+      test('throws that refusal as a LastSuperUserError, still an instance of BadRequestError with status 400', async () => {
+        spyOnRemoval(removedSuperUser);
+        spyOnSuperUsersLeft(0);
+
+        let thrown: unknown;
+        try {
+          await useCase.removePermission(context, superUserRequest);
+        } catch (error) {
+          thrown = error;
+        }
+
+        expect(thrown).toBeInstanceOf(BadRequestError);
+        expect((thrown as Error).constructor.name).toBe('LastSuperUserError');
+        expect(thrown).toEqual(
+          expect.objectContaining({
+            status: 400,
+            message: 'CAMS must keep at least one Super User.',
+          }),
+        );
+      });
+
       test('should restore it and refuse a system-attributed removal when no other Super User remains', async () => {
         const dataflowContext = { ...context, session: undefined } as ApplicationContext;
         const { createSpy, invalidateSpy } = spyOnRemoval(removedSuperUser);
@@ -1565,7 +1587,11 @@ describe('UserAccessUseCase', () => {
         { userId: 'user-d1', permissionId: departed.id },
         AD_OFFBOARDING_USER_REFERENCE,
       );
-      expect(summary).toEqual({ departedUserIds: ['user-d1'], permissionsRemoved: 1 });
+      expect(summary).toEqual({
+        departedUserIds: ['user-d1'],
+        permissionsRemoved: 1,
+        superUsersKept: 0,
+      });
     });
 
     test('removes every active permission a departed user holds, across roles and offices', async () => {
@@ -1594,7 +1620,11 @@ describe('UserAccessUseCase', () => {
         { userId: 'user-d2', permissionId: superUser.id },
         AD_OFFBOARDING_USER_REFERENCE,
       );
-      expect(summary).toEqual({ departedUserIds: ['user-d2'], permissionsRemoved: 2 });
+      expect(summary).toEqual({
+        departedUserIds: ['user-d2'],
+        permissionsRemoved: 2,
+        superUsersKept: 0,
+      });
     });
 
     test('never touches a current member’s permissions, and reports no departures when there are none', async () => {
@@ -1610,7 +1640,7 @@ describe('UserAccessUseCase', () => {
 
       expect(findByUserIdsSpy).not.toHaveBeenCalled();
       expect(removeSpy).not.toHaveBeenCalled();
-      expect(summary).toEqual({ departedUserIds: [], permissionsRemoved: 0 });
+      expect(summary).toEqual({ departedUserIds: [], permissionsRemoved: 0, superUsersKept: 0 });
     });
 
     test('a member with no active permissions is simply absent from both sets', async () => {
@@ -1621,6 +1651,7 @@ describe('UserAccessUseCase', () => {
       await expect(useCase.offboardAdLeavers(context)).resolves.toEqual({
         departedUserIds: [],
         permissionsRemoved: 0,
+        superUsersKept: 0,
       });
       expect(findByUserIdsSpy).not.toHaveBeenCalled();
     });
@@ -1648,6 +1679,7 @@ describe('UserAccessUseCase', () => {
       expect(summary).toEqual({
         departedUserIds: ['user-d1', 'user-d3'],
         permissionsRemoved: 1,
+        superUsersKept: 0,
       });
     });
 
@@ -1662,6 +1694,72 @@ describe('UserAccessUseCase', () => {
       await useCase.offboardAdLeavers(context);
 
       expect(infoSpy).toHaveBeenCalledWith('USER-ACCESS-USE-CASE', expect.stringContaining('1'));
+    });
+
+    test('keeps the sole Super User’s permission, removes their other permission, and counts the two separately', async () => {
+      const other = assignmentFor('user-d1', MANHATTAN);
+      const superUser = scopedAssignmentFor('user-d1', null, CamsRole.SuperUser);
+      const deactivatedOther = { ...other, active: false, activeKey: `inactive|${other.id}` };
+      const deactivatedSuperUser = {
+        ...superUser,
+        active: false,
+        activeKey: `inactive|${superUser.id}`,
+      };
+      spyOnMembers([]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([
+        other,
+        superUser,
+      ]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue([
+        other,
+        superUser,
+      ]);
+      vi.spyOn(MockMongoRepository.prototype, 'deactivate').mockImplementation(
+        async ({ id }: { id: string }) =>
+          id === other.id ? deactivatedOther : deactivatedSuperUser,
+      );
+      vi.spyOn(MockMongoRepository.prototype, 'create').mockResolvedValue(undefined);
+      vi.spyOn(MockMongoRepository.prototype, 'deleteByUserId').mockResolvedValue(undefined);
+      vi.spyOn(MockMongoRepository.prototype, 'countActiveByRole').mockResolvedValue(0);
+      vi.spyOn(MockMongoRepository.prototype, 'reactivate').mockResolvedValue(superUser);
+      const infoSpy = vi.spyOn(context.logger, 'info');
+      const errorSpy = vi.spyOn(context.logger, 'error');
+
+      const summary = await useCase.offboardAdLeavers(context);
+
+      expect(summary).toEqual({
+        departedUserIds: ['user-d1'],
+        permissionsRemoved: 1,
+        superUsersKept: 1,
+      });
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(infoSpy).toHaveBeenCalledWith(
+        'USER-ACCESS-USE-CASE',
+        expect.not.stringContaining('AD_OFFBOARDING_REMOVAL failed'),
+        expect.objectContaining({ userId: 'user-d1', permissionId: superUser.id }),
+      );
+    });
+
+    test('still logs a genuine removal failure at error level and does not count it as a kept Super User', async () => {
+      const departed = assignmentFor('user-d1', MANHATTAN);
+      spyOnMembers([]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([departed]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue([departed]);
+      vi.spyOn(useCase, 'removePermission').mockRejectedValue(new Error('cosmos unavailable'));
+      const errorSpy = vi.spyOn(context.logger, 'error');
+
+      const summary = await useCase.offboardAdLeavers(context);
+
+      expect(errorSpy).toHaveBeenCalledWith(
+        'USER-ACCESS-USE-CASE',
+        expect.stringContaining('AD_OFFBOARDING_REMOVAL failed: cosmos unavailable'),
+        expect.objectContaining({ userId: 'user-d1', permissionId: departed.id }),
+      );
+      expect(summary).toEqual({
+        departedUserIds: ['user-d1'],
+        permissionsRemoved: 0,
+        superUsersKept: 0,
+      });
     });
   });
 
