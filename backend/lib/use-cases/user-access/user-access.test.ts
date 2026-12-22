@@ -1547,6 +1547,124 @@ describe('UserAccessUseCase', () => {
     });
   });
 
+  describe('offboardAdLeavers', () => {
+    test('removes a departed user’s single active permission', async () => {
+      const departed = assignmentFor('user-d1', MANHATTAN);
+      spyOnMembers([]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([departed]);
+      const findByUserIdsSpy = vi
+        .spyOn(MockMongoRepository.prototype, 'findActiveByUserIds')
+        .mockResolvedValue([departed]);
+      const removeSpy = vi.spyOn(useCase, 'removePermission').mockResolvedValue(undefined);
+
+      const summary = await useCase.offboardAdLeavers(context);
+
+      expect(findByUserIdsSpy).toHaveBeenCalledWith(['user-d1']);
+      expect(removeSpy).toHaveBeenCalledWith(
+        context,
+        { userId: 'user-d1', permissionId: departed.id },
+        AD_OFFBOARDING_USER_REFERENCE,
+      );
+      expect(summary).toEqual({ departedUserIds: ['user-d1'], permissionsRemoved: 1 });
+    });
+
+    test('removes every active permission a departed user holds, across roles and offices', async () => {
+      const regional = scopedAssignmentFor('user-d2', '02', CamsRole.TrialAttorney);
+      const superUser = scopedAssignmentFor('user-d2', null, CamsRole.SuperUser);
+      spyOnMembers([]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([regional]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue([
+        regional,
+        superUser,
+      ]);
+      const removeSpy = vi.spyOn(useCase, 'removePermission').mockResolvedValue(undefined);
+
+      const summary = await useCase.offboardAdLeavers(context);
+
+      expect(removeSpy).toHaveBeenCalledTimes(2);
+      expect(removeSpy).toHaveBeenNthCalledWith(
+        1,
+        context,
+        { userId: 'user-d2', permissionId: regional.id },
+        AD_OFFBOARDING_USER_REFERENCE,
+      );
+      expect(removeSpy).toHaveBeenNthCalledWith(
+        2,
+        context,
+        { userId: 'user-d2', permissionId: superUser.id },
+        AD_OFFBOARDING_USER_REFERENCE,
+      );
+      expect(summary).toEqual({ departedUserIds: ['user-d2'], permissionsRemoved: 2 });
+    });
+
+    test('never touches a current member’s permissions, and reports no departures when there are none', async () => {
+      const currentMemberHeld = assignmentFor('user-a', MANHATTAN);
+      spyOnMembers();
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([
+        currentMemberHeld,
+      ]);
+      const findByUserIdsSpy = vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds');
+      const removeSpy = vi.spyOn(useCase, 'removePermission');
+
+      const summary = await useCase.offboardAdLeavers(context);
+
+      expect(findByUserIdsSpy).not.toHaveBeenCalled();
+      expect(removeSpy).not.toHaveBeenCalled();
+      expect(summary).toEqual({ departedUserIds: [], permissionsRemoved: 0 });
+    });
+
+    test('a member with no active permissions is simply absent from both sets', async () => {
+      spyOnMembers();
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([]);
+      const findByUserIdsSpy = vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds');
+
+      await expect(useCase.offboardAdLeavers(context)).resolves.toEqual({
+        departedUserIds: [],
+        permissionsRemoved: 0,
+      });
+      expect(findByUserIdsSpy).not.toHaveBeenCalled();
+    });
+
+    test('logs one user’s removal failure and still processes and counts the rest', async () => {
+      const d1 = assignmentFor('user-d1', MANHATTAN);
+      const d2 = assignmentFor('user-d3', BUFFALO);
+      spyOnMembers([]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([d1, d2]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue([d1, d2]);
+      const removeSpy = vi
+        .spyOn(useCase, 'removePermission')
+        .mockRejectedValueOnce(new Error('cosmos unavailable'))
+        .mockResolvedValueOnce(undefined);
+      const errorSpy = vi.spyOn(context.logger, 'error');
+
+      const summary = await useCase.offboardAdLeavers(context);
+
+      expect(removeSpy).toHaveBeenCalledTimes(2);
+      expect(errorSpy).toHaveBeenCalledWith(
+        'USER-ACCESS-USE-CASE',
+        expect.stringContaining('cosmos unavailable'),
+        expect.objectContaining({ userId: 'user-d1', permissionId: d1.id }),
+      );
+      expect(summary).toEqual({
+        departedUserIds: ['user-d1', 'user-d3'],
+        permissionsRemoved: 1,
+      });
+    });
+
+    test('logs an informational summary of departures and removals', async () => {
+      const departed = assignmentFor('user-d1', MANHATTAN);
+      spyOnMembers([]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([departed]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue([departed]);
+      vi.spyOn(useCase, 'removePermission').mockResolvedValue(undefined);
+      const infoSpy = vi.spyOn(context.logger, 'info');
+
+      await useCase.offboardAdLeavers(context);
+
+      expect(infoSpy).toHaveBeenCalledWith('USER-ACCESS-USE-CASE', expect.stringContaining('1'));
+    });
+  });
+
   describe('getPermissionChanges', () => {
     const performer = { performedBy: 'super-1', performedByName: 'Maria Garcia' };
     const manhattan = {

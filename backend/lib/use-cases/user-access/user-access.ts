@@ -22,9 +22,10 @@ import {
   roleAssignmentGrantRequestSpec,
   UserRoleAssignment,
 } from '@common/cams/user-access';
-import { CamsRole, CamsRoleLabels } from '@common/cams/roles';
+import { CamsRole, CamsRoleLabels, CamsRoles } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { CamsUserReference } from '@common/cams/users';
+import { AD_OFFBOARDING_USER_REFERENCE } from '@common/cams/auditable';
 import { getCamsUserReference } from '@common/cams/session';
 import { includesIgnoringCase } from '@common/string-helper';
 import { flatten, validateObject, ValidationSpec } from '@common/cams/validation';
@@ -47,6 +48,11 @@ const AUDIT_WRITE_FAILED_MESSAGE = 'ROLE_ASSIGNMENT_AUDIT write failed';
 /** Runs an audit write, retrying it while it is throttled; throws to give up on it. */
 export type AuditWriteRetry = (write: () => Promise<unknown>) => Promise<unknown>;
 
+export type OffboardAdLeaversSummary = {
+  departedUserIds: string[];
+  permissionsRemoved: number;
+};
+
 // The "USTP Cams Users" member list, cached per process. Assignments are never cached.
 let memberCache: { members: CamsUserReference[]; expiresAt: number } | null = null;
 
@@ -65,6 +71,7 @@ function byRegionThenOffice(a: UserRoleAssignment, b: UserRoleAssignment): numbe
 const DEACTIVATION_FAILED_MESSAGE = 'ROLE_ASSIGNMENT_DEACTIVATION failed';
 const SUPER_USER_RESTORE_FAILED_MESSAGE = 'SUPER_USER_RESTORE failed';
 const SESSION_INVALIDATION_FAILED_MESSAGE = 'USER_SESSION_CACHE_INVALIDATION failed';
+const AD_OFFBOARDING_REMOVAL_FAILED_MESSAGE = 'AD_OFFBOARDING_REMOVAL failed';
 
 function badRequest(message: string) {
   return new BadRequestError(MODULE_NAME, { message });
@@ -521,6 +528,51 @@ export class UserAccessUseCase {
     );
     memberCache = { members, expiresAt: Date.now() + MEMBER_CACHE_TTL_MS };
     return members;
+  }
+
+  /**
+   * CAMS-806: everyone who holds an active permission but has left "USTP Cams Users" loses it.
+   * Computed fresh each run from current state alone (no persisted snapshot of a previous run), so
+   * a missed or repeated run always converges on the same answer.
+   */
+  async offboardAdLeavers(context: ApplicationContext): Promise<OffboardAdLeaversSummary> {
+    const currentMemberIds = new Set((await this.getMembers(context)).map((member) => member.id));
+    const holdings = await this.assignmentRepository.findActiveByRoles(CamsRoles);
+    const departedUserIds = [...new Set(holdings.map((holding) => holding.userId))].filter(
+      (userId) => !currentMemberIds.has(userId),
+    );
+
+    if (departedUserIds.length === 0) {
+      return { departedUserIds: [], permissionsRemoved: 0 };
+    }
+
+    const assignments = await this.assignmentRepository.findActiveByUserIds(departedUserIds);
+    let permissionsRemoved = 0;
+    for (const assignment of assignments) {
+      try {
+        await this.removePermission(
+          context,
+          { userId: assignment.userId, permissionId: assignment.id },
+          AD_OFFBOARDING_USER_REFERENCE,
+        );
+        permissionsRemoved++;
+      } catch (error) {
+        context.logger.error(
+          MODULE_NAME,
+          `${AD_OFFBOARDING_REMOVAL_FAILED_MESSAGE}: ${error.message}`,
+          {
+            userId: assignment.userId,
+            permissionId: assignment.id,
+          },
+        );
+      }
+    }
+
+    context.logger.info(
+      MODULE_NAME,
+      `AD offboarding: ${departedUserIds.length} user(s) departed, ${permissionsRemoved} permission(s) removed.`,
+    );
+    return { departedUserIds, permissionsRemoved };
   }
 
   private trackAudit(context: ApplicationContext, audit: RoleAssignmentAuditEntry, saved: boolean) {
