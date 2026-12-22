@@ -1,8 +1,8 @@
 # Dataflow Failure Notice
 
 The failure notice posts to a Slack channel when production dataflow work fails. A timer in the
-dataflows Function App reads the queues that hold failed messages, and posts a summary of every
-failure still in them.
+dataflows Function App reads the queues that hold failed messages, keeps each one in a daily record,
+removes it from its queue, and posts a summary of what it kept.
 
 The timer finds the failure queues at run time. A failure queue is any queue in the dataflows
 storage account whose name ends in `-dlq`, `-poison` or `-hard-stop`, except `migrate-trustees-`
@@ -65,30 +65,58 @@ No Key Vault secret is needed for the webhook.
 
 Until a URL is saved, the timer sends nothing and writes no log or trace.
 
-## Clearing failures
+## Failure records
 
-The notice repeats every failure still in a failure queue, so a failure repeats daily until its
-queue is cleared. Clearing a queue removes all of its messages, so do it only after the cause is
-fixed or the messages are known to be safe to drop. Nothing in the app clears a queue. Use the Azure
-CLI, which empties a whole queue at once:
+Each run keeps every failed message it reads before it sends the notice. The records are in the
+dataflows storage account (the one the Function App uses for its queues), in the container
+`dataflow-failures`. Each UTC day has one blob, `dataflow-failures/YYYY-MM-DD.jsonl`, with one JSON
+line per message:
 
-```bash
-az storage message clear --account-name <account> --queue-name <queue> --auth-mode login
-```
+- `queue`: the failure queue the message came from
+- `messageId`: the queue message id
+- `insertedOn`: when the message was written to the queue (UTC)
+- `dequeueCount`: how many times the message was read from its queue
+- `body`: the message body, decoded from base64, as it was in the queue
 
-There is no documented way to remove or requeue a single message.
+The notice names the day's blob in its last line, so the record can be found from the notice alone.
+A record holds nothing that the queue message did not hold.
 
-Before turning notices on in a new environment, check the first notice. Queues left over from
-retired dataflows will appear in it and repeat daily until they are cleared.
+Each blob is kept for 60 days after it is created, then a lifecycle rule in the storage account
+deletes it. The rule is in `ops/cloud-deployment/lib/storage/storage-failure-records.bicep` and
+applies to production only.
 
-Messages that are not cleared expire after 7 days, and an expired failure is not reported. Failure
-records that outlast the queue expiry are tracked in CAMS-967 (bead `cams-o25ie`).
+## Order of work in each run
 
-Each read hides the messages it reads for 60 seconds and adds one to their dequeue count. Some
+1. Read up to 2,000 messages from each failure queue. A read hides a message for 5 minutes.
+2. Add the messages not already in the day's record to that record.
+3. Send the notice.
+4. Remove each sent message from its queue.
+
+A message is removed from its queue only after its record is saved and its notice is sent. If the
+record cannot be saved, nothing is sent or removed and the messages stay in their queues. If the
+notice cannot be sent, the messages stay in their queues and the next run tries again. If a message
+cannot be removed after its notice is sent, it is read and reported again on the next run, and its
+record is not written twice on that day.
+
+A notice lists only the messages that run kept. A message is reported once, unless its removal fails.
+
+## Working with a failure
+
+1. Find the blob named in the notice, `dataflow-failures/YYYY-MM-DD.jsonl`, in the production
+   dataflows storage account. Reach it from GFE only.
+2. Find the lines for the queue in the notice, and read each `body` to see what failed.
+3. Fix the cause, or decide the message is safe to drop.
+4. Mark the blob as addressed. Nothing in the app does this step. Set a blob index tag or metadata
+   value with the Azure CLI, or record it in the team's own tracker. The exact marking is not yet
+   decided (bead `cams-2e5xt`).
+
+Nothing in the app reads, replays or deletes kept records. Clearing a queue from the Azure CLI, as in
+the earlier runbook, is no longer needed to stop repeat notices. A kept record outlives its queue
+message.
+
+Each read hides the messages it reads for 5 minutes and adds one to their dequeue count. Some
 failure queues, such as `sync-cases-page-poison`, also have a live consumer, so a daily read can
 move a message toward the poison threshold sooner. Removing those consumers is later work.
-
-Who clears queues is not yet decided (bead `cams-2e5xt`).
 
 ## Rotation
 
@@ -102,12 +130,9 @@ Who clears queues is not yet decided (bead `cams-2e5xt`).
   read it in full on System Configuration so they can see what they are editing. Anyone who can read
   the Cosmos runtime-state container can read it too. This is an accepted risk. A leaked URL lets
   someone post to the channel, so rotate it if it is exposed.
-- Notices contain queue names, counts and insertion times only. They never include message bodies,
-  message ids, case data or the webhook URL.
-- Nothing is stored about past notices. Each daily notice lists every message still in the failure
-  queues, so a message appears in every notice until someone clears it from its queue. Each read
-  hides a message for 60 seconds and adds one to its dequeue count, so the notice moves a message
-  toward the poison queue. That is one of the reasons to clear the queues promptly.
-- Each run reads at most 2,000 messages per queue. If a queue holds more, the count for it is capped
-  at 2,000, and the rest are not reported until the first 2,000 are cleared.
-- A failed send is recorded on the System Configuration screen, and the next daily run tries again.
+- Notices contain queue names, counts, insertion times and the record location only. They never
+  include message bodies, message ids, case data or the webhook URL. The records themselves hold
+  message bodies and stay in production (GFE only).
+- Each run reads at most 2,000 messages per queue. The rest are read on a later run.
+- A failed send or a failed record write is recorded on the System Configuration screen. The next
+  daily run tries again.

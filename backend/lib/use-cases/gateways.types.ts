@@ -1349,10 +1349,13 @@ export type ObjectStorageGateway = {
   writeObject(containerName: string, objectName: string, content: string): Promise<void>;
 };
 
-/** Only the identity and insertion time of a failed message. Bodies never leave the gateway. */
+/** A failed message as it is in its queue. The pop receipt is valid only until the visibility timeout ends. */
 export type FailureQueueMessage = {
   messageId: string;
+  popReceipt: string;
   insertedOn: Date;
+  dequeueCount: number;
+  body: string;
 };
 
 export type FailureQueueScan = {
@@ -1364,6 +1367,7 @@ export type FailureQueueScan = {
 export type FailureQueueGateway = {
   listQueues(): Promise<string[]>;
   scanQueue(queueName: string, maxMessages: number): Promise<FailureQueueScan>;
+  deleteMessage(queueName: string, message: FailureQueueMessage): Promise<void>;
 };
 
 export type FailureNoticeConfigStatus = DataflowFailureNoticeWebhookStatus;

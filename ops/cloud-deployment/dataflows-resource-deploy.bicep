@@ -231,6 +231,17 @@ module dataflowsObjectContainer './lib/storage/storage-blob-container.bicep' = {
   ]
 }
 
+// Failed dataflow messages kept for 60 days, one blob per UTC day. Production only: the failure notice runs there.
+module dataflowsFailureRecords './lib/storage/storage-failure-records.bicep' = {
+  name: 'dataflows-failure-records-module'
+  params: {
+    storageAccountName: dataflowsFunctionStorageName
+  }
+  dependsOn: [
+    dataflowsFunctionStorageAccount
+  ]
+}
+
 //Function App Resources
 // Attached whenever this app talks to SQL at all. The identity authenticates;
 // it is independent of how the network path is reached, so it must NOT be gated

@@ -17,10 +17,7 @@ function latestOf(times: number[]): number {
   return times.reduce((max, time) => Math.max(max, time));
 }
 
-/**
- * Groups every message the scans read. A message stays in its queue until someone clears it, so it
- * is listed in every notice until then.
- */
+/** Groups the messages the scans read, by queue. */
 export function groupFailures(scans: QueueScan[]): FailureGroup[] {
   const groups: FailureGroup[] = [];
 
@@ -41,7 +38,11 @@ export function groupFailures(scans: QueueScan[]): FailureGroup[] {
   return groups.sort((a, b) => a.queue.localeCompare(b.queue));
 }
 
-export function formatFailureNotice(groups: FailureGroup[], siteName?: string): string {
+export function formatFailureNotice(
+  groups: FailureGroup[],
+  recordLocation: string,
+  siteName?: string,
+): string {
   const lines = groups.map(
     (group) =>
       `${group.queue}: ${group.count} failed messages, earliest ${group.earliest.toISOString()}, latest ${group.latest.toISOString()}`,
@@ -50,5 +51,5 @@ export function formatFailureNotice(groups: FailureGroup[], siteName?: string): 
   const header = siteName
     ? `Failed dataflow work on ${siteName} (times UTC):`
     : 'Failed dataflow work (times UTC):';
-  return [header, ...lines].join('\n');
+  return [header, ...lines, `Saved to ${recordLocation}`].join('\n');
 }
