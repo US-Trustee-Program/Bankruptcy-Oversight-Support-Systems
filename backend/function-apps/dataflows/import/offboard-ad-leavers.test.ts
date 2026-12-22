@@ -1,6 +1,7 @@
 import { describe, test, expect, vi } from 'vitest';
 import { InvocationContext, Timer } from '@azure/functions';
 import * as DataflowTelemetry from '../../../lib/use-cases/dataflows/dataflow-telemetry';
+import * as AzureFunctions from '../../azure/functions';
 import { UserAccessUseCase } from '../../../lib/use-cases/user-access/user-access';
 import ApplicationContextCreator from '../../azure/application-context-creator';
 import { createMockApplicationContext } from '../../../lib/testing/testing-utilities';
@@ -36,7 +37,15 @@ describe('offboard-ad-leavers timerTrigger', () => {
       expect.stringContaining('OFFBOARD-AD-LEAVERS'),
       'timerTrigger',
       expect.anything(),
-      expect.objectContaining({ success: true }),
+      expect.objectContaining({
+        success: true,
+        documentsWritten: 1,
+        documentsFailed: 0,
+        additionalMetrics: [
+          { name: 'DepartedUsers', value: 1 },
+          { name: 'SuperUsersKept', value: 0 },
+        ],
+      }),
     );
   });
 
@@ -44,10 +53,10 @@ describe('offboard-ad-leavers timerTrigger', () => {
     vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
       await createMockApplicationContext(),
     );
-    vi.spyOn(UserAccessUseCase.prototype, 'offboardAdLeavers').mockRejectedValue(
-      new Error('cosmos unavailable'),
-    );
+    const error = new Error('cosmos unavailable');
+    vi.spyOn(UserAccessUseCase.prototype, 'offboardAdLeavers').mockRejectedValue(error);
     const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+    vi.spyOn(AzureFunctions, 'toAzureError').mockReturnValue({} as never);
 
     await expect(runTimer()).resolves.toBeUndefined();
 
@@ -57,7 +66,17 @@ describe('offboard-ad-leavers timerTrigger', () => {
       expect.stringContaining('OFFBOARD-AD-LEAVERS'),
       'timerTrigger',
       expect.anything(),
-      expect.objectContaining({ success: false, error: 'cosmos unavailable' }),
+      expect.objectContaining({
+        success: false,
+        error: 'cosmos unavailable',
+        documentsWritten: 0,
+        documentsFailed: 0,
+      }),
+    );
+    expect(AzureFunctions.toAzureError).toHaveBeenCalledWith(
+      expect.anything(),
+      'OFFBOARD-AD-LEAVERS',
+      error,
     );
   });
 });

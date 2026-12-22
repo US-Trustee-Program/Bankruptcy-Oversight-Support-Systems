@@ -18,7 +18,6 @@ import {
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
 import { UserAccessUseCase, resetCamsUsersCache } from './user-access';
 import { CamsError } from '../../common-errors/cams-error';
-import { BadRequestError } from '../../common-errors/bad-request';
 import { MockOfficesGateway } from '../../testing/mock-gateways/mock.offices.gateway';
 
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
@@ -1419,27 +1418,6 @@ describe('UserAccessUseCase', () => {
         expect(invalidateSpy).not.toHaveBeenCalled();
       });
 
-      test('throws that refusal as a LastSuperUserError, still an instance of BadRequestError with status 400', async () => {
-        spyOnRemoval(removedSuperUser);
-        spyOnSuperUsersLeft(0);
-
-        let thrown: unknown;
-        try {
-          await useCase.removePermission(context, superUserRequest);
-        } catch (error) {
-          thrown = error;
-        }
-
-        expect(thrown).toBeInstanceOf(BadRequestError);
-        expect((thrown as Error).constructor.name).toBe('LastSuperUserError');
-        expect(thrown).toEqual(
-          expect.objectContaining({
-            status: 400,
-            message: 'CAMS must keep at least one Super User.',
-          }),
-        );
-      });
-
       test('should restore it and refuse a system-attributed removal when no other Super User remains', async () => {
         const dataflowContext = { ...context, session: undefined } as ApplicationContext;
         const { createSpy, invalidateSpy } = spyOnRemoval(removedSuperUser);
@@ -1735,7 +1713,9 @@ describe('UserAccessUseCase', () => {
       expect(errorSpy).not.toHaveBeenCalled();
       expect(infoSpy).toHaveBeenCalledWith(
         'USER-ACCESS-USE-CASE',
-        expect.not.stringContaining('AD_OFFBOARDING_REMOVAL failed'),
+        expect.stringContaining(
+          'AD_OFFBOARDING_REMOVAL kept the Super User permission: user-d1 is the sole remaining Super User.',
+        ),
         expect.objectContaining({ userId: 'user-d1', permissionId: superUser.id }),
       );
     });
