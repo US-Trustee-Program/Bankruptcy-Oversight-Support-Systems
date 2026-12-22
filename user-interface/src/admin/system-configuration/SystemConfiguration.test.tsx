@@ -120,6 +120,74 @@ describe('SystemConfiguration', () => {
     expect(save.disabled).toBe(true);
   });
 
+  test('disables Save while the save is in progress', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+      },
+    } as never);
+    let finishSave: (value: unknown) => void = () => {};
+    vi.spyOn(Api2, 'updateSystemConfig').mockReturnValue(
+      new Promise((resolve) => {
+        finishSave = resolve;
+      }) as never,
+    );
+
+    mountScreen();
+
+    const save = (await screen.findByRole('button', { name: 'Save' })) as HTMLButtonElement;
+    const checkbox = screen.getByLabelText('Post dataflow failure notices to Slack');
+    fireEvent.click(checkbox);
+    expect(save.disabled).toBe(false);
+
+    fireEvent.click(save);
+    await waitFor(() => expect(save.disabled).toBe(true));
+
+    finishSave({
+      data: {
+        dataflowFailureNoticeEnabled: false,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+      },
+    });
+    await waitFor(() => expect((checkbox as HTMLInputElement).checked).toBe(false));
+  });
+
+  test("shows the server's saved setting when it differs from the one sent", async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: false,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+      },
+    } as never);
+    const update = vi.spyOn(Api2, 'updateSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: false,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+      },
+    } as never);
+
+    mountScreen();
+
+    const checkbox = (await screen.findByLabelText(
+      'Post dataflow failure notices to Slack',
+    )) as HTMLInputElement;
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith({
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      }),
+    );
+    await waitFor(() => expect(checkbox.checked).toBe(false));
+  });
+
   test('saves an empty webhook URL to clear it and shows the warning', async () => {
     vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
       data: {

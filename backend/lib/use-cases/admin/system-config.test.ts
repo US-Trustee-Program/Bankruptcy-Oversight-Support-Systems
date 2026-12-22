@@ -4,9 +4,13 @@ import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repo
 import { NotFoundError } from '../../common-errors/not-found-error';
 import { BadRequestError } from '../../common-errors/bad-request';
 import { SystemConfigState } from '../gateways.types';
-import factory from '../../factory';
-import { SlackWebhookFailureNoticeGateway } from '../../adapters/gateways/notifications/slack-webhook.gateway';
-import { getSystemConfig, getSystemConfigStatus, updateSystemConfig } from './system-config';
+import {
+  clearDataflowFailureNoticeFailure,
+  getSystemConfig,
+  getSystemConfigStatus,
+  recordDataflowFailureNoticeFailure,
+  updateSystemConfig,
+} from './system-config';
 
 const LAST_FAILURE_KEY = 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE';
 const WEBHOOK_URL = 'https://hooks.slack.com/services/T000/B000/system-config-test'; // pragma: allowlist secret
@@ -18,10 +22,6 @@ describe('system config use case', () => {
   beforeEach(async () => {
     context = await createMockApplicationContext();
     store = new Map();
-    // The mock-database test environment never sends to Slack, so use the real gateway here.
-    vi.spyOn(factory, 'getFailureNoticeGateway').mockImplementation(
-      (_context, webhookUrl) => new SlackWebhookFailureNoticeGateway(webhookUrl),
-    );
     vi.spyOn(MockMongoRepository.prototype, 'read').mockImplementation(async (documentType) => {
       const state = store.get(documentType as string);
       if (!state) throw new NotFoundError('system config');
@@ -109,12 +109,12 @@ describe('system config use case', () => {
   test('returns the stored notice setting rather than the default', async () => {
     store.set('SYSTEM_CONFIG', {
       documentType: 'SYSTEM_CONFIG',
-      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeEnabled: true,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
     });
 
     await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
-      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeEnabled: true,
     });
   });
 
@@ -127,22 +127,6 @@ describe('system config use case', () => {
     await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
       dataflowFailureNoticeWebhookStatus: 'invalid-url',
     });
-  });
-
-  test('reports configured for a stored webhook even when the database is mocked', async () => {
-    vi.stubEnv('DATABASE_MOCK', 'true');
-    store.set('SYSTEM_CONFIG', {
-      documentType: 'SYSTEM_CONFIG',
-      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
-    });
-
-    try {
-      await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
-        dataflowFailureNoticeWebhookStatus: 'configured',
-      });
-    } finally {
-      vi.unstubAllEnvs();
-    }
   });
 
   test('records who saved the configuration and when', async () => {
@@ -272,5 +256,29 @@ describe('system config use case', () => {
     });
 
     expect(JSON.stringify(info.mock.calls)).not.toContain(WEBHOOK_URL);
+  });
+
+  test('fails the status read when the stored configuration cannot be read', async () => {
+    vi.spyOn(MockMongoRepository.prototype, 'read').mockRejectedValueOnce(new Error('db down'));
+
+    await expect(getSystemConfigStatus(context)).rejects.toThrow('db down');
+  });
+
+  test('logs and does not throw when a failed notice cannot be recorded', async () => {
+    const error = vi.spyOn(context.logger, 'error');
+    vi.spyOn(MockMongoRepository.prototype, 'upsert').mockRejectedValueOnce(new Error('db down'));
+
+    await expect(
+      recordDataflowFailureNoticeFailure(context, 'send', 'http-refused, HTTP 500'),
+    ).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalled();
+  });
+
+  test('logs and does not throw when the recorded failure cannot be cleared', async () => {
+    const error = vi.spyOn(context.logger, 'error');
+    vi.spyOn(MockMongoRepository.prototype, 'delete').mockRejectedValueOnce(new Error('db down'));
+
+    await expect(clearDataflowFailureNoticeFailure(context)).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalled();
   });
 });

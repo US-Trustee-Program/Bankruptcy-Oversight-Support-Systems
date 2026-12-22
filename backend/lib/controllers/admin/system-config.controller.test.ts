@@ -59,6 +59,14 @@ describe('SystemConfigController', () => {
     });
   });
 
+  test('PUT with no body is a bad request, not a server error', async () => {
+    context.request = { method: 'PUT', body: undefined } as never;
+
+    await expect(new SystemConfigController().handleRequest(context)).rejects.toBeInstanceOf(
+      BadRequestError,
+    );
+  });
+
   test('PUT rejects a non-boolean toggle value', async () => {
     const update = vi.spyOn(systemConfig, 'updateSystemConfig');
     context.request = {

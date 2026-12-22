@@ -32,4 +32,14 @@ describe('MockFailureQueueGateway', () => {
     expect(scan.messages.map((message) => message.messageId)).toEqual(['m1']);
     expect(scan.complete).toBe(false);
   });
+
+  test('reports a queue with exactly the cap as complete, matching the Azure gateway', async () => {
+    const gateway = new MockFailureQueueGateway();
+    gateway.seed('sync-cases-dlq', [
+      { messageId: 'm1', insertedOn: new Date('2026-12-10T00:00:00Z') },
+      { messageId: 'm2', insertedOn: new Date('2026-12-10T00:00:01Z') },
+    ]);
+
+    expect((await gateway.scanQueue('sync-cases-dlq', 2)).complete).toBe(true);
+  });
 });

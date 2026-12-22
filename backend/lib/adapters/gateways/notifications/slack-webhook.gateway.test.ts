@@ -147,6 +147,16 @@ describe('SlackWebhookFailureNoticeGateway', () => {
     });
   });
 
+  test('reports a 400 from Slack as a refusal with status 400, not as a redirect', async () => {
+    fetchSpy.mockResolvedValueOnce(new Response('invalid_payload', { status: 400 }));
+
+    await expect(new SlackWebhookFailureNoticeGateway(WEBHOOK_URL).send(NOTICE)).resolves.toEqual({
+      sent: false,
+      reason: 'http-refused',
+      status: 400,
+    });
+  });
+
   test.each([
     ['not https', 'http://hooks.slack.com/services/T000'],
     ['another host', 'https://example.com/services/T000'],
@@ -162,6 +172,11 @@ describe('SlackWebhookFailureNoticeGateway', () => {
     ['the bare host with no path', 'https://hooks.slack.com/'],
     ['a path other than /services/', 'https://hooks.slack.com/anything'],
     ['a /services/ path with no webhook id', 'https://hooks.slack.com/services/'],
+    [
+      'an uppercase host with the default port written out',
+      'HTTPS://HOOKS.SLACK.COM:443/services/T000',
+    ],
+    ['a path before /services/', 'https://hooks.slack.com/x/services/T000'],
     ['not a URL', 'not a url at all'],
   ])(
     'reports a webhook URL that is %s as invalid, without calling Slack',

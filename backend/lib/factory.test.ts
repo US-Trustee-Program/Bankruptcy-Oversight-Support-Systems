@@ -430,6 +430,41 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
     expect(factory[method](context)).toBeInstanceOf(getExpectedType());
   });
 
+  test('getFailureQueueGateway reads the queues with the AzureWebJobsDataflowsStorage connection string when the database is live', async () => {
+    const connectionString =
+      'DefaultEndpointsProtocol=https;AccountName=test;AccountKey=dGVzdGtleQ==;EndpointSuffix=core.windows.net';
+    vi.stubEnv('AzureWebJobsDataflowsStorage', connectionString);
+    try {
+      vi.resetModules();
+      const { QueueServiceClient } = await import('@azure/storage-queue');
+      const { AzureFailureQueueGateway } =
+        await import('./adapters/gateways/storage/azure-failure-queue.gateway');
+      const { default: freshFactory } = await import('./factory');
+      const liveContext = {
+        ...context,
+        config: {
+          ...context.config,
+          get: (key: string) => (key === 'dbMock' ? false : context.config.get(key as never)),
+        },
+      } as never;
+      const fromConnectionString = vi
+        .spyOn(QueueServiceClient, 'fromConnectionString')
+        .mockReturnValue({
+          listQueues: async function* () {
+            yield { name: 'sync-cases-dlq' };
+          },
+        } as never);
+
+      const gateway = freshFactory.getFailureQueueGateway(liveContext);
+
+      expect(gateway).toBeInstanceOf(AzureFailureQueueGateway);
+      await expect(gateway.listQueues()).resolves.toEqual(['sync-cases-dlq']);
+      expect(fromConnectionString).toHaveBeenCalledWith(connectionString);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test('getFailureQueueGateway returns MockFailureQueueGateway when dbMock is set', async () => {
     const { MockFailureQueueGateway } =
       await import('./testing/mock-gateways/mock-failure-queue.gateway');
