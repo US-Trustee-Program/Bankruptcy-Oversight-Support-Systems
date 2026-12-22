@@ -67,20 +67,28 @@ Until a URL is saved, the timer sends nothing and writes no log or trace.
 
 ## Clearing failures
 
-Clearing a queue removes its messages, so do it only after the cause is fixed or the message is
-known to be safe to drop. Nothing in the app clears a queue. Use the Azure CLI, which empties a
-whole queue at once:
+The notice repeats every failure still in a failure queue, so a failure repeats daily until its
+queue is cleared. Clearing a queue removes all of its messages, so do it only after the cause is
+fixed or the messages are known to be safe to drop. Nothing in the app clears a queue. Use the Azure
+CLI, which empties a whole queue at once:
 
 ```bash
 az storage message clear --account-name <account> --queue-name <queue> --auth-mode login
 ```
 
+There is no documented way to remove or requeue a single message.
+
 Before turning notices on in a new environment, check the first notice. Queues left over from
 retired dataflows will appear in it and repeat daily until they are cleared.
 
-Who clears queues, and whether single messages can be removed or requeued, is still open (bead
-`cams-2e5xt`). Reading queues that live consumers also read, and the dequeue-count side effect, is
-tracked in CAMS-967.
+Messages that are not cleared expire after 7 days, and an expired failure is not reported. Failure
+records that outlast the queue expiry are tracked in CAMS-967 (bead `cams-o25ie`).
+
+Each read hides the messages it reads for 60 seconds and adds one to their dequeue count. Some
+failure queues, such as `sync-cases-page-poison`, also have a live consumer, so a daily read can
+move a message toward the poison threshold sooner. Removing those consumers is later work.
+
+Who clears queues is not yet decided (bead `cams-2e5xt`).
 
 ## Rotation
 
