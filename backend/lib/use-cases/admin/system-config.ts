@@ -11,7 +11,11 @@ import {
   parseSlackWebhookUrl,
   slackWebhookStatus,
 } from '../dataflows/dataflow-failure-notice/slack-webhook-url';
-import { SystemConfig, SystemConfigStatus } from '@common/cams/system-config';
+import {
+  DataflowFailureNoticeLastFailureKind,
+  SystemConfig,
+  SystemConfigStatus,
+} from '@common/cams/system-config';
 
 const MODULE_NAME = 'SYSTEM-CONFIG';
 const STATE_TYPE = 'SYSTEM_CONFIG';
@@ -54,12 +58,14 @@ async function readLastFailure(
 /** Records a failed send for the System Configuration screen. A bookkeeping failure is logged, not thrown. */
 export async function recordDataflowFailureNoticeFailure(
   context: ApplicationContext,
+  kind: DataflowFailureNoticeLastFailureKind,
   reason: string,
 ): Promise<void> {
   try {
     await lastFailureRepository(context).upsert({
       documentType: LAST_FAILURE_TYPE,
       failedAt: new Date().toISOString(),
+      kind,
       reason,
     });
   } catch {
@@ -103,6 +109,7 @@ export async function getSystemConfigStatus(
       ? {
           dataflowFailureNoticeLastFailure: {
             failedAt: lastFailure.failedAt,
+            kind: lastFailure.kind,
             reason: lastFailure.reason,
           },
         }

@@ -13,6 +13,8 @@ const SCHEDULE = '%DATAFLOW_FAILURE_NOTICE_SCHEDULE%';
 // Runs with no notice to send or no webhook saved are not logged or traced.
 const SILENT_OUTCOMES = ['disabled', 'not-configured'];
 
+const FAILED_OUTCOMES = ['send-failed', 'read-failed', 'list-failed'];
+
 const NOTICE_TIME_ZONE = 'America/Chicago';
 const NOTICE_LOCAL_HOUR = 10;
 const centralHour = new Intl.DateTimeFormat('en-US', {
@@ -43,7 +45,7 @@ export async function timerTrigger(
     if (SILENT_OUTCOMES.includes(summary.outcome)) {
       return;
     }
-    const failed = summary.outcome === 'send-failed' || summary.outcome === 'read-failed';
+    const failed = FAILED_OUTCOMES.includes(summary.outcome);
     const reported = summary.outcome === 'sent' || summary.outcome === 'read-failed';
     completeDataflowTrace(
       context.observability,

@@ -40,28 +40,28 @@ export class AzureFailureQueueGateway implements FailureQueueGateway {
       });
 
     const seen = new Map<string, Date>();
-    let complete = false;
+    const messages = () => [...seen].map(([messageId, insertedOn]) => ({ messageId, insertedOn }));
+    let total = 0;
     try {
-      for (;;) {
+      total = (await queueClient.getProperties()).approximateMessagesCount ?? 0;
+      const target = Math.min(total, maxMessages);
+      while (seen.size < target) {
         const response = await receive();
         if (response.receivedMessageItems.length === 0) {
-          complete = true;
           break;
         }
         let added = false;
-        let overflow = false;
         for (const item of response.receivedMessageItems) {
           if (seen.has(item.messageId)) {
             continue;
           }
           if (seen.size >= maxMessages) {
-            overflow = true;
             break;
           }
           seen.set(item.messageId, item.insertedOn);
           added = true;
         }
-        if (overflow || !added) {
+        if (!added) {
           break;
         }
       }
@@ -69,12 +69,9 @@ export class AzureFailureQueueGateway implements FailureQueueGateway {
       if (!(error instanceof RestError && error.statusCode === 404)) {
         throw error;
       }
-      complete = true;
+      return { messages: messages(), complete: true };
     }
 
-    return {
-      messages: [...seen].map(([messageId, insertedOn]) => ({ messageId, insertedOn })),
-      complete,
-    };
+    return { messages: messages(), complete: seen.size >= total };
   }
 }

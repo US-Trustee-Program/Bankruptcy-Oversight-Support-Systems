@@ -214,7 +214,7 @@ describe('DataflowFailureNoticeUseCase', () => {
     expect(summary).toEqual({ outcome: 'read-failed', messages: 1 });
     expect(notices.sent[0]).toContain(OTHER_DLQ);
     expect(store.get(LAST_FAILURE_KEY)).toEqual(
-      expect.objectContaining({ reason: 'could not read 1 queue(s)' }),
+      expect.objectContaining({ kind: 'read', reason: '1 failure queue(s)' }),
     );
     expect(error).toHaveBeenCalledWith(
       expect.any(String),
@@ -237,7 +237,43 @@ describe('DataflowFailureNoticeUseCase', () => {
     expect(summary).toEqual({ outcome: 'read-failed', messages: 0 });
     expect(notices.sent).toHaveLength(0);
     expect(store.get(LAST_FAILURE_KEY)).toEqual(
-      expect.objectContaining({ reason: 'could not read 2 queue(s)' }),
+      expect.objectContaining({ kind: 'read', reason: '2 failure queue(s)' }),
+    );
+  });
+
+  test('records a failed queue listing as a list failure, sends nothing and keeps the failure record', async () => {
+    vi.spyOn(queues, 'listQueues').mockRejectedValue(
+      Object.assign(new Error('forbidden'), { statusCode: 403 }),
+    );
+    store.set(LAST_FAILURE_KEY, {
+      documentType: LAST_FAILURE_KEY,
+      failedAt: '2026-12-10T00:00:00.000Z',
+      kind: 'send',
+      reason: 'http-refused, HTTP 500',
+    });
+
+    const summary = await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(summary).toEqual({ outcome: 'list-failed', messages: 0 });
+    expect(notices.sent).toHaveLength(0);
+    expect(store.get(LAST_FAILURE_KEY)).toEqual(
+      expect.objectContaining({ kind: 'list', reason: 'HTTP 403' }),
+    );
+  });
+
+  test('records a failed queue listing with its error message when there is no status code', async () => {
+    vi.spyOn(queues, 'listQueues').mockRejectedValue(
+      new Error('Missing required environment variable: AzureWebJobsDataflowsStorage'),
+    );
+
+    const summary = await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(summary).toEqual({ outcome: 'list-failed', messages: 0 });
+    expect(store.get(LAST_FAILURE_KEY)).toEqual(
+      expect.objectContaining({
+        kind: 'list',
+        reason: 'Missing required environment variable: AzureWebJobsDataflowsStorage',
+      }),
     );
   });
 

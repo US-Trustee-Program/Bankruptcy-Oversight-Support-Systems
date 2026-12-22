@@ -284,6 +284,7 @@ describe('SystemConfiguration', () => {
         dataflowFailureNoticeWebhookStatus: 'configured',
         dataflowFailureNoticeLastFailure: {
           failedAt: '2026-12-10T12:00:00.000Z',
+          kind: 'send',
           reason: 'http-refused, HTTP 500',
         },
       },
@@ -295,6 +296,50 @@ describe('SystemConfiguration', () => {
     expect(alert).toHaveClass('usa-alert--warning');
     expect(alert).toHaveTextContent('could not be delivered to Slack');
     expect(alert).toHaveTextContent('(http-refused, HTTP 500)');
+  });
+
+  test('says the queues could not be read when the failure queues cannot be listed', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+        dataflowFailureNoticeLastFailure: {
+          failedAt: '2026-12-10T12:00:00.000Z',
+          kind: 'list',
+          reason: 'HTTP 403',
+        },
+      },
+    } as never);
+
+    mountScreen();
+
+    const alert = await screen.findByTestId('alert-system-configuration-last-failure');
+    expect(alert).toHaveTextContent('could not read the failure queues');
+    expect(alert).toHaveTextContent('(HTTP 403)');
+    expect(alert).toHaveTextContent('No notice was sent');
+    expect(alert).not.toHaveTextContent('delivered to Slack');
+  });
+
+  test('says which failure queues could not be read', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+        dataflowFailureNoticeLastFailure: {
+          failedAt: '2026-12-10T12:00:00.000Z',
+          kind: 'read',
+          reason: '2 failure queue(s)',
+        },
+      },
+    } as never);
+
+    mountScreen();
+
+    const alert = await screen.findByTestId('alert-system-configuration-last-failure');
+    expect(alert).toHaveTextContent('could not read 2 failure queue(s)');
+    expect(alert).not.toHaveTextContent('delivered to Slack');
   });
 
   test('shows no last-failure alert when no failure is recorded', async () => {

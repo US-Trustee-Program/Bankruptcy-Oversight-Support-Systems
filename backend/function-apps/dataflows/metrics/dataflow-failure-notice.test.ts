@@ -94,6 +94,28 @@ describe('dataflow-failure-notice timerTrigger', () => {
     );
   });
 
+  test('traces a failed queue listing as an unsuccessful run with no documents', async () => {
+    vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockResolvedValue({
+      outcome: 'list-failed',
+      messages: 0,
+    });
+
+    await timerTrigger({} as Timer, invocationContext);
+
+    expect(DataflowTelemetry.completeDataflowTrace).toHaveBeenCalledWith(
+      expect.any(Object),
+      mockTrace,
+      ModuleNames.DATAFLOW_FAILURE_NOTICE,
+      'timerTrigger',
+      expect.any(Object),
+      expect.objectContaining({
+        documentsWritten: 0,
+        documentsFailed: 0,
+        success: false,
+      }),
+    );
+  });
+
   test.each(['disabled', 'not-configured'] as const)(
     'neither logs nor traces a %s run',
     async (outcome) => {

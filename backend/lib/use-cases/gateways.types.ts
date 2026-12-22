@@ -4,7 +4,10 @@ import {
   UserRoleAssignment,
 } from '@common/cams/user-access';
 import { CamsRoleType } from '@common/cams/roles';
-import { DataflowFailureNoticeWebhookStatus } from '@common/cams/system-config';
+import {
+  DataflowFailureNoticeLastFailureKind,
+  DataflowFailureNoticeWebhookStatus,
+} from '@common/cams/system-config';
 import {
   TrusteeDataDifference,
   TrusteeDataDifferenceCategory,
@@ -1392,5 +1395,6 @@ export type SystemConfigState = RuntimeState & {
 export type FailureNoticeLastFailureState = RuntimeState & {
   documentType: 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE';
   failedAt: string;
+  kind: DataflowFailureNoticeLastFailureKind;
   reason: string;
 };

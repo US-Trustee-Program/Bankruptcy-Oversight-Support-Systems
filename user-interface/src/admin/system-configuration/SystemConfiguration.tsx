@@ -22,6 +22,18 @@ const WEBHOOK_STATUS_MESSAGES: Record<
     'The saved Slack webhook URL is not a valid hooks.slack.com URL. No failure notices are sent until a valid URL is saved below.',
 };
 
+function lastFailureMessage(lastFailure: DataflowFailureNoticeLastFailure): string {
+  const when = formatDateTime(lastFailure.failedAt);
+  switch (lastFailure.kind) {
+    case 'list':
+      return `The dataflow failure notice could not read the failure queues at ${when} (${lastFailure.reason}). No notice was sent. The next daily run will check the queues again.`;
+    case 'read':
+      return `The dataflow failure notice could not read ${lastFailure.reason} at ${when}. The next daily run will check again.`;
+    case 'send':
+      return `The last failure notice could not be delivered to Slack at ${when} (${lastFailure.reason}). While notices are enabled, the next run tries again.`;
+  }
+}
+
 export function SystemConfiguration() {
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -144,7 +156,7 @@ export function SystemConfiguration() {
         {lastFailure && (
           <Alert
             id="system-configuration-last-failure"
-            message={`The last failure notice could not be delivered to Slack at ${formatDateTime(lastFailure.failedAt)} (${lastFailure.reason}). While notices are enabled, the next run tries again.`}
+            message={lastFailureMessage(lastFailure)}
             type={UswdsAlertStyle.Warning}
             role="alert"
             slim

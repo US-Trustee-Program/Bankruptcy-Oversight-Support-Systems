@@ -23,8 +23,15 @@ function batch(items: ReturnType<typeof item>[]) {
   >;
 }
 
+function properties(approximateMessageCount: number) {
+  return { approximateMessagesCount: approximateMessageCount } as unknown as Awaited<
+    ReturnType<QueueClient['getProperties']>
+  >;
+}
+
 function spyOnQueueClient() {
   return {
+    getProperties: vi.spyOn(QueueClient.prototype, 'getProperties'),
     receiveMessages: vi.spyOn(QueueClient.prototype, 'receiveMessages'),
     deleteMessage: vi.spyOn(QueueClient.prototype, 'deleteMessage'),
     updateMessage: vi.spyOn(QueueClient.prototype, 'updateMessage'),
@@ -33,13 +40,16 @@ function spyOnQueueClient() {
 }
 
 describe('AzureFailureQueueGateway', () => {
+  let getProperties: ReturnType<typeof spyOnQueueClient>['getProperties'];
   let receiveMessages: ReturnType<typeof spyOnQueueClient>['receiveMessages'];
   let deleteMessage: ReturnType<typeof spyOnQueueClient>['deleteMessage'];
   let updateMessage: ReturnType<typeof spyOnQueueClient>['updateMessage'];
   let clearMessages: ReturnType<typeof spyOnQueueClient>['clearMessages'];
 
   beforeEach(() => {
-    ({ receiveMessages, deleteMessage, updateMessage, clearMessages } = spyOnQueueClient());
+    ({ getProperties, receiveMessages, deleteMessage, updateMessage, clearMessages } =
+      spyOnQueueClient());
+    getProperties.mockRejectedValue(new Error('unexpected getProperties call'));
     receiveMessages.mockRejectedValue(new Error('unexpected receiveMessages call'));
     deleteMessage.mockRejectedValue(new Error('unexpected deleteMessage call'));
     updateMessage.mockRejectedValue(new Error('unexpected updateMessage call'));
@@ -62,11 +72,10 @@ describe('AzureFailureQueueGateway', () => {
   });
 
   test('returns the id and insertion time of every message, read with a 60 second visibility timeout', async () => {
-    receiveMessages
-      .mockResolvedValueOnce(
-        batch([item('m1', '2026-12-08T09:30:00Z'), item('m2', '2026-12-10T12:00:00Z')]),
-      )
-      .mockResolvedValueOnce(batch([]));
+    getProperties.mockResolvedValue(properties(2));
+    receiveMessages.mockResolvedValueOnce(
+      batch([item('m1', '2026-12-08T09:30:00Z'), item('m2', '2026-12-10T12:00:00Z')]),
+    );
 
     const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
@@ -80,65 +89,100 @@ describe('AzureFailureQueueGateway', () => {
     expect(receiveMessages).toHaveBeenCalledWith({ numberOfMessages: 32, visibilityTimeout: 60 });
   });
 
-  test('keeps receiving until a batch is empty, across several batches', async () => {
+  test('stops once the approximate message count has been read, without a further empty read', async () => {
+    getProperties.mockResolvedValue(properties(3));
     receiveMessages
       .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
       .mockResolvedValueOnce(batch([item('m2', '2026-12-09T00:00:00Z')]))
-      .mockResolvedValueOnce(batch([]));
+      .mockResolvedValueOnce(batch([item('m3', '2026-12-10T00:00:00Z')]));
+
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
+
+    expect(scan.messages.map((message) => message.messageId)).toEqual(['m1', 'm2', 'm3']);
+    expect(scan.complete).toBe(true);
+    expect(receiveMessages).toHaveBeenCalledTimes(3);
+  });
+
+  test('reads an empty queue as complete without receiving', async () => {
+    getProperties.mockResolvedValue(properties(0));
+
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
+
+    expect(scan).toEqual({ messages: [], complete: true });
+    expect(receiveMessages).not.toHaveBeenCalled();
+  });
+
+  test('counts a message once when it is received again after its visibility timeout', async () => {
+    getProperties.mockResolvedValue(properties(2));
+    receiveMessages
+      .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
+      .mockResolvedValueOnce(
+        batch([item('m1', '2026-12-08T00:00:00Z'), item('m2', '2026-12-09T00:00:00Z')]),
+      );
 
     const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
     expect(scan.messages.map((message) => message.messageId)).toEqual(['m1', 'm2']);
     expect(scan.complete).toBe(true);
-    expect(receiveMessages).toHaveBeenCalledTimes(3);
   });
 
-  test('counts a message once when it is received again after its visibility timeout', async () => {
+  test('reports a scan as incomplete when a batch holds only messages already read, and the count is not reached', async () => {
+    getProperties.mockResolvedValue(properties(2));
     receiveMessages
       .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
       .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]));
 
     const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
-    expect(scan.messages).toEqual([
-      { messageId: 'm1', insertedOn: new Date('2026-12-08T00:00:00Z') },
-    ]);
-    expect(receiveMessages).toHaveBeenCalledTimes(2);
+    expect(scan.messages.map((message) => message.messageId)).toEqual(['m1']);
+    expect(scan.complete).toBe(false);
   });
 
   test('reports a queue with more messages than the cap as incomplete, with exactly the cap read', async () => {
+    getProperties.mockResolvedValue(properties(3));
     receiveMessages.mockResolvedValueOnce(
-      batch([item('m1', '2026-12-08T00:00:00Z'), item('m2', '2026-12-08T00:00:01Z')]),
+      batch([
+        item('m1', '2026-12-08T00:00:00Z'),
+        item('m2', '2026-12-08T00:00:01Z'),
+        item('m3', '2026-12-08T00:00:02Z'),
+      ]),
     );
-    receiveMessages.mockResolvedValueOnce(batch([item('m3', '2026-12-08T00:00:02Z')]));
 
     const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 2);
 
     expect(scan.messages.map((message) => message.messageId)).toEqual(['m1', 'm2']);
     expect(scan.complete).toBe(false);
+    expect(receiveMessages).toHaveBeenCalledTimes(1);
   });
 
   test('reports a queue with exactly the cap as complete', async () => {
+    getProperties.mockResolvedValue(properties(2));
     receiveMessages.mockResolvedValueOnce(
       batch([item('m1', '2026-12-08T00:00:00Z'), item('m2', '2026-12-08T00:00:01Z')]),
     );
-    receiveMessages.mockResolvedValueOnce(batch([]));
 
     const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 2);
 
     expect(scan.messages).toHaveLength(2);
     expect(scan.complete).toBe(true);
+    expect(receiveMessages).toHaveBeenCalledTimes(1);
   });
 
   test('fails clearly when the storage connection is not configured', async () => {
     await expect(new AzureFailureQueueGateway(undefined).scanQueue(QUEUE, 1000)).rejects.toThrow(
       'Missing required environment variable: AzureWebJobsDataflowsStorage',
     );
+    expect(getProperties).not.toHaveBeenCalled();
     expect(receiveMessages).not.toHaveBeenCalled();
   });
 
-  test('reads an empty queue as complete with no messages', async () => {
-    receiveMessages.mockResolvedValueOnce(batch([]));
+  test('reads a missing queue (404) as complete and empty', async () => {
+    getProperties.mockRejectedValueOnce(
+      new RestError('The specified queue does not exist.', {
+        statusCode: 404,
+        code: 'QueueNotFound',
+      }),
+    );
 
     const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
@@ -146,6 +190,7 @@ describe('AzureFailureQueueGateway', () => {
   });
 
   test('keeps the messages already read when the queue disappears mid-scan', async () => {
+    getProperties.mockResolvedValue(properties(2));
     receiveMessages
       .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
       .mockRejectedValueOnce(
@@ -163,20 +208,8 @@ describe('AzureFailureQueueGateway', () => {
     });
   });
 
-  test('reads a missing queue (404) as complete and empty', async () => {
-    receiveMessages.mockRejectedValueOnce(
-      new RestError('The specified queue does not exist.', {
-        statusCode: 404,
-        code: 'QueueNotFound',
-      }),
-    );
-
-    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
-
-    expect(scan).toEqual({ messages: [], complete: true });
-  });
-
   test('rethrows other storage errors', async () => {
+    getProperties.mockResolvedValue(properties(1));
     const error = new RestError('Server busy', { statusCode: 503 });
     receiveMessages.mockRejectedValueOnce(error);
 
@@ -186,9 +219,8 @@ describe('AzureFailureQueueGateway', () => {
   });
 
   test('never deletes, updates or clears messages', async () => {
-    receiveMessages
-      .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
-      .mockResolvedValueOnce(batch([]));
+    getProperties.mockResolvedValue(properties(1));
+    receiveMessages.mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]));
 
     await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
@@ -198,9 +230,8 @@ describe('AzureFailureQueueGateway', () => {
   });
 
   test('returns only ids and insertion times, so no message body reaches the caller', async () => {
-    receiveMessages
-      .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
-      .mockResolvedValueOnce(batch([]));
+    getProperties.mockResolvedValue(properties(1));
+    receiveMessages.mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]));
 
     const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
