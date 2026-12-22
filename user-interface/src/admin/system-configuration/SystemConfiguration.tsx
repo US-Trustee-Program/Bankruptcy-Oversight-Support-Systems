@@ -29,6 +29,8 @@ function lastFailureMessage(lastFailure: DataflowFailureNoticeLastFailure): stri
       return `The dataflow failure notice could not read the failure queues at ${when} (${lastFailure.reason}). No notice was sent. The next daily run will check the queues again.`;
     case 'read':
       return `The dataflow failure notice could not read ${lastFailure.reason} at ${when}. The next daily run will check again.`;
+    case 'capture':
+      return `The dataflow failure notice could not save failed messages to storage at ${when} (${lastFailure.reason}). No notice was sent and the messages stay in their queues. The next daily run will try again.`;
     case 'send':
       return `The last failure notice could not be delivered to Slack at ${when} (${lastFailure.reason}). While notices are enabled, the next run tries again.`;
   }
