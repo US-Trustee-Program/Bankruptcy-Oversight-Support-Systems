@@ -261,6 +261,21 @@ describe('isNoticeHour', () => {
     { instant: '2026-03-08T16:00:00Z', expected: false, label: 'spring-forward day, 16:00 UTC' },
     { instant: '2026-11-01T15:00:00Z', expected: false, label: 'fall-back day, 15:00 UTC' },
     { instant: '2026-11-01T16:00:00Z', expected: true, label: 'fall-back day, 16:00 UTC' },
+    {
+      instant: '2026-07-01T14:59:59.900Z',
+      expected: true,
+      label: 'fired early: 09:59:59 CDT rounds to 10:00',
+    },
+    {
+      instant: '2026-07-01T15:29:59Z',
+      expected: true,
+      label: 'fired up to 30 minutes late: 10:29 CDT rounds to 10:00',
+    },
+    {
+      instant: '2026-07-01T15:30:00Z',
+      expected: false,
+      label: 'half past 10:00 CDT rounds to 11:00',
+    },
   ])('$label', ({ instant, expected }) => {
     expect(isNoticeHour(new Date(instant))).toBe(expected);
   });

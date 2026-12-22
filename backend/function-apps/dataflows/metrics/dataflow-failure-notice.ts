@@ -23,12 +23,16 @@ const centralHour = new Intl.DateTimeFormat('en-US', {
   hourCycle: 'h23',
 });
 
+const HOUR_MS = 60 * 60_000;
+
 /**
  * The schedule fires at 15:00 and 16:00 UTC so that one of the two runs is at 10:00 AM Central
- * whether or not daylight saving time is in effect. Only that run does work.
+ * whether or not daylight saving time is in effect. Only that run does work. The time is rounded
+ * to the nearest hour first, so a run that starts slightly early or late still lands on its hour.
  */
 export function isNoticeHour(now: Date): boolean {
-  return Number(centralHour.format(now)) === NOTICE_LOCAL_HOUR;
+  const nearestHour = new Date(Math.round(now.getTime() / HOUR_MS) * HOUR_MS);
+  return Number(centralHour.format(nearestHour)) === NOTICE_LOCAL_HOUR;
 }
 
 export async function timerTrigger(
