@@ -5,7 +5,9 @@
 -- ACMS data dictionary (cams-gateways skill, acms-schema/CMMAP.md, CMMPR.md). Notably:
 --   * CMMAP.PROF_CODE joins CMMPR.UST_PROF_CODE (both with GROUP_DESIGNATOR). CMMAP has no
 --     UST_PROF_CODE column.
---   * CMMAP.REGION_CODE and CMMAP.CDB_UPDATE_DATE drive the per-region, per-change-date read.
+--   * CMMAP.REGION_CODE and the row's change date drive the per-region, per-change-date read. The
+--     change date is CDB_UPDATE_DATE, or CDB_CREATE_DATE when CDB_UPDATE_DATE is 0: ACMS leaves
+--     CDB_UPDATE_DATE at 0 on a row that was created and never updated.
 -- Only columns the sync reads are declared. If getCmmapAppointmentsRaw starts reading another
 -- column, add it here -- this DDL is hand-maintained and can drift (see ../../README.md).
 -- This file deliberately duplicates other harnesses' ACMS DDL so this directory can be deleted alone.
@@ -25,7 +27,8 @@ CREATE TABLE dbo.CMMAP (
   DISP_DATE        NUMERIC(11,0) NOT NULL DEFAULT 0,     -- YYYYMMDD, 0 = still open
   DELETE_CODE      CHAR(1)       NOT NULL DEFAULT ' ',   -- 'D' = deleted
   REGION_CODE      CHAR(2)       NOT NULL,
-  CDB_UPDATE_DATE  NUMERIC(8,0)  NOT NULL,               -- YYYYMMDD, row last changed in the CDB
+  CDB_CREATE_DATE  NUMERIC(8,0)  NOT NULL,               -- YYYYMMDD, row created in the CDB
+  CDB_UPDATE_DATE  NUMERIC(8,0)  NOT NULL,               -- YYYYMMDD, row last updated in the CDB; 0 = never updated
   id               BIGINT        IDENTITY(1,1),
   PRIMARY KEY (CASE_DIV, CASE_YEAR, CASE_NUMBER, RECORD_SEQ_NBR)
 );

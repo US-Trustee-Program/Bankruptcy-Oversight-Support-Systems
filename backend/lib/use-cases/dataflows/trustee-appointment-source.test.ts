@@ -138,7 +138,6 @@ describe('AcmsTrusteeAppointmentSource', () => {
         context,
         0,
         DEFAULT_FETCH_SIZE,
-        null,
         '02',
         '2026-07-01',
       );
@@ -154,7 +153,6 @@ describe('AcmsTrusteeAppointmentSource', () => {
         context,
         1001,
         DEFAULT_FETCH_SIZE,
-        null,
         '02',
         '2026-07-01',
       );

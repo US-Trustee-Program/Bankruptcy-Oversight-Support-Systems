@@ -54,6 +54,12 @@ appointments or tasks after the second run. Driver scenarios check appointments 
 (`case-trustee-appointments` and `trustee-case-appointments`) and, when a scenario runs twice, after
 each run.
 
+**ACMS change date:** a CMMAP row's change date is `CDB_UPDATE_DATE`, or `CDB_CREATE_DATE` when
+`CDB_UPDATE_DATE` is 0, which is how ACMS stores a row it created and never updated (most rows,
+including every new appointment). A fixture row is rendered as updated on its change date unless it
+sets `neverUpdated: true`; `createDate` sets an updated row's earlier creation date. See
+`never-updated-row-read-on-create-date` and `driver-never-updated-rows-catch-up` (cams-mtcmr).
+
 **Bookmark rule (maintainer decision):** for both ACMS and DXTR, a date is complete only when a
 later date exists, so the newest date is processed but never bookmarked. Every driver scenario gives
 a region a row on a later date than the one it expects to be bookmarked.
