@@ -9,6 +9,7 @@ import {
   hasNoScopeToName,
   inactiveKeyFor,
   isNoRegion,
+  isPartialNoRegion,
   isUnscopedRole,
   matchesScopeFilter,
   NO_REGION,
@@ -136,6 +137,12 @@ describe('user-access', () => {
       expect(validateObject(roleAssignmentGrantRequestSpec, validRequest)).toEqual(VALID);
     });
 
+    // Grantable since CAMS-943 S1.2; it was excluded from CamsRoles before.
+    test('should accept the PrivilegedIdentityUser role', () => {
+      const request = { ...validRequest, role: CamsRole.PrivilegedIdentityUser };
+      expect(validateObject(roleAssignmentGrantRequestSpec, request)).toEqual(VALID);
+    });
+
     test.each(CamsRoles)('should accept the role %s', (role) => {
       const request = { ...validRequest, role };
       expect(validateObject(roleAssignmentGrantRequestSpec, request)).toEqual(VALID);
@@ -171,12 +178,6 @@ describe('user-access', () => {
       { case: 'a numeric officeCode', field: 'officeCode', value: 123, expected: OFFICE_REQUIRED },
       { case: 'an unknown role', field: 'role', value: 'NotARole', expected: ROLE_REQUIRED },
       { case: 'a missing role', field: 'role', value: undefined, expected: ROLE_REQUIRED },
-      {
-        case: 'the PrivilegedIdentityUser role',
-        field: 'role',
-        value: CamsRole.PrivilegedIdentityUser,
-        expected: ROLE_REQUIRED,
-      },
     ])('should reject $case', ({ field, value, expected }) => {
       const request = { ...validRequest, [field]: value };
       expect(validateObject(roleAssignmentGrantRequestSpec, request)).toEqual({
@@ -224,6 +225,29 @@ describe('user-access', () => {
       },
     ])('should say $name is No Region: $expected', ({ scope, expected }) => {
       expect(isNoRegion(scope)).toBe(expected);
+    });
+
+    test.each([
+      { name: 'No Region', scope: NO_REGION_SCOPE, expected: false },
+      { name: 'national', scope: NATIONAL, expected: false },
+      { name: 'an office', scope: MANHATTAN, expected: false },
+      {
+        name: 'No Region with an office',
+        scope: { regionId: NO_REGION, officeCode: 'X' },
+        expected: true,
+      },
+      {
+        name: 'a region with no office',
+        scope: { regionId: '2', officeCode: NO_REGION },
+        expected: true,
+      },
+      {
+        name: 'no office with no region',
+        scope: { regionId: null, officeCode: NO_REGION },
+        expected: true,
+      },
+    ])('should say $name is half No Region: $expected', ({ scope, expected }) => {
+      expect(isPartialNoRegion(scope)).toBe(expected);
     });
 
     test.each([
@@ -454,9 +478,9 @@ describe('user-access', () => {
   });
 
   describe('isUnscopedRole', () => {
-    test('should treat only Super User as granted without a region or office', () => {
+    test('should treat only Super User and Privileged Identity User as granted without a region or office', () => {
       const unscoped = CamsRoles.filter((role) => isUnscopedRole(role));
-      expect(unscoped).toEqual([CamsRole.SuperUser]);
+      expect(unscoped.sort()).toEqual([CamsRole.PrivilegedIdentityUser, CamsRole.SuperUser].sort());
     });
 
     test('should treat no role selected as scoped', () => {

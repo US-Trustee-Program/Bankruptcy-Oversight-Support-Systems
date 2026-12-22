@@ -11,6 +11,11 @@ export type Auditable = {
 
 export const SYSTEM_USER_REFERENCE: CamsUserReference = { id: 'SYSTEM', name: 'SYSTEM' };
 export const ACMS_SYSTEM_USER_REFERENCE: CamsUserReference = { id: 'ACMS', name: 'ACMS' };
+/** The performer of the permissions the AD migration grants (CAMS-943), and of their audits. */
+export const AD_MIGRATION_USER_REFERENCE: CamsUserReference = {
+  id: 'AD-MIGRATION',
+  name: 'Initial Migration from AD',
+};
 
 /**
  * Decorates and returns the record with the Auditable properties. Any necessary overriding of the properties must be

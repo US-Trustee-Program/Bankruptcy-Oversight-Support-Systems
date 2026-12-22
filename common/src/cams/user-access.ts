@@ -235,10 +235,11 @@ export function inactiveKeyFor(assignmentId: string): string {
 
 /**
  * Whether a role is granted without a region or office. Such a permission is always unscoped, and
- * gives a session the role but no offices.
+ * gives a session the role but no offices. Privileged Identity User is unscoped because the offices
+ * of a scoped one would combine with every role its elevation gives.
  */
 export function isUnscopedRole(role: CamsRoleType | null | undefined): boolean {
-  return role === CamsRole.SuperUser;
+  return role === CamsRole.SuperUser || role === CamsRole.PrivilegedIdentityUser;
 }
 
 /**
@@ -256,6 +257,11 @@ export const NO_REGION = 'none';
 
 export function isNoRegion(scope: PermissionScope): boolean {
   return scope.regionId === NO_REGION && scope.officeCode === NO_REGION;
+}
+
+/** One side No Region and the other not: it names no permission, so grants and filters reject it. */
+export function isPartialNoRegion(scope: PermissionScope): boolean {
+  return (scope.regionId === NO_REGION) !== (scope.officeCode === NO_REGION);
 }
 
 /** Whether screens show a permission as its role alone: Super User, or No Region. */

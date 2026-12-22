@@ -18,12 +18,12 @@
   },
   "author": "",
   "dependencies": {
-    "@azure/cosmos": "4.10.2",
+    "@azure/cosmos": "4.10.3",
     "@azure/identity": "4.14.1",
     "@faker-js/faker": "10.5.0",
     "@types/node": "26.6.11",
-    "mongodb": "7.9.1",
-    "mssql": "12.8.3",
+    "mongodb": "7.10.0",
+    "mssql": "12.8.4",
     "tsx": "4.23.15"
   },
   "devDependencies": {

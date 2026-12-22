@@ -50,7 +50,7 @@ function successMessage(
 ) {
   const label = (scope: PermissionScope) =>
     scopeLabel(scope, scope.officeCode ? officeNames.get(scope.officeCode) : undefined);
-  // Super User has no scope to name, so the role alone says what was granted.
+  // An unscoped role has no scope to name, so the role alone says what was granted.
   const named = isUnscopedRole(role)
     ? CamsRoleLabels[role]
     : `${CamsRoleLabels[role]}, ${label(permission)}`;

@@ -159,6 +159,13 @@ $cams-users-columns-min-width: $col-name-floor + $col-email-floor + $col-role-fl
 
   // A user with several rows has an Add Permission for each layout (CamsUsers.tsx); show one.
   @container cams-users-table (width < #{$cams-users-columns-min-width}) {
+    // Unlabelled, visually empty Region and Office cells (No Region, Super User) take no space.
+    // Not display: none, which would also hide No Region's screen-reader-only text.
+    .cams-table__cell.cams-users__cell--no-scope {
+      padding-top: 0;
+      padding-bottom: 0;
+    }
+
     .cams-users__add-permission--first-row {
       display: none;
     }

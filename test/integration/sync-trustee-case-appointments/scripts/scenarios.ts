@@ -241,8 +241,18 @@ export type Row = {
   deleted?: boolean;
   /** CMMAP.APPT_TYPE (default 'TR'). */
   apptType?: string;
-  /** ISO CDB_UPDATE_DATE / TX_DATE (default: the pass's changeDate). */
+  /**
+   * The date the source reports this row as changed (default: the pass's changeDate): DXTR TX_DATE;
+   * ACMS CDB_UPDATE_DATE, or CDB_CREATE_DATE when `neverUpdated`.
+   */
   changeDate?: string;
+  /** ACMS only: ISO CDB_CREATE_DATE (default: the change date). */
+  createDate?: string;
+  /**
+   * ACMS only: the row was created and never updated, so CDB_UPDATE_DATE is 0 and CDB_CREATE_DATE
+   * is the change date. ACMS stores most rows this way (18,862 of one trustee's 19,664 rows).
+   */
+  neverUpdated?: boolean;
   /** CMMAP.REGION_CODE (default: the case's region). */
   region?: string;
   /** DXTR only: the professional code packed into the transaction record (REC[17..21]), e.g. '00000'. */
@@ -2036,6 +2046,64 @@ for (const raw of ['7A', '7N']) {
   });
 }
 
+{
+  const cNew = nextCase();
+  const cNewOtherDay = nextCase();
+  const cUpdated = nextCase();
+  const t1 = person('Hornbeam');
+  const rows: Row[] = [
+    { caseId: cNew, prof: nyProf(63, t1), apptDate: D1, changeDate: D2, neverUpdated: true },
+    {
+      caseId: cNewOtherDay,
+      prof: nyProf(63, t1),
+      apptDate: D1,
+      changeDate: D1,
+      neverUpdated: true,
+    },
+    { caseId: cUpdated, prof: nyProf(63, t1), apptDate: D1, createDate: D1, changeDate: D2 },
+  ];
+  add({
+    key: 'never-updated-row-read-on-create-date',
+    title: 'A row that was created and never updated is read on its create date',
+    basis: 'bead',
+    note:
+      'cams-mtcmr. ACMS leaves CDB_UPDATE_DATE at 0 on a row it created and never updated; the creation ' +
+      'date is CDB_CREATE_DATE. A read by CDB_UPDATE_DATE alone never returned such a row, so every new ' +
+      "appointment was silently skipped (production: 124 of one trustee's 142 appointments since cutover). " +
+      'A row that was updated is read on its update date only, never again on its create date. ' +
+      'ACMS-only: CDB_CREATE_DATE/CDB_UPDATE_DATE are ACMS columns; DXTR reads its non-null TX_DATE.',
+    lanes: ['ACMS'],
+    cases: [{ caseId: cNew }, { caseId: cNewOtherDay }, { caseId: cUpdated }],
+    cams: { trustees: [tr('T-1', t1)], links: [{ acms: 'NY-00063', trustee: 'T-1' }] },
+    passes: [
+      {
+        rows,
+        changeDate: D2,
+        expect: {
+          sourceEvents: 2,
+          appointments: {
+            [cNew]: [{ trustee: 'T-1', assignedOn: D1 }],
+            [cUpdated]: [{ trustee: 'T-1', assignedOn: D1 }],
+            [cNewOtherDay]: [],
+          },
+        },
+      },
+      {
+        rows,
+        changeDate: D1,
+        expect: {
+          sourceEvents: 1,
+          appointments: {
+            [cNewOtherDay]: [{ trustee: 'T-1', assignedOn: D1 }],
+            [cNew]: [{ trustee: 'T-1', assignedOn: D1 }],
+            [cUpdated]: [{ trustee: 'T-1', assignedOn: D1 }],
+          },
+        },
+      },
+    ],
+  });
+}
+
 // ===== Region segmentation =====
 
 {
@@ -2763,6 +2831,34 @@ export const DRIVER_SCENARIOS: DriverScenario[] = (() => {
         acmsRow(c0701, '2026-07-01'),
         acmsRow(c0702, '2026-07-02'),
         acmsRow(c0703, '2026-07-03'),
+      ],
+      runDate: '2026-07-05',
+      regions: [REGION],
+      expect: {
+        written: {
+          [c0701]: by('T-1', ACMS_ASSIGNED),
+          [c0702]: by('T-1', ACMS_ASSIGNED),
+          [c0703]: by('T-1', ACMS_ASSIGNED),
+        },
+        notWritten: [c0630],
+        bookmarks: { [REGION]: '2026-07-02' },
+      },
+    },
+    {
+      key: 'driver-never-updated-rows-catch-up',
+      title: 'Rows that were created and never updated are caught up and bookmarked by create date',
+      basis: 'bead',
+      note:
+        `cams-mtcmr. ${BOOKMARK_RULE} Every row has CDB_UPDATE_DATE 0, as ACMS stores a row it never ` +
+        'updated, so the dates exist only as CDB_CREATE_DATE. The latest-change-date read must see 07-03 ' +
+        'for the bookmark to end at 07-02, and the per-date read must return each row on its create date.',
+      cases: casesAll,
+      cams: camsBase,
+      rows: [
+        acmsRow(c0630, '2026-06-30', { neverUpdated: true }),
+        acmsRow(c0701, '2026-07-01', { neverUpdated: true }),
+        acmsRow(c0702, '2026-07-02', { neverUpdated: true }),
+        acmsRow(c0703, '2026-07-03', { neverUpdated: true }),
       ],
       runDate: '2026-07-05',
       regions: [REGION],

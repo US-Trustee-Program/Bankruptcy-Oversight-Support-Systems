@@ -28,7 +28,7 @@ import {
 import { PagePredicate, PERMISSIONS_PAGE_SIZE } from './permissions-paging';
 import { PermissionsTextFilter } from './PermissionsTextFilter';
 import { RegionOfficeFilter, RegionOfficeFilterRef } from './RegionOfficeFilter';
-import { optionsFor, Scope, ScopeOption, toScopeOptions } from './scope-options';
+import { optionsFor, Scope, ScopeOption, toFilterScopeOptions } from './scope-options';
 
 // As on CAMS Users.
 const MIN_FILTER_LENGTH = 2;
@@ -147,7 +147,7 @@ export function ChangeHistory() {
     [offices],
   );
 
-  const scopeOptions = useMemo(() => toScopeOptions(offices), [offices]);
+  const scopeOptions = useMemo(() => toFilterScopeOptions(offices), [offices]);
   // One pill per selection, labelled as its option is.
   const scopePills = useMemo(() => optionsFor(scopes, scopeOptions), [scopes, scopeOptions]);
 

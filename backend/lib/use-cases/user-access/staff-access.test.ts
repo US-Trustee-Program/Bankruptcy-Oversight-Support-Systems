@@ -274,21 +274,35 @@ describe('holdersByRole', () => {
 
 const TESTER = { id: 'user-tester', name: 'Pat Tester', email: 'pat@example.com' };
 
-function elevation(groups: string[]) {
-  return MockData.getPrivilegedIdentityUser({ ...TESTER, claims: { groups } });
+function elevation(roles: CamsRoleType[], offices: UstpOfficeDetails[]) {
+  return MockData.getPrivilegedIdentityUser({
+    ...TESTER,
+    claims: { groups: [], roles, officeCodes: offices.map((o) => o.officeCode) },
+  });
+}
+
+/** Gives `user` an active Privileged Identity User permission (No Region) in the in-memory store. */
+function privilegedIdentityHolding(user: { id: string; name: string }) {
+  return MockData.getUserRoleAssignment({
+    userId: user.id,
+    userName: user.name,
+    role: CamsRole.PrivilegedIdentityUser,
+    regionId: NO_REGION,
+    officeCode: NO_REGION,
+  });
+}
+
+async function givenPrivilegedIdentityHolder(
+  context: ApplicationContext,
+  user: { id: string; name: string },
+) {
+  await factory.getUserRoleAssignmentRepository(context).create(privilegedIdentityHolding(user));
 }
 
 describe('elevationHoldings', () => {
   test('should give one holding per elevated role and elevated office', () => {
     const holdings = elevationHoldings(
-      [
-        elevation([
-          'USTP CAMS Trial Attorney',
-          'USTP CAMS Auditor',
-          MANHATTAN.idpGroupName,
-          PHILADELPHIA.idpGroupName,
-        ]),
-      ],
+      [elevation([CamsRole.TrialAttorney, CamsRole.Auditor], [MANHATTAN, PHILADELPHIA])],
       [MANHATTAN, BUFFALO, PHILADELPHIA],
     );
 
@@ -311,11 +325,11 @@ describe('elevationHoldings', () => {
       id: 'user-other',
       name: 'Other Tester',
       email: 'other@example.com',
-      claims: { groups: ['USTP CAMS Paralegal', BUFFALO.idpGroupName] },
+      claims: { groups: [], roles: [CamsRole.Paralegal], officeCodes: [BUFFALO.officeCode] },
     });
 
     const holdings = elevationHoldings(
-      [elevation(['USTP CAMS Trial Attorney', MANHATTAN.idpGroupName]), other],
+      [elevation([CamsRole.TrialAttorney], [MANHATTAN]), other],
       [MANHATTAN, BUFFALO],
     );
 
@@ -345,37 +359,40 @@ describe('elevationHoldings', () => {
   test('should give no holdings when the elevation has no role or no office', () => {
     expect(
       elevationHoldings(
-        [elevation(['USTP CAMS Trial Attorney']), elevation([MANHATTAN.idpGroupName])],
+        [elevation([CamsRole.TrialAttorney], []), elevation([], [MANHATTAN])],
         [MANHATTAN],
       ),
     ).toEqual([]);
   });
 
-  test('should ignore groups that map to neither a role nor an office in the list', () => {
+  test('should ignore an office code that is not in the office list', () => {
     const holdings = elevationHoldings(
-      [elevation(['USTP CAMS Trial Attorney', 'Some Other Group', MANHATTAN.idpGroupName])],
+      [elevation([CamsRole.TrialAttorney], [MANHATTAN, BUFFALO])],
       [MANHATTAN],
     );
 
-    expect(holdings.map((h) => h.role)).toEqual([CamsRole.TrialAttorney]);
+    expect(holdings.map((h) => h.officeCode)).toEqual([MANHATTAN.officeCode]);
+  });
+
+  test('should give no holdings for an elevation stored as AD group names', () => {
+    const adFormat = MockData.getPrivilegedIdentityUser({
+      ...TESTER,
+      claims: { groups: ['USTP CAMS Trial Attorney', MANHATTAN.idpGroupName] },
+    });
+
+    expect(elevationHoldings([adFormat], [MANHATTAN])).toEqual([]);
   });
 });
 
 describe('holdersOfRole with elevations', () => {
   test('should not list a tester elevated to a different role', () => {
-    const elevations = elevationHoldings(
-      [elevation(['USTP CAMS Auditor', MANHATTAN.idpGroupName])],
-      [MANHATTAN],
-    );
+    const elevations = elevationHoldings([elevation([CamsRole.Auditor], [MANHATTAN])], [MANHATTAN]);
 
     expect(holdersOfRole(CamsRole.TrialAttorney, MANHATTAN, [], elevations)).toEqual([]);
   });
 
   const testerElevatedToManhattan = () =>
-    elevationHoldings(
-      [elevation(['USTP CAMS Trial Attorney', MANHATTAN.idpGroupName])],
-      [MANHATTAN, BUFFALO],
-    );
+    elevationHoldings([elevation([CamsRole.TrialAttorney], [MANHATTAN])], [MANHATTAN, BUFFALO]);
 
   test('should include a tester elevated to the role for that office, and not for another', () => {
     const elevations = testerElevatedToManhattan();
@@ -411,7 +428,7 @@ describe('holdersByRole with elevations', () => {
   test('should list a tester under each elevated oversight role, sorted with the others', () => {
     const zed = { userId: 'user-zed', userName: 'Zed Young' };
     const elevations = elevationHoldings(
-      [elevation(['USTP CAMS Auditor', MANHATTAN.idpGroupName, BUFFALO.idpGroupName])],
+      [elevation([CamsRole.Auditor], [MANHATTAN, BUFFALO])],
       [MANHATTAN, BUFFALO],
     );
 
@@ -430,10 +447,7 @@ describe('holdersByRole with elevations', () => {
 
   test('should list a user in both sources once per role, as on their permission', () => {
     const tester = { userId: TESTER.id, userName: 'Tester, Pat' };
-    const elevations = elevationHoldings(
-      [elevation(['USTP CAMS Auditor', MANHATTAN.idpGroupName])],
-      [MANHATTAN],
-    );
+    const elevations = elevationHoldings([elevation([CamsRole.Auditor], [MANHATTAN])], [MANHATTAN]);
 
     const result = holdersByRole(
       ROLES,
@@ -505,10 +519,17 @@ describe('readHoldersOfRole', () => {
     context.featureFlags['privileged-identity-management'] = true;
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-08T12:00:00.000Z'));
-    vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([]);
+    vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockImplementation(
+      (roles: CamsRoleType[]) =>
+        Promise.resolve(
+          roles.includes(CamsRole.PrivilegedIdentityUser)
+            ? [privilegedIdentityHolding(TESTER)]
+            : [],
+        ),
+    );
     const elevationsSpy = vi
       .spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers')
-      .mockResolvedValue([elevation(['USTP CAMS Trial Attorney', MANHATTAN.idpGroupName])]);
+      .mockResolvedValue([elevation([CamsRole.TrialAttorney], [MANHATTAN])]);
     vi.spyOn(MockOfficesGateway.prototype, 'getOffices').mockResolvedValue([MANHATTAN, BUFFALO]);
 
     const result = await readHoldersOfRole(context, CamsRole.TrialAttorney, MANHATTAN.officeCode);
@@ -521,13 +542,17 @@ describe('readHoldersOfRole', () => {
     context.featureFlags['privileged-identity-management'] = true;
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-08T12:00:00.000Z'));
-    const groups = ['USTP CAMS Trial Attorney', MANHATTAN.idpGroupName];
+    const claims = {
+      groups: [],
+      roles: [CamsRole.TrialAttorney],
+      officeCodes: [MANHATTAN.officeCode],
+    };
     const usersRepo = factory.getUsersRepository(context);
     await usersRepo.putPrivilegedIdentityUser(
       MockData.getPrivilegedIdentityUser({
         id: 'user-expired',
         name: 'Eli Expired',
-        claims: { groups },
+        claims,
         expires: '2026-12-07T12:00:00.000Z',
       }),
       TESTER,
@@ -535,12 +560,23 @@ describe('readHoldersOfRole', () => {
     await usersRepo.putPrivilegedIdentityUser(
       MockData.getPrivilegedIdentityUser({
         ...TESTER,
-        claims: { groups },
+        claims,
         expires: '2026-12-31T00:00:00.000Z',
       }),
       TESTER,
     );
-    vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([]);
+    // Both testers hold the permission, so only expiry can leave one out.
+    vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockImplementation(
+      (roles: CamsRoleType[]) =>
+        Promise.resolve(
+          roles.includes(CamsRole.PrivilegedIdentityUser)
+            ? [
+                privilegedIdentityHolding(TESTER),
+                privilegedIdentityHolding({ id: 'user-expired', name: 'Eli Expired' }),
+              ]
+            : [],
+        ),
+    );
     vi.spyOn(MockOfficesGateway.prototype, 'getOffices').mockResolvedValue([MANHATTAN]);
 
     const result = await readHoldersOfRole(context, CamsRole.TrialAttorney, MANHATTAN.officeCode);
@@ -553,7 +589,7 @@ describe('readHoldersOfRole', () => {
     vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([]);
     const elevationsSpy = vi
       .spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers')
-      .mockResolvedValue([elevation(['USTP CAMS Trial Attorney', MANHATTAN.idpGroupName])]);
+      .mockResolvedValue([elevation([CamsRole.TrialAttorney], [MANHATTAN])]);
     vi.spyOn(MockOfficesGateway.prototype, 'getOffices').mockResolvedValue([MANHATTAN]);
 
     const result = await readHoldersOfRole(context, CamsRole.TrialAttorney, MANHATTAN.officeCode);
@@ -605,14 +641,45 @@ describe('readActiveElevations', () => {
   beforeEach(async () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
+    MockMongoRepository.clearRoleAssignments();
     context = await createMockApplicationContext();
+    // TESTER holds Privileged Identity User, so TESTER's elevations count in every test here.
+    await givenPrivilegedIdentityHolder(context, TESTER);
+  });
+
+  test('should drop the elevation of a user who no longer holds the Privileged Identity User permission', async () => {
+    context.featureFlags['privileged-identity-management'] = true;
+    const formerTester = MockData.getPrivilegedIdentityUser({
+      id: 'user-former',
+      name: 'Fran Former',
+      claims: { groups: [], roles: [CamsRole.Auditor], officeCodes: [MANHATTAN.officeCode] },
+    });
+    const kept = elevation([CamsRole.Auditor], [MANHATTAN]);
+    vi.spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers').mockResolvedValue([
+      kept,
+      formerTester,
+    ]);
+
+    expect(await readActiveElevations(context)).toEqual([kept]);
+  });
+
+  test('should let a failed permission read fail the caller', async () => {
+    context.featureFlags['privileged-identity-management'] = true;
+    vi.spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers').mockResolvedValue([
+      elevation([CamsRole.Auditor], [MANHATTAN]),
+    ]);
+    vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockRejectedValue(
+      new Error('permissions unavailable'),
+    );
+
+    await expect(readActiveElevations(context)).rejects.toThrow('permissions unavailable');
   });
 
   test('should read the elevations still active now when privileged-identity-management is on', async () => {
     context.featureFlags['privileged-identity-management'] = true;
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-08T12:00:00.000Z'));
-    const active = [elevation(['USTP CAMS Auditor', MANHATTAN.idpGroupName])];
+    const active = [elevation([CamsRole.Auditor], [MANHATTAN])];
     const readSpy = vi
       .spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers')
       .mockResolvedValue(active);
@@ -624,9 +691,11 @@ describe('readActiveElevations', () => {
   test('should read nothing when privileged-identity-management is off', async () => {
     context.featureFlags['privileged-identity-management'] = false;
     const readSpy = vi.spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers');
+    const permissionsSpy = vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles');
 
     expect(await readActiveElevations(context)).toEqual([]);
     expect(readSpy).not.toHaveBeenCalled();
+    expect(permissionsSpy).not.toHaveBeenCalled();
   });
 
   test('should let a failed read fail the caller', async () => {

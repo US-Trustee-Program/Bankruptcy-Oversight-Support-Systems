@@ -17,10 +17,10 @@ import { TooManyRequestsError } from '../../common-errors/too-many-requests-erro
 import { GatewayTimeoutError } from '../../common-errors/gateway-timeout';
 import * as delayModule from '@common/delay';
 import { MockOfficesGateway } from '../../testing/mock-gateways/mock.offices.gateway';
-import { CamsRole } from '@common/cams/roles';
+import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { UsersRepository } from '../gateways.types';
 import { MOCKED_USTP_OFFICES_ARRAY } from '@common/cams/test-utilities/offices.mock';
-import { UserRoleAssignment } from '@common/cams/user-access';
+import { NO_REGION, UserRoleAssignment } from '@common/cams/user-access';
 import { CamsUserReference, PrivilegedIdentityUser } from '@common/cams/users';
 
 describe('user-session.gateway test', () => {
@@ -324,29 +324,58 @@ describe('user-session.gateway test', () => {
       expect(session.user.offices).toEqual([]);
     });
 
-    test('should still layer Privileged Identity on top', async () => {
-      vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue([
-        manhattanTrialAttorney,
-      ]);
-      vi.spyOn(MockMongoRepository.prototype, 'upsert').mockResolvedValue(mockCamsSession);
-      const elevation = {
+    // usersGroupManagement.test.ts covers the elevation rules; this proves sign-in applies them.
+    describe('a Privileged Identity elevation', () => {
+      const PHILADELPHIA = MOCKED_USTP_OFFICES_ARRAY.find(
+        (office) => office.officeName === 'Philadelphia',
+      )!;
+      const holds = (role: CamsRoleType, scope: { regionId: string; officeCode: string }) =>
+        MockData.getUserRoleAssignment({
+          userId: mockUser.id,
+          userName: mockUser.name,
+          role,
+          ...scope,
+        });
+      const auditorPhiladelphia = holds(CamsRole.Auditor, PHILADELPHIA);
+      const privilegedIdentityUser = holds(CamsRole.PrivilegedIdentityUser, {
+        regionId: NO_REGION,
+        officeCode: NO_REGION,
+      });
+      const elevationWith = (claims: PrivilegedIdentityUser['claims']): PrivilegedIdentityUser => ({
         documentType: 'PRIVILEGED_IDENTITY_USER',
         id: mockUser.id,
-        userId: mockUser.id,
         name: mockUser.name,
-        claims: { groups: ['USTP CAMS Case Assignment Manager', MANHATTAN.idpGroupName] },
+        claims,
         expires: '2999-01-01T00:00:00.000Z',
-      };
-      vi.spyOn(factory, 'getUsersRepository').mockReturnValue({
-        getPrivilegedIdentityUser: vi.fn().mockResolvedValue(elevation),
-      } as unknown as UsersRepository);
+      });
+      const trialAttorneyManhattan = elevationWith({
+        groups: [],
+        roles: [CamsRole.TrialAttorney],
+        officeCodes: [MANHATTAN.officeCode],
+      });
+      function givenSignIn(permissions: UserRoleAssignment[], elevation: PrivilegedIdentityUser) {
+        vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue(
+          permissions,
+        );
+        vi.spyOn(MockMongoRepository.prototype, 'upsert').mockResolvedValue(mockCamsSession);
+        const usersRepository: Partial<UsersRepository> = {
+          getPrivilegedIdentityUser: vi.fn().mockResolvedValue(elevation),
+        };
+        vi.spyOn(factory, 'getUsersRepository').mockReturnValue(usersRepository as UsersRepository);
+      }
 
-      const session = await gateway.lookup(context, jwtString);
+      test("should add its CAMS roles and offices to a holder's own permissions", async () => {
+        givenSignIn([auditorPhiladelphia, privilegedIdentityUser], trialAttorneyManhattan);
 
-      expect(session.user.roles).toEqual([CamsRole.TrialAttorney, CamsRole.CaseAssignmentManager]);
-      expect(session.user.offices.map((office) => office.officeCode)).toEqual([
-        MANHATTAN.officeCode,
-      ]);
+        const session = await gateway.lookup(context, jwtString);
+
+        expect(session.user.roles.sort()).toEqual(
+          [CamsRole.Auditor, CamsRole.PrivilegedIdentityUser, CamsRole.TrialAttorney].sort(),
+        );
+        expect(session.user.offices.map((office) => office.officeCode).sort()).toEqual(
+          [PHILADELPHIA.officeCode, MANHATTAN.officeCode].sort(),
+        );
+      });
     });
 
     test('should deny the session, cache nothing and log a non-transient read failure once', async () => {

@@ -313,6 +313,10 @@ export function CamsUsers() {
                 return rows.map((permission, index) => {
                   const first = index === 0;
                   const last = index === rows.length - 1;
+                  // Region and Office are labelled only when they show a scope, so the stacked
+                  // layout has no bare "Region:" or "Office:" for No Region and Super User.
+                  const showsScope = permission !== null && !hasNoScopeToName(permission);
+                  const scopeCellClass = showsScope ? '' : ' cams-users__cell--no-scope';
                   return (
                     <CamsTableRow
                       // The first row keeps the user's key, so its Add Permission button survives
@@ -352,10 +356,16 @@ export function CamsUsers() {
                       <CamsTableCell className="col-role" data-cell="Role">
                         {permission ? CamsRoleLabels[permission.role] : ''}
                       </CamsTableCell>
-                      <CamsTableCell className="col-region" data-cell="Region">
+                      <CamsTableCell
+                        className={`col-region${scopeCellClass}`}
+                        data-cell={showsScope ? 'Region' : undefined}
+                      >
                         {permission ? regionLabel(permission) : ''}
                       </CamsTableCell>
-                      <CamsTableCell className="col-office" data-cell="Office">
+                      <CamsTableCell
+                        className={`col-office${scopeCellClass}`}
+                        data-cell={showsScope ? 'Office' : undefined}
+                      >
                         {permission ? officeLabel(permission) : ''}
                       </CamsTableCell>
                       <CamsTableCell className="col-actions" data-cell="">

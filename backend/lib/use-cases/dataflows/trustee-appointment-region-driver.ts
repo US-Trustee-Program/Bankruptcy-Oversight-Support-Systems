@@ -339,11 +339,35 @@ async function runRegionDriver(
   return { processedRegions, dlqMessages, retryableEvents, parkedCount };
 }
 
+/**
+ * Sets each region's bookmark to the day before runFrom, so the next run re-reads every region
+ * from runFrom whatever its bookmark was: later, earlier or unset. Only the bookmark is written;
+ * each region keeps its configured source. Every CAMS region when no regions are named. Returns
+ * the regions rewound.
+ */
+async function rewindBookmarks(
+  context: ApplicationContext,
+  options: { regions?: string[]; runFrom: string },
+): Promise<string[]> {
+  const deps = createDeps(context);
+  const regionIds = options.regions ?? (await getAllRegionIds(context));
+  const bookmark = DateHelper.subtractDays(options.runFrom, 1);
+  for (const regionId of regionIds) {
+    await deps.regionStateRepo.setField(
+      REGION_STATE_DOCUMENT_TYPE,
+      regionBookmarkPath(regionId),
+      bookmark,
+    );
+  }
+  return regionIds;
+}
+
 const RegionDriver = {
   MODULE_NAME,
   createDeps,
   runRegionDriver,
   getAllRegionIds,
+  rewindBookmarks,
 };
 
 export default RegionDriver;
