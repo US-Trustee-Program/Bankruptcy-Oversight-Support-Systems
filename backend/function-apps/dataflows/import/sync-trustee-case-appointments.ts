@@ -18,6 +18,7 @@ import {
 import { buildQueueError, QueueError } from '../../../lib/use-cases/dataflows/queue-types';
 import { TrusteeAppointmentSyncEvent } from '@common/cams/dataflow-events';
 import DateHelper from '@common/date-helper';
+import Validators from '@common/cams/validators';
 import { STORAGE_QUEUE_CONNECTION } from '../../../lib/storage-queues';
 import factory from '../../../lib/factory';
 import { ApplicationContext } from '../../../lib/adapters/types/basic';
@@ -217,7 +218,6 @@ async function queueEventPages(
   return { pagesQueued: pages.length, rejectedCount: rejected.length };
 }
 
-const ISO_DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const DELETE_KEYS = new Set(['from', 'to']);
 
 /**
@@ -245,12 +245,7 @@ function invalidDeleteRequest(
     ['from', from],
     ['to', to],
   ] as const) {
-    if (
-      value !== undefined &&
-      (typeof value !== 'string' ||
-        !ISO_DATE_ONLY.test(value) ||
-        !DateHelper.isValidDateString(value))
-    ) {
+    if (value !== undefined && !Validators.isValidDate(value).valid) {
       return `${name} must be a YYYY-MM-DD date`;
     }
   }
@@ -272,11 +267,8 @@ function invalidRunFromRequest(
 ): string | undefined {
   const runFrom: unknown = startMessage.runFrom;
   if (runFrom === undefined) return undefined;
-  if (
-    typeof runFrom !== 'string' ||
-    !ISO_DATE_ONLY.test(runFrom) ||
-    !DateHelper.isValidDateString(runFrom)
-  ) {
+  // typeof only narrows runFrom for the comparisons below; isValidDate also rejects non-strings.
+  if (typeof runFrom !== 'string' || !Validators.isValidDate(runFrom).valid) {
     return 'runFrom must be a YYYY-MM-DD date';
   }
   if (runFrom < CUTOVER_DATE) return `runFrom is before the cutover date ${CUTOVER_DATE}`;
