@@ -9,10 +9,7 @@ storage account whose name ends in `-dlq`, `-poison` or `-hard-stop`, except `mi
 queues, which are excluded by decision (Q2). A new dataflow's failure queues are picked up without a
 code change.
 
-## Settings
-
-| Setting | Where | Purpose |
-| ------- | ----- | ------- |
+## Webhook URL
 
 The Slack webhook URL is not a deploy setting. An administrator sets it on the Administration >
 System Configuration screen, and it is stored in the Cosmos runtime state (`SYSTEM_CONFIG`). The
