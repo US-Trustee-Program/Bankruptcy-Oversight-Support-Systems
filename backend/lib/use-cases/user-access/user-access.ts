@@ -332,11 +332,12 @@ export class UserAccessUseCase {
 
   /**
    * Change History: one row per audit record, newest first. A replacement shows the replacing scope
-   * it recorded. A name keeps only the changes to "USTP Cams Users" members whose name contains it,
-   * ignoring case, as the CAMS Users list matches names. It never matches the Super User who made a
-   * change, and a former member can't be found by name. It matches the member's current name, not
-   * the name saved on each row, so after a rename the user's older rows are found by the new name
-   * while still showing the old one.
+   * it recorded. A name keeps only the changes made to a matching user, ignoring case; it never
+   * matches the Super User who made a change. A current "USTP Cams Users" member is matched only by
+   * their current name, not the name saved on each row, so after a rename the user's older rows are
+   * found by the new name while still showing the old one. A former member -- no longer in "USTP Cams
+   * Users" -- has no current name to match against, so they are matched instead by any name recorded
+   * on any of their own history rows.
    * Scopes keep the changes whose previous or next permission matches any selection
    * (matchesScopeFilter), including a replacement whose replacing permission matches; they combine
    * with the name.
@@ -357,7 +358,7 @@ export class UserAccessUseCase {
         message: `Offset must be a whole number of 0 or more, and limit a whole number from 1 to ${MAX_CHANGES_PAGE_LIMIT}.`,
       });
     }
-    const userIds = name ? await this.matchingMemberIds(context, name) : undefined;
+    const userIds = name ? await this.matchingUserIds(context, name) : undefined;
     const page = await this.auditRepository.search({
       limit,
       offset,
@@ -506,10 +507,15 @@ export class UserAccessUseCase {
     this.trackAudit(context, audit, saved);
   }
 
-  private async matchingMemberIds(context: ApplicationContext, name: string): Promise<string[]> {
-    return (await this.getMembers(context))
+  private async matchingUserIds(context: ApplicationContext, name: string): Promise<string[]> {
+    const members = await this.getMembers(context);
+    const currentMatchIds = members
       .filter((member) => includesIgnoringCase(member.name, name))
       .map((member) => member.id);
+    const currentMemberIds = new Set(members.map((member) => member.id));
+    const auditMatchIds = await this.auditRepository.findDistinctUserIdsByName(name);
+    const formerMatchIds = auditMatchIds.filter((userId) => !currentMemberIds.has(userId));
+    return [...currentMatchIds, ...formerMatchIds];
   }
 
   /** The "USTP Cams Users" members, the users a permission can be granted to. Cached per process. */

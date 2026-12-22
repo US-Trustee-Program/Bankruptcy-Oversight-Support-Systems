@@ -2,12 +2,14 @@ import { vi } from 'vitest';
 import { ApplicationContext } from '../../types/basic';
 import { createMockApplicationContext } from '../../../testing/testing-utilities';
 import { closeDeferred } from '../../../deferrable/defer-close';
-import QueryBuilder, { using } from '../../../query/query-builder';
+import QueryBuilder, { Condition, pick, using } from '../../../query/query-builder';
 import { CamsPaginationResponse } from '../../../use-cases/gateways.types';
 import { MongoCollectionAdapter } from './utils/mongo-adapter';
 import { RoleAssignmentAuditMongoRepository } from './role-assignment-audit.mongo.repository';
 import { RoleAssignmentAuditEntry } from '@common/cams/user-access';
 import { CamsRole } from '@common/cams/roles';
+
+const { and } = QueryBuilder;
 
 describe('RoleAssignmentAuditMongoRepository', () => {
   let context: ApplicationContext;
@@ -234,6 +236,58 @@ describe('RoleAssignmentAuditMongoRepository', () => {
       await expect(repo.search({ offset: 0, limit: 20 })).rejects.toThrow(
         expect.objectContaining({
           message: 'Unable to search role assignment audit records.',
+          status: 500,
+          module: 'ROLE-ASSIGNMENT-AUDIT-MONGO-REPOSITORY',
+        }),
+      );
+    });
+  });
+
+  describe('findDistinctUserIdsByName', () => {
+    test('should return the distinct userIds of matching rows, ignoring case', async () => {
+      const find = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'find')
+        .mockResolvedValue([{ userId: 'user-1' }, { userId: 'user-2' }, { userId: 'user-1' }]);
+
+      const result = await repo.findDistinctUserIdsByName('jane');
+
+      expect(result).toEqual(['user-1', 'user-2']);
+      const doc = using<RoleAssignmentAuditEntry>();
+      expect(find).toHaveBeenCalledWith(
+        and(
+          doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
+          doc('userName').regex(
+            expect.objectContaining({ source: expect.stringContaining('jane') }),
+          ),
+        ),
+        undefined,
+        undefined,
+        pick<RoleAssignmentAuditEntry>('userId'),
+      );
+    });
+
+    test('should escape special regex characters so they match literally', async () => {
+      const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
+
+      await repo.findDistinctUserIdsByName('Jo.n (Jr)');
+
+      const [query] = find.mock.calls[0] as unknown as [
+        { values: Condition<RoleAssignmentAuditEntry>[] },
+      ];
+      const regex = query.values[1].rightOperand as RegExp;
+      expect(regex.source).toContain('Jo\\.n');
+      expect(regex.source).toContain('\\(Jr\\)');
+      expect(regex.flags).toContain('i');
+    });
+
+    test('should throw a CamsError when the query fails', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(
+        new Error('connection error'),
+      );
+
+      await expect(repo.findDistinctUserIdsByName('jane')).rejects.toThrow(
+        expect.objectContaining({
+          message: 'Unable to search role assignment audit records by name.',
           status: 500,
           module: 'ROLE-ASSIGNMENT-AUDIT-MONGO-REPOSITORY',
         }),

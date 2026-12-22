@@ -2272,15 +2272,25 @@ describe('UserAccessUseCase', () => {
         expect(page.data.map((row) => row.userId)).toEqual(['user-b']);
       });
 
-      // Decision on bead cams-x52wz.1 (open question on cams-x52wz.6): names are matched against
-      // the current "USTP Cams Users" members, not the names saved on audit records.
-      test('filtered by the name of someone no longer a CAMS user: no rows', async () => {
+      // CAMS-806 Slice 3: a former member has no current name to match against, so they are matched
+      // by any name recorded on their own history rows instead.
+      test('filtered by the name of someone no longer a CAMS user: their history is found', async () => {
         await grant(manhattan, 'user-b');
         // Bob has since left the group.
         spyOnMembers(members.filter((member) => member.id !== 'user-b'));
         resetCamsUsersCache();
 
-        expect(await rowsFor('baker')).toEqual({ data: [], totalCount: 0 });
+        const bob = await rowsFor('baker');
+        expect(bob.totalCount).toEqual(1);
+        expect(bob.data.map((row) => row.userId)).toEqual(['user-b']);
+      });
+
+      test('filtered by a name matching neither a current nor a former member: no rows', async () => {
+        await grant(manhattan, 'user-b');
+        spyOnMembers(members.filter((member) => member.id !== 'user-b'));
+        resetCamsUsersCache();
+
+        expect(await rowsFor('zzzz')).toEqual({ data: [], totalCount: 0 });
       });
 
       test("with no name filter: every change, including a former CAMS user's", async () => {
@@ -2289,6 +2299,22 @@ describe('UserAccessUseCase', () => {
         resetCamsUsersCache();
 
         expect((await allRows()).map((row) => row.userId)).toEqual(['user-b']);
+      });
+
+      test('a current member is still matched only by their current name: their old, pre-rename name no longer finds them, but their current name still surfaces rows recorded under the old one', async () => {
+        await grant(manhattan, 'user-b');
+        // Bob Baker legally changes his name to Robert Banks, remaining a CAMS user throughout.
+        spyOnMembers([
+          ...members.filter((member) => member.id !== 'user-b'),
+          { id: 'user-b', name: 'Robert Banks', email: 'bob.baker@example.com' },
+        ]);
+        resetCamsUsersCache();
+        await grant(seattle, 'user-b');
+
+        expect(await rowsFor('baker')).toEqual({ data: [], totalCount: 0 });
+        const current = await rowsFor('banks');
+        expect(current.totalCount).toEqual(2);
+        expect(current.data.map((row) => row.userId)).toEqual(['user-b', 'user-b']);
       });
 
       test('a new role: one row, (none) to the role and scope', async () => {
