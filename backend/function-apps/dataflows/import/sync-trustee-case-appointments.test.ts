@@ -1107,6 +1107,7 @@ describe('sync-trustee-case-appointments handleStart', () => {
         activeRunId: 'run-0',
       });
       const rewindSpy = vi.spyOn(RegionDriverModule.default, 'rewindBookmarks');
+      const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
 
       await handleStart(
         { regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
@@ -1114,6 +1115,43 @@ describe('sync-trustee-case-appointments handleStart', () => {
       );
 
       expect(rewindSpy).not.toHaveBeenCalled();
+      // The skip names the runFrom it dropped, so a skipped reload is not mistaken for a routine skip.
+      expect(telemetrySpy).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        'SYNC-TRUSTEE-CASE-APPOINTMENTS',
+        'handleStart',
+        expect.anything(),
+        expect.objectContaining({
+          details: { skipped: 'run-active', activeRunId: 'run-0', runFrom: '2026-07-01' },
+        }),
+      );
+    });
+
+    // Every continuation would otherwise rewind the bookmarks again and the reload would never end.
+    test('sends a budget continuation that does not carry runFrom', async () => {
+      const { mockSendMessage } = await setupMocks({
+        runRegionDriverResult: {
+          ...emptyResult,
+          continuation: {
+            regions: ['02'],
+            runDate: '2026-12-21',
+            resumeFrom: { regionId: '02', date: '2026-07-03' },
+            cause: 'invocation-budget',
+          },
+        },
+      });
+      vi.spyOn(RegionDriverModule.default, 'rewindBookmarks').mockResolvedValue(['02']);
+
+      await handleStart(
+        { regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
+        makeInvocationContext(),
+      );
+
+      expect(mockSendMessage).toHaveBeenCalledTimes(1);
+      const body = JSON.parse(mockSendMessage.mock.calls[0][0]);
+      expect(body.resumeFrom).toEqual({ regionId: '02', date: '2026-07-03' });
+      expect(body).not.toHaveProperty('runFrom');
     });
 
     test('clears runFrom on the re-enqueued message once the rewind has run, so a later failure cannot repeat it', async () => {
@@ -1171,23 +1209,29 @@ describe('sync-trustee-case-appointments handleStart', () => {
       );
     });
 
+    // Each row passes every rule but the one it names, and asserts that rule's reason.
     test.each([
-      ['a date not in YYYY-MM-DD form', { regions: ['02'], runFrom: '2026/07/01' }],
-      ['an impossible date', { regions: ['02'], runFrom: '2026-02-30' }],
-      ['a date that is not a string', { regions: ['02'], runFrom: 20260701 }],
-      ['a date before the cutover date', { regions: ['02'], runFrom: '2026-06-30' }],
-      [
-        'a date after the run date',
-        { regions: ['02'], runDate: '2026-12-21', runFrom: '2026-12-22' },
-      ],
+      ['a date not in YYYY-MM-DD form', '2026-07-01x', {}, 'must be a YYYY-MM-DD date'],
+      ['an impossible date', '2026-09-31', {}, 'must be a YYYY-MM-DD date'],
+      ['a date that is not a string', 20260901, {}, 'must be a YYYY-MM-DD date'],
+      ['a date before the cutover date', '2026-06-30', {}, 'before the cutover date'],
+      ['a date after the run date', '2026-12-22', {}, 'after the run date'],
       [
         'a delete as well',
-        { regions: ['02'], runFrom: '2026-07-01', delete: { from: '2026-07-01' } },
+        '2026-07-01',
+        { delete: { from: '2026-07-01' } },
+        'combined with delete',
       ],
-      ['a region id that is not two digits', { regions: ['9'], runFrom: '2026-07-01' }],
+      [
+        'a region id that is not two digits',
+        '2026-07-01',
+        { regions: ['9'] },
+        'must be two digits',
+      ],
     ])(
       'dead-letters a start message with runFrom and %s, rewinding nothing',
-      async (_label, startMessage) => {
+      async (_label, runFrom, extra, reason) => {
+        const startMessage = { regions: ['02'], runDate: '2026-12-21', runFrom, ...extra };
         const invocationContext = makeInvocationContext();
         const extraOutputsSetSpy = vi.spyOn(invocationContext.extraOutputs, 'set');
         const { runRegionDriverSpy } = await setupMocks();
@@ -1201,7 +1245,11 @@ describe('sync-trustee-case-appointments handleStart', () => {
         expect(claimRunSpy).not.toHaveBeenCalled();
         expect(extraOutputsSetSpy).toHaveBeenCalledWith(
           expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
-          expect.objectContaining({ type: 'QUEUE_ERROR', startMessage }),
+          expect.objectContaining({
+            type: 'QUEUE_ERROR',
+            startMessage,
+            error: expect.objectContaining({ message: expect.stringContaining(reason) }),
+          }),
         );
       },
     );

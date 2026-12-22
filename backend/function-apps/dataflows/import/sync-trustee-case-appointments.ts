@@ -481,7 +481,11 @@ async function handleStart(
           documentsWritten: 0,
           documentsFailed: 0,
           success: true,
-          details: { skipped: 'run-active', activeRunId: claim.activeRunId },
+          details: {
+            skipped: 'run-active',
+            activeRunId: claim.activeRunId,
+            ...(startMessage.runFrom ? { runFrom: startMessage.runFrom } : {}),
+          },
         });
         return;
       }

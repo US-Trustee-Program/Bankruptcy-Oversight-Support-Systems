@@ -595,7 +595,14 @@ export class AcmsGatewayImpl extends AbstractMssqlClient implements AcmsGateway 
     type ResultType = { CHANGE_DATE: number | null };
 
     try {
-      const { results } = await this.executeQuery<ResultType>(context, query, input);
+      // The never-updated branch can scan most of a region's rows without an index on
+      // (CDB_UPDATE_DATE, CDB_CREATE_DATE), so it gets the page query's timeout, not the pool default.
+      const { results } = await this.executeQuery<ResultType>(
+        context,
+        query,
+        input,
+        ACMS_REQUEST_TIMEOUT_MS,
+      );
       const recordset = (results as mssql.IResult<ResultType>).recordset;
       // MAX with no GROUP BY always returns one row; its date is NULL when nothing matched.
       const latest = recordset[0].CHANGE_DATE;

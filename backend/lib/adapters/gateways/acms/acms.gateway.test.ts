@@ -798,6 +798,9 @@ describe('ACMS gateway tests', () => {
         context,
         expect.any(String),
         expect.arrayContaining([expect.objectContaining({ name: 'regionId', value: '02' })]),
+        // The never-updated branch can scan most of a region's rows; the 15 s pool default would
+        // time it out on every retry, so the region would never advance (PR #3549 review).
+        ACMS_TIMEOUT_MS,
       );
     });
 

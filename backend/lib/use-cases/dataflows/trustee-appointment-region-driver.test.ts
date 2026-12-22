@@ -170,21 +170,19 @@ describe('RegionDriver.runRegionDriver', () => {
   // An operator reload (start message runFrom): every region in scope re-reads from runFrom,
   // whatever its bookmark was, and keeps its configured source.
   describe('rewindBookmarks', () => {
-    test("sets each named region's bookmark to the day before runFrom, whether it was later, earlier or unset", async () => {
-      mockRegionStateRepo.read.mockResolvedValue(
-        stateWith({ '02': { lastSyncDate: '2026-12-01' }, '03': { lastSyncDate: '2026-06-30' } }),
-      );
-
+    // Unconditional by design: a reload ignores the bookmarks, so one earlier than runFrom moves
+    // forward too (PR #3549 review).
+    test("sets each named region's bookmark to the day before runFrom, whatever the bookmark was", async () => {
       await RegionDriver.rewindBookmarks(context, {
-        regions: ['02', '03', '04'],
-        runFrom: '2026-07-01',
+        regions: ['02', '03'],
+        runFrom: '2026-09-01',
       });
 
       expect(mockRegionStateRepo.setField.mock.calls).toEqual([
-        ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.02.lastSyncDate', '2026-06-30'],
-        ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.03.lastSyncDate', '2026-06-30'],
-        ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.04.lastSyncDate', '2026-06-30'],
+        ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.02.lastSyncDate', '2026-08-31'],
+        ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.03.lastSyncDate', '2026-08-31'],
       ]);
+      expect(mockRegionStateRepo.read).not.toHaveBeenCalled();
     });
 
     test('rewinds every CAMS region when no regions are named', async () => {
