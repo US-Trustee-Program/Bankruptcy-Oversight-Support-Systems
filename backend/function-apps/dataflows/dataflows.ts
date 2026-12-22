@@ -23,6 +23,7 @@ import MigrateTrustees from './migrations/migrate-trustees';
 import ResyncCasesByDate from './migrations/resync-cases-by-date';
 import ResyncRemainingCases from './migrations/resync-remaining-cases';
 import ResyncTerminalTransactionCases from './migrations/resync-terminal-transaction-cases';
+import OffboardAdLeavers from './import/offboard-ad-leavers';
 import SyncCases from './import/sync-cases';
 import SyncDeletedCases from './import/sync-deleted-cases';
 import SyncOrders from './import/sync-orders';
@@ -122,6 +123,7 @@ dataflows.register(
   MigrateOrderTypeToTaskType,
   MigrateConsolidations,
   MigrateTrustees,
+  OffboardAdLeavers,
   ResyncCasesByDate,
   ResyncRemainingCases,
   ResyncTerminalTransactionCases,
@@ -151,6 +153,7 @@ const DEFAULT_DATAFLOWS = listDataflowNames(
   CaseAssignmentEvent,
   CaseClosedEvent,
   DailyZoomDigest,
+  OffboardAdLeavers,
   PollNotificationBounces,
   SyncCases,
   SyncDeletedCases,
