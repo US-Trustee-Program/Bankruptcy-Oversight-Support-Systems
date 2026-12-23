@@ -340,7 +340,12 @@ export class UserAccessUseCase {
    * their current name, not the name saved on each row, so after a rename the user's older rows are
    * found by the new name while still showing the old one. A former member -- no longer in "USTP Cams
    * Users" -- has no current name to match against, so they are matched instead by any name recorded
-   * on any of their own history rows.
+   * on any of their own history rows. A renamed former member is therefore findable only by a name
+   * that was already recorded before they left: if they left without any change recorded under their
+   * newest name, that name never finds them, even though it was their name when they left. This is a
+   * known, accepted limitation (CAMS-806): fixing it needs their latest name from somewhere other
+   * than the assignment snapshot, since a departed member is no longer in the member list this job
+   * reads from.
    * Scopes keep the changes whose previous or next permission matches any selection
    * (matchesScopeFilter), including a replacement whose replacing permission matches; they combine
    * with the name.

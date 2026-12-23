@@ -2444,6 +2444,26 @@ describe('UserAccessUseCase', () => {
         expect(current.data.map((row) => row.userId)).toEqual(['user-b', 'user-b']);
       });
 
+      // CAMS-806: a known, accepted limitation -- see getPermissionChanges's doc comment. Bob is
+      // renamed with no change recorded under the new name before he leaves, so only his old name
+      // finds his history once he is gone; his newest name never does.
+      test('a renamed former member with no change recorded under their new name: only their old name finds them', async () => {
+        await grant(manhattan, 'user-b');
+        // Bob Baker legally changes his name to Robert Banks, then leaves without any further change.
+        spyOnMembers([
+          ...members.filter((member) => member.id !== 'user-b'),
+          { id: 'user-b', name: 'Robert Banks', email: 'bob.baker@example.com' },
+        ]);
+        resetCamsUsersCache();
+        spyOnMembers(members.filter((member) => member.id !== 'user-b'));
+        resetCamsUsersCache();
+
+        const oldName = await rowsFor('baker');
+        expect(oldName.totalCount).toEqual(1);
+        expect(oldName.data.map((row) => row.userId)).toEqual(['user-b']);
+        expect(await rowsFor('banks')).toEqual({ data: [], totalCount: 0 });
+      });
+
       test('a new role: one row, (none) to the role and scope', async () => {
         await grant(manhattan);
 
