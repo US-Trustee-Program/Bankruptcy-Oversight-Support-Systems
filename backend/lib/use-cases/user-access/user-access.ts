@@ -33,6 +33,8 @@ import { ApplicationContext } from '../../adapters/types/basic';
 import { BadRequestError } from '../../common-errors/bad-request';
 import { CamsError } from '../../common-errors/cams-error';
 import factory from '../../factory';
+import { BASE_DELAY_MS, retryOnRateLimit } from '../dataflows/dataflow-backoff';
+import { DEFAULT_INVOCATION_BUDGET_MS } from '../dataflows/invocation-budget';
 import {
   RoleAssignmentAuditRepository,
   UserRoleAssignmentRepository,
@@ -383,12 +385,15 @@ export class UserAccessUseCase {
    *
    * The performer is the signed-in user. A caller with no session, such as the AD offboarding
    * dataflow, passes its own systemPerformer instead; that also bypasses the self-removal check,
-   * which only protects an interactive user from removing their own Super User permission.
+   * which only protects an interactive user from removing their own Super User permission. Such a
+   * caller can also pass retryAuditWrite to retry a throttled audit write in place, mirroring
+   * grantPermission's use of it.
    */
   async removePermission(
     context: ApplicationContext,
     request: PermissionRemovalRequest,
     systemPerformer?: CamsUserReference,
+    retryAuditWrite?: AuditWriteRetry,
   ) {
     validateRequest(permissionRemovalRequestSpec, request);
     // A Super User never removes their own Super User access; the last-Super-User check below
@@ -426,6 +431,7 @@ export class UserAccessUseCase {
         now,
         null,
       ),
+      retryAuditWrite,
     );
     await this.invalidateSessions(context, request.userId);
   }
@@ -551,6 +557,24 @@ export class UserAccessUseCase {
    * a missed or repeated run always converges on the same answer.
    */
   async offboardAdLeavers(context: ApplicationContext): Promise<OffboardAdLeaversSummary> {
+    const { logger } = context;
+    const startedAt = Date.now();
+    const retryOptions = (description: string) => ({
+      startedAt,
+      safeThresholdMs: DEFAULT_INVOCATION_BUDGET_MS,
+      baseDelayMs: BASE_DELAY_MS,
+      onBackoff: (attempt: number, backoffMs: number) =>
+        logger.info(
+          MODULE_NAME,
+          `AD offboarding throttled ${description} (attempt ${attempt}) — backing off ${backoffMs}ms before retry.`,
+        ),
+    });
+    // A throttled Cosmos call escapes rather than aborting the run; there is no continuation to
+    // resume from, so escaping just becomes a thrown error for the caller (or this loop's own
+    // per-user try/catch) to handle. Tomorrow's run recomputes from scratch regardless.
+    const escapeToError = (backoffMs: number) =>
+      new Error(`Throttled past the invocation budget; backing off ${backoffMs}ms.`);
+
     const members = await this.getMembers(context);
     if (members.length === 0) {
       // An empty "USTP Cams Users" response from a healthy Okta call (every genuine Okta failure
@@ -562,7 +586,12 @@ export class UserAccessUseCase {
       });
     }
     const currentMemberIds = new Set(members.map((member) => member.id));
-    const holdings = await this.assignmentRepository.findActiveByRoles(CamsRoles);
+    const holdingsRead = await retryOnRateLimit(
+      () => this.assignmentRepository.findActiveByRoles(CamsRoles),
+      retryOptions('reading active permissions'),
+    );
+    if (holdingsRead.kind === 'escape') throw escapeToError(holdingsRead.backoffMs);
+    const holdings = holdingsRead.value;
     const departedUserIds = [...new Set(holdings.map((holding) => holding.userId))].filter(
       (userId) => !currentMemberIds.has(userId),
     );
@@ -576,17 +605,37 @@ export class UserAccessUseCase {
       };
     }
 
-    const assignments = await this.assignmentRepository.findActiveByUserIds(departedUserIds);
+    const assignmentsRead = await retryOnRateLimit(
+      () => this.assignmentRepository.findActiveByUserIds(departedUserIds),
+      retryOptions('reading departed users’ permissions'),
+    );
+    if (assignmentsRead.kind === 'escape') throw escapeToError(assignmentsRead.backoffMs);
+    const assignments = assignmentsRead.value;
     let permissionsRemoved = 0;
     let superUsersKept = 0;
     let permissionsFailed = 0;
     for (const assignment of assignments) {
-      try {
-        await this.removePermission(
-          context,
-          { userId: assignment.userId, permissionId: assignment.id },
-          AD_OFFBOARDING_USER_REFERENCE,
+      // A throttled audit write retries in place. If the budget runs out first, removePermission
+      // keeps the permission and logs the audit record it could not write.
+      const retryAuditWrite: AuditWriteRetry = async (write) => {
+        const written = await retryOnRateLimit(
+          write,
+          retryOptions(`writing an audit record for user ${assignment.userId}`),
         );
+        if (written.kind === 'escape') throw escapeToError(written.backoffMs);
+      };
+      try {
+        const removal = await retryOnRateLimit(
+          () =>
+            this.removePermission(
+              context,
+              { userId: assignment.userId, permissionId: assignment.id },
+              AD_OFFBOARDING_USER_REFERENCE,
+              retryAuditWrite,
+            ),
+          retryOptions(`removing user ${assignment.userId}’s permission`),
+        );
+        if (removal.kind === 'escape') throw escapeToError(removal.backoffMs);
         permissionsRemoved++;
       } catch (error) {
         const details = { userId: assignment.userId, permissionId: assignment.id };

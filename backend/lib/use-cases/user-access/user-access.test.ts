@@ -18,6 +18,7 @@ import {
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
 import { UserAccessUseCase, resetCamsUsersCache } from './user-access';
 import { CamsError } from '../../common-errors/cams-error';
+import { TooManyRequestsError } from '../../common-errors/too-many-requests-error';
 import { MockOfficesGateway } from '../../testing/mock-gateways/mock.offices.gateway';
 
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
@@ -1580,6 +1581,7 @@ describe('UserAccessUseCase', () => {
         context,
         { userId: 'user-d1', permissionId: departed.id },
         AD_OFFBOARDING_USER_REFERENCE,
+        expect.any(Function),
       );
       expect(summary).toEqual({
         departedUserIds: ['user-d1'],
@@ -1608,12 +1610,14 @@ describe('UserAccessUseCase', () => {
         context,
         { userId: 'user-d2', permissionId: regional.id },
         AD_OFFBOARDING_USER_REFERENCE,
+        expect.any(Function),
       );
       expect(removeSpy).toHaveBeenNthCalledWith(
         2,
         context,
         { userId: 'user-d2', permissionId: superUser.id },
         AD_OFFBOARDING_USER_REFERENCE,
+        expect.any(Function),
       );
       expect(summary).toEqual({
         departedUserIds: ['user-d2'],
@@ -1644,6 +1648,7 @@ describe('UserAccessUseCase', () => {
         context,
         { userId: 'user-d1', permissionId: departed.id },
         AD_OFFBOARDING_USER_REFERENCE,
+        expect.any(Function),
       );
       expect(summary).toEqual({
         departedUserIds: ['user-d1'],
@@ -1700,6 +1705,7 @@ describe('UserAccessUseCase', () => {
         context,
         { userId: 'user-d3', permissionId: d2.id },
         AD_OFFBOARDING_USER_REFERENCE,
+        expect.any(Function),
       );
       expect(errorSpy).toHaveBeenCalledWith(
         'USER-ACCESS-USE-CASE',
@@ -1797,6 +1803,89 @@ describe('UserAccessUseCase', () => {
         permissionsRemoved: 0,
         superUsersKept: 0,
         permissionsFailed: 1,
+      });
+    });
+
+    test('retries a rate-limited read of active permissions in place', async () => {
+      vi.useFakeTimers();
+      const departed = assignmentFor('user-d1', MANHATTAN);
+      spyOnMembers();
+      const rolesSpy = vi
+        .spyOn(MockMongoRepository.prototype, 'findActiveByRoles')
+        .mockRejectedValueOnce(new TooManyRequestsError('TEST'))
+        .mockResolvedValueOnce([departed]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue([departed]);
+      vi.spyOn(useCase, 'removePermission').mockResolvedValue(undefined);
+
+      const resultPromise = useCase.offboardAdLeavers(context);
+      await vi.advanceTimersByTimeAsync(60_000);
+      const summary = await resultPromise;
+
+      expect(rolesSpy).toHaveBeenCalledTimes(2);
+      expect(summary.permissionsRemoved).toBe(1);
+    });
+
+    test('retries a rate-limited read of departed users’ permissions in place', async () => {
+      vi.useFakeTimers();
+      const departed = assignmentFor('user-d1', MANHATTAN);
+      spyOnMembers();
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([departed]);
+      const assignmentsSpy = vi
+        .spyOn(MockMongoRepository.prototype, 'findActiveByUserIds')
+        .mockRejectedValueOnce(new TooManyRequestsError('TEST'))
+        .mockResolvedValueOnce([departed]);
+      vi.spyOn(useCase, 'removePermission').mockResolvedValue(undefined);
+
+      const resultPromise = useCase.offboardAdLeavers(context);
+      await vi.advanceTimersByTimeAsync(60_000);
+      const summary = await resultPromise;
+
+      expect(assignmentsSpy).toHaveBeenCalledTimes(2);
+      expect(summary.permissionsRemoved).toBe(1);
+    });
+
+    test('retries a rate-limited removal in place', async () => {
+      vi.useFakeTimers();
+      const departed = assignmentFor('user-d1', MANHATTAN);
+      spyOnMembers();
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([departed]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue([departed]);
+      const removeSpy = vi
+        .spyOn(useCase, 'removePermission')
+        .mockRejectedValueOnce(new TooManyRequestsError('TEST'))
+        .mockResolvedValueOnce(undefined);
+
+      const resultPromise = useCase.offboardAdLeavers(context);
+      await vi.advanceTimersByTimeAsync(60_000);
+      const summary = await resultPromise;
+
+      expect(removeSpy).toHaveBeenCalledTimes(2);
+      expect(summary.permissionsRemoved).toBe(1);
+    });
+
+    test('retries a rate-limited audit write in place, so the permission is still removed', async () => {
+      vi.useFakeTimers();
+      const departed = assignmentFor('user-d1', MANHATTAN);
+      const deactivated = { ...departed, active: false, activeKey: `inactive|${departed.id}` };
+      spyOnMembers();
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([departed]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue([departed]);
+      vi.spyOn(MockMongoRepository.prototype, 'deactivate').mockResolvedValue(deactivated);
+      const createSpy = vi
+        .spyOn(MockMongoRepository.prototype, 'create')
+        .mockRejectedValueOnce(new TooManyRequestsError('TEST'))
+        .mockResolvedValueOnce(undefined);
+
+      const resultPromise = useCase.offboardAdLeavers(context);
+      await vi.advanceTimersByTimeAsync(60_000);
+      const summary = await resultPromise;
+
+      expect(createSpy).toHaveBeenCalledTimes(2);
+      expect(summary).toEqual({
+        departedUserIds: ['user-d1'],
+        permissionsRemoved: 1,
+        superUsersKept: 0,
+        permissionsFailed: 0,
       });
     });
   });
