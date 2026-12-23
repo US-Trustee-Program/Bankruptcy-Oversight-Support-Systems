@@ -244,14 +244,13 @@ describe('UserAccessUseCase', () => {
       await useCase.getCamsUsers(context, { limit: 20, offset: 0 });
       await useCase.getCamsUsers(context, { limit: 20, offset: 0 });
 
-      expect(debugSpy).toHaveBeenCalledWith(
-        'USER-ACCESS-USE-CASE',
+      const messages = debugSpy.mock.calls
+        .map(([, message]) => message)
+        .filter((message) => message.includes('member list'));
+      expect(messages).toEqual([
         expect.stringContaining('cache miss'),
-      );
-      expect(debugSpy).toHaveBeenCalledWith(
-        'USER-ACCESS-USE-CASE',
         expect.stringContaining('cache hit'),
-      );
+      ]);
     });
 
     test('should not cache a failed member list read', async () => {
@@ -400,12 +399,14 @@ describe('UserAccessUseCase', () => {
       const held = assignmentFor('user-a', MANHATTAN);
       spyOnHeld([assignmentFor('user-a', BUFFALO), held]);
       const { createSpy, traceSpy } = spyOnWrites();
+      const deactivateSpy = vi.spyOn(MockMongoRepository.prototype, 'deactivate');
       const invalidateSpy = vi.spyOn(MockMongoRepository.prototype, 'deleteByUserId');
 
       const outcome = await useCase.grantPermission(context, request);
 
       expect(outcome).toEqual({ result: { permission: held, replaced: [] }, created: false });
       expect(createSpy).not.toHaveBeenCalled();
+      expect(deactivateSpy).not.toHaveBeenCalled();
       expect(traceSpy).not.toHaveBeenCalled();
       // Re-granting an already-held permission still calls invalidateSessions: a prior grant's
       // invalidation may have failed, and this is the retry.
