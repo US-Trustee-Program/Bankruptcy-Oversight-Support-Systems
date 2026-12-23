@@ -62,6 +62,15 @@
  *                                               changed an hour after it ended (the email shows
  *                                               the earlier Zoom link, not as changed)
  *
+ * Who made the changes, and several districts (CAMS-990 Slice 3):
+ *
+ *   - seed-daily-zoom-two-editors        public email changed by "Lee, Jordan", then public
+ *                                        phone by "Natarajan, Priya" (the email names both, in
+ *                                        that order); one active ch 7 appointment in '081'
+ *   - seed-daily-zoom-several-districts  Zoom passcode changed by "Bell, Marcus"; active ch 7 in
+ *                                        '081' and ch 11 Subchapter V in '087' (Southern District
+ *                                        of New York) and ch 13 in '111' (District of Delaware)
+ *
  * The after-midnight changes are dated 01:00 Eastern today. Run the digest after 01:00, or it
  * reads them as not yet made and shows the live values.
  *
@@ -88,6 +97,11 @@ import { getOwedEasternDays } from '@common/eastern-day-windows.js';
 import { createTrusteeBase } from '../lib/test-data-utils.js';
 
 const SEEDER = { id: 'SEED', name: 'Test Data Seeder' };
+const EDITORS = {
+  jordan: { id: 'seed-daily-zoom-user-jordan', name: 'Lee, Jordan' },
+  priya: { id: 'seed-daily-zoom-user-priya', name: 'Natarajan, Priya' },
+  marcus: { id: 'seed-daily-zoom-user-marcus', name: 'Bell, Marcus' },
+};
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
@@ -198,6 +212,7 @@ function cardHistory(
   updatedOn: string,
   before: unknown,
   afterValue: unknown,
+  updatedBy: { id: string; name: string } = SEEDER,
 ) {
   const kind = {
     AUDIT_NAME: 'name',
@@ -211,9 +226,9 @@ function cardHistory(
     before,
     after: afterValue,
     updatedOn,
-    updatedBy: SEEDER,
+    updatedBy,
     createdOn: updatedOn,
-    createdBy: SEEDER,
+    createdBy: updatedBy,
   };
 }
 
@@ -226,7 +241,7 @@ const COURTS = {
 
 type AppointmentSpec = {
   divisionCode: keyof typeof COURTS;
-  chapter: '7' | '13';
+  chapter: '7' | '11-subchapter-v' | '13';
   status?: 'active' | 'inactive';
 };
 
@@ -234,7 +249,7 @@ function appointmentData({ divisionCode, chapter, status = 'active' }: Appointme
   const court = COURTS[divisionCode];
   return {
     chapter,
-    appointmentType: chapter === '7' ? 'panel' : 'standing',
+    appointmentType: { '7': 'panel', '11-subchapter-v': 'pool', '13': 'standing' }[chapter],
     courtId: court.courtId,
     courtName: court.courtName,
     courtDivisionName: court.division,
@@ -262,6 +277,7 @@ function zoomHistory(
   updatedOn: string,
   before: Zoom | undefined,
   afterValue: Zoom,
+  updatedBy: { id: string; name: string } = SEEDER,
 ) {
   return {
     id: `seed-daily-zoom-history-${slug}-${n}`,
@@ -270,9 +286,9 @@ function zoomHistory(
     before,
     after: afterValue,
     updatedOn,
-    updatedBy: SEEDER,
+    updatedBy,
     createdOn: updatedOn,
-    createdBy: SEEDER,
+    createdBy: updatedBy,
   };
 }
 
@@ -326,6 +342,11 @@ export async function generate(
     address: { ...linkLaterAddressStart.address, address1: '601 Moved Ave' },
   };
   const linkLaterZoomEnd = { ...zoom('3'), link: 'https://us02web.zoom.us/j/3434343434' };
+  // CAMS-990 Slice 3: two editors on one card; appointments in several districts.
+  const twoEditorsStart = contact('1');
+  const twoEditorsMid = { ...twoEditorsStart, email: 'contact-1-new@example.com' };
+  const twoEditorsEnd = withPhone(twoEditorsMid, '202-555-0219');
+  const severalDistrictsEnd = { ...zoom('5'), passcode: '5757575757' };
   const internalStart = { email: 'internal-9@example.com' };
   const internalEnd = { email: 'internal-9-new@example.com' };
   const cardSlugs = [
@@ -340,6 +361,7 @@ export async function generate(
     'contact-internal-only',
     'email-after-midnight',
     'zoom-link-after-midnight',
+    'two-editors',
   ];
 
   return [
@@ -376,6 +398,34 @@ export async function generate(
           public: linkLaterAddressEnd,
           zoomInfo: linkLaterZoomEnd,
         }),
+        cardTrustee('two-editors', 'Tess', { public: twoEditorsEnd }),
+        trustee('several-districts', 'Seth', severalDistrictsEnd),
+        cardHistory(
+          'two-editors',
+          'AUDIT_PUBLIC_CONTACT',
+          1,
+          after(start, 9 * HOUR),
+          twoEditorsStart,
+          twoEditorsMid,
+          EDITORS.jordan,
+        ),
+        cardHistory(
+          'two-editors',
+          'AUDIT_PUBLIC_CONTACT',
+          2,
+          after(start, 14 * HOUR),
+          twoEditorsMid,
+          twoEditorsEnd,
+          EDITORS.priya,
+        ),
+        zoomHistory(
+          'several-districts',
+          1,
+          after(start, 11 * HOUR),
+          zoom('5'),
+          severalDistrictsEnd,
+          EDITORS.marcus,
+        ),
         cardTrustee('contact-internal-only', 'Ivy', {
           public: contact('9'),
           internal: internalEnd,
@@ -558,6 +608,9 @@ export async function generate(
         appointment('mixed-status', { divisionCode: '111', chapter: '7', status: 'inactive' }),
         appointment('appointment-only', appointmentOnlySpec),
         ...cardSlugs.map((slug) => appointment(slug, { divisionCode: '081', chapter: '7' })),
+        appointment('several-districts', { divisionCode: '081', chapter: '7' }),
+        appointment('several-districts', { divisionCode: '087', chapter: '11-subchapter-v' }),
+        appointment('several-districts', { divisionCode: '111', chapter: '13' }),
       ],
     },
   ];

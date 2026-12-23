@@ -213,7 +213,7 @@ export class DailyZoomDigestUseCase {
         later: ofType(laterHistory, 'AUDIT_PUBLIC_CONTACT'),
       },
     );
-    if (![...publicContact, ...zoom].some((item) => item.previous !== undefined)) {
+    if (![...publicContact, ...zoom].some(isChanged)) {
       context.logger.info(
         MODULE_NAME,
         `Trustee ${trusteeId}'s name, public contact and Zoom changes on ${day} cancel out; no email sent.`,
@@ -221,10 +221,12 @@ export class DailyZoomDigestUseCase {
       return undefined;
     }
 
-    const { offices, chapters, unmappedDivisionCodes } = deriveOfficesAndChapters(
-      appointments,
-      officesByDivision,
-    );
+    const {
+      offices,
+      chapters,
+      appointments: appointmentBlocks,
+      unmappedDivisionCodes,
+    } = deriveOfficesAndChapters(appointments, officesByDivision);
     for (const divisionCode of unmappedDivisionCodes) {
       context.logger.warn(
         MODULE_NAME,
@@ -232,7 +234,20 @@ export class DailyZoomDigestUseCase {
       );
     }
 
-    return buildDigestChangeSet(trustee, { day, offices, chapters, zoom, publicContact });
+    const publicContactHistory = dayHistory.filter(
+      (record) =>
+        record.documentType === 'AUDIT_NAME' || record.documentType === 'AUDIT_PUBLIC_CONTACT',
+    );
+    return buildDigestChangeSet(trustee, {
+      day,
+      offices,
+      chapters,
+      zoom,
+      publicContact,
+      appointments: appointmentBlocks,
+      zoomChangedBy: zoom.some(isChanged) ? changedBy(zoomHistory) : [],
+      publicContactChangedBy: publicContact.some(isChanged) ? changedBy(publicContactHistory) : [],
+    });
   }
 }
 
@@ -354,6 +369,19 @@ function buildPublicContactItems(
       : { label, current: format(unchangedContact) },
   );
   return [nameItem, ...contactItems];
+}
+
+function isChanged(item: TrusteeDigestItem): boolean {
+  return item.previous !== undefined;
+}
+
+/** The names of the people who made a section's changes (oldest first), each person once. */
+function changedBy(sectionHistory: TrusteeDigestHistory[]): string[] {
+  const names = new Map<string, string>();
+  for (const { updatedBy } of sectionHistory) {
+    if (!names.has(updatedBy.id)) names.set(updatedBy.id, updatedBy.name);
+  }
+  return [...names.values()];
 }
 
 function dayItem(label: string, startOfDay: string, endOfDay: string): TrusteeDigestItem {

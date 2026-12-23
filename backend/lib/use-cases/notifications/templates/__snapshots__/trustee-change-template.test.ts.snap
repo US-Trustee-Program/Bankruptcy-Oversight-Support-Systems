@@ -1,107 +1,152 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`compileTrusteeChangeTemplate > daily Zoom digest (CAMS-989) > matches snapshot 1`] = `
+exports[`compileTrusteeChangeTemplate > daily trustee change summary (CAMS-989, CAMS-990) > matches snapshot 1`] = `
 "<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Local Section 341 Meeting Information Change</title>
+    <title>Daily Trustee Change Summary</title>
 </head>
-<body style="margin: 0; padding: 0; font-family: Arial, sans-serif; font-size: 14px; line-height: 1.4; color: #000000;">
+<body style="margin: 0; padding: 0; background-color: #ffffff;">
     <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="margin: 0; padding: 0;">
         <tr>
             <td style="padding: 20px;">
-                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="max-width: 800px; margin: 0 auto;">
-
-                    <!-- Header Text -->
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="max-width: 800px; margin: 0 auto; font-family: 'Source Sans Pro', 'Source Sans 3', Arial, sans-serif; font-size: 16px; line-height: 22px; color: #1b1b1b;">
                     <tr>
-                        <td style="padding-bottom: 20px;">
-                            <p style="margin: 0; font-size: 14px; color: #000000;">Trustee Henry Green's Local Section 341 meeting information has changed.</p>
-                            <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Changes made on 12/07/2026 (Eastern time).</p>
-                            <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Offices: Manhattan (Region 2), Wilmington (Region 3)</p>
-                            <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Chapters: 7, 11 Subchapter V, 13</p>
+                        <td style="padding-bottom: 28px;">
+                            <p style="margin: 0 0 4px 0;">Changes to trustee Henry Green&#39;s information on Monday, December 7, 2026.</p>
+                            <p style="margin: 0 0 4px 0;">This summary covers changes made from 12:00 AM through 11:59 PM Eastern time. Each item is shown as it stood at the end of the day.</p>
+                            <p style="margin: 16px 0 4px 0;">Chapters: 7, 11 Subchapter V, 13</p>
+                            <p style="margin: 16px 0 4px 0; font-weight: bold;">Offices and districts</p>
+                            <p style="margin: 0 0 4px 0;">Manhattan (Region 2): Southern District of New York</p>
+                            <p style="margin: 0 0 4px 0;">Wilmington (Region 3): District of Delaware</p>
                         </td>
                     </tr>
-
-                    <!-- 341 Meeting Information Section -->
                     <tr>
-                        <td style="padding-bottom: 15px;">
-                            <h2 style="margin: 0 0 15px 0; font-size: 16px; font-weight: bold; color: #000000;">341 Meeting Information</h2>
-
-                            <table role="presentation" cellspacing="0" cellpadding="8" border="0" width="100%" style="border-collapse: collapse;">
+                        <td style="padding-bottom: 28px;">
+                            <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border: 1px solid #1b1b1b;">
                                 <tr>
-                                    <th width="200" style="border-bottom: 1px solid #000000; background-color: #ffffff; text-align: left; font-weight: normal; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">&nbsp;</th>
-                                    <th width="50%" style="border-bottom: 1px solid #000000; background-color: #ffffff; text-align: left; font-weight: bold; padding: 8px;">Current</th>
-                                    <th width="50%" style="border-bottom: 1px solid #000000; background-color: #ffffff; text-align: left; font-weight: bold; padding: 8px;">Previous</th>
-                                </tr>
-
-                                <tr class="digest-row">
-                                    <td width="200" style="border-bottom: 1px solid #000000; font-weight: bold; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">Link</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">https://zoom.us/j/333</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;"></td>
-                                </tr>
-                                <tr class="digest-row">
-                                    <td width="200" style="border-bottom: 1px solid #000000; font-weight: bold; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">Phone</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;"><em>Removed</em></td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">555-555-0000</td>
-                                </tr>
-                                <tr class="digest-row">
-                                    <td width="200" style="border-bottom: 1px solid #000000; font-weight: bold; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">Meeting ID</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">333</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">111</td>
-                                </tr>
-                                <tr class="digest-row">
-                                    <td width="200" style="border-bottom: 1px solid #000000; font-weight: bold; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">Passcode</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">9876543210</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;"></td>
-                                </tr>
-                                <tr class="digest-row">
-                                    <td width="200" style="border-bottom: 1px solid #000000; font-weight: bold; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">Account Email</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">zoom@example.test</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;"></td>
+                                    <td style="padding: 16px 20px;">
+                                        <p style="margin: 0 0 6px 0; font-size: 18px; line-height: 24px; font-weight: bold;">2 changes on 12/07/2026</p>
+                                        <p style="margin: 0 0 6px 0;"><strong>341 Meeting Information:</strong> Phone, Meeting ID</p>
+                                    </td>
                                 </tr>
                             </table>
                         </td>
                     </tr>
-
-                    <!-- Public Contact Information Section -->
                     <tr>
-                        <td style="padding-top: 20px;">
-                            <h2 style="margin: 0 0 15px 0; font-size: 16px; font-weight: bold; color: #000000;">Public Contact Information</h2>
-
-                            <table role="presentation" cellspacing="0" cellpadding="8" border="0" width="100%" style="border-collapse: collapse;">
+                        <td style="padding-bottom: 28px;">
+                            <p style="margin: 0; font-size: 15px;"><span aria-hidden="true" style="color: #005ea2;">&#9998;</span> Changed information is shown in bold and marked with this pencil. Everything else is shown for reference.</p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="padding-bottom: 28px;">
+                            <h2 style="margin: 0 0 4px 0; font-size: 18px; line-height: 24px; font-weight: bold; color: #1b1b1b;">Appointments</h2>
+                            <div style="margin-top: 12px;">
+                            <h3 style="margin: 0 0 4px 0; font-size: 16px; line-height: 22px; font-weight: 600; color: #1b1b1b;">District of Delaware, Wilmington: Chapter 11 Subchapter V</h3>
+                            <p style="margin: 0; font-size: 15px; line-height: 22px; color: #757575;">No changes on 12/07/2026.</p>
+                            <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse: collapse; margin-top: 8px; border-top: 1px solid #1b1b1b;">
                                 <tr>
-                                    <th width="200" style="border-bottom: 1px solid #000000; background-color: #ffffff; text-align: left; font-weight: normal; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">&nbsp;</th>
-                                    <th width="50%" style="border-bottom: 1px solid #000000; background-color: #ffffff; text-align: left; font-weight: bold; padding: 8px;">Current</th>
-                                    <th width="50%" style="border-bottom: 1px solid #000000; background-color: #ffffff; text-align: left; font-weight: bold; padding: 8px;">Previous</th>
+                                    <td width="28%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">District</td>
+                                    <td width="72%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;">District of Delaware</td>
                                 </tr>
-
-                                <tr class="digest-row">
-                                    <td width="200" style="border-bottom: 1px solid #000000; font-weight: bold; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">Name</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">Henry Green</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;"></td>
+                                <tr>
+                                    <td width="28%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Division(s)</td>
+                                    <td width="72%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;">Wilmington</td>
                                 </tr>
-                                <tr class="digest-row">
-                                    <td width="200" style="border-bottom: 1px solid #000000; font-weight: bold; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">Address</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">1 Main St<br>Springfield, IL, 62701</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;"></td>
+                                <tr>
+                                    <td width="28%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Chapter</td>
+                                    <td width="72%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;">11 Subchapter V</td>
                                 </tr>
-                                <tr class="digest-row">
-                                    <td width="200" style="border-bottom: 1px solid #000000; font-weight: bold; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">Phone</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">555-555-1234</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;"></td>
+                                <tr>
+                                    <td width="28%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Type</td>
+                                    <td width="72%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;">Pool</td>
                                 </tr>
-                                <tr class="digest-row">
-                                    <td width="200" style="border-bottom: 1px solid #000000; font-weight: bold; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">Email</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">henry@example.test</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;"></td>
+                                <tr>
+                                    <td width="28%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Appt. Date</td>
+                                    <td width="72%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;">03/01/2024</td>
+                                </tr>
+                                <tr>
+                                    <td width="28%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Status</td>
+                                    <td width="72%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;">Active</td>
+                                </tr>
+                                <tr>
+                                    <td width="28%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Status Effective Date</td>
+                                    <td width="72%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;">03/01/2024</td>
+                                </tr>
+                            </table>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="padding-bottom: 28px;">
+                            <h2 style="margin: 0 0 4px 0; font-size: 18px; line-height: 24px; font-weight: bold; color: #1b1b1b;">341 Meeting Information</h2>
+                            <p style="margin: 0; font-size: 15px; line-height: 22px; color: #757575;">Changes made by Natarajan, Priya on 12/07/2026.</p>
+                            <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse: collapse; margin-top: 8px;">
+                                <tr>
+                                    <th width="4%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; padding: 8px 6px;">&nbsp;</th>
+                                    <th width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; padding: 8px 6px;">&nbsp;</th>
+                                    <th width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; padding: 8px 6px; font-weight: bold;">Current</th>
+                                    <th width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; padding: 8px 6px; font-weight: bold;">Previous</th>
+                                </tr>
+                                <tr>
+                                    <td width="4%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"></td>
+                                    <td width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Link</td>
+                                    <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"><a href="https://zoom.us/j/333" style="color: #005ea2; text-decoration: underline;">https://zoom.us/j/333</a></td>
+                                    <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"></td>
+                                </tr>
+                                <tr>
+                                    <td width="4%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;"><span role="img" aria-label="Changed" style="color: #005ea2; font-weight: normal;">&#9998;</span></td>
+                                    <td width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;">Phone</td>
+                                    <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;"><strong><em>Removed</em></strong></td>
+                                    <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;">555-555-0000</td>
+                                </tr>
+                                <tr>
+                                    <td width="4%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;"><span role="img" aria-label="Changed" style="color: #005ea2; font-weight: normal;">&#9998;</span></td>
+                                    <td width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;">Meeting ID</td>
+                                    <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;">333</td>
+                                    <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;">111</td>
+                                </tr>
+                                <tr>
+                                    <td width="4%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"></td>
+                                    <td width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Passcode</td>
+                                    <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;">9876543210</td>
+                                    <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"></td>
+                                </tr>
+                                <tr>
+                                    <td width="4%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"></td>
+                                    <td width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Account Email</td>
+                                    <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"><a href="mailto:zoom@example.test" style="color: #005ea2; text-decoration: underline;">zoom@example.test</a></td>
+                                    <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"></td>
                                 </tr>
                             </table>
                         </td>
                     </tr>
-
-
+                    <tr>
+                        <td style="padding-bottom: 28px;">
+                            <h2 style="margin: 0 0 4px 0; font-size: 18px; line-height: 24px; font-weight: bold; color: #1b1b1b;">Public Contact Information</h2>
+                            <p style="margin: 0; font-size: 15px; line-height: 22px; color: #757575;">No changes on 12/07/2026.</p>
+                            <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse: collapse; margin-top: 8px; border-top: 1px solid #1b1b1b;">
+                                <tr>
+                                    <td width="28%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Name</td>
+                                    <td width="72%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;">Henry Green</td>
+                                </tr>
+                                <tr>
+                                    <td width="28%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Address</td>
+                                    <td width="72%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;">1 Main St<br>Springfield, IL, 62701</td>
+                                </tr>
+                                <tr>
+                                    <td width="28%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Phone</td>
+                                    <td width="72%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;">555-555-1234</td>
+                                </tr>
+                                <tr>
+                                    <td width="28%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Email</td>
+                                    <td width="72%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"><a href="mailto:henry@example.test" style="color: #005ea2; text-decoration: underline;">henry@example.test</a></td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
 
                 </table>
             </td>
@@ -111,20 +156,43 @@ exports[`compileTrusteeChangeTemplate > daily Zoom digest (CAMS-989) > matches s
 </html>"
 `;
 
-exports[`compileTrusteeChangeTemplate > daily Zoom digest (CAMS-989) > matches snapshot 2`] = `
-"Trustee Henry Green's Local Section 341 meeting information has changed.
-Changes made on 12/07/2026 (Eastern time).
-Offices: Manhattan (Region 2), Wilmington (Region 3)
+exports[`compileTrusteeChangeTemplate > daily trustee change summary (CAMS-989, CAMS-990) > matches snapshot 2`] = `
+"Changes to trustee Henry Green's information on Monday, December 7, 2026.
+This summary covers changes made from 12:00 AM through 11:59 PM Eastern time. Each item is shown as it stood at the end of the day.
+
 Chapters: 7, 11 Subchapter V, 13
 
-341 Meeting Information
+Offices and districts
+Manhattan (Region 2): Southern District of New York
+Wilmington (Region 3): District of Delaware
+
+2 changes on 12/07/2026
+341 Meeting Information: Phone, Meeting ID
+
+Changed information is marked (changed). Everything else is shown for reference.
+
+APPOINTMENTS
+
+District of Delaware, Wilmington: Chapter 11 Subchapter V
+No changes on 12/07/2026.
+District: District of Delaware
+Division(s): Wilmington
+Chapter: 11 Subchapter V
+Type: Pool
+Appt. Date: 03/01/2024
+Status: Active
+Status Effective Date: 03/01/2024
+
+341 MEETING INFORMATION
+Changes made by Natarajan, Priya on 12/07/2026.
 Link: https://zoom.us/j/333
-Phone: (removed) (previous: 555-555-0000)
-Meeting ID: 333 (previous: 111)
+Phone (changed): Removed (previous: 555-555-0000)
+Meeting ID (changed): 333 (previous: 111)
 Passcode: 9876543210
 Account Email: zoom@example.test
 
-Public Contact Information
+PUBLIC CONTACT INFORMATION
+No changes on 12/07/2026.
 Name: Henry Green
 Address: 1 Main St
 Springfield, IL, 62701

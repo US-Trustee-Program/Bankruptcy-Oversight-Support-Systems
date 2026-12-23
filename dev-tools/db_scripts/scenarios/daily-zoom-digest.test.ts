@@ -63,6 +63,7 @@ describe('daily-zoom-digest scenario', () => {
       'seed-daily-zoom-contact-and-zoom': 1,
       'seed-daily-zoom-contact-back-zoom-passcode': 1,
       'seed-daily-zoom-email-after-midnight': 1,
+      'seed-daily-zoom-several-districts': 1,
     });
   });
 
@@ -100,6 +101,7 @@ describe('daily-zoom-digest scenario', () => {
       'seed-daily-zoom-one-change',
       'seed-daily-zoom-partly-cancels',
       'seed-daily-zoom-second-trustee',
+      'seed-daily-zoom-several-districts',
       'seed-daily-zoom-two-changes',
       'seed-daily-zoom-zoom-link-after-midnight',
     ]);
@@ -447,6 +449,54 @@ describe('daily-zoom-digest scenario', () => {
       expect(history.map((doc) => doc.documentType)).toEqual(['AUDIT_INTERNAL_CONTACT']);
       expect(inPreviousDay(history[0])).toBe(true);
       expect(history[0].before).not.toEqual(history[0].after);
+    });
+  });
+
+  describe('who made the changes, and several districts (CAMS-990 Slice 3)', () => {
+    function historyOf(docs: Doc[], trusteeId: string, documentType: string): Doc[] {
+      return docs
+        .filter((doc) => doc.trusteeId === trusteeId && doc.documentType === documentType)
+        .sort((a, b) => String(a.updatedOn).localeCompare(String(b.updatedOn)));
+    }
+
+    function inPreviousDay(doc: Doc): boolean {
+      return (
+        String(doc.updatedOn) >= PREVIOUS_DAY.start && String(doc.updatedOn) < PREVIOUS_DAY.end
+      );
+    }
+
+    test("two different people change one trustee's public contact that day", async () => {
+      const docs = docsOf(await generate(undefined, NOW));
+      const trusteeId = 'seed-daily-zoom-two-editors';
+      const history = historyOf(docs, trusteeId, 'AUDIT_PUBLIC_CONTACT');
+      const live = docs.find(
+        (doc) => doc.documentType === 'TRUSTEE' && doc.trusteeId === trusteeId,
+      )!;
+
+      expect(history.every(inPreviousDay)).toBe(true);
+      expect(history.map((doc) => (doc.updatedBy as { name: string }).name)).toEqual([
+        'Lee, Jordan',
+        'Natarajan, Priya',
+      ]);
+      expect(history[0].before).not.toEqual(history[history.length - 1].after);
+      expect(live.public).toEqual(history[history.length - 1].after);
+    });
+
+    test('a trustee with a Zoom change has chapters 7 and 11 Subchapter V in one district and chapter 13 in another', async () => {
+      const docs = docsOf(await generate(undefined, NOW));
+      const trusteeId = 'seed-daily-zoom-several-districts';
+      const history = historyOf(docs, trusteeId, 'AUDIT_ZOOM_INFO');
+      const live = docs.find(
+        (doc) => doc.documentType === 'TRUSTEE' && doc.trusteeId === trusteeId,
+      )!;
+
+      expect(summarize((await appointmentsByTrustee())[trusteeId])).toEqual([
+        'active ch11-subchapter-v 087',
+        'active ch13 111',
+        'active ch7 081',
+      ]);
+      expect(history.map(inPreviousDay)).toEqual([true]);
+      expect(live.zoomInfo).toEqual(history[0].after);
     });
   });
 });

@@ -1212,7 +1212,7 @@ describe('DailyZoomDigestUseCase', () => {
       });
     }
 
-    test("each trustee's email lists the offices and chapters of that trustee's own active appointments", async () => {
+    test("each trustee's email lists the offices, districts and chapters of that trustee's own active appointments", async () => {
       trustees = [
         MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA }),
         MockData.getTrustee({ trusteeId: 't-2', zoomInfo: zoomA }),
@@ -1232,10 +1232,16 @@ describe('DailyZoomDigestUseCase', () => {
         sentChangeSets().map((changeSet) => [changeSet.trusteeId, changeSet.digest]),
       );
       expect(digests['t-1']).toEqual(
-        expect.objectContaining({ offices: ['Manhattan (Region 2)'], chapters: ['7'] }),
+        expect.objectContaining({
+          offices: [{ office: 'Manhattan (Region 2)', district: 'Southern District of New York' }],
+          chapters: ['7'],
+        }),
       );
       expect(digests['t-2']).toEqual(
-        expect.objectContaining({ offices: ['Wilmington (Region 3)'], chapters: ['13'] }),
+        expect.objectContaining({
+          offices: [{ office: 'Wilmington (Region 3)', district: 'District of Delaware' }],
+          chapters: ['13'],
+        }),
       );
     });
 
@@ -1261,7 +1267,7 @@ describe('DailyZoomDigestUseCase', () => {
       expect(sentChangeSets()[0].chapters).toBeUndefined();
     });
 
-    test('logs a division code with no office and lists the offices that do map', async () => {
+    test('logs a division code with no office and lists its district with no office', async () => {
       trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA })];
       historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA)];
       appointments = [appointment('t-1', '999'), appointment('t-1', '081')];
@@ -1269,7 +1275,10 @@ describe('DailyZoomDigestUseCase', () => {
 
       await run();
 
-      expect(sentChangeSets()[0].digest?.offices).toEqual(['Manhattan (Region 2)']);
+      expect(sentChangeSets()[0].digest?.offices).toEqual([
+        { office: 'Manhattan (Region 2)', district: 'Southern District of New York' },
+        { district: 'Southern District of New York' },
+      ]);
       expect(warnSpy).toHaveBeenCalledWith(
         expect.any(String),
         expect.stringMatching(/t-1.*999|999.*t-1/),
@@ -1332,6 +1341,73 @@ describe('DailyZoomDigestUseCase', () => {
 
       expect(notifySpy).not.toHaveBeenCalled();
       expect(state?.lastProcessedDay).toBe('2026-12-07');
+    });
+  });
+
+  describe('who made the changes (CAMS-990 Slice 3)', () => {
+    const priya = { id: 'u-1', name: 'Natarajan, Priya' };
+    const marcus = { id: 'u-2', name: 'Bell, Marcus' };
+    const by = <T extends TrusteeDigestHistory>(record: T, user: typeof priya): T => ({
+      ...record,
+      updatedBy: user,
+    });
+
+    test('names the person who changed the 341 meeting information', async () => {
+      const zoomB = { ...zoomA, meetingId: 'B' };
+      trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomB })];
+      historyByDayStart[DEC_7.start] = [
+        by(zoomRecord('t-1', at(DEC_7.start, 1), zoomA, zoomB), priya),
+      ];
+
+      await run();
+
+      expect(sentChangeSets()[0].digest).toEqual(
+        expect.objectContaining({
+          zoomChangedBy: ['Natarajan, Priya'],
+          publicContactChangedBy: [],
+        }),
+      );
+    });
+
+    test('names each person who changed the name or public contact once, in order of first change', async () => {
+      const contactB = { ...contactA, email: 'b@example.test' };
+      const contactC = { ...contactB, website: 'https://c.example.test' };
+      trustees = [MockData.getTrustee({ trusteeId: 't-1', name: 'New Name', public: contactC })];
+      historyByDayStart[DEC_7.start] = [
+        by(contactRecord('t-1', at(DEC_7.start, 1), contactA, contactB), marcus),
+        by(nameRecord('t-1', at(DEC_7.start, 2), 'Old Name', 'New Name'), priya),
+        by(contactRecord('t-1', at(DEC_7.start, 3), contactB, contactC), {
+          ...marcus,
+          name: 'Renamed',
+        }),
+      ];
+
+      await run();
+
+      expect(sentChangeSets()[0].digest?.publicContactChangedBy).toEqual([
+        'Bell, Marcus',
+        'Natarajan, Priya',
+      ]);
+    });
+
+    test('names no one for a section whose changes cancel out', async () => {
+      const zoomB = { ...zoomA, meetingId: 'B' };
+      const contactB = { ...contactA, email: 'b@example.test' };
+      trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomB, public: contactA })];
+      historyByDayStart[DEC_7.start] = [
+        by(zoomRecord('t-1', at(DEC_7.start, 1), zoomA, zoomB), priya),
+        by(contactRecord('t-1', at(DEC_7.start, 2), contactA, contactB), marcus),
+        by(contactRecord('t-1', at(DEC_7.start, 3), contactB, contactA), marcus),
+      ];
+
+      await run();
+
+      expect(sentChangeSets()[0].digest).toEqual(
+        expect.objectContaining({
+          zoomChangedBy: ['Natarajan, Priya'],
+          publicContactChangedBy: [],
+        }),
+      );
     });
   });
 });
