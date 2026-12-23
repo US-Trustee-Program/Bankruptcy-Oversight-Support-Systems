@@ -301,6 +301,8 @@ export class TrusteesUseCase {
         'updatedOn',
       ]);
 
+      // Only what is being saved is validated, so a trustee stored without an Office number can still
+      // be saved when public contact is not part of the change.
       const dynamicSpec: Record<string, unknown> = {};
       for (const key of Object.keys(trustee) as Array<keyof TrusteeInput>) {
         if (trusteeSpec[key]) {
@@ -308,12 +310,9 @@ export class TrusteesUseCase {
         }
       }
 
-      const specToValidate =
-        Object.keys(dynamicSpec).length > 0
-          ? (dynamicSpec as ValidationSpec<TrusteeInput>)
-          : trusteeSpec;
-
-      this.checkValidation(validateObject(specToValidate, patchedTrustee));
+      this.checkValidation(
+        validateObject(dynamicSpec as ValidationSpec<TrusteeInput>, patchedTrustee),
+      );
 
       const software = await this.loadAndValidateSoftware(
         trustee.softwareId,

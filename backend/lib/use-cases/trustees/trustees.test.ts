@@ -13,6 +13,7 @@ import { CourtsUseCase } from '../courts/courts';
 import { CourtDivisionDetails } from '@common/cams/courts';
 import factory from '../../factory';
 import { TrusteeChangeNotificationEvent } from '@common/cams/dataflow-events';
+import { TrusteeInput } from '@common/cams/trustees';
 import { PublicContactInformation, TypedPhoneNumber } from '@common/cams/contact';
 import { BankruptcySoftwareProfile } from '@common/cams/bankruptcy-software';
 
@@ -654,12 +655,41 @@ describe('TrusteesUseCase tests', () => {
         expect(historySpy).not.toHaveBeenCalled();
       });
 
+      const withoutOffice: [string, PublicContactInformation][] = [
+        ['an untyped phone', untypedContact],
+        ['an empty phone list', { ...contact, phones: [] }],
+        ['no phone', { ...contact } as PublicContactInformation],
+      ];
+      const patchesWithoutPublic: [string, Partial<TrusteeInput>][] = [
+        ['no changes', {}],
+        ['only a name', { name: 'New Name' }],
+        ['Zoom information', { zoomInfo: MockData.getTrustee().zoomInfo }],
+        ['internal contact', { internal: { email: 'internal@example.com' } }],
+      ];
+      test.each(
+        withoutOffice.flatMap(([shape, stored]) =>
+          patchesWithoutPublic.map(([change, patch]) => ({ shape, stored, change, patch })),
+        ),
+      )('should save $change for a trustee stored with $shape', async ({ stored, patch }) => {
+        const { updateSpy } = mockSave(stored);
+
+        await trusteesUseCase.updateTrustee(context, trusteeId, patch);
+
+        expect(updateSpy).toHaveBeenCalledWith(
+          trusteeId,
+          expect.objectContaining({ public: stored }),
+          expect.anything(),
+        );
+      });
+
       test('should reject public contact with no Office number', async () => {
-        mockSave(typedContact);
+        const { updateSpy, historySpy } = mockSave(typedContact);
 
         await expect(
           trusteesUseCase.updateTrustee(context, trusteeId, { public: { ...contact } }),
         ).rejects.toThrow('An Office number is required');
+        expect(updateSpy).not.toHaveBeenCalled();
+        expect(historySpy).not.toHaveBeenCalled();
       });
     });
 

@@ -17,6 +17,9 @@ const trustees = connect(process.env.MONGO_CONNECTION_STRING).getSiblingDB(
 const TRUSTEE = { documentType: 'TRUSTEE' };
 const count = (filter) => trustees.countDocuments({ ...TRUSTEE, ...filter });
 const blank = { $in: [null, ''] };
+const officePhone = (filter) => ({
+  'public.phones': { $elemMatch: { type: 'office', ...filter } },
+});
 if (count({}) === 0) throw new Error('No trustees found: wrong database?');
 
 printjson({
@@ -35,11 +38,15 @@ printjson({
   nameAllCaps: count({ $expr: { $eq: ['$name', { $toUpper: '$name' }] } }),
 
   // Contact details (S03, S05, S09, S10, S13)
-  phoneExtension: count({ 'public.phone.extension': { $nin: [null, ''] } }),
-  phoneNotDashed: count({
-    'public.phone.number': { $exists: true, $not: /^[0-9]{3}-[0-9]{3}-[0-9]{4}$/ },
+  // The Office number. Run this after the CAMS-997 migration: a trustee still stored with the
+  // untyped public.phone counts as having no phone.
+  phoneExtension: count(officePhone({ extension: { $nin: [null, ''] } })),
+  phoneNotDashed: count(
+    officePhone({ number: { $exists: true, $not: /^[0-9]{3}-[0-9]{3}-[0-9]{4}$/ } }),
+  ),
+  noPhone: count({
+    'public.phones': { $not: { $elemMatch: { type: 'office', number: { $nin: [null, ''] } } } },
   }),
-  noPhone: count({ 'public.phone.number': blank }),
   noEmail: count({ 'public.email': blank }),
   emailHasUpper: count({ 'public.email': /[A-Z]/ }),
   companyName: count({ 'public.companyName': { $nin: [null, ''] } }),

@@ -30,7 +30,8 @@ CAMS-997 release is deployed there.
 
 **In prod, wait until that release has been stable for a few days.** Earlier code reads only
 `public.phone`. If the release were rolled back after the migration, migrated trustees would show no
-public phone, and trustee matching would have no phone to compare. CAMS works correctly before the
+public phone, and trustee matching would have no phone to compare, until the steps in
+[Rolling back the release](#rolling-back-the-release) were done. CAMS works correctly before the
 migration runs, so there is no harm in waiting.
 
 ## Running the migration
@@ -64,12 +65,72 @@ This counts the trustees still stored the old way. It should return `0`:
 db.trustees.countDocuments({ documentType: 'TRUSTEE', 'public.phone': { $exists: true } });
 ```
 
-This lists the trustees with no Office number. The public contact form requires one, so the next
-person to edit one of these trustees has to enter it:
+If it does not, run the migration again. A trustee saved in CAMS at the moment the script converted
+it can go back to the old form, and a second run converts it. If the count is still not `0`, the
+trustees left have both `public.phone` and `public.phones`, which the script does not touch. CAMS
+uses `public.phones`. List them and compare the two numbers by hand before removing `public.phone`:
 
 ```js
 db.trustees.find(
-  { documentType: 'TRUSTEE', 'public.phones': { $size: 0 } },
+  { documentType: 'TRUSTEE', 'public.phone': { $exists: true } },
+  { trusteeId: 1, name: 1, 'public.phone': 1, 'public.phones': 1 },
+);
+```
+
+Once the count is `0`, this lists the trustees with no Office number. The public contact form
+requires one, so the next person to edit one of these trustees has to enter it:
+
+```js
+db.trustees.find(
+  {
+    documentType: 'TRUSTEE',
+    'public.phones': { $not: { $elemMatch: { type: 'office' } } },
+  },
   { trusteeId: 1, name: 1 },
+);
+```
+
+## Rolling back the release
+
+Turning off the `trustee-public-office-fax` feature flag is not a rollback. It only hides the number
+types.
+
+If the release itself is rolled back, earlier code shows no public phone for any trustee stored with
+`public.phones`. That includes trustees added or saved in CAMS since the release, **even if the
+migration never ran**. After the earlier release is running again, copy each Office number back to
+`public.phone`:
+
+```js
+db.trustees
+  .find({
+    documentType: 'TRUSTEE',
+    'public.phone': { $exists: false },
+    'public.phones': { $elemMatch: { type: 'office' } },
+  })
+  .forEach(function (doc) {
+    const office = doc.public.phones.find((phone) => phone.type === 'office');
+    const phone = { number: office.number };
+    if (office.extension) phone.extension = office.extension;
+    db.trustees.updateOne(
+      { _id: doc._id, 'public.phone': { $exists: false } },
+      { $set: { 'public.phone': phone } },
+    );
+  });
+```
+
+This keeps `public.phones`, so Fax numbers are not lost. Earlier code ignores that field, and
+removes it when someone saves the trustee's public contact information.
+
+When the release is deployed again, trustees that still have both fields hold the same Office number
+in each. Remove the copy from those trustees, then run the migration for the rest:
+
+```js
+db.trustees.updateMany(
+  {
+    documentType: 'TRUSTEE',
+    'public.phone': { $exists: true },
+    'public.phones': { $exists: true },
+  },
+  { $unset: { 'public.phone': '' } },
 );
 ```
