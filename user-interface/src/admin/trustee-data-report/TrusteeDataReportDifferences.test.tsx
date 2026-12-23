@@ -641,6 +641,50 @@ describe('TrusteeDataReportDifferences', () => {
     ]);
   });
 
+  test("should show a trustee whose linked TOD records disagree with each record's values", async () => {
+    mockRows([
+      {
+        kind: 'tod-records-disagree',
+        camsTrusteeId: 'trustee-5',
+        todIds: ['101', '102'],
+        trusteeName: 'Lee Twofiles',
+        disagreeingFields: ['publicAddress', 'email'],
+        todRecords: [
+          {
+            todId: '101',
+            values: {
+              publicAddress: '100 Main St\nSpringfield, IL 62701',
+              email: 'lee@one.example',
+            },
+          },
+          { todId: '102', values: { email: 'lee@two.example' } },
+        ],
+      },
+    ]);
+
+    await renderAt('kind=tod-records-disagree');
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      '1 trustee whose linked TOD records disagree',
+    );
+    expect(columnHeaders()).toEqual(['Trustee', 'TOD ID', 'Fields', 'Values by TOD record']);
+    expect(cellsOf(dataRows()[0])).toEqual([
+      'Lee Twofiles',
+      '101, 102',
+      'Public address, Email',
+      'TOD 101Public address:100 Main StSpringfield, IL 62701Email:lee@one.example' +
+        'TOD 102Public address:(none)Email:lee@two.example',
+    ]);
+  });
+
+  test('should name the TOD record a merged trustee was compared with', async () => {
+    mockRows([{ ...PHONE_ROW, todIds: ['101', '102'], comparedTodId: '102' }]);
+
+    await renderAt('kind=field');
+
+    expect(firstRowCell('TOD ID')).toBe('101, 102 (compared with 102)');
+  });
+
   test('should say to run the report again when no untranslated appointments were saved', async () => {
     mockRows([]);
 

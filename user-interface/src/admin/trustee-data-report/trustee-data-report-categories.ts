@@ -143,6 +143,17 @@ export const REPORT_COUNTS: ReportCount[] = [
     category: { kind: 'tod-appointment-not-translated' },
     noun: { one: 'TOD appointment not translated', many: 'TOD appointments not translated' },
   },
+  // A finding about TOD alone: a trustee whose linked TOD records hold different values.
+  {
+    key: 'tod-records-disagree',
+    label: 'Linked TOD records disagree',
+    value: (s) => s.todRecordsDisagree,
+    category: { kind: 'tod-records-disagree' },
+    noun: {
+      one: 'trustee whose linked TOD records disagree',
+      many: 'trustees whose linked TOD records disagree',
+    },
+  },
   // No category: no list holds just these rows. Listing by cause comes with filtering (Slice 5b).
   {
     key: 'changed-or-created-in-cams',

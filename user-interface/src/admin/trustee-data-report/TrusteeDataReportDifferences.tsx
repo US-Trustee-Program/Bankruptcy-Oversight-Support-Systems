@@ -56,6 +56,14 @@ const trustee: Column = {
     ),
 };
 const todIds: Column = { header: 'TOD ID', value: (row) => row.todIds.join(', ') };
+/** A merged trustee's field rows also name the linked record CAMS was compared with. */
+const comparedTodIds: Column = {
+  header: todIds.header,
+  value: ({ todIds, comparedTodId }) =>
+    todIds.length > 1 && comparedTodId
+      ? `${todIds.join(', ')} (compared with ${comparedTodId})`
+      : todIds.join(', '),
+};
 /** Shows each line of a value (an address's lines) on its own line. */
 const lines = (value: string | undefined) =>
   value?.split('\n').map((line) => <div key={line}>{line}</div>);
@@ -68,6 +76,28 @@ const profileField: Column = {
 const appointmentField: Column = {
   header: 'Field',
   value: (row) => APPOINTMENT_FIELD_LABELS[row.field as TrusteeAppointmentField],
+};
+const disagreeingFields: Column = {
+  header: 'Fields',
+  value: (row) => row.disagreeingFields?.map((field) => FIELD_LABELS[field]).join(', '),
+};
+const valuesByTodRecord: Column = {
+  header: 'Values by TOD record',
+  wide: true,
+  value: ({ disagreeingFields, todRecords }) =>
+    todRecords?.map(({ todId, values }) => (
+      <div key={todId} className="trustee-data-report-differences__tod-record">
+        <strong>TOD {todId}</strong>
+        <dl>
+          {disagreeingFields?.map((field) => (
+            <div key={field}>
+              <dt>{FIELD_LABELS[field]}:</dt>
+              <dd>{lines(values[field]) ?? '(none)'}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    )),
 };
 const NOT_RECORDED = 'Not recorded';
 const cause: Column = {
@@ -115,7 +145,7 @@ const COLUMNS: Record<TrusteeDataDifferenceKind, Column[]> = {
   // Profile values include addresses, whose lines need the room to wrap less.
   field: [
     trustee,
-    todIds,
+    comparedTodIds,
     profileField,
     { ...camsValue, wide: true },
     { ...todValue, wide: true },
@@ -152,6 +182,7 @@ const COLUMNS: Record<TrusteeDataDifferenceKind, Column[]> = {
     { header: 'Status', value: (row) => row.todAppointment?.status },
     { header: 'Reason', value: (row) => row.reason },
   ],
+  'tod-records-disagree': [trustee, todIds, disagreeingFields, valuesByTodRecord],
 };
 
 const BACK = (

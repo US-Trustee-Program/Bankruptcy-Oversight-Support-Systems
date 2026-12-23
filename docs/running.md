@@ -125,7 +125,9 @@ For Okta, replace the issuer and clientId with proper Okta configuration values.
 
 ###### Okta SDK API Configuration
 
-This configuration connects to the Okta Integrator organization. See [Okta Configuration Operations Guide](operations/okta-configuration.md) for details on Okta organization setup.
+This configuration connects to the Okta Integrator organization. See
+[Okta Configuration Operations Guide](operations/okta-configuration.md) for details on Okta
+organization setup.
 
 ```
 CAMS_USER_GROUP_GATEWAY_CONFIG=url={oktaApiUrl}
@@ -164,7 +166,8 @@ ACMS_MSSQL_CLIENT_ID={OPTIONAL client id of Managed Identity with access to the 
 
 ###### Data Flows Configuration
 
-To enable data flows, add/remove the MODULE_NAME of specific data flow modules to the comma-delimited list. Replace hyphens with underscores in module names.
+To enable data flows, add/remove the MODULE_NAME of specific data flow modules to the
+comma-delimited list. Replace hyphens with underscores in module names.
 
 ```
 CAMS_ENABLED_DATAFLOWS=SYNC_CASES,SYNC_OFFICE_STAFF,SYNC_ORDERS
@@ -174,9 +177,12 @@ CAMS_ENABLED_DATAFLOWS=SYNC_CASES,SYNC_OFFICE_STAFF,SYNC_ORDERS
 
 !> Replace the curly braces and their contents with the appropriate string.
 
-!> If you do not have access to the admin password, ask an `owner` of the SQL Server resource in Azure for the value.
+!> If you do not have access to the admin password, ask an `owner` of the SQL Server resource in
+Azure for the value.
 
-?> Note that when you run `npm run start:api` or `npm run start:dataflows`, the script will copy `backend/.env` into the appropriate directory, quietly overwriting any changes made to previous copies. All changes should be handled in `backend/.env` to avoid frustration and misconfiguration.
+?> Note that when you run `npm run start:api` or `npm run start:dataflows`, the script will copy
+`backend/.env` into the appropriate directory, quietly overwriting any changes made to previous
+copies. All changes should be handled in `backend/.env` to avoid frustration and misconfiguration.
 
 ##### Cosmos Database
 
@@ -260,11 +266,13 @@ The contents of these files must be:
 CAMS uses two types of storage connections:
 
 **Runtime Storage (`AzureWebJobsStorage`)**
+
 - Required by Azure Functions runtime for timer coordination, host management, and key storage
 - Each function app (API and dataflows) uses its own runtime storage account
 - Set in `local.settings.json` for local development
 
 **Application Storage (`AzureWebJobsDataflowsStorage`)**
+
 - Dataflows storage account for application queues (used by Azure Functions bindings)
 - Used by both API (to write queue messages) and dataflows (to read queue messages)
 - Must be set in `local.settings.json` for both function apps
@@ -281,21 +289,27 @@ command above.
 
 ##### Triggering Dataflow Functions with HTTP Triggers Locally
 
-Ensure the desired data flow is enabled via the `CAMS_ENABLED_DATAFLOWS` environment variable. Separate two or more than one data
-flow names with commas.
+Ensure the desired data flow is enabled via the `CAMS_ENABLED_DATAFLOWS` environment variable.
+Separate two or more than one data flow names with commas.
+
 ```shell
 export CAMS_ENABLED_DATAFLOWS=<data-flow-names>
 ```
 
 ###### Example:
+
 ###### CAMS_ENABLED_DATAFLOWS=SYNC_OFFICE_STAFF,SYNC_ORDERS
 
-The `data-flow-name` is a list of `MODULE_NAME` values from the function definitions in `backend/function-apps/input` or `backend/function-apps/migrations` for the function(s) being tested.
+The `data-flow-name` is a list of `MODULE_NAME` values from the function definitions in
+`backend/function-apps/input` or `backend/function-apps/migrations` for the function(s) being
+tested.
 
 Available migration dataflows include:
+
 - `MIGRATE_ASSIGNEES` - Migrate office staff assignments
 - `MIGRATE_CASES` - Migrate cases from ACMS to Cosmos
-- `MIGRATE_CHILDCASES_TO_MEMBERCASES` - One-time migration to rename childCases field to memberCases in consolidation orders
+- `MIGRATE_CHILDCASES_TO_MEMBERCASES` - One-time migration to rename childCases field to memberCases
+  in consolidation orders
 - `MIGRATE_CONSOLIDATIONS` - Migrate consolidation orders from ACMS to Cosmos
 
 Run the data flow functions from the `backend` node project:
@@ -304,8 +318,8 @@ Run the data flow functions from the `backend` node project:
 npm run start:dataflows
 ```
 
-Use `curl` -- or your favorite API testing tool -- to send an HTTP request to local Azure
-Function http trigger endpoints.
+Use `curl` -- or your favorite API testing tool -- to send an HTTP request to local Azure Function
+http trigger endpoints.
 
 ```shell
 curl -H "Content-Type: application/json" \
@@ -314,13 +328,20 @@ curl -H "Content-Type: application/json" \
      http://localhost:7072/<base-path>/<route>
 ```
 
-The `<redacted-key>` is the value of the `ADMIN_KEY` environment variable used when the functions are started.
+The `<redacted-key>` is the value of the `ADMIN_KEY` environment variable used when the functions
+are started.
 
-The `<any-required-json>` is specific to each given HTTP trigger, but is typically an empty object literal.
+The `<any-required-json>` is specific to each given HTTP trigger, but is typically an empty object
+literal.
 
-The `<base-path>` is `input` or `migrations` named after the directory the Azure Function is defined in `backend/function-apps`.
+The `<base-path>` is `input` or `migrations` named after the directory the Azure Function is defined
+in `backend/function-apps`.
 
-The `<route>` is the route registered in the Azure Function's HTTP trigger setup. Look for the `route` property on the `app.http` configuration found in the `setup` function in the function definition. For example, the `<route>` would be `sync-cases` given the following `app.http` configuration:
+The `<route>` is the route registered in the Azure Function's HTTP trigger setup. Look for the
+`route` property on the `app.http` configuration found in the `setup` function in the function
+definition. For example, the `<route>` would be `sync-cases` given the following `app.http`
+configuration:
+
 ```ts
 app.http(HTTP_TRIGGER, {
   route: 'sync-cases',

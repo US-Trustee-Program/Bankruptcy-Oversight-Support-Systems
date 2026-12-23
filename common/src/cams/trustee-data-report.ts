@@ -68,6 +68,8 @@ export type TrusteeDataReportSummary = {
   appointmentsDivisionsNarrowed: number;
   /** TOD appointments the original load skipped or could not translate, so not compared. */
   todAppointmentsNotTranslated: number;
+  /** Findings, not differences: compared trustees whose linked TOD records hold different values. */
+  todRecordsDisagree: number;
   /** Rows a CAMS user changed or created after the load. Counts only rows that have a cause. */
   changedOrCreatedInCams: number;
   /** Rows with a cause that have differed since the original load. */
@@ -87,7 +89,8 @@ type CountsAddedLater =
   | 'todAppointmentsNotTranslated'
   | 'changedOrCreatedInCams' // Slice 3
   | 'differedSinceLoad'
-  | 'emailOutcomes'; // Slice 4
+  | 'emailOutcomes' // Slice 4
+  | 'todRecordsDisagree'; // 2026-12-22
 
 /** A summary as stored on a run, which may predate some counts. */
 export type StoredTrusteeDataReportSummary = Omit<TrusteeDataReportSummary, CountsAddedLater> &
@@ -117,6 +120,11 @@ export const TRUSTEE_DATA_DIFFERENCE_KINDS = [
   'appointment-divisions-narrowed',
   /** A TOD appointment the original load skipped or could not translate, so it was not compared. */
   'tod-appointment-not-translated',
+  /**
+   * A finding, not a difference: a trustee's linked TOD records hold different values for some
+   * profile fields. One row per trustee, listing the fields and each record's values.
+   */
+  'tod-records-disagree',
 ] as const;
 export type TrusteeDataDifferenceKind = (typeof TRUSTEE_DATA_DIFFERENCE_KINDS)[number];
 
@@ -140,6 +148,13 @@ type TrusteeDataTodAppointment = {
  * Where a difference came from. 'changed-in-cams' and 'created-in-cams' name the CAMS user and the
  * date of the latest relevant change; 'since-load' means no CAMS user change explains it.
  */
+/** One linked TOD record's values for the fields its trustee's records disagree on. */
+type TrusteeDataTodRecordValues = {
+  todId: string;
+  /** A field the record has no value for is left out. */
+  values: Partial<Record<TrusteeProfileField, string>>;
+};
+
 export type TrusteeDataCause =
   | { type: 'changed-in-cams' | 'created-in-cams'; updatedBy: string; updatedOn: string }
   | { type: 'since-load' };
@@ -152,6 +167,12 @@ export type TrusteeDataDifference = {
   field?: TrusteeProfileField | TrusteeAppointmentField;
   /** appointment-* kinds only. */
   appointment?: TrusteeDataAppointmentIdentity;
+  /** field only: the linked TOD record CAMS was compared with. Absent on rows saved before 2026-12-22. */
+  comparedTodId?: string;
+  /** tod-records-disagree only: the profile fields the linked TOD records hold different values for. */
+  disagreeingFields?: TrusteeProfileField[];
+  /** tod-records-disagree only: each linked TOD record's values for those fields, in TOD ID order. */
+  todRecords?: TrusteeDataTodRecordValues[];
   camsValue?: string;
   todValue?: string;
   /** tod-only only: listed for review because the trustee's TOD status is empty, not active. */

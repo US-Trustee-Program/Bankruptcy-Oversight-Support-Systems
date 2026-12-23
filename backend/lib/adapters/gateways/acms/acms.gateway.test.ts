@@ -1,6 +1,11 @@
 import { vi } from 'vitest';
 import { AbstractMssqlClient } from '../abstract-mssql-client';
-import { AcmsGatewayImpl, CMMAP_ROW_INCLUSION_FILTERS, parseAcmsTimeoutMs } from './acms.gateway';
+import {
+  AcmsGatewayImpl,
+  CMMAP_CHANGE_DATE_EQUALS,
+  CMMAP_ROW_INCLUSION_FILTERS,
+  parseAcmsTimeoutMs,
+} from './acms.gateway';
 import { createMockApplicationContext } from '../../../testing/testing-utilities';
 import { CamsError } from '../../../common-errors/cams-error';
 import { ApplicationContext } from '../../types/basic';
@@ -39,6 +44,9 @@ describe('parseAcmsTimeoutMs', () => {
   });
 });
 
+// The per-request timeout the large CMMAP/CMMPR reads pass to executeQuery, as configured for this run.
+const ACMS_TIMEOUT_MS = parseAcmsTimeoutMs(process.env.ACMS_REQUEST_TIMEOUT_MS);
+
 // Why these tests assert on SQL text: executeQuery is mocked and returns canned rows whatever the
 // query says, so a filter, join, cursor or ordering can only be checked by reading the query.
 // Each SQL-text assertion names the data rule it protects; one that protects nothing should go.
@@ -57,18 +65,11 @@ describe('ACMS gateway tests', () => {
     { chapter: '15', inputVariable: '15' },
   ];
   test.each(chapters)('should translate chapter $chapter into query', async (params) => {
-    const spy = vi
-      .spyOn(AbstractMssqlClient.prototype, 'executeQuery')
-      .mockResolvedValueOnce({
-        success: true,
-        results: { recordset: [{ leadCaseCount: 0 }] },
-        message: '',
-      })
-      .mockResolvedValue({
-        success: true,
-        results: { recordset: [] },
-        message: '',
-      });
+    const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
+      success: true,
+      results: { recordset: [] },
+      message: '',
+    });
 
     const predicate: AcmsPredicate = {
       chapter: params.chapter,
@@ -89,18 +90,11 @@ describe('ACMS gateway tests', () => {
   });
 
   test('should handle chapter 7 query', async () => {
-    const spy = vi
-      .spyOn(AbstractMssqlClient.prototype, 'executeQuery')
-      .mockResolvedValueOnce({
-        success: true,
-        results: { recordset: [{ leadCaseCount: 0 }] },
-        message: '',
-      })
-      .mockResolvedValue({
-        success: true,
-        results: { recordset: [] },
-        message: '',
-      });
+    const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
+      success: true,
+      results: { recordset: [] },
+      message: '',
+    });
 
     const predicate: AcmsPredicate = {
       chapter: '7',
@@ -118,101 +112,59 @@ describe('ACMS gateway tests', () => {
     );
   });
 
-  test('should get substantive consolidation details from ACMS', async () => {
-    const leadCaseId = '0000000000';
-    const databaseResult: AcmsConsolidationMemberCase[] = [
-      {
-        caseId: '000-00-11111',
-        consolidationDate: '20240201',
-        consolidationType: 'S',
-      },
-      {
-        caseId: '000-00-22222',
-        consolidationDate: '20240201',
-        consolidationType: 'S',
-      },
-    ];
-    const expectedResult: AcmsConsolidation = {
-      leadCaseId: '000-00-00000',
-      memberCases: [
-        {
-          caseId: '000-00-11111',
-          consolidationDate: '2024-02-01',
-          consolidationType: 'substantive',
-        },
-        {
-          caseId: '000-00-22222',
-          consolidationDate: '2024-02-01',
-          consolidationType: 'substantive',
-        },
-      ],
-    };
-
-    const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
+  test('should return the lead case ids from the query rows', async () => {
+    vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
       success: true,
-      results: { recordset: databaseResult },
+      results: { recordset: [{ leadCaseId: '0812400001' }, { leadCaseId: '0812400002' }] },
       message: '',
     });
 
     const context = await createMockApplicationContext();
     const gateway = new AcmsGatewayImpl(context);
-    const result = await gateway.getConsolidationDetails(context, leadCaseId);
+    const result = await gateway.getLeadCaseIds(context, { chapter: '11', divisionCode: '081' });
 
-    expect(spy).toHaveBeenCalledWith(
-      context,
-      expect.any(String),
-      expect.arrayContaining([expect.objectContaining({ name: 'leadCaseId', value: leadCaseId })]),
-    );
-    expect(result).toEqual(expectedResult);
+    expect(result).toEqual(['0812400001', '0812400002']);
   });
 
-  test('should get administrative consolidation details from ACMS', async () => {
-    const leadCaseId = '0000000000';
-    const databaseResult: AcmsConsolidationMemberCase[] = [
-      {
-        caseId: '000-00-11111',
-        consolidationDate: '20240201',
-        consolidationType: 'A',
-      },
-      {
-        caseId: '000-00-22222',
-        consolidationDate: '20240201',
-        consolidationType: 'A',
-      },
-    ];
-    const expectedResult: AcmsConsolidation = {
-      leadCaseId: '000-00-00000',
-      memberCases: [
-        {
-          caseId: '000-00-11111',
-          consolidationDate: '2024-02-01',
-          consolidationType: 'administrative',
-        },
-        {
-          caseId: '000-00-22222',
-          consolidationDate: '2024-02-01',
-          consolidationType: 'administrative',
-        },
-      ],
-    };
+  test.each([
+    { acmsType: 'S', camsType: 'substantive' },
+    { acmsType: 'A', camsType: 'administrative' },
+  ] as const)(
+    'should get $camsType consolidation details from ACMS',
+    async ({ acmsType, camsType }) => {
+      const leadCaseId = '0000000000';
+      const databaseResult: AcmsConsolidationMemberCase[] = [
+        { caseId: '000-00-11111', consolidationDate: '20240201', consolidationType: acmsType },
+        { caseId: '000-00-22222', consolidationDate: '20240201', consolidationType: acmsType },
+      ];
+      const expectedResult: AcmsConsolidation = {
+        leadCaseId: '000-00-00000',
+        memberCases: [
+          { caseId: '000-00-11111', consolidationDate: '2024-02-01', consolidationType: camsType },
+          { caseId: '000-00-22222', consolidationDate: '2024-02-01', consolidationType: camsType },
+        ],
+      };
 
-    const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
-      success: true,
-      results: { recordset: databaseResult },
-      message: '',
-    });
+      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
+        success: true,
+        results: { recordset: databaseResult },
+        message: '',
+      });
 
-    const context = await createMockApplicationContext();
-    const gateway = new AcmsGatewayImpl(context);
-    const result = await gateway.getConsolidationDetails(context, leadCaseId);
+      const context = await createMockApplicationContext();
+      const gateway = new AcmsGatewayImpl(context);
+      const result = await gateway.getConsolidationDetails(context, leadCaseId);
 
-    expect(spy).toHaveBeenCalledWith(
-      context,
-      expect.any(String),
-      expect.arrayContaining([expect.objectContaining({ name: 'leadCaseId', value: leadCaseId })]),
-    );
-    expect(result).toEqual(expectedResult);
-  });
+      expect(spy).toHaveBeenCalledWith(
+        context,
+        expect.any(String),
+        expect.arrayContaining([
+          expect.objectContaining({ name: 'leadCaseId', value: leadCaseId }),
+        ]),
+      );
+      expect(result).toEqual(expectedResult);
+    },
+  );
 
   test('should exclude a row that is self-referential to the lead case', async () => {
     const leadCaseId = '0000000000';
@@ -316,7 +268,7 @@ describe('ACMS gateway tests', () => {
     [
       'getCmmapAppointmentsRaw',
       (gw: AcmsGatewayImpl, ctx: ApplicationContext) =>
-        gw.getCmmapAppointmentsRaw(ctx, 0, 10, null, '02', '2026-07-01'),
+        gw.getCmmapAppointmentsRaw(ctx, 0, 10, '02', '2026-07-01'),
     ],
     [
       'getLatestCmmapChangeDateForRegion',
@@ -358,7 +310,7 @@ describe('ACMS gateway tests', () => {
   describe('getMigrationCaseIds', () => {
     test('should return caseIds from the migration table for the given range', async () => {
       const dbResults = [{ caseId: '081-24-00001' }, { caseId: '081-24-00002' }];
-      vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
+      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
         success: true,
         results: { recordset: dbResults },
         message: '',
@@ -368,6 +320,7 @@ describe('ACMS gateway tests', () => {
       const gateway = new AcmsGatewayImpl(context);
       const result = await gateway.getMigrationCaseIds(context, 1, 2);
 
+      expect(spy).toHaveBeenCalledWith(context, expect.stringContaining('BETWEEN 1 AND 2'));
       expect(result).toEqual(['081-24-00001', '081-24-00002']);
     });
   });
@@ -408,7 +361,8 @@ describe('ACMS gateway tests', () => {
   });
 
   describe('getDeletedCaseIds', () => {
-    test('should convert date string to YYYYMMDD integer and pass mssql.Int type', async () => {
+    // The value conversion is covered by the test.each below; this pins the bound SQL type.
+    test('should bind lastChangeDate as mssql.Int', async () => {
       const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
         success: true,
         results: { recordset: [] },
@@ -425,10 +379,6 @@ describe('ACMS gateway tests', () => {
       const inputParams = calls[2];
       const lastChangeDateParam = inputParams.find((p) => p.name === 'lastChangeDate');
 
-      expect(lastChangeDateParam).toBeDefined();
-      expect(lastChangeDateParam.name).toBe('lastChangeDate');
-      expect(lastChangeDateParam.value).toBe(20260313);
-      expect(lastChangeDateParam.type).toBeDefined();
       expect(lastChangeDateParam.type.name).toBe('Int');
     });
 
@@ -610,9 +560,7 @@ describe('ACMS gateway tests', () => {
       // Uses the extended per-request timeout (large fetch), like the other CMMPR/CMMAP reads.
       // Assert the actual configured value is threaded through, not just any positive number —
       // ACMS_REQUEST_TIMEOUT_MS defaults to 300000ms (5 min) when the env var is unset.
-      const timeoutArg = spy.mock.calls[0][3];
-      const expectedTimeout = parseAcmsTimeoutMs(process.env.ACMS_REQUEST_TIMEOUT_MS);
-      expect(timeoutArg).toBe(expectedTimeout);
+      expect(spy.mock.calls[0][3]).toBe(ACMS_TIMEOUT_MS);
     });
 
     test('should return empty array when no professional records found', async () => {
@@ -631,19 +579,9 @@ describe('ACMS gateway tests', () => {
   });
 
   describe('getCmmapAppointmentsRaw', () => {
-    test('should return raw component fields without computed columns', async () => {
-      const rawDbResults = [
-        {
-          id: 42,
-          CASE_DIV: 81,
-          CASE_YEAR: 24,
-          CASE_NUMBER: 12345,
-          GROUP_DESIGNATOR: 'NY',
-          PROF_CODE: 63,
-          APPT_DATE: 20200115,
-          DISP_DATE: null,
-        },
-      ];
+    // Ids and dates are formatted by the caller (AcmsTrusteeAppointmentSource), not here.
+    test('should return the query rows as-is', async () => {
+      const rawDbResults = [{ id: 42, CASE_DIV: 81, CASE_YEAR: 24, CASE_NUMBER: 12345 }];
       vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
         success: true,
         results: { recordset: rawDbResults },
@@ -652,17 +590,9 @@ describe('ACMS gateway tests', () => {
 
       const context = await createMockApplicationContext();
       const gateway = new AcmsGatewayImpl(context);
-      const result = await gateway.getCmmapAppointmentsRaw(context, 0, 10, null);
+      const result = await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2026-07-01');
 
-      expect(result).toHaveLength(1);
-      expect(result[0].id).toBe(42);
-      expect(result[0].CASE_DIV).toBe(81);
-      expect(result[0].CASE_YEAR).toBe(24);
-      expect(result[0].CASE_NUMBER).toBe(12345);
-      expect(result[0].GROUP_DESIGNATOR).toBe('NY');
-      expect(result[0].PROF_CODE).toBe(63);
-      expect(result[0].APPT_DATE).toBe(20200115);
-      expect(result[0].DISP_DATE).toBeNull();
+      expect(result).toEqual(rawDbResults);
     });
 
     // Case ids and professional ids are formatted in TypeScript (formatCaseId,
@@ -677,7 +607,7 @@ describe('ACMS gateway tests', () => {
 
       const context = await createMockApplicationContext();
       const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 0, 10, null);
+      await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2026-07-01');
 
       const query = spy.mock.calls[0][1] as string;
       expect(query).not.toContain('CONCAT');
@@ -697,32 +627,13 @@ describe('ACMS gateway tests', () => {
 
       const context = await createMockApplicationContext();
       const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 99, 10, null);
+      await gateway.getCmmapAppointmentsRaw(context, 99, 10, '02', '2026-07-01');
 
       expect(spy).toHaveBeenCalledWith(
         context,
         expect.stringContaining('m.id > @lastId'),
         expect.arrayContaining([expect.objectContaining({ name: 'lastId', value: 99 })]),
-        300000,
-      );
-    });
-
-    test('should include cutoff date clause when provided', async () => {
-      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
-        success: true,
-        results: { recordset: [] },
-        message: '',
-      });
-
-      const context = await createMockApplicationContext();
-      const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 0, 10, '2024-01-01');
-
-      expect(spy).toHaveBeenCalledWith(
-        context,
-        expect.stringContaining('m.APPT_DATE >= @cutoffDate'),
-        expect.arrayContaining([expect.objectContaining({ name: 'cutoffDate', value: 20240101 })]),
-        300000,
+        ACMS_TIMEOUT_MS,
       );
     });
 
@@ -737,7 +648,7 @@ describe('ACMS gateway tests', () => {
 
       const context = await createMockApplicationContext();
       const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 0, 10, null);
+      await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2026-07-01');
 
       const query = spy.mock.calls[0][1] as string;
       expect(query).toContain('INNER JOIN [dbo].[CMMPR] p');
@@ -746,9 +657,8 @@ describe('ACMS gateway tests', () => {
     });
 
     // The region and change-date filters each pair a clause with a bound parameter: without the
-    // clause, a region's sync would read every region's rows, or every change date's. (Every caller
-    // passes both today; the omit tests below cover the optional signature until it is tightened.)
-    test('should include region filter clause when regionId is provided', async () => {
+    // clause, a region's sync would read every region's rows, or every change date's.
+    test('should filter by region', async () => {
       const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
         success: true,
         results: { recordset: [] },
@@ -757,17 +667,17 @@ describe('ACMS gateway tests', () => {
 
       const context = await createMockApplicationContext();
       const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 0, 10, null, '02');
+      await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2026-07-01');
 
       expect(spy).toHaveBeenCalledWith(
         context,
         expect.stringContaining('m.REGION_CODE = @regionId'),
         expect.arrayContaining([expect.objectContaining({ name: 'regionId', value: '02' })]),
-        300000,
+        ACMS_TIMEOUT_MS,
       );
     });
 
-    test('should omit region filter clause when regionId is not provided', async () => {
+    test('should filter by change date', async () => {
       const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
         success: true,
         results: { recordset: [] },
@@ -776,52 +686,38 @@ describe('ACMS gateway tests', () => {
 
       const context = await createMockApplicationContext();
       const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 0, 10, null);
-
-      const query = spy.mock.calls[0][1] as string;
-      expect(query).not.toContain('@regionId');
-    });
-
-    test('should include change date filter clause when changeDate is provided', async () => {
-      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
-        success: true,
-        results: { recordset: [] },
-        message: '',
-      });
-
-      const context = await createMockApplicationContext();
-      const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 0, 10, null, undefined, '2026-07-01');
+      await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2026-07-01');
 
       expect(spy).toHaveBeenCalledWith(
         context,
-        expect.stringContaining('m.CDB_UPDATE_DATE = @changeDate'),
+        expect.stringContaining(CMMAP_CHANGE_DATE_EQUALS),
         expect.arrayContaining([expect.objectContaining({ name: 'changeDate', value: 20260701 })]),
-        300000,
+        ACMS_TIMEOUT_MS,
       );
     });
 
-    test('should omit change date filter clause when changeDate is not provided', async () => {
-      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
-        success: true,
-        results: { recordset: [] },
-        message: '',
-      });
+    // ACMS leaves CDB_UPDATE_DATE at 0 on a row it created and never updated, so a read by
+    // CDB_UPDATE_DATE alone never returns a new appointment (cams-mtcmr).
+    // Behavior against real rows is proven by the SQL Edge harness (never-updated-row-read-on-create-date).
+    test('should read a never-updated row on its create date and an updated row on its update date', () => {
+      expect(CMMAP_CHANGE_DATE_EQUALS).toContain('m.CDB_UPDATE_DATE = @changeDate');
+      expect(CMMAP_CHANGE_DATE_EQUALS).toContain(
+        'm.CDB_UPDATE_DATE = 0 AND m.CDB_CREATE_DATE = @changeDate',
+      );
+    });
 
-      const context = await createMockApplicationContext();
-      const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 0, 10, null);
-
-      const query = spy.mock.calls[0][1] as string;
-      expect(query).not.toContain('@changeDate');
+    // Plain column comparisons keep the predicate sargable; an expression over the columns would
+    // stop SQL Server seeking an index on them.
+    test('should compare bare columns, not an expression over them', () => {
+      expect(CMMAP_CHANGE_DATE_EQUALS).not.toMatch(/CASE|ISNULL|COALESCE|NULLIF|IIF/i);
     });
   });
 
   describe('getLatestCmmapChangeDateForRegion', () => {
-    test('should return the formatted date from the first (DESC-ordered) row', async () => {
+    test('should return the latest change date formatted as ISO', async () => {
       vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
         success: true,
-        results: { recordset: [{ CDB_UPDATE_DATE: 20260701 }] },
+        results: { recordset: [{ CHANGE_DATE: 20260701 }] },
         message: '',
       });
 
@@ -833,14 +729,15 @@ describe('ACMS gateway tests', () => {
     });
 
     test.each([
-      { cdbUpdateDate: 20261301, description: 'month out of range' },
-      { cdbUpdateDate: 202, description: 'not 8 digits' },
+      { changeDate: 20261301, description: 'month out of range' },
+      { changeDate: 202, description: 'not 8 digits' },
+      { changeDate: 0, description: 'zero' },
     ])(
-      'should throw instead of returning a garbage date when CDB_UPDATE_DATE is $description',
-      async ({ cdbUpdateDate }) => {
+      'should throw instead of returning a garbage date when the change date is $description',
+      async ({ changeDate }) => {
         vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
           success: true,
-          results: { recordset: [{ CDB_UPDATE_DATE: cdbUpdateDate }] },
+          results: { recordset: [{ CHANGE_DATE: changeDate }] },
           message: '',
         });
 
@@ -851,15 +748,16 @@ describe('ACMS gateway tests', () => {
           gateway.getLatestCmmapChangeDateForRegion(context, '02'),
         ).rejects.toMatchObject({
           isCamsError: true,
-          originalError: expect.stringContaining(String(cdbUpdateDate)),
+          originalError: expect.stringContaining(String(changeDate)),
         });
       },
     );
 
-    test('should return undefined when the region has no matching rows', async () => {
+    // MAX over the two branches returns one row with a NULL date when neither branch matched.
+    test('should return undefined when the latest change date is NULL', async () => {
       vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
         success: true,
-        results: { recordset: [] },
+        results: { recordset: [{ CHANGE_DATE: null }] },
         message: '',
       });
 
@@ -872,10 +770,10 @@ describe('ACMS gateway tests', () => {
 
     // The driver reads TOP 1 as the region's newest change date. Ascending order would return the
     // oldest date instead, and the region would never catch up.
-    test('should filter by region and order by CDB_UPDATE_DATE descending', async () => {
+    test('should filter by region and order by change date descending', async () => {
       const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
         success: true,
-        results: { recordset: [] },
+        results: { recordset: [{ CHANGE_DATE: null }] },
         message: '',
       });
 
@@ -885,18 +783,31 @@ describe('ACMS gateway tests', () => {
 
       const query = spy.mock.calls[0][1] as string;
       expect(query).toContain('m.REGION_CODE = @regionId');
-      expect(query).toContain('ORDER BY m.CDB_UPDATE_DATE DESC');
+      expect(query).toContain('SELECT MAX(CHANGE_DATE) AS CHANGE_DATE');
+      // Each branch's column, filter and order must stay together: swapping the filters between
+      // the branches would read updated rows by their create date. That the branches select the
+      // same rows as getCmmapAppointmentsRaw is proven by the SQL Edge harness
+      // (driver-never-updated-rows-catch-up).
+      expect(query).toMatch(
+        /TOP 1 m\.CDB_UPDATE_DATE AS CHANGE_DATE[\s\S]*?m\.CDB_UPDATE_DATE <> 0\s+ORDER BY m\.CDB_UPDATE_DATE DESC/,
+      );
+      expect(query).toMatch(
+        /TOP 1 m\.CDB_CREATE_DATE AS CHANGE_DATE[\s\S]*?m\.CDB_UPDATE_DATE = 0\s+ORDER BY m\.CDB_CREATE_DATE DESC/,
+      );
       expect(spy).toHaveBeenCalledWith(
         context,
         expect.any(String),
         expect.arrayContaining([expect.objectContaining({ name: 'regionId', value: '02' })]),
+        // The never-updated branch can scan most of a region's rows; the 15 s pool default would
+        // time it out on every retry, so the region would never advance (PR #3549 review).
+        ACMS_TIMEOUT_MS,
       );
     });
 
     test('should share the CMMAP row-inclusion filters with getCmmapAppointmentsRaw', async () => {
       const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
         success: true,
-        results: { recordset: [] },
+        results: { recordset: [{ CHANGE_DATE: null }] },
         message: '',
       });
 
@@ -905,7 +816,7 @@ describe('ACMS gateway tests', () => {
       await gateway.getLatestCmmapChangeDateForRegion(context, '02');
       const latestQuery = spy.mock.calls[0][1] as string;
 
-      await gateway.getCmmapAppointmentsRaw(context, 0, 10, null);
+      await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2026-07-01');
       const rawQuery = spy.mock.calls[1][1] as string;
 
       expect(latestQuery).toContain(CMMAP_ROW_INCLUSION_FILTERS);
@@ -919,7 +830,7 @@ describe('ACMS gateway tests', () => {
     test('should select live trustee appointments with real professional codes on cases open or closed after 2018', async () => {
       const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
         success: true,
-        results: { recordset: [] },
+        results: { recordset: [{ CHANGE_DATE: null }] },
         message: '',
       });
 
@@ -977,9 +888,7 @@ describe('ACMS gateway tests', () => {
       expect(query).toContain('GROUP_DESIGNATOR = @groupDesignator');
       expect(query).toContain('UST_PROF_CODE > @lastUstProfCode');
 
-      const timeoutArg = spy.mock.calls[0][3];
-      const expectedTimeout = parseAcmsTimeoutMs(process.env.ACMS_REQUEST_TIMEOUT_MS);
-      expect(timeoutArg).toBe(expectedTimeout);
+      expect(spy.mock.calls[0][3]).toBe(ACMS_TIMEOUT_MS);
     });
 
     test.each([
@@ -1004,8 +913,8 @@ describe('ACMS gateway tests', () => {
     });
 
     // No PROF_LAST_NAME placeholder-name filtering (DECEASED, NO TRUSTEE, FAKE, PRO SE, etc.)
-    // happens in this gateway - shouldSkipAsNotAPerson (sync-acms-professional-ids.ts) is the
-    // single source of truth for which records name no real trustee, so this query only excludes
+    // happens in this gateway - skipAdministrativePlaceholder (trustee-match-pipeline-stages.ts) is
+    // the single source of truth for which records name no real trustee, so this query only excludes
     // concerns a data-access layer actually owns (soft-delete, sentinel codes).
     test('should not filter on PROF_LAST_NAME at all - placeholder detection lives in the TS layer', async () => {
       const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
@@ -1142,7 +1051,7 @@ describe('ACMS gateway tests', () => {
       expect(result).toEqual([]);
     });
 
-    test('should map division and chapter fields from query results', async () => {
+    test('should return the division/chapter pairs the query returns', async () => {
       const dbResults = [
         { division: '081', chapter: '7' },
         { division: '083', chapter: '13' },
@@ -1222,40 +1131,8 @@ describe('ACMS gateway tests', () => {
       }
     });
 
-    test('falls back to the 300000ms default when the override is not a valid positive integer', async () => {
-      process.env.ACMS_REQUEST_TIMEOUT_MS = 'not-a-number';
-      vi.resetModules();
-      const { AbstractMssqlClient: FreshAbstractMssqlClient } =
-        await import('../abstract-mssql-client');
-      const { AcmsGatewayImpl: FreshAcmsGatewayImpl } = await import('./acms.gateway');
-      const spy = vi
-        .spyOn(FreshAbstractMssqlClient.prototype, 'executeQuery')
-        .mockResolvedValue({ success: true, results: { recordset: [] }, message: '' });
-
-      const context = await createMockApplicationContext();
-      const gateway = new FreshAcmsGatewayImpl(context);
-      await gateway.getAllTrusteeProfessionalRecords(context);
-
-      expect(spy).toHaveBeenCalledWith(context, expect.any(String), [], 300000);
-    });
-
-    test('falls back to the 300000ms default when the override is zero or negative', async () => {
-      process.env.ACMS_REQUEST_TIMEOUT_MS = '-5000';
-      vi.resetModules();
-      const { AbstractMssqlClient: FreshAbstractMssqlClient } =
-        await import('../abstract-mssql-client');
-      const { AcmsGatewayImpl: FreshAcmsGatewayImpl } = await import('./acms.gateway');
-      const spy = vi
-        .spyOn(FreshAbstractMssqlClient.prototype, 'executeQuery')
-        .mockResolvedValue({ success: true, results: { recordset: [] }, message: '' });
-
-      const context = await createMockApplicationContext();
-      const gateway = new FreshAcmsGatewayImpl(context);
-      await gateway.getAllTrusteeProfessionalRecords(context);
-
-      expect(spy).toHaveBeenCalledWith(context, expect.any(String), [], 300000);
-    });
-
+    // Proves the env var reaches executeQuery at module load; parseAcmsTimeoutMs's own tests cover
+    // invalid values and the 5-minute fallback.
     test('uses the override value when it is a valid positive integer', async () => {
       process.env.ACMS_REQUEST_TIMEOUT_MS = '120000';
       vi.resetModules();
