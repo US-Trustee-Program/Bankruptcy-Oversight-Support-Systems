@@ -1623,12 +1623,18 @@ describe('UserAccessUseCase', () => {
       });
     });
 
-    test('never touches a current member’s permissions, and reports no departures when there are none', async () => {
-      const currentMemberHeld = assignmentFor('user-a', MANHATTAN);
+    test.each([
+      {
+        scenario: 'a current member holds the only active permission',
+        holdings: () => [assignmentFor('user-a', MANHATTAN)],
+      },
+      {
+        scenario: 'nobody holds an active permission',
+        holdings: () => [],
+      },
+    ])('reports no departures when $scenario', async ({ holdings }) => {
       spyOnMembers();
-      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([
-        currentMemberHeld,
-      ]);
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue(holdings());
       const findByUserIdsSpy = vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds');
       const removeSpy = vi.spyOn(useCase, 'removePermission');
 
@@ -1642,20 +1648,6 @@ describe('UserAccessUseCase', () => {
         superUsersKept: 0,
         permissionsFailed: 0,
       });
-    });
-
-    test('a member with no active permissions is simply absent from both sets', async () => {
-      spyOnMembers();
-      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([]);
-      const findByUserIdsSpy = vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds');
-
-      await expect(useCase.offboardAdLeavers(context)).resolves.toEqual({
-        departedUserIds: [],
-        permissionsRemoved: 0,
-        superUsersKept: 0,
-        permissionsFailed: 0,
-      });
-      expect(findByUserIdsSpy).not.toHaveBeenCalled();
     });
 
     test('logs one user’s removal failure and still processes and counts the rest', async () => {
