@@ -1537,7 +1537,7 @@ describe('scoreCandidate - state/city/zip/contact-presence facets', () => {
       trusteeId: 't1',
       public: {
         address: { address1: '', city: '', state: '', zipCode: '', countryCode: 'US' },
-        phone: { number: '206-555-0100' },
+        phones: [{ number: '206-555-0100', type: 'office' }],
       },
     });
 
@@ -2073,7 +2073,7 @@ describe('scoreCandidate - contact-corroboration facet', () => {
               zipCode: '99999',
               countryCode: 'US',
             },
-            phone: { number: '555-555-2000' },
+            phones: [{ number: '555-555-2000', type: 'office' }],
           },
         }),
       ),
@@ -2176,7 +2176,7 @@ describe('scoreCandidate - phone-match quality facet', () => {
               zipCode: '10999',
               countryCode: 'US',
             },
-            phone: { number: phone },
+            phones: [{ number: phone, type: 'office' }],
           },
         }),
       ),

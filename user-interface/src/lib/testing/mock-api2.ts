@@ -66,6 +66,7 @@ import {
   NOTIFICATION_ROUTING_DEFINITIONS,
 } from '@common/cams/notifications';
 import { BankruptcySoftwareProfile } from '@common/cams/bankruptcy-software';
+import { getOfficePhone } from '@common/cams/contact';
 import { TrusteeSerializedState } from '@common/cams/trustee-match-pipeline';
 import generatedTrusteeMatchFindings from '@common/cams/test-utilities/trustee-match-findings.generated.json';
 import { CamsRole, CamsRoleType, OversightRoleType } from '@common/cams/roles';
@@ -2832,7 +2833,7 @@ async function patchTrusteeMatchManualCandidate(
       lastName: trustee.lastName,
       name: trustee.name,
       address: trustee.public?.address,
-      phone: trustee.public?.phone,
+      phone: getOfficePhone(trustee.public),
       email: trustee.public?.email,
     };
   }

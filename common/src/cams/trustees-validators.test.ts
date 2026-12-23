@@ -348,7 +348,7 @@ describe('trustees-validators', () => {
     });
   });
 
-  describe('contactInformationSpec', () => {
+  describe('publicContactSpec', () => {
     test('should validate complete contact information', () => {
       const validContact = {
         address: {
@@ -358,20 +358,20 @@ describe('trustees-validators', () => {
           zipCode: '12345',
           countryCode: 'US',
         },
-        phone: {
-          number: '123-456-7890',
-          extension: '123',
-        },
+        phones: [
+          { number: '123-456-7890', extension: '123', type: 'office' },
+          { number: '123-456-7891', type: 'fax' },
+        ],
         email: 'user@example.com',
         website: 'https://example.com',
         companyName: 'Acme Corp',
       };
 
-      const result = validateObject(TV.contactInformationSpec, validContact);
+      const result = validateObject(TV.publicContactSpec, validContact);
       expect(result).toEqual(VALID);
     });
 
-    test('should validate contact with only required address fields', () => {
+    test('should validate contact with only an address and an Office number', () => {
       const minimalContact = {
         address: {
           address1: '123 Main St',
@@ -380,9 +380,10 @@ describe('trustees-validators', () => {
           zipCode: '12345',
           countryCode: 'US',
         },
+        phones: [{ number: '123-456-7890', type: 'office' }],
       };
 
-      const result = validateObject(TV.contactInformationSpec, minimalContact);
+      const result = validateObject(TV.publicContactSpec, minimalContact);
       expect(result).toEqual(VALID);
     });
 
@@ -397,7 +398,7 @@ describe('trustees-validators', () => {
         },
       };
 
-      const result = validateObject(TV.contactInformationSpec, invalidContact);
+      const result = validateObject(TV.publicContactSpec, invalidContact);
       expect(result.reasonMap?.address).toBeDefined();
     });
 
@@ -413,7 +414,7 @@ describe('trustees-validators', () => {
         email: 'invalid-email',
       };
 
-      const result = validateObject(TV.contactInformationSpec, invalidContact);
+      const result = validateObject(TV.publicContactSpec, invalidContact);
       expect(result.reasonMap?.email).toBeDefined();
       expect(result.reasonMap?.email?.reasons).toContain(FIELD_VALIDATION_MESSAGES.EMAIL);
     });
@@ -671,7 +672,7 @@ describe('trustees-validators', () => {
     });
   });
 
-  describe('contactInformationSpec - optional field validation', () => {
+  describe('publicContactSpec - optional field validation', () => {
     const baseAddress = {
       address1: '123 Main St',
       city: 'New York',
@@ -680,15 +681,28 @@ describe('trustees-validators', () => {
       countryCode: 'US',
     };
 
-    test('should reject contact with invalid phone number format', () => {
-      // Kills ArrayDeclaration mutant: phone: [] in contactInformationSpec (line 115)
-      const contact = {
-        address: baseAddress,
-        phone: { number: 'bad-number' },
-      };
+    const office = { number: '123-456-7890', type: 'office' };
+    const fax = { number: '123-456-7891', type: 'fax' };
 
-      const result = validateObject(TV.contactInformationSpec, contact);
-      expect(result.reasonMap?.phone).toBeDefined();
+    test.each([
+      ['no phones', undefined, 'An Office number is required'],
+      ['an empty list', [], 'An Office number is required'],
+      ['a fax only', [fax], 'An Office number is required'],
+      ['two Office numbers', [office, office], 'Only one Office number is allowed'],
+      ['two Fax numbers', [office, fax, fax], 'Only one Fax number is allowed'],
+      [
+        'a type other than office or fax',
+        [office, { ...fax, type: 'home' }],
+        'Element at index 1: Phone type must be Office or Fax',
+      ],
+      [
+        'an invalid number',
+        [{ ...office, number: 'bad-number' }],
+        `Element at index 0: ${FIELD_VALIDATION_MESSAGES.PHONE_NUMBER}`,
+      ],
+    ])('should reject public contact with %s', (_description, phones, reason) => {
+      const result = validateObject(TV.publicContactSpec, { address: baseAddress, phones });
+      expect(result.reasonMap?.phones?.reasons).toContain(reason);
     });
 
     test('should reject contact with invalid website', () => {
@@ -698,7 +712,7 @@ describe('trustees-validators', () => {
         website: 'not a valid website!!',
       };
 
-      const result = validateObject(TV.contactInformationSpec, contact);
+      const result = validateObject(TV.publicContactSpec, contact);
       expect(result.reasonMap?.website).toBeDefined();
       expect(result.reasonMap?.website?.reasons).toContain(FIELD_VALIDATION_MESSAGES.WEBSITE);
     });
@@ -710,7 +724,7 @@ describe('trustees-validators', () => {
         companyName: 'x'.repeat(51),
       };
 
-      const result = validateObject(TV.contactInformationSpec, contact);
+      const result = validateObject(TV.publicContactSpec, contact);
       expect(result.reasonMap?.companyName).toBeDefined();
       expect(result.reasonMap?.companyName?.reasons).toContain('Max length 50 characters');
     });

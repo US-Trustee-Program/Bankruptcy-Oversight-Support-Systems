@@ -42,9 +42,7 @@ describe('TrusteesMongoRepository', () => {
         zipCode: '12345',
         countryCode: 'US',
       },
-      phone: {
-        number: '555-0123',
-      },
+      phones: [{ number: '555-0123', type: 'office' }],
       email: 'john.doe@example.com',
     },
   };
@@ -117,9 +115,7 @@ describe('TrusteesMongoRepository', () => {
               countryCode: 'US' as const,
             },
             email: 'john.doe@example.com',
-            phone: {
-              number: '555-0123',
-            },
+            phones: [{ number: '555-0123', type: 'office' }],
           },
           documentType: 'TRUSTEE',
           createdOn: '2025-08-12T10:00:00Z',
@@ -139,9 +135,7 @@ describe('TrusteesMongoRepository', () => {
               countryCode: 'US' as const,
             },
             email: 'jane.smith@example.com',
-            phone: {
-              number: '555-0456',
-            },
+            phones: [{ number: '555-0456', type: 'office' }],
           },
           documentType: 'TRUSTEE',
           createdOn: '2025-08-12T11:00:00Z',
@@ -576,9 +570,7 @@ describe('TrusteesMongoRepository', () => {
             countryCode: 'US' as const,
           },
           email: 'john.doe@example.com',
-          phone: {
-            number: '555-0123',
-          },
+          phones: [{ number: '555-0123', type: 'office' }],
         },
         documentType: 'TRUSTEE',
         createdOn: '2025-08-12T10:00:00Z',
@@ -664,9 +656,7 @@ describe('TrusteesMongoRepository', () => {
             zipCode: '54321',
             countryCode: 'US' as const,
           },
-          phone: {
-            number: '333-555-9876',
-          },
+          phones: [{ number: '333-555-9876', type: 'office' }],
           email: 'jane.updated@example.com',
         },
         internal: {

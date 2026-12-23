@@ -60,7 +60,7 @@ function camsTrustee(fields: {
     status: 'active',
     public: {
       address: address ? { ...address, countryCode: 'US' } : NO_ADDRESS,
-      ...(phone ? { phone: { number: phone } } : {}),
+      ...(phone ? { phones: [{ number: phone, type: 'office' as const }] } : {}),
       ...(email ? { email } : {}),
     },
     updatedOn: '2025-03-01T00:00:00.000Z',

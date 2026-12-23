@@ -236,7 +236,7 @@ describe('DailyZoomDigestUseCase', () => {
             zipCode: '62701',
             countryCode: 'US',
           },
-          phone: { number: '555-555-1234', extension: '12' },
+          phones: [{ number: '555-555-1234', extension: '12', type: 'office' }],
           email: 'henry@example.test',
         },
       }),
@@ -253,6 +253,20 @@ describe('DailyZoomDigestUseCase', () => {
       { label: 'Email', current: 'henry@example.test' },
       { label: 'Website', current: '' },
     ]);
+  });
+
+  test('a trustee stored with an untyped phone shows it as the phone', async () => {
+    const { phones: _phones, ...contact } = MockData.getPublicContact();
+    const stored = { ...contact, phone: { number: '555-555-1234', extension: '12' } };
+    trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA, public: stored })];
+    historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA)];
+
+    await run();
+
+    expect(sentChangeSets()[0].digest!.publicContact).toContainEqual({
+      label: 'Phone',
+      current: '555-555-1234 x12',
+    });
   });
 
   test('public contact items the trustee does not have are listed empty', async () => {
@@ -291,7 +305,10 @@ describe('DailyZoomDigestUseCase', () => {
       MockData.getTrustee({
         trusteeId: 't-1',
         zoomInfo: zoomA,
-        public: { ...MockData.getTrustee().public, phone: { number: '555-555-1234' } },
+        public: {
+          ...MockData.getTrustee().public,
+          phones: [{ number: '555-555-1234', type: 'office' }],
+        },
       }),
     ];
     historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA)];

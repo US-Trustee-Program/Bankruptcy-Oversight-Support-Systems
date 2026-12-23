@@ -49,7 +49,7 @@ const mockTrustee: Trustee = MockData.getTrustee({
       zipCode: '12345',
       countryCode: 'US',
     },
-    phone: { number: '555-123-4567', extension: '1234' },
+    phones: [{ number: '555-123-4567', extension: '1234', type: 'office' }],
     email: 'john.doe.public@example.com',
   },
 });
@@ -186,7 +186,7 @@ describe('TrusteeDetailScreen', () => {
       name: mockTrustee.name,
       trusteeId: mockTrustee.trusteeId,
       public: {
-        phone: mockTrustee.public.phone,
+        phones: mockTrustee.public.phones,
         address: {
           address1: '',
           city: '',

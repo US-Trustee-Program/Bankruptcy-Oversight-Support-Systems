@@ -1,3 +1,4 @@
+import { getOfficePhone } from '@common/cams/contact';
 import {
   TrusteeChangeDigest,
   TrusteeChangeSet,
@@ -270,7 +271,7 @@ function buildPublicContactItems(trustee: Trustee): TrusteeDigestItem[] {
     { label: 'Name', current: trustee.name },
     { label: 'Company', current: contact.companyName ?? '' },
     { label: 'Address', current: formatAddress(contact) },
-    { label: 'Phone', current: formatPhone(contact.phone) },
+    { label: 'Phone', current: formatPhone(getOfficePhone(contact)) },
     { label: 'Email', current: contact.email ?? '' },
     { label: 'Website', current: contact.website ?? '' },
   ];

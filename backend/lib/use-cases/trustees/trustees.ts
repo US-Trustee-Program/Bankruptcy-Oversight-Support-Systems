@@ -14,6 +14,7 @@ import { ValidationSpec, validateObject, flatten, ValidatorResult } from '@commo
 import { BadRequestError } from '../../common-errors/bad-request';
 import {
   AppointmentStatus,
+  PublicContactSnapshot,
   Trustee,
   TrusteeHistory,
   TrusteeInput,
@@ -29,25 +30,19 @@ import {
   trusteeFirstName,
   trusteeLastName,
   trusteeMiddleName,
-  companyName,
-  addressLine1,
-  addressLine2,
-  addressLine3,
-  city,
-  state,
-  zipCode,
-  countryCode,
-  phoneNumber,
-  phoneExtension,
-  email,
-  website,
+  publicContactSpec,
   zoomInfoSpec,
   trusteeContactSpec,
 } from '@common/cams/trustees-validators';
 import { createAuditRecord } from '@common/cams/auditable';
 import { normalizeForUndefined } from '@common/normalization';
 import V from '@common/cams/validators';
-import { Address, ContactInformation, PhoneNumber } from '@common/cams/contact';
+import {
+  getOfficePhone,
+  normalizePublicContact,
+  normalizePublicPhones,
+  sortTypedPhoneNumbers,
+} from '@common/cams/contact';
 import { BankruptcySoftwareProfile } from '@common/cams/bankruptcy-software';
 import {
   TrusteeChangeComparison,
@@ -61,34 +56,11 @@ import { formatAddress, formatPhone, ZOOM_ITEMS } from '../notifications/trustee
 
 const MODULE_NAME = 'TRUSTEES-USE-CASE';
 
-const addressSpec: ValidationSpec<Address> = {
-  address1: [addressLine1],
-  address2: [addressLine2],
-  address3: [addressLine3],
-  city: [city],
-  state: [state],
-  zipCode: [zipCode],
-  countryCode: [countryCode],
-};
-
-const phoneSpec: ValidationSpec<PhoneNumber> = {
-  number: [phoneNumber],
-  extension: [phoneExtension],
-};
-
-const contactInformationSpec: ValidationSpec<ContactInformation> = {
-  address: [V.spec(addressSpec)],
-  phone: [V.optional(V.spec(phoneSpec))],
-  email: [V.optional(email)],
-  website: [website],
-  companyName: [companyName],
-};
-
 const trusteeSpec: ValidationSpec<TrusteeInput> = {
   firstName: [trusteeFirstName],
   lastName: [trusteeLastName],
   middleName: [trusteeMiddleName],
-  public: [V.optional(V.spec(contactInformationSpec))],
+  public: [V.optional(V.spec(publicContactSpec))],
   internal: [V.optional(V.spec(trusteeContactSpec))],
   banks: [V.optional(V.arrayOf(V.length(1, 100)))],
   softwareId: [V.optional(V.length(1, 50))],
@@ -148,8 +120,9 @@ export class TrusteesUseCase {
     }
   }
 
-  async createTrustee(context: ApplicationContext, trustee: TrusteeInput): Promise<Trustee> {
+  async createTrustee(context: ApplicationContext, input: TrusteeInput): Promise<Trustee> {
     try {
+      const trustee = withCurrentPublicShape(input);
       this.checkValidation(validateObject(trusteeSpec, trustee));
       // Prepare trustee for creation with audit fields
       const userReference = getCamsUserReference(context.session.user);
@@ -311,10 +284,11 @@ export class TrusteesUseCase {
   async updateTrustee(
     context: ApplicationContext,
     trusteeId: string,
-    trustee: Partial<TrusteeInput>,
+    input: Partial<TrusteeInput>,
     actingUser?: CamsUserReference,
   ): Promise<Trustee> {
     try {
+      const trustee = withCurrentPublicShape(input);
       const existingTrustee = await this.trusteesRepository.read(trusteeId);
       const userReference = actingUser ?? getCamsUserReference(context.session.user);
 
@@ -635,6 +609,15 @@ export class TrusteesUseCase {
   }
 }
 
+/**
+ * A page opened before CAMS-997 was released still sends the public number as one untyped `phone`.
+ * It is saved as the Office number.
+ */
+function withCurrentPublicShape<T extends Partial<TrusteeInput>>(trustee: T): T {
+  if (!trustee.public) return trustee;
+  return { ...trustee, public: normalizePublicContact(trustee.public) };
+}
+
 function patchTrustee(
   current: Readonly<Trustee>,
   patch: Readonly<Partial<Trustee>>,
@@ -711,8 +694,8 @@ function formatInternalContactInfo(contact: TrusteeContact | undefined): string 
 
 function getContactField(
   label: string,
-  before: Partial<ContactInformation> | undefined,
-  after: Partial<ContactInformation> | undefined,
+  before: Partial<PublicContactSnapshot> | undefined,
+  after: Partial<PublicContactSnapshot> | undefined,
 ): TrusteeChangeField | undefined {
   const b = before ?? {};
   const a = after ?? {};
@@ -720,7 +703,11 @@ function getContactField(
   const candidates: TrusteeChangeComparison[] = [
     { propertyName: 'Company', before: b.companyName ?? '', after: a.companyName ?? '' },
     { propertyName: 'Email', before: b.email ?? '', after: a.email ?? '' },
-    { propertyName: 'Phone', before: formatPhone(b.phone), after: formatPhone(a.phone) },
+    {
+      propertyName: 'Phone',
+      before: formatPhone(getOfficePhone(b)),
+      after: formatPhone(getOfficePhone(a)),
+    },
     { propertyName: 'Website', before: b.website ?? '', after: a.website ?? '' },
     { propertyName: 'Address', before: formatAddress(b), after: formatAddress(a) },
   ];
@@ -731,13 +718,14 @@ function getContactField(
   return { label, comparisons, category: 'profile', section: 'appointment' };
 }
 
-function formatContactInfo(contact: Partial<ContactInformation> | undefined): string {
+function formatContactInfo(contact: Partial<PublicContactSnapshot> | undefined): string {
   if (!contact) return '';
   return JSON.stringify({
     companyName: contact.companyName ?? '',
     email: contact.email ?? '',
-    phone: contact.phone?.number ?? '',
-    phoneExt: contact.phone?.extension ?? '',
+    phones: sortTypedPhoneNumbers(normalizePublicPhones(contact)).map(
+      (phone) => `${phone.type}:${formatPhone(phone)}`,
+    ),
     website: contact.website ?? '',
     address: formatAddress(contact),
   });

@@ -39,6 +39,7 @@
  *     *trustees*.json file found in fixtures/.
  */
 
+import { getOfficePhone } from '../../../../common/src/cams/contact';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -127,7 +128,7 @@ function scoreAgainst(acmsTrustee: DxtrTrusteeParty, trustee: Trustee): ScoredAg
   return {
     nameScore: calculateNameScore(acmsTrustee, trustee),
     addressScore: calculateAddressScore(acmsTrustee.legacy, trustee.public.address),
-    phoneScore: calculatePhoneScore(acmsTrustee.legacy?.phone, trustee.public.phone),
+    phoneScore: calculatePhoneScore(acmsTrustee.legacy?.phone, getOfficePhone(trustee.public)),
     emailScore: calculateEmailScore(acmsTrustee.legacy?.email, trustee.public.email),
   };
 }
