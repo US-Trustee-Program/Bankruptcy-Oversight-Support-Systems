@@ -85,7 +85,6 @@ export class DailyZoomDigestUseCase {
         window,
         alreadySent,
         officesByDivision,
-        now,
       );
       summary.sent += outcome.sent;
       summary.failed += outcome.failed;
@@ -104,7 +103,6 @@ export class DailyZoomDigestUseCase {
     window: EasternDayWindow,
     alreadySent: string[],
     officesByDivision: Map<string, UstpOfficeDetails>,
-    now: Date,
   ): Promise<{ sent: number; failed: number }> {
     const trusteesRepo = factory.getTrusteesRepository(context);
     const notifier = new TrusteeChangeNotificationUseCase(context);
@@ -115,15 +113,19 @@ export class DailyZoomDigestUseCase {
     const pendingIds = [...historyByTrustee.keys()].filter((id) => !sentIds.includes(id));
     if (pendingIds.length === 0) return { sent: 0, failed: 0 };
 
-    // Edits made after the day show what each unchanged group held when the day ended.
-    const laterHistory = await trusteesRepo.listDigestHistoryBetween(window.end, now.toISOString());
-    const laterHistoryByTrustee = groupByTrustee(laterHistory);
     const trustees = await trusteesRepo.findTrusteesByIds(pendingIds);
     const trusteesById = new Map(trustees.map((trustee) => [trustee.trusteeId, trustee]));
     const appointments = await factory
       .getTrusteeAppointmentsRepository(context)
       .getAppointmentsByTrusteeIds(pendingIds);
     const appointmentsByTrustee = groupAppointmentsByTrustee(appointments);
+    // Edits made after the day show what each unchanged group held when the day ended. Read
+    // them after the live data and up to now, so an edit made during the run is in both.
+    const laterHistory = await trusteesRepo.listDigestHistoryBetween(
+      window.end,
+      new Date().toISOString(),
+    );
+    const laterHistoryByTrustee = groupByTrustee(laterHistory);
 
     let sent = 0;
     let failed = 0;
@@ -391,7 +393,8 @@ function appointmentTriggerKey(appointment: DigestAppointmentFields): string {
     appointment.chapter,
     appointment.appointmentType,
     appointment.courtId,
-    getDivisionCodes(appointment),
+    // Divisions are a set, as the appointment editor compares them; their order is not a change.
+    [...getDivisionCodes(appointment)].sort(),
   ]);
 }
 

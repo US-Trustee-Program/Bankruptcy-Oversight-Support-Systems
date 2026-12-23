@@ -236,13 +236,13 @@ describe('deriveOfficesAndChapters', () => {
       ]);
     });
 
-    test('names every division of an appointment', () => {
+    test('names every division of an appointment, in division code order', () => {
       const result = deriveOfficesAndChapters(
         [day(MockData.getTrusteeAppointment({ divisionCodes: ['087', '081'] }))],
         officesByDivision,
       );
 
-      expect(result.appointments[0].divisions).toBe('White Plains, Manhattan');
+      expect(result.appointments[0].divisions).toBe('Manhattan, White Plains');
     });
 
     test('shows the code of a division with no office, and the district from the appointment', () => {

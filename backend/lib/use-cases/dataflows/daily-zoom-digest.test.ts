@@ -1095,10 +1095,18 @@ describe('DailyZoomDigestUseCase', () => {
 
       await run();
 
-      expect(MockMongoRepository.prototype.listDigestHistoryBetween).toHaveBeenCalledWith(
-        DEC_7.end,
-        NOW.toISOString(),
-      );
+      const listSpy = vi.mocked(MockMongoRepository.prototype.listDigestHistoryBetween);
+      const laterCall = listSpy.mock.calls.findIndex(([start]) => start === DEC_7.end);
+      expect(listSpy.mock.calls[laterCall][1] >= NOW.toISOString()).toBe(true);
+      // Live data is read before the later history, so no edit falls between the two reads.
+      const laterReadOrder = listSpy.mock.invocationCallOrder[laterCall];
+      expect(
+        vi.mocked(MockMongoRepository.prototype.findTrusteesByIds).mock.invocationCallOrder[0],
+      ).toBeLessThan(laterReadOrder);
+      expect(
+        vi.mocked(MockMongoRepository.prototype.getAppointmentsByTrusteeIds).mock
+          .invocationCallOrder[0],
+      ).toBeLessThan(laterReadOrder);
       expect(item(sentChangeSets()[0], 'Email')).toEqual({
         label: 'Email',
         current: contactA.email,
@@ -1334,7 +1342,7 @@ describe('DailyZoomDigestUseCase', () => {
       },
     );
 
-    test('a trustee with only appointment changes and no Zoom change gets no email', async () => {
+    test('an appointment record updated with no appointment history that day sends nothing', async () => {
       trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA })];
       appointments = [appointment('t-1', '081', { updatedOn: at(DEC_7.start, 1) })];
 
@@ -1537,6 +1545,34 @@ describe('DailyZoomDigestUseCase', () => {
       await run();
 
       expect(item(digest().appointments[0], label)?.previous).toBeDefined();
+    });
+
+    test('divisions listed in a different order are not a change', async () => {
+      const start = liveAppointment('a-1', { divisionCodes: ['081', '087'] });
+      const live = liveAppointment('a-1', { divisionCodes: ['087', '081'], status: 'resigned' });
+      appointments = [live];
+      historyByDayStart[DEC_7.start] = [
+        appointmentRecord('a-1', at(DEC_7.start, 3), snapshot(start), snapshot(live)),
+      ];
+
+      await run();
+
+      const block = digest().appointments[0];
+      expect(item(block, 'Status')?.previous).toBe('Active');
+      expect(item(block, 'Division(s)')?.previous).toBeUndefined();
+    });
+
+    test('reordering the divisions alone sends nothing', async () => {
+      const start = liveAppointment('a-1', { divisionCodes: ['081', '087'] });
+      const live = liveAppointment('a-1', { divisionCodes: ['087', '081'] });
+      appointments = [live];
+      historyByDayStart[DEC_7.start] = [
+        appointmentRecord('a-1', at(DEC_7.start, 3), snapshot(start), snapshot(live)),
+      ];
+
+      await run();
+
+      expect(notifySpy).not.toHaveBeenCalled();
     });
 
     test('an appointment added that day is shown as added, every item with an empty previous value', async () => {

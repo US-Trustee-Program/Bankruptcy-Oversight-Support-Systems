@@ -37,7 +37,7 @@ exports[`compileTrusteeChangeTemplate > daily trustee change summary (CAMS-989, 
                     </tr>
                     <tr>
                         <td style="padding-bottom: 28px;">
-                            <p style="margin: 0; font-size: 15px;"><span aria-hidden="true" style="color: #005ea2;">&#9998;</span> Changed information is shown in bold and marked with this pencil. Everything else is shown for reference.</p>
+                            <p style="margin: 0; font-size: 15px;"><span aria-hidden="true" style="color: #005ea2;">&#9998;</span> Changed information is shown in bold and marked with a pencil icon (✎). Everything else is shown for reference.</p>
                         </td>
                     </tr>
                     <tr>

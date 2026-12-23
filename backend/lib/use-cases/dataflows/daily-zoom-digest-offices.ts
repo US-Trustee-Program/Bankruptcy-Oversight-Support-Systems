@@ -136,7 +136,9 @@ function describeAppointment(
   officesByDivision: Map<string, UstpOfficeDetails>,
 ): TrusteeDigestAppointment {
   const district = districtName(appointment, getDivisionCodes(appointment)[0], officesByDivision);
-  const divisions = getDivisionCodes(appointment)
+  // Sorted, so the same divisions in a different order read the same.
+  const divisions = [...getDivisionCodes(appointment)]
+    .sort()
     .map(
       (code) =>
         findDivision(officesByDivision.get(code), code)?.courtOffice.courtOfficeName ?? code,

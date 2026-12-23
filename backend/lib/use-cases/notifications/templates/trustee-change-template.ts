@@ -251,7 +251,7 @@ function buildSubjectContextSuffix(changeSet: TrusteeChangeSet): string {
 const DIGEST_WINDOW =
   'This summary covers changes made from 12:00 AM through 11:59 PM Eastern time. Each item is shown as it stood at the end of the day.';
 const DIGEST_LEGEND =
-  'Changed information is shown in bold and marked with this pencil. Everything else is shown for reference.';
+  'Changed information is shown in bold and marked with a pencil icon (✎). Everything else is shown for reference.';
 const DIGEST_TEXT_LEGEND =
   'Changed information is marked (changed). Everything else is shown for reference.';
 
@@ -320,7 +320,8 @@ function wasRemoved(item: TrusteeDigestItem): boolean {
 
 function digestValueHtml(value: string): string {
   if (!value) return '<em>None</em>';
-  if (/^https?:\/\/\S+$/i.test(value) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+  // An email address with ?, & or , could add recipients or text to a mailto link, so it is not linked.
+  if (/^https?:\/\/\S+$/i.test(value) || /^[^\s@?&,]+@[^\s@?&,]+\.[^\s@?&,]+$/.test(value)) {
     const href = value.includes('@') && !/^https?:/i.test(value) ? `mailto:${value}` : value;
     return `<a href="${escapeHtml(href)}" style="${LINK_STYLE}">${escapeHtml(value)}</a>`;
   }
@@ -435,14 +436,18 @@ function appointmentsText(appointments: DigestSection[], day: string): string[] 
     '',
     'APPOINTMENTS',
     ...appointments.flatMap((appointment) => {
-      const [, , ...lines] = digestSectionText(appointment, day);
-      return ['', appointment.title, ...lines];
+      return ['', appointment.title, ...digestItemLines(appointment, day)];
     }),
   ];
 }
 
 function digestSectionText(section: DigestSection, day: string): string[] {
-  const lines = ['', section.title.toUpperCase()];
+  return ['', section.title.toUpperCase(), ...digestItemLines(section, day)];
+}
+
+/** A section's line under its heading, then one line per item. */
+function digestItemLines(section: DigestSection, day: string): string[] {
+  const lines: string[] = [];
   const meta = sectionMeta(section, day);
   if (meta) lines.push(meta);
   for (const item of section.items) {

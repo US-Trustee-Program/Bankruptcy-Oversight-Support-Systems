@@ -960,7 +960,7 @@ describe('compileTrusteeChangeTemplate', () => {
       const { html, text } = compileTrusteeChangeTemplate(buildDigest());
 
       expect(html).toContain(
-        'Changed information is shown in bold and marked with this pencil. Everything else is shown for reference.',
+        'Changed information is shown in bold and marked with a pencil icon (✎). Everything else is shown for reference.',
       );
       expect(text).toContain(
         '\nChanged information is marked (changed). Everything else is shown for reference.\n',
@@ -1307,6 +1307,17 @@ describe('compileTrusteeChangeTemplate', () => {
 
       expect(sectionHtml(html, '341 Meeting Information')).not.toContain('<a ');
     });
+
+    test.each(['a@b.co?bcc=x', 'a@b.co?subject=hi', 'a@b.co,c'])(
+      'does not link an email address that would add recipients: %s',
+      (value) => {
+        const { html } = compileTrusteeChangeTemplate(
+          buildDigest({ zoom: [{ label: 'Account Email', current: value }] }),
+        );
+
+        expect(sectionHtml(html, '341 Meeting Information')).not.toContain('<a ');
+      },
+    );
 
     test('escapes HTML in values', () => {
       const { html } = compileTrusteeChangeTemplate(
