@@ -227,7 +227,7 @@ count_lines() {
 in_set() {
   local keys="$1" line="$2" key
   key=$(canon "$(printf '%s' "$line" | cut -f1,2)")
-  printf '%s\n' "$keys" | grep -qxF "$key"
+  grep -qxF "$key" < <(printf '%s\n' "$keys")
 }
 
 # Replace the audited subscription's GUID with a stable <SUB> token. Redaction
