@@ -38,7 +38,10 @@
  *
  * Public Phone Migration (CAMS-997):
  *   - Opal Oldphone (seed-trustee-cams997-01) stores public.phone, the shape used before
- *     typed public numbers. Every other seeded trustee stores public.phones.
+ *     typed public numbers.
+ *   - Nora Nonumber (seed-trustee-cams997-03) stores a public.phone with an extension but no
+ *     number, which the migration converts to an empty list and counts.
+ *   Every other seeded trustee stores public.phones.
  *
  * NOTE: Uses CAMS-only seeding pattern - no DXTR seeding required.
  */
@@ -1249,22 +1252,25 @@ export async function generate(_ctx: SeedContext): Promise<SeedOperation[]> {
 
   // CAMS-997: a trustee stored before public numbers had types, for exercising the
   // CAMS-997-public-contact-phone-types.js migration. Re-seeding restores the old shape.
-  const oldPhoneTrustee = createTrustee({
-    id: 'seed-trustee-cams997-01',
-    firstName: 'Opal',
-    lastName: 'Oldphone',
-    status: 'active',
-    state: 'NY',
-    city: 'New York',
-  });
-  const { phones: _phones, ...oldPublicContact } = oldPhoneTrustee.public as Record<
-    string,
-    unknown
-  >;
-  trustees.push({
-    ...oldPhoneTrustee,
-    public: { ...oldPublicContact, phone: { number: '212-555-0197', extension: '42' } },
-  });
+  const oldPhoneTrustees = [
+    {
+      id: 'seed-trustee-cams997-01',
+      firstName: 'Opal',
+      lastName: 'Oldphone',
+      phone: { number: '212-555-0197', extension: '42' },
+    },
+    {
+      id: 'seed-trustee-cams997-03',
+      firstName: 'Nora',
+      lastName: 'Nonumber',
+      phone: { extension: '5' },
+    },
+  ];
+  for (const { phone, ...name } of oldPhoneTrustees) {
+    const trustee = createTrustee({ ...name, status: 'active', state: 'NY', city: 'New York' });
+    const { phones: _phones, ...publicContact } = trustee.public as Record<string, unknown>;
+    trustees.push({ ...trustee, public: { ...publicContact, phone } });
+  }
 
   // ═══════════════════════════════════════════════════════════════════════════
   // Return Operations

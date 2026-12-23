@@ -12,6 +12,8 @@ import * as ContactInformationCardModule from '@/trustees/panels/ContactInformat
 import * as MeetingOfCreditorsInfoCardModule from '@/trustees/panels/MeetingOfCreditorsInfoCard';
 import * as TrusteeNameModule from './TrusteeName';
 import * as AppInsightsModule from '@/lib/hooks/UseApplicationInsights';
+import * as featureFlagsHook from '@/lib/hooks/UseFeatureFlags';
+import { TRUSTEE_PUBLIC_OFFICE_FAX } from '@/lib/hooks/UseFeatureFlags';
 
 const mockTrackEvent = vi.fn();
 
@@ -163,6 +165,16 @@ describe('CaseDetailTrusteePanel', () => {
       }),
       undefined,
     );
+  });
+
+  test('labels the public number Office', () => {
+    mockTrusteeOverviewCard.mockRestore();
+    vi.spyOn(featureFlagsHook, 'default').mockReturnValue({ [TRUSTEE_PUBLIC_OFFICE_FAX]: true });
+    setupLoadedTrustee();
+
+    renderPanel();
+
+    expect(screen.getByTestId('case-trustee-public-phone-number')).toHaveTextContent('(Office)');
   });
 
   test('renders trustee name as heading text when trustee is loaded', () => {

@@ -24,7 +24,9 @@ export const TRANSFER_ORDERS_ENABLED = 'transfer-orders-enabled';
 // trustees. Use `canAddTrustee()` below instead of reading this flag directly.
 export const RESTRICT_ADDING_TRUSTEES = 'restrict-adding-trustees';
 // Covers typed public numbers (CAMS-997), and fax numbers in the TOD differences report (CAMS-998)
-// and trustee matching (CAMS-999), which are released together.
+// and trustee matching (CAMS-999), which are released together. It controls only what users see:
+// numbers are stored and validated by type whether it is on or off, so turning it off is not a
+// rollback.
 export const TRUSTEE_PUBLIC_OFFICE_FAX = 'trustee-public-office-fax';
 export const TRUSTEE_VERIFICATION_ENABLED = 'trustee-verification-enabled';
 export const TRUSTEE_ASSIGNED_STAFF_ENABLED = 'trustee-assigned-staff-enabled';
