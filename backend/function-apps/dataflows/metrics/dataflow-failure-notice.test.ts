@@ -96,7 +96,7 @@ describe('dataflow-failure-notice timerTrigger', () => {
     );
   });
 
-  test('counts messages whose queue delete failed toward documents failed, and the run as successful', async () => {
+  test('counts messages whose queue delete failed toward documents failed, and the run as unsuccessful', async () => {
     vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockResolvedValue({
       outcome: 'sent',
       messages: 3,
@@ -114,7 +114,7 @@ describe('dataflow-failure-notice timerTrigger', () => {
       expect.objectContaining({
         documentsWritten: 3,
         documentsFailed: 2,
-        success: true,
+        success: false,
       }),
     );
   });

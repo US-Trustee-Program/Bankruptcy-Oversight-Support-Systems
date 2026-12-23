@@ -127,10 +127,6 @@ param acmsTimeoutVisibilityDelaySeconds string = ''
 @description('Name of the blob container used for migration and operational artifacts.')
 param objectContainerName string = 'migration-files'
 
-@description('Days failed dataflow message records are kept in blob storage before deletion. Minimum 8, which must exceed the 7-day queue message expiry.')
-@minValue(8)
-param failureRecordRetentionDays int = 60
-
 param privateDnsZoneName string = 'privatelink.azurewebsites.us'
 
 param privateDnsZoneResourceGroup string = virtualNetworkResourceGroupName
@@ -240,7 +236,6 @@ module dataflowsFailureRecords './lib/storage/storage-failure-records.bicep' = {
   name: 'dataflows-failure-records-module'
   params: {
     storageAccountName: dataflowsFunctionStorageName
-    retentionDays: failureRecordRetentionDays
   }
   dependsOn: [
     dataflowsFunctionStorageAccount
@@ -844,5 +839,6 @@ module dataflowWorkbooks 'lib/workbooks/dataflow-workbooks.bicep' = if (createAp
 }
 
 output dataflowsStorageConnectionString string = dataflowsFunctionStorageAccount.outputs.connectionString
+output dataflowsFailureRecordStorageAccountName string = dataflowsFunctionStorageName
 output dataflowsSlotStorageConnectionString string = dataflowsFunctionSlotStorageAccount.outputs.connectionString
 output appInsightsId string = createApplicationInsights ? dataflowsFunctionAppInsights.outputs.id : ''

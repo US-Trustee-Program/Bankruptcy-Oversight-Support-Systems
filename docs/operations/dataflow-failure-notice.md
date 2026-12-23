@@ -1,8 +1,8 @@
 # Dataflow Failure Notice
 
 The failure notice posts to a Slack channel when dataflow work fails. A timer in the dataflows
-Function App reads the queues that hold failed messages, keeps each one in a blob for the run,
-removes it from its queue, and posts a summary of what it kept.
+Function App reads the queues that hold failed messages, keeps each one in a blob for the run, posts
+a summary of what it kept, and then removes it from its queue.
 
 The timer finds the failure queues at run time. A failure queue is any queue in the dataflows
 storage account whose name ends in `-dlq`, `-poison` or `-hard-stop`, except `migrate-trustees-`
@@ -82,16 +82,21 @@ The notice names the run's blob in its last line, and lists up to 20 message ids
 find a failure, search the blob for its `messageId`. A record holds nothing that the queue message
 did not hold.
 
-Each blob is kept for 60 days after it is created, then a lifecycle rule in the storage account
-deletes it. The rule is in `ops/cloud-deployment/lib/storage/storage-failure-records.bicep`.
+Each blob is deleted by a lifecycle rule named `expire-dataflow-failures` in the storage account, 60
+days after it is created. The deploy script `ops/scripts/pipeline/azure-deploy.sh` sets the rule
+after each deploy. It reads the account's current lifecycle policy, replaces only that rule, and
+keeps every other rule on the account. The retention is `FAILURE_RECORD_RETENTION_DAYS` in that
+script (minimum 8, which must exceed the 7-day queue message expiry). Changing it takes effect on
+the next deploy.
 
 ## Order of work in each run
 
-1. Read up to 2,000 messages from each failure queue. A read hides a message for 5 minutes.
+1. Read up to 2,000 messages from each failure queue. A read hides a message for 15 minutes.
 2. Write every message read to the run's new blob.
 3. Send the notice.
 4. Remove each sent message from its queue. A message that cannot be removed is logged and counted
-   in the run's trace. No Slack message is sent for it. It is captured again on the next run.
+   in the run's trace. It is already in the notice that was sent, and it stays in its queue to be
+   captured again on the next run.
 
 A message is removed from its queue only after its blob is saved and its notice is sent. If the blob
 cannot be saved, nothing is sent or removed and the messages stay in their queues. If the notice
@@ -102,8 +107,11 @@ next run, and it is written to that run's blob.
 A notice lists only the messages that run kept. A message is reported once, unless its removal fails
 or its notice is not sent.
 
-A failed removal does not appear in Slack. Check the trace and the logs for the count of messages
-that could not be removed. The messages are captured again on the next run, in that run's blob.
+A failed removal does not add a Slack message. The message is already in the notice that was sent.
+The count of messages that could not be removed is added to the run's `documentsFailed` in the
+trace. On a `sent` run, a value above 0 means some messages could not be removed. The run is traced
+as unsuccessful, and the logs name each message. Those messages are captured again on the next run,
+in that run's blob.
 
 ## Working with a failure
 
@@ -111,8 +119,10 @@ that could not be removed. The messages are captured again on the next run, in t
    account. Reach it from GFE only.
 2. For each queue in the notice, search the blob for the listed message ids, and read the `body` of
    each matching line to see what failed. If the notice says `N more`, the other ids are in the same
-   blob under the same queue name. If the count reads `2,000+`, the queue holds more messages than
-   the run read, and the rest are read on later runs.
+   blob under the same queue name. A count that ends in `+` means the run did not read the whole
+   queue, so the number is a minimum and the rest are read on later runs. The notice prints the
+   count without a comma. `2000+` means the run hit its 2,000-message cap. A smaller count with a
+   `+`, such as `37+`, means the run stopped reading that queue before it was done.
 3. Fix the cause, or decide the message is safe to drop.
 4. Mark the blob as addressed. Nothing in the app does this step. Set a blob index tag or metadata
    value with the Azure CLI, or record it in the team's own tracker. The exact marking is not yet
@@ -122,7 +132,7 @@ Nothing in the app reads, replays or deletes kept records. Clearing a queue from
 in the earlier runbook, is no longer needed to stop repeat notices. A kept record outlives its queue
 message.
 
-Each read hides the messages it reads for 5 minutes and adds one to their dequeue count. Some
+Each read hides the messages it reads for 15 minutes and adds one to their dequeue count. Some
 failure queues, such as `sync-cases-page-poison`, also have a live consumer, so a daily read can
 move a message toward the poison threshold sooner. Removing those consumers is later work.
 
@@ -141,7 +151,7 @@ move a message toward the poison threshold sooner. Removing those consumers is l
 - Notices contain queue names, counts, insertion times, up to 20 message ids per queue and the
   record location. They never include message bodies, error text, case data or the webhook URL. The
   records themselves hold message bodies and stay in production (GFE only).
-- Each run reads at most 2,000 messages per queue. A queue with more is shown as `2,000+`, and the
-  rest are read on a later run.
+- Each run reads at most 2,000 messages per queue. A queue with more is shown as `2000+` in the
+  notice, and the rest are read on a later run. See "Working with a failure" for what the `+` means.
 - A failed send or a failed record write is recorded on the System Configuration screen. The next
   daily run tries again.

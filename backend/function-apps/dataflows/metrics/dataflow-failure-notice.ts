@@ -64,7 +64,7 @@ export async function timerTrigger(
           (summary.outcome === 'send-failed' || summary.outcome === 'capture-failed'
             ? summary.messages
             : 0) + summary.undeleted,
-        success: !failed && summary.outcome !== 'invalid-url',
+        success: !failed && summary.outcome !== 'invalid-url' && summary.undeleted === 0,
         details: { outcome: summary.outcome },
         ...(summary.outcome === 'invalid-url' ? { error: summary.outcome } : {}),
       },
