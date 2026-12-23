@@ -30,7 +30,8 @@ import {
   generateStructuredQueryTokens,
   StructuredQueryTokens,
 } from '../../adapters/utils/phonetic-helper';
-import { escapeRegex, normalizeName, parseCityStateZip } from './trustee-match.helpers';
+import { normalizeName, parseCityStateZip } from './trustee-match.helpers';
+import { escapeRegex } from '@common/string-helper';
 import { runTrusteeMatchPipeline } from './trustee-match-pipeline-orchestrator';
 import { serializeState, TrusteeSerializedState } from './trustee-match-pipeline';
 

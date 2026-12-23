@@ -9,7 +9,7 @@ import {
 import { ApplicationContext } from '../../types/basic';
 import { BaseMongoRepository } from './utils/base-mongo-repository';
 import QueryPipeline from '../../../query/query-pipeline';
-import { escapeRegex } from '../../../use-cases/dataflows/trustee-match.helpers';
+import { escapeRegex } from '@common/string-helper';
 
 const MODULE_NAME = 'ROLE-ASSIGNMENT-AUDIT-MONGO-REPOSITORY';
 const COLLECTION_NAME = 'role-assignment-audit';

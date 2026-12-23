@@ -18,7 +18,8 @@ import {
   computeTrusteeName,
 } from '@common/cams/trustees';
 import { isNotFoundError, NotFoundError } from '../../../common-errors/not-found-error';
-import { normalizeName, escapeRegex } from '../../../use-cases/dataflows/trustee-match.helpers';
+import { normalizeName } from '../../../use-cases/dataflows/trustee-match.helpers';
+import { escapeRegex } from '@common/string-helper';
 import {
   combinePhoneticTokens,
   generateSearchTokens,

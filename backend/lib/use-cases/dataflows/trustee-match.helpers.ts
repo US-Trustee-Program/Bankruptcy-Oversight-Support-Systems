@@ -38,13 +38,6 @@ export {
 } from '@common/cams/trustee-identity-normalization';
 
 /**
- * Escapes special regex characters in a string for safe use in RegExp.
- */
-export function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-}
-
-/**
  * Parses a legacy cityStateZipCountry string into components.
  * Format: "City, ST zipCode" with segments separated by a comma, whitespace, or both, and an
  * optional trailing country segment in any form (or none). DXTR country data is unreliable
