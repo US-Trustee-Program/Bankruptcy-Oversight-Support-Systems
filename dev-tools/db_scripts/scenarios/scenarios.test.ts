@@ -316,7 +316,7 @@ describe('trustee-data scenario', () => {
       name: 'Nolan Nocontact',
     });
     expect((noEmail?.data[0] as Record<string, unknown>)?.public).toMatchObject({
-      phone: { number: '212-555-0400' },
+      phones: [{ number: '212-555-0400', type: 'office' }],
     });
     expect(
       ((noEmail?.data[0] as Record<string, unknown>)?.public as Record<string, unknown>)?.email,

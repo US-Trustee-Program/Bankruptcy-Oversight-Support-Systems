@@ -4,6 +4,7 @@
 
 import { faker } from '@faker-js/faker';
 import { generateSearchTokens } from './phonetic-tokens.js';
+import type { TypedPhoneNumber } from '@common/cams/contact.js';
 import { activeKeyFor, UserRoleAssignment } from '@common/cams/user-access.js';
 
 /**
@@ -220,7 +221,7 @@ export function createTrusteeBase(opts: {
       zipCode: string;
       countryCode: string;
     };
-    phone: { number: string };
+    phones: TypedPhoneNumber[];
     email: string;
   };
 } {
@@ -243,7 +244,7 @@ export function createTrusteeBase(opts: {
         zipCode: string;
         countryCode: string;
       };
-      phone: { number: string };
+      phones: TypedPhoneNumber[];
       email: string;
     };
   } = {
@@ -263,9 +264,7 @@ export function createTrusteeBase(opts: {
         zipCode: opts.zipCode || faker.location.zipCode(),
         countryCode: 'US',
       },
-      phone: {
-        number: opts.phone || fakeUsPhoneNumber(),
-      },
+      phones: [{ number: opts.phone || fakeUsPhoneNumber(), type: 'office' }],
       email: opts.email || faker.internet.email(),
     },
   };
@@ -413,6 +412,7 @@ type TrusteeLike = {
   id?: string;
   phoneticTokens?: unknown;
   public?: {
+    phones?: Partial<TypedPhoneNumber>[];
     phone?: { number?: string };
     email?: string;
   };
@@ -446,6 +446,7 @@ type FindingsCandidateLike = {
     trusteeId?: string;
     name?: string;
     address?: { address1?: string; city?: string; state?: string; zipCode?: string };
+    phones?: Partial<TypedPhoneNumber>[];
     phone?: { number?: string };
     email?: string;
   };
@@ -617,12 +618,14 @@ export const validators = {
       throw new Error(`${context}: trustee "${name}" phoneticTokens array is empty`);
     }
 
-    // Check phone number format (if present)
-    const phoneNumber = trustee.public?.phone?.number;
-    if (phoneNumber && !PHONE_FORMAT.test(phoneNumber)) {
-      throw new Error(
-        `${context}: trustee "${name}" phone "${phoneNumber}" not in ###-###-#### format`,
-      );
+    // Check phone number formats (if present), in the current or the pre-CAMS-997 shape
+    const phones = [...(trustee.public?.phones ?? []), trustee.public?.phone];
+    for (const phone of phones) {
+      if (phone?.number && !PHONE_FORMAT.test(phone.number)) {
+        throw new Error(
+          `${context}: trustee "${name}" phone "${phone.number}" not in ###-###-#### format`,
+        );
+      }
     }
 
     // Check email format (if present)
