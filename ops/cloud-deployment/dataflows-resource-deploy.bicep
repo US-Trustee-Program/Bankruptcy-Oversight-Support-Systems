@@ -127,6 +127,10 @@ param acmsTimeoutVisibilityDelaySeconds string = ''
 @description('Name of the blob container used for migration and operational artifacts.')
 param objectContainerName string = 'migration-files'
 
+@description('Days failed dataflow message records are kept in blob storage before deletion. Minimum 8, which must exceed the 7-day queue message expiry.')
+@minValue(8)
+param failureRecordRetentionDays int = 60
+
 param privateDnsZoneName string = 'privatelink.azurewebsites.us'
 
 param privateDnsZoneResourceGroup string = virtualNetworkResourceGroupName
@@ -231,11 +235,12 @@ module dataflowsObjectContainer './lib/storage/storage-blob-container.bicep' = {
   ]
 }
 
-// Failed dataflow messages kept for 60 days, one blob per UTC day. Production only: the failure notice runs there.
+// Failed dataflow message records for every environment; runtime use is gated by the dataflowFailureNoticeEnabled system configuration toggle.
 module dataflowsFailureRecords './lib/storage/storage-failure-records.bicep' = {
   name: 'dataflows-failure-records-module'
   params: {
     storageAccountName: dataflowsFunctionStorageName
+    retentionDays: failureRecordRetentionDays
   }
   dependsOn: [
     dataflowsFunctionStorageAccount

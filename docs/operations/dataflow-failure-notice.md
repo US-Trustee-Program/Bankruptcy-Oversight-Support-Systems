@@ -1,7 +1,7 @@
 # Dataflow Failure Notice
 
-The failure notice posts to a Slack channel when production dataflow work fails. A timer in the
-dataflows Function App reads the queues that hold failed messages, keeps each one in a daily record,
+The failure notice posts to a Slack channel when dataflow work fails. A timer in the dataflows
+Function App reads the queues that hold failed messages, keeps each one in a blob for the run,
 removes it from its queue, and posts a summary of what it kept.
 
 The timer finds the failure queues at run time. A failure queue is any queue in the dataflows
@@ -16,8 +16,7 @@ System Configuration screen, and it is stored in the Cosmos runtime state (`SYST
 dataflows and API apps read it from there on each use, so a change applies without a deploy or
 restart. Only superusers can read or change it.
 
-The webhook targets a Flexion-owned Slack workspace, and only the production environment is expected
-to post to it.
+The webhook targets a Flexion-owned Slack workspace.
 
 The System Configuration screen shows a warning when no webhook is stored, or when the stored value
 is not a valid `hooks.slack.com` URL. The URL must be an `https://hooks.slack.com/services/...`
@@ -27,17 +26,18 @@ incoming-webhook URL. The screen rejects any other value on save.
 When the last notice could not be delivered, the screen shows that failure with its time and reason.
 The warning clears once a later notice is delivered or the webhook URL changes.
 
-Whether notices are posted is controlled by the **Dataflow failure notices** toggle on the
-Administration > System Configuration screen (superusers only). It is off by default. When it is
-off, the timer runs silently: it writes no log and no trace, and sends nothing. Turning it off does
-not discard failures: they stay in the queues and are reported once the toggle is back on.
+Enablement is controlled by the `dataflowFailureNoticeEnabled` system configuration toggle, shown as
+**Dataflow failure notices** on the Administration > System Configuration screen (superusers only).
+The feature is available in every environment. The toggle is off by default. When it is off, the
+timer runs silently: it writes no log and no trace, and sends nothing. Turning it off does not
+discard failures: they stay in the queues and are reported once the toggle is back on.
 
 If the toggle is on but no webhook is stored, the timer also runs silently. A stored webhook that is
 not a valid Slack URL is traced as unsuccessful and logged.
 
 ## Network egress
 
-The production Function App must reach `hooks.slack.com` on port 443. Outbound calls go to that host
+The dataflows Function App must reach `hooks.slack.com` on port 443. Outbound calls go to that host
 only. Any other destination is rejected by the gateway before a request is made. Confirm that USTP
 outbound HTTPS from the dataflows Function App subnet to `hooks.slack.com:443` is allowed, or ask
 the USTP network admins to open it. If it is blocked, each run ends `send-failed` with a network
@@ -61,7 +61,7 @@ No Key Vault secret is needed for the webhook.
 3. Sign in as a superuser, open Administration > System Configuration, and paste the webhook URL
    into **Slack webhook URL**. Save. The warning clears once the URL is accepted.
 4. Turn on the **Dataflow failure notices** toggle if this environment should post. It is off by
-   default, so production needs it turned on once after deployment.
+   default, so each environment needs it turned on once after deployment.
 
 Until a URL is saved, the timer sends nothing and writes no log or trace.
 
@@ -69,8 +69,8 @@ Until a URL is saved, the timer sends nothing and writes no log or trace.
 
 Each run keeps every failed message it reads before it sends the notice. The records are in the
 dataflows storage account (the one the Function App uses for its queues), in the container
-`dataflow-failures`. Each UTC day has one blob, `dataflow-failures/YYYY-MM-DD.jsonl`, with one JSON
-line per message:
+`dataflow-failures`. Each run writes one new blob, named for the run time in UTC, such as
+`dataflow-failures/2026-12-23T15-04-05Z.jsonl`. It holds one JSON line per message the run read:
 
 - `queue`: the failure queue the message came from
 - `messageId`: the queue message id
@@ -78,40 +78,48 @@ line per message:
 - `dequeueCount`: how many times the message was read from its queue
 - `body`: the message body, decoded from base64, as it was in the queue
 
-The notice names the day's blob in its last line, so the record can be found from the notice alone.
-A record holds nothing that the queue message did not hold.
+The notice names the run's blob in its last line, and lists up to 20 message ids for each queue. To
+find a failure, search the blob for its `messageId`. A record holds nothing that the queue message
+did not hold.
 
 Each blob is kept for 60 days after it is created, then a lifecycle rule in the storage account
-deletes it. The rule is in `ops/cloud-deployment/lib/storage/storage-failure-records.bicep` and
-applies to production only.
+deletes it. The rule is in `ops/cloud-deployment/lib/storage/storage-failure-records.bicep`.
 
 ## Order of work in each run
 
 1. Read up to 2,000 messages from each failure queue. A read hides a message for 5 minutes.
-2. Add the messages not already in the day's record to that record.
+2. Write every message read to the run's new blob.
 3. Send the notice.
-4. Remove each sent message from its queue.
+4. Remove each sent message from its queue. A message that cannot be removed is logged and counted
+   in the run's trace. No Slack message is sent for it. It is captured again on the next run.
 
-A message is removed from its queue only after its record is saved and its notice is sent. If the
-record cannot be saved, nothing is sent or removed and the messages stay in their queues. If the
-notice cannot be sent, the messages stay in their queues and the next run tries again. If a message
-cannot be removed after its notice is sent, it is read and reported again on the next run, and its
-record is not written twice on that day.
+A message is removed from its queue only after its blob is saved and its notice is sent. If the blob
+cannot be saved, nothing is sent or removed and the messages stay in their queues. If the notice
+cannot be sent, the messages stay in their queues and the next run tries again, writing its own
+blob. If a message cannot be removed after its notice is sent, it is read and reported again on the
+next run, and it is written to that run's blob.
 
-A notice lists only the messages that run kept. A message is reported once, unless its removal fails.
+A notice lists only the messages that run kept. A message is reported once, unless its removal fails
+or its notice is not sent.
+
+A failed removal does not appear in Slack. Check the trace and the logs for the count of messages
+that could not be removed. The messages are captured again on the next run, in that run's blob.
 
 ## Working with a failure
 
-1. Find the blob named in the notice, `dataflow-failures/YYYY-MM-DD.jsonl`, in the production
-   dataflows storage account. Reach it from GFE only.
-2. Find the lines for the queue in the notice, and read each `body` to see what failed.
+1. Find the blob named in the notice, `dataflow-failures/<run time>.jsonl`, in the dataflows storage
+   account. Reach it from GFE only.
+2. For each queue in the notice, search the blob for the listed message ids, and read the `body` of
+   each matching line to see what failed. If the notice says `N more`, the other ids are in the same
+   blob under the same queue name. If the count reads `2,000+`, the queue holds more messages than
+   the run read, and the rest are read on later runs.
 3. Fix the cause, or decide the message is safe to drop.
 4. Mark the blob as addressed. Nothing in the app does this step. Set a blob index tag or metadata
    value with the Azure CLI, or record it in the team's own tracker. The exact marking is not yet
    decided (bead `cams-2e5xt`).
 
-Nothing in the app reads, replays or deletes kept records. Clearing a queue from the Azure CLI, as in
-the earlier runbook, is no longer needed to stop repeat notices. A kept record outlives its queue
+Nothing in the app reads, replays or deletes kept records. Clearing a queue from the Azure CLI, as
+in the earlier runbook, is no longer needed to stop repeat notices. A kept record outlives its queue
 message.
 
 Each read hides the messages it reads for 5 minutes and adds one to their dequeue count. Some
@@ -130,9 +138,10 @@ move a message toward the poison threshold sooner. Removing those consumers is l
   read it in full on System Configuration so they can see what they are editing. Anyone who can read
   the Cosmos runtime-state container can read it too. This is an accepted risk. A leaked URL lets
   someone post to the channel, so rotate it if it is exposed.
-- Notices contain queue names, counts, insertion times and the record location only. They never
-  include message bodies, message ids, case data or the webhook URL. The records themselves hold
-  message bodies and stay in production (GFE only).
-- Each run reads at most 2,000 messages per queue. The rest are read on a later run.
+- Notices contain queue names, counts, insertion times, up to 20 message ids per queue and the
+  record location. They never include message bodies, error text, case data or the webhook URL. The
+  records themselves hold message bodies and stay in production (GFE only).
+- Each run reads at most 2,000 messages per queue. A queue with more is shown as `2,000+`, and the
+  rest are read on a later run.
 - A failed send or a failed record write is recorded on the System Configuration screen. The next
   daily run tries again.

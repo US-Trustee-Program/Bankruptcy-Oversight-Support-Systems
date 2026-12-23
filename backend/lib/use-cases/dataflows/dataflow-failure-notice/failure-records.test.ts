@@ -1,9 +1,4 @@
-import {
-  failureRecordDay,
-  failureRecordName,
-  newRecordLines,
-  recordedMessageIds,
-} from './failure-records';
+import { failureRecordName, recordLines } from './failure-records';
 import { FailureQueueMessage } from '../../gateways.types';
 
 function at(
@@ -21,32 +16,16 @@ function at(
 }
 
 describe('failure records', () => {
-  test('names the record for the UTC day of the run', () => {
-    const day = failureRecordDay(new Date('2026-12-22T23:30:00-07:00'));
-
-    expect(day).toBe('2026-12-23');
-    expect(failureRecordName(day)).toBe('2026-12-23.jsonl');
-  });
-
-  test('reads no message ids from a day with no record', () => {
-    expect(recordedMessageIds(null)).toEqual(new Set());
-  });
-
-  test('reads the message ids already kept in a record', () => {
-    const content = [
-      JSON.stringify({ queue: 'sync-cases-dlq', messageId: 'a' }),
-      JSON.stringify({ queue: 'sync-cases-dlq', messageId: 'b' }),
-      '',
-    ].join('\n');
-
-    expect(recordedMessageIds(content)).toEqual(new Set(['a', 'b']));
+  test('names the record for the run time, with characters that are safe in blob names', () => {
+    expect(failureRecordName(new Date('2026-12-23T15:04:05.678Z'))).toBe(
+      '2026-12-23T15-04-05Z.jsonl',
+    );
   });
 
   test('keeps each message with its queue, id, insertion time, dequeue count and body', () => {
-    const lines = newRecordLines(
-      [{ queue: 'sync-cases-dlq', messages: [at('a', '2026-12-10T09:00:00Z')] }],
-      new Set(),
-    );
+    const lines = recordLines([
+      { queue: 'sync-cases-dlq', complete: true, messages: [at('a', '2026-12-10T09:00:00Z')] },
+    ]);
 
     expect(lines.map((line) => JSON.parse(line))).toEqual([
       {
@@ -59,17 +38,16 @@ describe('failure records', () => {
     ]);
   });
 
-  test('leaves out messages already kept for the day', () => {
-    const lines = newRecordLines(
-      [
-        {
-          queue: 'sync-cases-dlq',
-          messages: [at('a', '2026-12-10T09:00:00Z'), at('b', '2026-12-10T09:00:01Z')],
-        },
-      ],
-      new Set(['a']),
-    );
+  test('keeps every message it is given, in queue order', () => {
+    const lines = recordLines([
+      { queue: 'sync-cases-dlq', complete: true, messages: [at('a', '2026-12-10T09:00:00Z')] },
+      {
+        queue: 'sync-cases-dlq-poison',
+        complete: true,
+        messages: [at('b', '2026-12-10T09:00:01Z')],
+      },
+    ]);
 
-    expect(lines.map((line) => JSON.parse(line).messageId)).toEqual(['b']);
+    expect(lines.map((line) => JSON.parse(line).messageId)).toEqual(['a', 'b']);
   });
 });

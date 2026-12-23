@@ -3,7 +3,7 @@ import { FailureQueueMessage } from '../../gateways.types';
 
 const SYNC_CASES_DLQ = 'sync-cases-dlq';
 const BACKFILL_DLQ = 'backfill-case-appointment-dates-dlq-poison';
-const RECORD = 'dataflow-failures/2026-12-22.jsonl';
+const RECORD = 'dataflow-failures/2026-12-22T10-00-00Z.jsonl';
 
 function at(messageId: string, iso: string): FailureQueueMessage {
   return {
@@ -29,6 +29,8 @@ describe('groupFailures', () => {
       {
         queue: SYNC_CASES_DLQ,
         count: 2,
+        complete: true,
+        messageIds: ['a', 'b'],
         earliest: new Date('2026-12-08T09:30:00Z'),
         latest: new Date('2026-12-10T12:00:00Z'),
       },
@@ -61,10 +63,25 @@ describe('formatFailureNotice', () => {
     expect(text).toBe(
       [
         'Failed dataflow work (times UTC):',
-        'sync-cases-dlq: 2 failed messages, earliest 2026-12-08T09:30:00.000Z, latest 2026-12-10T12:00:00.000Z',
+        'sync-cases-dlq: 2 failed messages, earliest 2026-12-08T09:30:00.000Z, latest 2026-12-10T12:00:00.000Z, message ids a, b',
         `Saved to ${RECORD}`,
       ].join('\n'),
     );
+  });
+
+  test('marks a queue whose scan stopped at the cap as a lower bound', () => {
+    const text = formatFailureNotice(
+      groupFailures([
+        scan(
+          SYNC_CASES_DLQ,
+          [at('a', '2026-12-08T09:30:00Z'), at('b', '2026-12-10T12:00:00Z')],
+          false,
+        ),
+      ]),
+      RECORD,
+    );
+
+    expect(text).toContain('sync-cases-dlq: 2+ failed messages,');
   });
 
   test('names the site in the header when one is given', () => {
@@ -79,18 +96,29 @@ describe('formatFailureNotice', () => {
     );
   });
 
-  test('never includes message ids or message bodies', () => {
+  test('lists up to 20 message ids for a queue and says how many more there are', () => {
+    const messages = Array.from({ length: 21 }, (_, index) =>
+      at(`m${index}`, '2026-12-10T00:00:00Z'),
+    );
+    const ids = Array.from({ length: 20 }, (_, index) => `m${index}`).join(', ');
+
+    const text = formatFailureNotice(groupFailures([scan(SYNC_CASES_DLQ, messages)]), RECORD);
+
+    expect(text).toContain(`message ids ${ids}, and 1 more`);
+    expect(text).not.toContain('m20,');
+  });
+
+  test('never includes message bodies', () => {
     const text = formatFailureNotice(
       groupFailures([
         scan(SYNC_CASES_DLQ, [
-          { ...at('message-id-secret-123', '2026-12-10T00:00:00Z'), body: '{"ssn":"123-45-6789"}' },
+          { ...at('message-id-1', '2026-12-10T00:00:00Z'), body: '{"ssn":"123-45-6789"}' },
         ]),
       ]),
       RECORD,
     );
 
-    expect(text).not.toContain('message-id-secret-123');
     expect(text).not.toContain('123-45-6789');
-    expect(text).toContain(SYNC_CASES_DLQ);
+    expect(text).toContain('message-id-1');
   });
 });
