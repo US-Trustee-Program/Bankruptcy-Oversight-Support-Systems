@@ -28,9 +28,17 @@ The warning clears once a later notice is delivered or the webhook URL changes.
 
 Enablement is controlled by the `dataflowFailureNoticeEnabled` system configuration toggle, shown as
 **Dataflow failure notices** on the Administration > System Configuration screen (superusers only).
-The feature is available in every environment. The toggle is off by default. When it is off, the
-timer runs silently: it writes no log and no trace, and sends nothing. Turning it off does not
-discard failures: they stay in the queues and are reported once the toggle is back on.
+The notice is meant for production. Long term, its purpose is to tell the Engineering team about
+failures in production, so that the team is not notified of non-production errors. It is not
+production-only, though: the toggle can be turned on in other environments to test the notices. A
+notice from a non-production environment is for testing, not a production failure. Each
+environment's timer reads only the failure queues in its own dataflows storage account, so a
+non-production environment never reads or reports production's queues. Each notice names the
+Function App it came from in its header.
+
+The toggle is off by default. When it is off, the timer runs silently: it writes no log and no
+trace, and sends nothing. Turning it off does not discard failures: they stay in the queues and are
+reported once the toggle is back on.
 
 If the toggle is on but no webhook is stored, the timer also runs silently. A stored webhook that is
 not a valid Slack URL is traced as unsuccessful and logged.
