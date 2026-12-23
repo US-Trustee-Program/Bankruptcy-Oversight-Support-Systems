@@ -264,7 +264,14 @@ const CELL_STYLE = `border-bottom: 1px solid ${INK}; padding: 10px 6px; text-ali
 const PENCIL = `<span role="img" aria-label="Changed" style="color: #005ea2; font-weight: normal;">&#9998;</span>`;
 const LEGEND_PENCIL = `<span aria-hidden="true" style="color: #005ea2;">&#9998;</span>`;
 
-type DigestSection = { title: string; items: TrusteeDigestItem[]; changedBy: string[] };
+type DigestSection = {
+  title: string;
+  /** The title of the section's line in the change summary. */
+  summaryTitle: string;
+  items: TrusteeDigestItem[];
+  changedBy: string[];
+  added?: boolean;
+};
 
 function formatDigestDay(day: string): string {
   const [year, month, date] = day.split('-');
@@ -292,6 +299,9 @@ function joinNames(names: string[]): string {
 /** The line under a section heading: who changed it and when, or that it did not change. */
 function sectionMeta(section: DigestSection, day: string): string | undefined {
   if (!section.items.some(isChanged)) return `No changes on ${day}.`;
+  if (section.added && section.changedBy.length) {
+    return `Added by ${joinNames(section.changedBy)} on ${day}.`;
+  }
   if (section.changedBy.length) return `Changes made by ${joinNames(section.changedBy)} on ${day}.`;
   return undefined;
 }
@@ -387,8 +397,10 @@ function digestSectionHtml(section: DigestSection, day: string): string {
 function appointmentSections(digest: TrusteeChangeDigest): DigestSection[] {
   return digest.appointments.map((appointment) => ({
     title: `${appointment.district}, ${appointment.divisions}: Chapter ${appointment.chapter}`,
+    summaryTitle: `Appointments, ${appointment.district}, ${appointment.divisions}: Chapter ${appointment.chapter}`,
     items: appointment.items,
-    changedBy: [],
+    changedBy: appointment.changedBy,
+    added: appointment.added,
   }));
 }
 
@@ -446,25 +458,31 @@ function compileDigest(changeSet: TrusteeChangeSet, digest: TrusteeChangeDigest)
   }`;
   const offices = digest.offices.length ? digest.offices.map(formatOfficeDistrict) : ['None'];
   const sections: DigestSection[] = [
-    { title: '341 Meeting Information', items: digest.zoom, changedBy: digest.zoomChangedBy },
+    {
+      title: '341 Meeting Information',
+      summaryTitle: '341 Meeting Information',
+      items: digest.zoom,
+      changedBy: digest.zoomChangedBy,
+    },
     {
       title: 'Public Contact Information',
+      summaryTitle: 'Public Contact Information',
       items: digest.publicContact,
       changedBy: digest.publicContactChangedBy,
     },
   ];
   const appointments = appointmentSections(digest);
-  const changeCount = sections.flatMap((section) => section.items).filter(isChanged).length;
-  const count = `${changeCount} change${changeCount === 1 ? '' : 's'} on ${day}`;
-  const summaryLines = sections
+  // An added appointment counts as one change, listed as "Added".
+  const summaryLines = [...appointments, ...sections]
     .filter((section) => section.items.some(isChanged))
-    .map((section) => ({
-      title: section.title,
-      labels: section.items
-        .filter(isChanged)
-        .map((item) => item.label)
-        .join(', '),
-    }));
+    .map((section) => {
+      const labels = section.added
+        ? ['Added']
+        : section.items.filter(isChanged).map((item) => item.label);
+      return { title: section.summaryTitle, labels: labels.join(', '), count: labels.length };
+    });
+  const changeCount = summaryLines.reduce((total, line) => total + line.count, 0);
+  const count = `${changeCount} change${changeCount === 1 ? '' : 's'} on ${day}`;
 
   const paragraph = (text: string, style = PARAGRAPH_STYLE) =>
     `\n                            <p style="${style}">${escapeHtml(text)}</p>`;

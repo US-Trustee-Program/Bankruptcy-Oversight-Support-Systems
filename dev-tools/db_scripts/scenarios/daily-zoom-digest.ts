@@ -10,8 +10,8 @@
  *   - seed-daily-zoom-second-trustee  a change that day (a separate email)
  *   - seed-daily-zoom-older           a change two days earlier (must not be emailed)
  *   - seed-daily-zoom-mixed-status    a change that day
- *   - seed-daily-zoom-appointment-only an appointment change that day and no Zoom change
- *                                     (must not be emailed)
+ *   - seed-daily-zoom-appointment-only an appointment change that day (inactive to active) and
+ *                                     no Zoom change (emailed since CAMS-990 Slice 4)
  *   - seed-daily-zoom-added           passcode added that day (the email shows "None" as the
  *                                     previous passcode)
  *
@@ -70,6 +70,19 @@
  *   - seed-daily-zoom-several-districts  Zoom passcode changed by "Bell, Marcus"; active ch 7 in
  *                                        '081' and ch 11 Subchapter V in '087' (Southern District
  *                                        of New York) and ch 13 in '111' (District of Delaware)
+ *
+ * Appointment changes (CAMS-990 Slice 4: status, chapter, type, court or division changes send the
+ * email; date-only changes do not). seed-daily-zoom-appointment-only (inactive to active) is now
+ * emailed too. Each of these has no Zoom, name or public contact change:
+ *
+ *   - seed-daily-zoom-appt-added       ch 7 panel appointment in '081' added that day by "Bell,
+ *                                      Marcus" (shown as added); unchanged ch 13 in '111'
+ *   - seed-daily-zoom-appt-resigned    ch 11 Subchapter V in '087' resigned that day (pool/active
+ *                                      to out-of-pool/resigned) by "Natarajan, Priya": shown with
+ *                                      its previous values, and listed in that day's email only
+ *   - seed-daily-zoom-appt-type        ch 7 in '081' type elected to converted case
+ *   - seed-daily-zoom-appt-dates-only  appointment date changed only (must not be emailed)
+ *   - seed-daily-zoom-appt-type-back   type changed and changed back (must not be emailed)
  *
  * The after-midnight changes are dated 01:00 Eastern today. Run the digest after 01:00, or it
  * reads them as not yet made and shows the live values.
@@ -242,7 +255,7 @@ const COURTS = {
 type AppointmentSpec = {
   divisionCode: keyof typeof COURTS;
   chapter: '7' | '11-subchapter-v' | '13';
-  status?: 'active' | 'inactive';
+  status?: 'active' | 'inactive' | 'resigned';
 };
 
 function appointmentData({ divisionCode, chapter, status = 'active' }: AppointmentSpec) {
@@ -260,14 +273,46 @@ function appointmentData({ divisionCode, chapter, status = 'active' }: Appointme
   };
 }
 
-function appointment(slug: string, spec: AppointmentSpec) {
+type AppointmentFields = Partial<ReturnType<typeof appointmentData>>;
+
+function appointment(slug: string, spec: AppointmentSpec, fields: AppointmentFields = {}) {
   return {
     id: `seed-daily-zoom-appt-${slug}-${spec.divisionCode}-ch${spec.chapter}`,
     documentType: 'TRUSTEE_APPOINTMENT',
     trusteeId: `seed-daily-zoom-${slug}`,
     ...appointmentData(spec),
+    ...fields,
     updatedOn: '2025-03-01T00:00:00.000Z',
     updatedBy: SEEDER,
+  };
+}
+
+/** AUDIT_APPOINTMENT history; before and after are the appointment's fields at each point. */
+function appointmentHistory(
+  slug: string,
+  spec: AppointmentSpec,
+  n: number,
+  updatedOn: string,
+  before: AppointmentFields | undefined,
+  afterFields: AppointmentFields,
+  updatedBy: { id: string; name: string } = SEEDER,
+) {
+  const snapshot = (fields: AppointmentFields) => ({
+    ...appointmentData(spec),
+    divisionCode: spec.divisionCode,
+    ...fields,
+  });
+  return {
+    id: `seed-daily-zoom-history-${slug}-appt-${n}`,
+    documentType: 'AUDIT_APPOINTMENT',
+    trusteeId: `seed-daily-zoom-${slug}`,
+    appointmentId: appointment(slug, spec).id,
+    before: before ? snapshot(before) : undefined,
+    after: snapshot(afterFields),
+    updatedOn,
+    updatedBy,
+    createdOn: updatedOn,
+    createdBy: updatedBy,
   };
 }
 
@@ -347,6 +392,19 @@ export async function generate(
   const twoEditorsMid = { ...twoEditorsStart, email: 'contact-1-new@example.com' };
   const twoEditorsEnd = withPhone(twoEditorsMid, '202-555-0219');
   const severalDistrictsEnd = { ...zoom('5'), passcode: '5757575757' };
+  // CAMS-990 Slice 4: appointment changes.
+  const addedSpec: AppointmentSpec = { divisionCode: '081', chapter: '7' };
+  const resignedSpec: AppointmentSpec = { divisionCode: '087', chapter: '11-subchapter-v' };
+  const resignedEnd = {
+    appointmentType: 'out-of-pool',
+    status: 'resigned' as const,
+    effectiveDate: getOwedEasternDays(undefined, now)[0].day,
+  };
+  const typeSpec: AppointmentSpec = { divisionCode: '081', chapter: '7' };
+  const elected = { appointmentType: 'elected' };
+  const convertedCase = { appointmentType: 'converted-case' };
+  const datesSpec: AppointmentSpec = { divisionCode: '081', chapter: '7' };
+  const datesEnd = { appointedDate: '2021-06-01' };
   const internalStart = { email: 'internal-9@example.com' };
   const internalEnd = { email: 'internal-9-new@example.com' };
   const cardSlugs = [
@@ -425,6 +483,54 @@ export async function generate(
           zoom('5'),
           severalDistrictsEnd,
           EDITORS.marcus,
+        ),
+        trustee('appt-added', 'Ansel', zoom('6')),
+        trustee('appt-resigned', 'Reed', zoom('6')),
+        trustee('appt-type', 'Tate', zoom('6')),
+        trustee('appt-dates-only', 'Dale', zoom('6')),
+        trustee('appt-type-back', 'Bram', zoom('6')),
+        appointmentHistory(
+          'appt-added',
+          addedSpec,
+          1,
+          after(start, 9 * HOUR),
+          undefined,
+          {},
+          EDITORS.marcus,
+        ),
+        appointmentHistory(
+          'appt-resigned',
+          resignedSpec,
+          1,
+          after(start, 10 * HOUR),
+          {},
+          resignedEnd,
+          EDITORS.priya,
+        ),
+        appointmentHistory(
+          'appt-type',
+          typeSpec,
+          1,
+          after(start, 11 * HOUR),
+          elected,
+          convertedCase,
+        ),
+        appointmentHistory('appt-dates-only', datesSpec, 1, after(start, 12 * HOUR), {}, datesEnd),
+        appointmentHistory(
+          'appt-type-back',
+          typeSpec,
+          1,
+          after(start, 13 * HOUR),
+          elected,
+          convertedCase,
+        ),
+        appointmentHistory(
+          'appt-type-back',
+          typeSpec,
+          2,
+          after(start, 15 * HOUR),
+          convertedCase,
+          elected,
         ),
         cardTrustee('contact-internal-only', 'Ivy', {
           public: contact('9'),
@@ -611,6 +717,12 @@ export async function generate(
         appointment('several-districts', { divisionCode: '081', chapter: '7' }),
         appointment('several-districts', { divisionCode: '087', chapter: '11-subchapter-v' }),
         appointment('several-districts', { divisionCode: '111', chapter: '13' }),
+        appointment('appt-added', addedSpec),
+        appointment('appt-added', { divisionCode: '111', chapter: '13' }),
+        appointment('appt-resigned', resignedSpec, resignedEnd),
+        appointment('appt-type', typeSpec, convertedCase),
+        appointment('appt-dates-only', datesSpec, datesEnd),
+        appointment('appt-type-back', typeSpec, elected),
       ],
     },
   ];

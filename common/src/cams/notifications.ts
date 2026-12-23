@@ -139,6 +139,10 @@ export type TrusteeDigestAppointment = {
   chapter: string;
   /** District, Division(s), Chapter, Type, Appt. Date, Status and Status Effective Date. */
   items: TrusteeDigestItem[];
+  /** Names of the people who changed or added the appointment that day, in order of first edit. */
+  changedBy: string[];
+  /** Added that day: every item carries an empty previous value. */
+  added: boolean;
 };
 
 /** The trustee's whole name, public contact and Zoom entry, for the daily digest (CAMS-989, CAMS-990). */

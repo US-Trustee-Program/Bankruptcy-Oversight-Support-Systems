@@ -237,7 +237,10 @@ export type TrusteeZoomInfoHistory = AbstractTrusteeHistory<
 
 /** History the daily digest reports: the trustee's public card (name and contact) and Zoom. */
 export type TrusteeDigestHistory =
-  TrusteeZoomInfoHistory | TrusteePublicContactHistory | TrusteeNameHistory;
+  | TrusteeZoomInfoHistory
+  | TrusteePublicContactHistory
+  | TrusteeNameHistory
+  | TrusteeAppointmentHistory;
 
 export type TrusteeStaffHistory = AbstractTrusteeHistory<TrusteeStaff, TrusteeStaff> & {
   documentType: 'AUDIT_STAFF';

@@ -494,7 +494,12 @@ export class TrusteesMongoRepository extends BaseMongoRepository implements Trus
       const doc = using<TrusteeDigestHistory>();
       // No sort: Cosmos rejects a sort whose keys differ from an index. Callers order the results.
       const query = and(
-        doc('documentType').contains(['AUDIT_ZOOM_INFO', 'AUDIT_PUBLIC_CONTACT', 'AUDIT_NAME']),
+        doc('documentType').contains([
+          'AUDIT_ZOOM_INFO',
+          'AUDIT_PUBLIC_CONTACT',
+          'AUDIT_NAME',
+          'AUDIT_APPOINTMENT',
+        ]),
         doc('updatedOn').greaterThanOrEqual(start),
         doc('updatedOn').lessThan(end),
       );

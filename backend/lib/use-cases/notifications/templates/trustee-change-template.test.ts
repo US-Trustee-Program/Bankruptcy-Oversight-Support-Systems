@@ -807,6 +807,8 @@ describe('compileTrusteeChangeTemplate', () => {
                 { label: 'Status', current: 'Active' },
                 { label: 'Status Effective Date', current: '03/01/2024' },
               ],
+              changedBy: [],
+              added: false,
             },
           ],
           ...overrides,
@@ -1006,11 +1008,117 @@ describe('compileTrusteeChangeTemplate', () => {
     test('escapes HTML in appointment headings', () => {
       const { html } = compileTrusteeChangeTemplate(
         buildDigest({
-          appointments: [{ district: '<b>D</b>', divisions: 'W', chapter: '7', items: [] }],
+          appointments: [
+            {
+              district: '<b>D</b>',
+              divisions: 'W',
+              chapter: '7',
+              items: [],
+              changedBy: [],
+              added: false,
+            },
+          ],
         }),
       );
 
       expect(html).toContain('&lt;b&gt;D&lt;/b&gt;, W: Chapter 7');
+    });
+
+    describe('appointment changes (Slice 4)', () => {
+      const resigned = {
+        district: 'Southern District of New York',
+        divisions: 'Manhattan',
+        chapter: '11 Subchapter V',
+        items: [
+          { label: 'District', current: 'Southern District of New York' },
+          { label: 'Division(s)', current: 'Manhattan' },
+          { label: 'Chapter', current: '11 Subchapter V' },
+          { label: 'Type', current: 'Pool' },
+          { label: 'Appt. Date', current: '03/01/2024' },
+          { label: 'Status', current: 'Resigned', previous: 'Active' },
+          { label: 'Status Effective Date', current: '12/07/2026', previous: '03/01/2024' },
+        ],
+        changedBy: ['Natarajan, Priya'],
+        added: false,
+      };
+      const added = {
+        district: 'Southern District of New York',
+        divisions: 'White Plains',
+        chapter: '7',
+        items: [
+          { label: 'District', current: 'Southern District of New York', previous: '' },
+          { label: 'Division(s)', current: 'White Plains', previous: '' },
+          { label: 'Chapter', current: '7', previous: '' },
+          { label: 'Type', current: 'Panel', previous: '' },
+          { label: 'Appt. Date', current: '12/07/2026', previous: '' },
+          { label: 'Status', current: 'Active', previous: '' },
+          { label: 'Status Effective Date', current: '12/07/2026', previous: '' },
+        ],
+        changedBy: ['Bell, Marcus'],
+        added: true,
+      };
+      const changedDigest = () =>
+        buildDigest({
+          zoom: [{ label: 'Passcode', current: '2', previous: '1' }],
+          appointments: [added, resigned],
+        });
+
+      function blockHtml(html: string, heading: string): string {
+        const start = html.indexOf(`>${heading}</h3>`);
+        expect(start).toBeGreaterThan(-1);
+        const bodyStart = start + heading.length + 6;
+        const next = html.slice(bodyStart).search(/<\/h[23]>/);
+        return html.slice(start, bodyStart + next);
+      }
+
+      test('a changed appointment shows its previous values and who changed it', () => {
+        const { html, text } = compileTrusteeChangeTemplate(changedDigest());
+
+        const block = blockHtml(
+          html,
+          'Southern District of New York, Manhattan: Chapter 11 Subchapter V',
+        );
+        expect(block).toContain('Changes made by Natarajan, Priya on 12/07/2026.');
+        expect(block).toContain('>Previous</th>');
+        expect(block).toContain('&#9998;');
+        expect(text).toContain(
+          '\nSouthern District of New York, Manhattan: Chapter 11 Subchapter V\nChanges made by Natarajan, Priya on 12/07/2026.\n',
+        );
+        expect(text).toContain('\nStatus (changed): Resigned (previous: Active)\n');
+      });
+
+      test('an added appointment says who added it and shows None as every previous value', () => {
+        const { html, text } = compileTrusteeChangeTemplate(changedDigest());
+
+        const block = blockHtml(html, 'Southern District of New York, White Plains: Chapter 7');
+        expect(block).toContain('Added by Bell, Marcus on 12/07/2026.');
+        expect(block.match(/&#9998;/g)).toHaveLength(7);
+        expect(block.match(/<em>None<\/em>/g)).toHaveLength(7);
+        expect(text).toContain('\nType (changed): Panel (previous: None)\n');
+      });
+
+      test('the summary lists each changed appointment with its divisions before the other sections', () => {
+        const { html, text } = compileTrusteeChangeTemplate(changedDigest());
+
+        expect(html).toContain('4 changes on 12/07/2026');
+        expect(html).toContain(
+          '<strong>Appointments, Southern District of New York, White Plains: Chapter 7:</strong> Added',
+        );
+        expect(html).toContain(
+          '<strong>Appointments, Southern District of New York, Manhattan: Chapter 11 Subchapter V:</strong> Status, Status Effective Date',
+        );
+        expect(text).toContain(
+          '\n4 changes on 12/07/2026\nAppointments, Southern District of New York, White Plains: Chapter 7: Added\nAppointments, Southern District of New York, Manhattan: Chapter 11 Subchapter V: Status, Status Effective Date\n341 Meeting Information: Passcode\n',
+        );
+      });
+
+      test('escapes HTML in appointment summary lines', () => {
+        const { html } = compileTrusteeChangeTemplate(
+          buildDigest({ appointments: [{ ...resigned, district: '<b>D</b>' }] }),
+        );
+
+        expect(html).toContain('<strong>Appointments, &lt;b&gt;D&lt;/b&gt;, Manhattan');
+      });
     });
 
     test('says when the trustee has no active appointments', () => {

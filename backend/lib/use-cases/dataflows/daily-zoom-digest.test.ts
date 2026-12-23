@@ -1,9 +1,10 @@
 import { vi } from 'vitest';
 import MockData from '@common/cams/test-utilities/mock-data';
 import { SYSTEM_USER_REFERENCE } from '@common/cams/auditable';
-import { TrusteeChangeSet } from '@common/cams/notifications';
+import { TrusteeChangeSet, TrusteeDigestItem } from '@common/cams/notifications';
 import {
   Trustee,
+  TrusteeAppointmentHistory,
   TrusteeDigestHistory,
   TrusteeNameHistory,
   TrusteePublicContactHistory,
@@ -1408,6 +1409,270 @@ describe('DailyZoomDigestUseCase', () => {
           publicContactChangedBy: [],
         }),
       );
+    });
+  });
+
+  describe('appointment changes (CAMS-990 Slice 4)', () => {
+    const priya = { id: 'u-1', name: 'Natarajan, Priya' };
+    const marcus = { id: 'u-2', name: 'Bell, Marcus' };
+    type Snapshot = NonNullable<TrusteeAppointmentHistory['after']>;
+
+    function liveAppointment(id: string, override: Partial<TrusteeAppointment> = {}) {
+      return MockData.getTrusteeAppointment({
+        id,
+        trusteeId: 't-1',
+        chapter: '7',
+        appointmentType: 'panel',
+        courtId: '0208',
+        courtName: 'Southern District of New York',
+        divisionCode: '081',
+        divisionCodes: ['081'],
+        appointedDate: '2024-03-01',
+        status: 'active',
+        effectiveDate: '2024-03-01',
+        ...override,
+      });
+    }
+
+    function snapshot(appointment: TrusteeAppointment, override: Partial<Snapshot> = {}): Snapshot {
+      return {
+        chapter: appointment.chapter,
+        appointmentType: appointment.appointmentType,
+        courtId: appointment.courtId,
+        divisionCode: appointment.divisionCode!,
+        divisionCodes: appointment.divisionCodes,
+        courtName: appointment.courtName,
+        appointedDate: appointment.appointedDate,
+        status: appointment.status,
+        effectiveDate: appointment.effectiveDate,
+        ...override,
+      };
+    }
+
+    function appointmentRecord(
+      appointmentId: string,
+      updatedOn: string,
+      before: Snapshot | undefined,
+      after: Snapshot,
+      updatedBy = priya,
+    ): TrusteeAppointmentHistory {
+      return {
+        id: `appt-${appointmentId}-${updatedOn}`,
+        trusteeId: 't-1',
+        documentType: 'AUDIT_APPOINTMENT',
+        appointmentId,
+        updatedOn,
+        updatedBy,
+        before,
+        after,
+      };
+    }
+
+    beforeEach(() => {
+      trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA })];
+    });
+
+    function digest() {
+      expect(sentChangeSets()).toHaveLength(1);
+      return sentChangeSets()[0].digest!;
+    }
+
+    function item(block: { items: TrusteeDigestItem[] }, label: string) {
+      return block.items.find((candidate) => candidate.label === label);
+    }
+
+    test('a resignation sends the email, shows the appointment with its previous values, and lists its office and chapter', async () => {
+      const live = liveAppointment('a-1', {
+        chapter: '11-subchapter-v',
+        appointmentType: 'pool',
+        status: 'resigned',
+        effectiveDate: '2026-12-07',
+      });
+      const start = snapshot(live, { status: 'active', effectiveDate: '2024-03-01' });
+      appointments = [live];
+      historyByDayStart[DEC_7.start] = [
+        appointmentRecord('a-1', at(DEC_7.start, 3), start, snapshot(live)),
+      ];
+
+      await run();
+
+      const sent = digest();
+      expect(sent.chapters).toEqual(['11-subchapter-v']);
+      expect(sent.offices).toEqual([
+        { office: 'Manhattan (Region 2)', district: 'Southern District of New York' },
+      ]);
+      expect(sent.appointments).toHaveLength(1);
+      expect(sent.appointments[0]).toEqual(
+        expect.objectContaining({ changedBy: ['Natarajan, Priya'], added: false }),
+      );
+      expect(item(sent.appointments[0], 'Status')).toEqual({
+        label: 'Status',
+        current: 'Resigned',
+        previous: 'Active',
+      });
+      expect(item(sent.appointments[0], 'Status Effective Date')).toEqual({
+        label: 'Status Effective Date',
+        current: '12/07/2026',
+        previous: '03/01/2024',
+      });
+      expect(item(sent.appointments[0], 'Type')).toEqual({ label: 'Type', current: 'Pool' });
+    });
+
+    test.each([
+      ['a chapter', { chapter: '13', appointmentType: 'standing' }, 'Chapter'],
+      ['an appointment type', { appointmentType: 'off-panel' }, 'Type'],
+      ['a divisions', { divisionCode: '087', divisionCodes: ['087'] }, 'Division(s)'],
+    ] as const)('%s change sends the email', async (_name, change, label) => {
+      const live = liveAppointment('a-1', change as Partial<TrusteeAppointment>);
+      appointments = [live];
+      historyByDayStart[DEC_7.start] = [
+        appointmentRecord(
+          'a-1',
+          at(DEC_7.start, 3),
+          snapshot(liveAppointment('a-1')),
+          snapshot(live),
+        ),
+      ];
+
+      await run();
+
+      expect(item(digest().appointments[0], label)?.previous).toBeDefined();
+    });
+
+    test('an appointment added that day is shown as added, every item with an empty previous value', async () => {
+      const live = liveAppointment('a-1');
+      appointments = [live];
+      historyByDayStart[DEC_7.start] = [
+        appointmentRecord('a-1', at(DEC_7.start, 3), undefined, snapshot(live), marcus),
+      ];
+
+      await run();
+
+      const block = digest().appointments[0];
+      expect(block.added).toBe(true);
+      expect(block.changedBy).toEqual(['Bell, Marcus']);
+      expect(block.items.every((candidate) => candidate.previous === '')).toBe(true);
+    });
+
+    test('a change to only the appointment dates sends nothing', async () => {
+      const live = liveAppointment('a-1', {
+        appointedDate: '2025-01-01',
+        effectiveDate: '2025-01-01',
+      });
+      appointments = [live];
+      historyByDayStart[DEC_7.start] = [
+        appointmentRecord(
+          'a-1',
+          at(DEC_7.start, 3),
+          snapshot(liveAppointment('a-1')),
+          snapshot(live),
+        ),
+      ];
+
+      await run();
+
+      expect(notifySpy).not.toHaveBeenCalled();
+    });
+
+    test('a type changed and changed back the same day sends nothing', async () => {
+      const live = liveAppointment('a-1');
+      const offPanel = snapshot(live, { appointmentType: 'off-panel' });
+      appointments = [live];
+      historyByDayStart[DEC_7.start] = [
+        appointmentRecord('a-1', at(DEC_7.start, 3), snapshot(live), offPanel),
+        appointmentRecord('a-1', at(DEC_7.start, 4), offPanel, snapshot(live)),
+      ];
+
+      await run();
+
+      expect(notifySpy).not.toHaveBeenCalled();
+    });
+
+    test('a change to an appointment inactive at the start and end of the day sends nothing', async () => {
+      const live = liveAppointment('a-1', { status: 'resigned' });
+      appointments = [live];
+      historyByDayStart[DEC_7.start] = [
+        appointmentRecord(
+          'a-1',
+          at(DEC_7.start, 3),
+          snapshot(live, { status: 'inactive' }),
+          snapshot(live),
+        ),
+      ];
+
+      await run();
+
+      expect(notifySpy).not.toHaveBeenCalled();
+    });
+
+    test('an appointment added that day but not active is left out and sends nothing', async () => {
+      const live = liveAppointment('a-1', { status: 'inactive' });
+      appointments = [live];
+      historyByDayStart[DEC_7.start] = [
+        appointmentRecord('a-1', at(DEC_7.start, 3), undefined, snapshot(live)),
+      ];
+
+      await run();
+
+      expect(notifySpy).not.toHaveBeenCalled();
+    });
+
+    test('changed appointments come first, each editor named once in order of first change', async () => {
+      const unchanged = liveAppointment('a-1', {
+        divisionCode: '091',
+        divisionCodes: ['091'],
+        courtId: '0209',
+      });
+      const changed = liveAppointment('a-2', {
+        divisionCode: '111',
+        divisionCodes: ['111'],
+        courtId: '0311',
+        appointmentType: 'off-panel',
+      });
+      const mid = snapshot(changed, { appointmentType: 'case-by-case' });
+      appointments = [unchanged, changed];
+      historyByDayStart[DEC_7.start] = [
+        appointmentRecord(
+          'a-2',
+          at(DEC_7.start, 3),
+          snapshot(changed, { appointmentType: 'panel' }),
+          mid,
+          marcus,
+        ),
+        appointmentRecord('a-2', at(DEC_7.start, 4), mid, snapshot(changed), priya),
+        appointmentRecord('a-2', at(DEC_7.start, 5), snapshot(changed), snapshot(changed), marcus),
+      ];
+
+      await run();
+
+      const blocks = digest().appointments;
+      expect(blocks.map((block) => block.divisions)).toEqual(['Delaware', 'Buffalo']);
+      expect(blocks[0].changedBy).toEqual(['Bell, Marcus', 'Natarajan, Priya']);
+      expect(blocks[1].changedBy).toEqual([]);
+    });
+
+    test('an appointment edited only after the day ended shows its end-of-day value, unchanged', async () => {
+      const live = liveAppointment('a-1', { appointmentType: 'off-panel' });
+      const createdLater = liveAppointment('a-2', { divisionCode: '111', divisionCodes: ['111'] });
+      appointments = [live, createdLater];
+      historyByDayStart[DEC_7.start] = [
+        zoomRecord('t-1', at(DEC_7.start, 2), { ...zoomA, meetingId: 'B' }, zoomA),
+      ];
+      historyByDayStart['later'] = [
+        appointmentRecord(
+          'a-1',
+          at(DEC_7.end, 0.25),
+          snapshot(live, { appointmentType: 'panel' }),
+          snapshot(live),
+        ),
+        appointmentRecord('a-2', at(DEC_7.end, 0.25), undefined, snapshot(createdLater)),
+      ];
+
+      await run();
+
+      const blocks = digest().appointments;
+      expect(blocks).toHaveLength(1);
+      expect(item(blocks[0], 'Type')).toEqual({ label: 'Type', current: 'Panel' });
     });
   });
 });

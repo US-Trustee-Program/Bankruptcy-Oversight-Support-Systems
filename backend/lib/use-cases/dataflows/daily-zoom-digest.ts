@@ -5,6 +5,7 @@ import {
 } from '@common/cams/notifications';
 import {
   Trustee,
+  TrusteeAppointmentHistory,
   TrusteeDigestHistory,
   TrusteeNameHistory,
   TrusteePublicContactHistory,
@@ -23,8 +24,12 @@ import {
 import { NOTIFICATION_SEND_FAILURE_TAG } from '../notifications/notification-alert-tag';
 import { addDays, EasternDayWindow, getOwedEasternDays } from '@common/eastern-day-windows';
 import { mapDivisionCodeToUstpOffice, UstpOfficeDetails } from '@common/cams/offices';
-import { TrusteeAppointment } from '@common/cams/trustee-appointments';
-import { deriveOfficesAndChapters } from './daily-zoom-digest-offices';
+import { getDivisionCodes, TrusteeAppointment } from '@common/cams/trustee-appointments';
+import {
+  DigestAppointmentDay,
+  DigestAppointmentFields,
+  deriveOfficesAndChapters,
+} from './daily-zoom-digest-offices';
 import {
   buildTrusteeProfileLink,
   formatAddress,
@@ -127,7 +132,7 @@ export class DailyZoomDigestUseCase {
       if (!trustee) {
         context.logger.warn(
           MODULE_NAME,
-          `Trustee ${trusteeId} has name, public contact or Zoom history on ${window.day} but no longer exists; skipped.`,
+          `Trustee ${trusteeId} has name, public contact, Zoom or appointment history on ${window.day} but no longer exists; skipped.`,
         );
         continue;
       }
@@ -213,20 +218,28 @@ export class DailyZoomDigestUseCase {
         later: ofType(laterHistory, 'AUDIT_PUBLIC_CONTACT'),
       },
     );
-    if (![...publicContact, ...zoom].some(isChanged)) {
-      context.logger.info(
-        MODULE_NAME,
-        `Trustee ${trusteeId}'s name, public contact and Zoom changes on ${day} cancel out; no email sent.`,
-      );
-      return undefined;
-    }
-
     const {
       offices,
       chapters,
       appointments: appointmentBlocks,
       unmappedDivisionCodes,
-    } = deriveOfficesAndChapters(appointments, officesByDivision);
+    } = deriveOfficesAndChapters(
+      buildAppointmentDays(
+        appointments,
+        ofType(dayHistory, 'AUDIT_APPOINTMENT'),
+        ofType(laterHistory, 'AUDIT_APPOINTMENT'),
+      ),
+      officesByDivision,
+    );
+    const appointmentItems = appointmentBlocks.flatMap((block) => block.items);
+    if (![...publicContact, ...zoom, ...appointmentItems].some(isChanged)) {
+      context.logger.info(
+        MODULE_NAME,
+        `Trustee ${trusteeId}'s changes on ${day} cancel out or are not emailed; no email sent.`,
+      );
+      return undefined;
+    }
+
     for (const divisionCode of unmappedDivisionCodes) {
       context.logger.warn(
         MODULE_NAME,
@@ -369,6 +382,54 @@ function buildPublicContactItems(
       : { label, current: format(unchangedContact) },
   );
   return [nameItem, ...contactItems];
+}
+
+/** The fields whose change sends the email (Jon Harcey, 2026-12-14); dates alone do not. */
+function appointmentTriggerKey(appointment: DigestAppointmentFields): string {
+  return JSON.stringify([
+    appointment.status,
+    appointment.chapter,
+    appointment.appointmentType,
+    appointment.courtId,
+    getDivisionCodes(appointment),
+  ]);
+}
+
+/**
+ * Each appointment as it stood at the end of the day, with its start-of-day value when a
+ * trigger field changed that day. An appointment with no history that day ends the day as its
+ * first later change found it, or as it is now; one created after the day is left out.
+ */
+function buildAppointmentDays(
+  live: TrusteeAppointment[],
+  dayHistory: TrusteeAppointmentHistory[],
+  laterHistory: TrusteeAppointmentHistory[],
+): DigestAppointmentDay[] {
+  const ids = new Set([
+    ...live.map((appointment) => appointment.id),
+    ...dayHistory.map((record) => record.appointmentId),
+  ]);
+  const days: DigestAppointmentDay[] = [];
+  for (const id of ids) {
+    const records = dayHistory.filter((record) => record.appointmentId === id);
+    if (records.length) {
+      const startOfDay = records[0].before;
+      const endOfDay = records[records.length - 1].after;
+      if (!endOfDay) continue;
+      const triggered =
+        !startOfDay || appointmentTriggerKey(startOfDay) !== appointmentTriggerKey(endOfDay);
+      days.push(
+        triggered
+          ? { endOfDay, startOfDay: startOfDay ?? null, changedBy: changedBy(records) }
+          : { endOfDay, changedBy: [] },
+      );
+      continue;
+    }
+    const later = laterHistory.filter((record) => record.appointmentId === id);
+    const endOfDay = later.length ? later[0].before : live.find((appt) => appt.id === id);
+    if (endOfDay) days.push({ endOfDay, changedBy: [] });
+  }
+  return days;
 }
 
 function isChanged(item: TrusteeDigestItem): boolean {

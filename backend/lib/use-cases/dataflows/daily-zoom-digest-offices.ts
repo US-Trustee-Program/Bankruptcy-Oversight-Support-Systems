@@ -14,6 +14,32 @@ import DateHelper from '@common/date-helper';
 
 const CHAPTER_ORDER: AppointmentChapterType[] = ['7', '11', '11-subchapter-v', '12', '13'];
 
+/** The appointment fields the digest shows; both live appointments and history snapshots have them. */
+export type DigestAppointmentFields = Pick<
+  TrusteeAppointment,
+  | 'chapter'
+  | 'appointmentType'
+  | 'courtId'
+  | 'divisionCode'
+  | 'divisionCodes'
+  | 'courtName'
+  | 'appointedDate'
+  | 'status'
+  | 'effectiveDate'
+>;
+
+/** One appointment as it stood at the end of the digest day, and what changed that day. */
+export type DigestAppointmentDay = {
+  endOfDay: DigestAppointmentFields;
+  /**
+   * The start-of-day value when a status, chapter, type, court or division change was made that
+   * day; null when the appointment was added that day; absent when none of those changed.
+   */
+  startOfDay?: DigestAppointmentFields | null;
+  /** Who made that day's changes, in order of first change. Empty when absent startOfDay. */
+  changedBy: string[];
+};
+
 export type TrusteeOfficesAndChapters = {
   offices: TrusteeDigestOfficeDistrict[];
   chapters: AppointmentChapterType[];
@@ -22,29 +48,32 @@ export type TrusteeOfficesAndChapters = {
 };
 
 /**
- * CAMS-989 and CAMS-990: the districts a trustee currently serves, each with its USTP office
- * (labelled "Name (Region N)"), the chapters, and each appointment, from active appointments only. Division codes
- * with no office are returned so the caller can log them; their districts are listed with no
- * office.
+ * CAMS-989 and CAMS-990: the appointments the digest shows (active at the end of the day, or
+ * active at its start and changed that day), each described with its changes; the districts
+ * they cover, each with its USTP office (labelled "Name (Region N)"); and their chapters.
+ * Changed appointments come first. Division codes with no office are returned so the caller
+ * can log them; their districts are listed with no office.
  */
 export function deriveOfficesAndChapters(
-  appointments: TrusteeAppointment[],
+  days: DigestAppointmentDay[],
   officesByDivision: Map<string, UstpOfficeDetails>,
 ): TrusteeOfficesAndChapters {
-  const active = appointments.filter((appointment) => appointment.status === 'active');
+  const shown = days.filter(
+    (day) => day.endOfDay.status === 'active' || day.startOfDay?.status === 'active',
+  );
 
   const pairs = new Map<string, { office?: UstpOfficeDetails; district: string }>();
   const unmapped = new Set<string>();
-  for (const appointment of active) {
-    for (const divisionCode of getDivisionCodes(appointment)) {
+  for (const { endOfDay } of shown) {
+    for (const divisionCode of getDivisionCodes(endOfDay)) {
       const office = officesByDivision.get(divisionCode);
       if (!office) unmapped.add(divisionCode);
-      const district = districtName(appointment, divisionCode, officesByDivision);
+      const district = districtName(endOfDay, divisionCode, officesByDivision);
       pairs.set(`${office?.officeCode ?? ''}|${district}`, { office, district });
     }
   }
 
-  const chapters = new Set(active.map((appointment) => appointment.chapter));
+  const chapters = new Set(shown.map(({ endOfDay }) => endOfDay.chapter));
 
   return {
     offices: [...pairs.values()]
@@ -55,33 +84,58 @@ export function deriveOfficesAndChapters(
           : { district },
       ),
     chapters: CHAPTER_ORDER.filter((chapter) => chapters.has(chapter)),
-    appointments: active
-      .map((appointment) => {
-        const firstDivision = getDivisionCodes(appointment)[0];
+    appointments: shown
+      .map((day) => {
+        const firstDivision = getDivisionCodes(day.endOfDay)[0];
         return {
-          appointment,
+          day,
           office: firstDivision ? officesByDivision.get(firstDivision) : undefined,
-          district: districtName(appointment, firstDivision, officesByDivision),
+          district: districtName(day.endOfDay, firstDivision, officesByDivision),
         };
       })
       .sort(
         (a, b) =>
+          Number(a.day.startOfDay === undefined) - Number(b.day.startOfDay === undefined) ||
           compareOfficeDistrict(a, b) ||
-          CHAPTER_ORDER.indexOf(a.appointment.chapter) -
-            CHAPTER_ORDER.indexOf(b.appointment.chapter),
+          CHAPTER_ORDER.indexOf(a.day.endOfDay.chapter) -
+            CHAPTER_ORDER.indexOf(b.day.endOfDay.chapter),
       )
-      .map(({ appointment, district }) =>
-        describeAppointment(appointment, district, officesByDivision),
-      ),
+      .map(({ day }) => describeDay(day, officesByDivision)),
     unmappedDivisionCodes: [...unmapped],
   };
 }
 
-function describeAppointment(
-  appointment: TrusteeAppointment,
-  district: string,
+function describeDay(
+  { endOfDay, startOfDay, changedBy }: DigestAppointmentDay,
   officesByDivision: Map<string, UstpOfficeDetails>,
 ): TrusteeDigestAppointment {
+  const end = describeAppointment(endOfDay, officesByDivision);
+  if (startOfDay === undefined) return end;
+  if (startOfDay === null) {
+    return {
+      ...end,
+      items: end.items.map((item) => ({ ...item, previous: '' })),
+      changedBy,
+      added: true,
+    };
+  }
+  const start = describeAppointment(startOfDay, officesByDivision);
+  return {
+    ...end,
+    items: end.items.map((item, index) =>
+      item.current === start.items[index].current
+        ? item
+        : { ...item, previous: start.items[index].current },
+    ),
+    changedBy,
+  };
+}
+
+function describeAppointment(
+  appointment: DigestAppointmentFields,
+  officesByDivision: Map<string, UstpOfficeDetails>,
+): TrusteeDigestAppointment {
+  const district = districtName(appointment, getDivisionCodes(appointment)[0], officesByDivision);
   const divisions = getDivisionCodes(appointment)
     .map(
       (code) =>
@@ -102,6 +156,8 @@ function describeAppointment(
       { label: 'Status', current: formatAppointmentStatus(appointment.status) },
       { label: 'Status Effective Date', current: formatDay(appointment.effectiveDate) },
     ],
+    changedBy: [],
+    added: false,
   };
 }
 
@@ -112,7 +168,7 @@ function formatDay(isoDate: string): string {
 
 /** The district's name in the office data, else on the appointment, else its court id. */
 function districtName(
-  appointment: TrusteeAppointment,
+  appointment: DigestAppointmentFields,
   divisionCode: string | undefined,
   officesByDivision: Map<string, UstpOfficeDetails>,
 ): string {

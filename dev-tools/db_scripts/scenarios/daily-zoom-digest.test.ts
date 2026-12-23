@@ -499,4 +499,71 @@ describe('daily-zoom-digest scenario', () => {
       expect(live.zoomInfo).toEqual(history[0].after);
     });
   });
+
+  describe('appointment changes (CAMS-990 Slice 4)', () => {
+    async function appointmentHistory(slug: string) {
+      const ops = await generate(undefined, NOW);
+      const history = docsOf(ops)
+        .filter(
+          (doc) =>
+            doc.trusteeId === `seed-daily-zoom-${slug}` && doc.documentType === 'AUDIT_APPOINTMENT',
+        )
+        .sort((a, b) => String(a.updatedOn).localeCompare(String(b.updatedOn)));
+      const live = docsOf(ops, 'trustee-appointments').filter(
+        (doc) => doc.trusteeId === `seed-daily-zoom-${slug}`,
+      );
+      return { history, live };
+    }
+
+    /** The fields that differ, or ['(added)'] when there was no appointment before. */
+    function changedKeys(before: unknown, afterValue: unknown): string[] {
+      if (before === undefined) return ['(added)'];
+      const start = (before ?? {}) as Record<string, unknown>;
+      const end = (afterValue ?? {}) as Record<string, unknown>;
+      return [...new Set([...Object.keys(start), ...Object.keys(end)])]
+        .filter((key) => JSON.stringify(start[key]) !== JSON.stringify(end[key]))
+        .sort();
+    }
+
+    test.each([
+      ['appt-added', ['(added)']],
+      ['appt-resigned', ['appointmentType', 'effectiveDate', 'status']],
+      ['appt-type', ['appointmentType']],
+      ['appt-dates-only', ['appointedDate']],
+      ['appt-type-back', []],
+    ])(
+      '%s: appointment history that day, ending at the live appointment, changes %j',
+      async (slug, expectedKeys) => {
+        const { history, live } = await appointmentHistory(slug);
+
+        expect(history.length).toBeGreaterThan(0);
+        expect(
+          history.every(
+            (doc) =>
+              String(doc.updatedOn) >= PREVIOUS_DAY.start &&
+              String(doc.updatedOn) < PREVIOUS_DAY.end,
+          ),
+        ).toBe(true);
+        const last = history[history.length - 1];
+        const appointment = live.find((doc) => doc.id === last.appointmentId)!;
+        // History snapshots also carry the legacy divisionCode; live seeded appointments do not.
+        const { divisionCode: _legacy, ...afterFields } = last.after as Record<string, unknown>;
+        expect(appointment).toEqual(expect.objectContaining(afterFields));
+        expect(changedKeys(history[0].before, last.after)).toEqual(expectedKeys);
+      },
+    );
+
+    test('the trustee with an added appointment also has an unchanged one in another district', async () => {
+      expect(summarize((await appointmentsByTrustee())['seed-daily-zoom-appt-added'])).toEqual([
+        'active ch13 111',
+        'active ch7 081',
+      ]);
+    });
+
+    test('the resignation is a chapter 11 Subchapter V appointment', async () => {
+      expect(summarize((await appointmentsByTrustee())['seed-daily-zoom-appt-resigned'])).toEqual([
+        'resigned ch11-subchapter-v 087',
+      ]);
+    });
+  });
 });

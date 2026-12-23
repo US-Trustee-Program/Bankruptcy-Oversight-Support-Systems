@@ -992,7 +992,7 @@ describe('TrusteesMongoRepository', () => {
     const start = '2026-12-06T05:00:00.000Z';
     const end = '2026-12-07T05:00:00.000Z';
 
-    test('should read Zoom, public contact and name history for all trustees from start (inclusive) to end (exclusive) without sorting', async () => {
+    test('should read Zoom, public contact, name and appointment history for all trustees from start (inclusive) to end (exclusive) without sorting', async () => {
       const history: TrusteeZoomInfoHistory[] = [
         {
           id: 'history-1',
@@ -1023,7 +1023,12 @@ describe('TrusteesMongoRepository', () => {
           {
             condition: 'CONTAINS',
             leftOperand: { name: 'documentType' },
-            rightOperand: ['AUDIT_ZOOM_INFO', 'AUDIT_PUBLIC_CONTACT', 'AUDIT_NAME'],
+            rightOperand: [
+              'AUDIT_ZOOM_INFO',
+              'AUDIT_PUBLIC_CONTACT',
+              'AUDIT_NAME',
+              'AUDIT_APPOINTMENT',
+            ],
           },
           {
             condition: 'GREATER_THAN_OR_EQUAL',

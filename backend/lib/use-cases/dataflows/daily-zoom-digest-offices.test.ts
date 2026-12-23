@@ -9,11 +9,18 @@ function appointment(
   divisionCode: string,
   override: Parameters<typeof MockData.getTrusteeAppointment>[0] = {},
 ) {
-  return MockData.getTrusteeAppointment({
-    divisionCode,
-    divisionCodes: [divisionCode],
-    ...override,
-  });
+  return day(
+    MockData.getTrusteeAppointment({
+      divisionCode,
+      divisionCodes: [divisionCode],
+      ...override,
+    }),
+  );
+}
+
+/** An appointment with no change that day. */
+function day(endOfDay: ReturnType<typeof MockData.getTrusteeAppointment>) {
+  return { endOfDay, changedBy: [] };
 }
 
 describe('deriveOfficesAndChapters', () => {
@@ -113,7 +120,7 @@ describe('deriveOfficesAndChapters', () => {
 
   test('uses divisionCodes rather than the deprecated divisionCode when both are set', () => {
     const result = deriveOfficesAndChapters(
-      [MockData.getTrusteeAppointment({ divisionCode: '091', divisionCodes: ['081', '111'] })],
+      [day(MockData.getTrusteeAppointment({ divisionCode: '091', divisionCodes: ['081', '111'] }))],
       officesByDivision,
     );
 
@@ -125,7 +132,7 @@ describe('deriveOfficesAndChapters', () => {
 
   test('falls back to the deprecated divisionCode when divisionCodes is absent', () => {
     const result = deriveOfficesAndChapters(
-      [MockData.getTrusteeAppointment({ divisionCode: '111', divisionCodes: undefined })],
+      [day(MockData.getTrusteeAppointment({ divisionCode: '111', divisionCodes: undefined }))],
       officesByDivision,
     );
 
@@ -136,7 +143,7 @@ describe('deriveOfficesAndChapters', () => {
 
   test('treats an empty divisionCodes list as no divisions', () => {
     const result = deriveOfficesAndChapters(
-      [MockData.getTrusteeAppointment({ divisionCode: '111', divisionCodes: [] })],
+      [day(MockData.getTrusteeAppointment({ divisionCode: '111', divisionCodes: [] }))],
       officesByDivision,
     );
 
@@ -223,13 +230,15 @@ describe('deriveOfficesAndChapters', () => {
             { label: 'Status', current: 'Active' },
             { label: 'Status Effective Date', current: '06/15/2025' },
           ],
+          changedBy: [],
+          added: false,
         },
       ]);
     });
 
     test('names every division of an appointment', () => {
       const result = deriveOfficesAndChapters(
-        [MockData.getTrusteeAppointment({ divisionCodes: ['087', '081'] })],
+        [day(MockData.getTrusteeAppointment({ divisionCodes: ['087', '081'] }))],
         officesByDivision,
       );
 
