@@ -1649,6 +1649,12 @@ describe('UserAccessUseCase', () => {
       const summary = await useCase.offboardAdLeavers(context);
 
       expect(removeSpy).toHaveBeenCalledTimes(2);
+      expect(removeSpy).toHaveBeenNthCalledWith(
+        2,
+        context,
+        { userId: 'user-d3', permissionId: d2.id },
+        AD_OFFBOARDING_USER_REFERENCE,
+      );
       expect(errorSpy).toHaveBeenCalledWith(
         'USER-ACCESS-USE-CASE',
         expect.stringContaining('cosmos unavailable'),
