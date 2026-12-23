@@ -26,9 +26,9 @@ describe('offboard-ad-leavers timerTrigger', () => {
     const offboardSpy = vi
       .spyOn(UserAccessUseCase.prototype, 'offboardAdLeavers')
       .mockResolvedValue({
-        departedUserIds: ['user-1'],
-        permissionsRemoved: 1,
-        superUsersKept: 0,
+        departedUserIds: ['user-1', 'user-2', 'user-3'],
+        permissionsRemoved: 5,
+        superUsersKept: 1,
         permissionsFailed: 2,
       });
     const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
@@ -44,11 +44,11 @@ describe('offboard-ad-leavers timerTrigger', () => {
       expect.anything(),
       expect.objectContaining({
         success: true,
-        documentsWritten: 1,
+        documentsWritten: 5,
         documentsFailed: 2,
         additionalMetrics: [
-          { name: 'DepartedUsers', value: 1 },
-          { name: 'SuperUsersKept', value: 0 },
+          { name: 'DepartedUsers', value: 3 },
+          { name: 'SuperUsersKept', value: 1 },
         ],
       }),
     );
