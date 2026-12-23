@@ -1548,9 +1548,25 @@ describe('UserAccessUseCase', () => {
   });
 
   describe('offboardAdLeavers', () => {
+    test('refuses to run when "USTP Cams Users" has no members, rather than treat every holder as departed', async () => {
+      spyOnMembers([]);
+      const findByRolesSpy = vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles');
+      const removeSpy = vi.spyOn(useCase, 'removePermission');
+
+      const error = await getTheThrownError(() => useCase.offboardAdLeavers(context));
+
+      expect(error).toEqual(
+        expect.objectContaining({
+          message: expect.stringContaining('has no members'),
+        }),
+      );
+      expect(findByRolesSpy).not.toHaveBeenCalled();
+      expect(removeSpy).not.toHaveBeenCalled();
+    });
+
     test('removes a departed user’s single active permission', async () => {
       const departed = assignmentFor('user-d1', MANHATTAN);
-      spyOnMembers([]);
+      spyOnMembers();
       vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([departed]);
       const findByUserIdsSpy = vi
         .spyOn(MockMongoRepository.prototype, 'findActiveByUserIds')
@@ -1576,7 +1592,7 @@ describe('UserAccessUseCase', () => {
     test('removes every active permission a departed user holds, across roles and offices', async () => {
       const regional = scopedAssignmentFor('user-d2', '02', CamsRole.TrialAttorney);
       const superUser = scopedAssignmentFor('user-d2', null, CamsRole.SuperUser);
-      spyOnMembers([]);
+      spyOnMembers();
       vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([regional]);
       vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue([
         regional,
@@ -1645,7 +1661,7 @@ describe('UserAccessUseCase', () => {
     test('logs one user’s removal failure and still processes and counts the rest', async () => {
       const d1 = assignmentFor('user-d1', MANHATTAN);
       const d2 = assignmentFor('user-d3', BUFFALO);
-      spyOnMembers([]);
+      spyOnMembers();
       vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([d1, d2]);
       vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue([d1, d2]);
       const removeSpy = vi
@@ -1678,7 +1694,7 @@ describe('UserAccessUseCase', () => {
 
     test('logs an informational summary of departures and removals', async () => {
       const departed = assignmentFor('user-d1', MANHATTAN);
-      spyOnMembers([]);
+      spyOnMembers();
       vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([departed]);
       vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue([departed]);
       vi.spyOn(useCase, 'removePermission').mockResolvedValue(undefined);
@@ -1698,7 +1714,7 @@ describe('UserAccessUseCase', () => {
         active: false,
         activeKey: `inactive|${superUser.id}`,
       };
-      spyOnMembers([]);
+      spyOnMembers();
       vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([
         other,
         superUser,
@@ -1738,7 +1754,7 @@ describe('UserAccessUseCase', () => {
 
     test('still logs a genuine removal failure at error level and does not count it as a kept Super User', async () => {
       const departed = assignmentFor('user-d1', MANHATTAN);
-      spyOnMembers([]);
+      spyOnMembers();
       vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([departed]);
       vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue([departed]);
       vi.spyOn(useCase, 'removePermission').mockRejectedValue(new Error('cosmos unavailable'));

@@ -551,7 +551,17 @@ export class UserAccessUseCase {
    * a missed or repeated run always converges on the same answer.
    */
   async offboardAdLeavers(context: ApplicationContext): Promise<OffboardAdLeaversSummary> {
-    const currentMemberIds = new Set((await this.getMembers(context)).map((member) => member.id));
+    const members = await this.getMembers(context);
+    if (members.length === 0) {
+      // An empty "USTP Cams Users" response from a healthy Okta call (every genuine Okta failure
+      // already throws before reaching here) would otherwise read as everyone having departed,
+      // deactivating every active permission in CAMS except the last Super User's.
+      throw new CamsError(MODULE_NAME, {
+        message:
+          'AD offboarding found "USTP Cams Users" has no members; refusing to treat every active permission holder as departed.',
+      });
+    }
+    const currentMemberIds = new Set(members.map((member) => member.id));
     const holdings = await this.assignmentRepository.findActiveByRoles(CamsRoles);
     const departedUserIds = [...new Set(holdings.map((holding) => holding.userId))].filter(
       (userId) => !currentMemberIds.has(userId),
