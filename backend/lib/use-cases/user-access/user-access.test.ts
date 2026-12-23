@@ -591,13 +591,16 @@ describe('UserAccessUseCase', () => {
         }),
       );
       const { userName, performedByName, ...auditWithoutNames } = attemptedAudit;
-      expect(userName).toBeTruthy();
-      expect(performedByName).toBeTruthy();
+      expect(userName).toEqual('Alice Adams');
+      expect(performedByName).toEqual(context.session.user.name);
       expect(errorSpy).toHaveBeenCalledWith(
         'USER-ACCESS-USE-CASE',
         expect.stringContaining('ROLE_ASSIGNMENT_AUDIT write failed'),
         { audit: auditWithoutNames },
       );
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      expect(logged).not.toContain(userName);
+      expect(logged).not.toContain(performedByName);
       // The telemetry event still records the grant, flagged as an audit that was not saved.
       expect(traceSpy).toHaveBeenCalledWith(
         expect.anything(),
@@ -1490,13 +1493,16 @@ describe('UserAccessUseCase', () => {
       await expect(useCase.removePermission(context, request)).resolves.toBeUndefined();
 
       const { userName, performedByName, ...auditWithoutNames } = createSpy.mock.calls[0][0];
-      expect(userName).toBeTruthy();
-      expect(performedByName).toBeTruthy();
+      expect(userName).toEqual('Alice Adams');
+      expect(performedByName).toEqual(context.session.user.name);
       expect(errorSpy).toHaveBeenCalledWith(
         'USER-ACCESS-USE-CASE',
         expect.stringContaining('ROLE_ASSIGNMENT_AUDIT write failed'),
         { audit: auditWithoutNames },
       );
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      expect(logged).not.toContain(userName);
+      expect(logged).not.toContain(performedByName);
       expect(invalidateSpy).toHaveBeenCalledWith('user-a');
     });
   });
