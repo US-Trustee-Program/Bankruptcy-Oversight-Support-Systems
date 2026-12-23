@@ -254,12 +254,7 @@ describe('RoleAssignmentAuditMongoRepository', () => {
       expect(result).toEqual(['user-1', 'user-2']);
       const doc = using<RoleAssignmentAuditEntry>();
       expect(find).toHaveBeenCalledWith(
-        and(
-          doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
-          doc('userName').regex(
-            expect.objectContaining({ source: expect.stringContaining('jane') }),
-          ),
-        ),
+        and(doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'), doc('userName').regex(/jane/i)),
         undefined,
         undefined,
         pick<RoleAssignmentAuditEntry>('userId'),
