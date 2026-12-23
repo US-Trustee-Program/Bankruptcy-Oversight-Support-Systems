@@ -318,4 +318,14 @@ describe('AnnualReportKeyDatesForm', () => {
     await waitFor(() => expect(putSpy).toHaveBeenCalled());
     expect(mockNavigate).toHaveBeenCalledWith('/trustees/trustee-001/appointments');
   });
+
+  test('Save button stays disabled when the initial load fails', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockRejectedValue(new Error('network error'));
+
+    renderForm();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('button-save-annual-report-key-dates')).toBeDisabled();
+    });
+  });
 });

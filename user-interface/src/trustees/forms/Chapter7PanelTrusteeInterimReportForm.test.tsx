@@ -654,4 +654,14 @@ describe('buildTrusteeInterimReportKeyDatesInput', () => {
       ch13AuditCompletionStatus: null,
     });
   });
+
+  test('Save button stays disabled when the initial load fails', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockRejectedValue(new Error('network error'));
+
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('button-save-chapter7-panel-tir')).toBeDisabled();
+    });
+  });
 });
