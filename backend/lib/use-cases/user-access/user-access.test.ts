@@ -949,7 +949,7 @@ describe('UserAccessUseCase', () => {
         expect(auditWrites(createSpy).map((a) => a.action)).toEqual(['DEACTIVATED']);
       });
 
-      test('should keep earlier replacements when a later one cannot be deactivated', async () => {
+      test('should keep earlier replacements and clear cached sessions when a later one cannot be deactivated', async () => {
         spyOnMembers();
         const manhattan = assignmentFor('user-a', MANHATTAN);
         const buffalo = assignmentFor('user-a', BUFFALO);
@@ -963,6 +963,7 @@ describe('UserAccessUseCase', () => {
             activeKey: `inactive|${manhattan.id}`,
           })
           .mockRejectedValueOnce(new Error('cosmos unavailable'));
+        const invalidateSpy = vi.spyOn(MockMongoRepository.prototype, 'deleteByUserId');
 
         const error = await getTheThrownError(() =>
           useCase.grantPermission(context, { ...request, ...REGION_2 }),
@@ -972,6 +973,38 @@ describe('UserAccessUseCase', () => {
         const audits = auditWrites(createSpy);
         expect(audits.map((a) => a.action)).toEqual(['CREATED', 'DEACTIVATED']);
         expect(audits[1].assignmentId).toEqual(manhattan.id);
+        expect(invalidateSpy).toHaveBeenCalledWith('user-a');
+      });
+
+      test('should retry the audit of the grant and of each permission it replaces', async () => {
+        spyOnMembers();
+        const manhattan = assignmentFor('user-a', MANHATTAN);
+        spyOnHeld([manhattan]);
+        spyOnDeactivate();
+        const attempted = new Set<string>();
+        const saved: RoleAssignmentAuditEntry[] = [];
+        spyOnWrites().createSpy.mockImplementation(async (item) => {
+          if (item.documentType !== 'ROLE_ASSIGNMENT_AUDIT') return item;
+          if (!attempted.has(item.id)) {
+            attempted.add(item.id);
+            throw new Error('throttled');
+          }
+          saved.push(item);
+        });
+        const errorSpy = vi.spyOn(context.logger, 'error');
+
+        const { result } = await useCase.grantPermission(
+          context,
+          { ...request, ...REGION_2 },
+          AD_MIGRATION_USER_REFERENCE,
+          (write) => write().catch(write),
+        );
+
+        expect(saved).toEqual([
+          expect.objectContaining({ action: 'CREATED', assignmentId: result.permission.id }),
+          expect.objectContaining({ action: 'DEACTIVATED', assignmentId: manhattan.id }),
+        ]);
+        expect(errorSpy).not.toHaveBeenCalled();
       });
 
       test('should neither list nor audit a permission another grant already replaced', async () => {
@@ -1416,6 +1449,26 @@ describe('UserAccessUseCase', () => {
         );
 
         expect(error.message).toEqual('cosmos unavailable');
+        expect(errorSpy).toHaveBeenCalledWith(
+          'USER-ACCESS-USE-CASE',
+          expect.stringContaining('SUPER_USER_RESTORE failed'),
+          { userId: 'user-a', assignmentId: superUser.id },
+        );
+        expect(createSpy).not.toHaveBeenCalled();
+      });
+
+      test('should fail with the restore error and log the permission to restore when both the count and the restore fail', async () => {
+        const { createSpy } = spyOnRemoval(removedSuperUser);
+        const { countSpy, reactivateSpy } = spyOnSuperUsersLeft(0);
+        countSpy.mockRejectedValue(new Error('count failed'));
+        reactivateSpy.mockRejectedValue(new Error('restore failed'));
+        const errorSpy = vi.spyOn(context.logger, 'error');
+
+        const error = await getTheThrownError(() =>
+          useCase.removePermission(context, superUserRequest),
+        );
+
+        expect(error.message).toEqual('restore failed');
         expect(errorSpy).toHaveBeenCalledWith(
           'USER-ACCESS-USE-CASE',
           expect.stringContaining('SUPER_USER_RESTORE failed'),

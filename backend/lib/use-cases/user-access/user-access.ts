@@ -288,6 +288,7 @@ export class UserAccessUseCase {
           grantedAssignmentId: permission.id,
           replacedAssignmentId: overlapping.id,
         });
+        await this.invalidateSessions(context, member.id);
         throw new CamsError(MODULE_NAME, { message: 'Unable to replace an existing permission.' });
       }
       // Another grant replaced it after our read; that grant reports and audits it.
