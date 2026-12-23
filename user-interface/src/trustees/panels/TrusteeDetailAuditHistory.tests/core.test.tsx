@@ -3,7 +3,8 @@ import { vi } from 'vitest';
 import TrusteeDetailAuditHistory from '../TrusteeDetailAuditHistory';
 import Api2 from '@/lib/models/api2';
 import { TrusteeHistory, TrusteeNameHistory } from '@common/cams/trustees';
-import { ContactInformation } from '@common/cams/contact';
+import { ContactInformation, TypedPhoneNumber } from '@common/cams/contact';
+import MockData from '@common/cams/test-utilities/mock-data';
 import {
   MOCK_TRUSTEE_ID,
   renderWithProps,
@@ -164,6 +165,8 @@ describe('TrusteeDetailAuditHistory - Core Tests', () => {
   });
 
   const mockNameHistory = createMockNameHistory();
+  const office: TypedPhoneNumber = { number: '202-555-0100', type: 'office' };
+  const fax: TypedPhoneNumber = { number: '202-555-0101', type: 'fax' };
   const mockPublicContactHistory = createMockPublicContactHistory({
     before: {
       email: 'old@example.com',
@@ -256,6 +259,27 @@ describe('TrusteeDetailAuditHistory - Core Tests', () => {
     expect(newContact.querySelector('.email')).toHaveTextContent('new@example.com');
     expect(screen.getByTestId('changed-by-0')).toHaveTextContent('SYSTEM');
     expect(screen.getByTestId('change-date-0')).toHaveTextContent('01/16/2024');
+  });
+
+  test.each([
+    ['added', [office], [fax, office]],
+    ['removed', [fax, office], [office]],
+  ])('should display a public Fax number that was %s', async (action, before, after) => {
+    const { phones: _phones, ...contact } = MockData.getPublicContact();
+    await renderHistoryAndWaitForTable([
+      createMockPublicContactHistory({
+        before: { ...contact, phones: before },
+        after: { ...contact, phones: after },
+      }),
+    ]);
+
+    const [withFax, withoutFax] =
+      action === 'added'
+        ? ['new-contact-0', 'previous-contact-0']
+        : ['previous-contact-0', 'new-contact-0'];
+    expect(screen.getByTestId(withFax)).toHaveTextContent('202-555-0100(Office)202-555-0101(Fax)');
+    expect(screen.getByTestId(withoutFax)).toHaveTextContent('202-555-0100(Office)');
+    expect(screen.getByTestId(withoutFax)).not.toHaveTextContent('Fax');
   });
 
   test('should display internal contact change history correctly', async () => {

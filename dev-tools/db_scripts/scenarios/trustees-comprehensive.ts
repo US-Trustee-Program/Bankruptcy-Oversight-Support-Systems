@@ -2,10 +2,10 @@
  * Scenario: trustees-comprehensive
  * Database: cams only
  *
- * Seeds 42 trustees with comprehensive coverage for testing trustee filtering and multi-division support:
+ * Seeds 43 trustees with comprehensive coverage for testing trustee filtering and multi-division support:
  *
  * Geographic Distribution:
- *   - New York: 42 trustees, using only division codes 081 (Southern District,
+ *   - New York: 43 trustees, using only division codes 081 (Southern District,
  *     Manhattan, courtId 0208) and 091 (Western District, Buffalo, courtId 0209)
  *     - Uses only division codes 081 and 091 (confirmed in DXTR)
  *     - These are the only codes guaranteed to resolve to proper division names
@@ -39,6 +39,7 @@
  * Public Phone Migration (CAMS-997):
  *   - Opal Oldphone (seed-trustee-cams997-01) stores public.phone, the shape used before
  *     typed public numbers. Every other seeded trustee stores public.phones.
+ *   - Fiona Faxnumber (seed-trustee-cams997-02) has a public Office and a public Fax number
  *
  * NOTE: Uses CAMS-only seeding pattern - no DXTR seeding required.
  */
@@ -1264,6 +1265,26 @@ export async function generate(_ctx: SeedContext): Promise<SeedOperation[]> {
   trustees.push({
     ...oldPhoneTrustee,
     public: { ...oldPublicContact, phone: { number: '212-555-0197', extension: '42' } },
+  });
+
+  // CAMS-997: a trustee with a public Fax number beside the Office number.
+  const faxTrustee = createTrustee({
+    id: 'seed-trustee-cams997-02',
+    firstName: 'Fiona',
+    lastName: 'Faxnumber',
+    status: 'active',
+    state: 'NY',
+    city: 'New York',
+  });
+  trustees.push({
+    ...faxTrustee,
+    public: {
+      ...(faxTrustee.public as Record<string, unknown>),
+      phones: [
+        { number: '212-555-0198', extension: '7', type: 'office' },
+        { number: '212-555-0199', extension: '8', type: 'fax' },
+      ],
+    },
   });
 
   // ═══════════════════════════════════════════════════════════════════════════

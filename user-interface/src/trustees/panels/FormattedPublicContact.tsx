@@ -3,7 +3,7 @@ import useFeatureFlags, {
   isFlagEnabled,
   TRUSTEE_PUBLIC_OFFICE_FAX,
 } from '@/lib/hooks/UseFeatureFlags';
-import { normalizePublicPhones } from '@common/cams/contact';
+import { normalizePublicPhones, sortPublicPhones } from '@common/cams/contact';
 import { PublicContactSnapshot } from '@common/cams/trustees';
 
 type FormattedPublicContactProps = Omit<
@@ -14,18 +14,15 @@ type FormattedPublicContactProps = Omit<
 };
 
 /**
- * A trustee's public contact, current or from change history, with its Office number. The number is
- * labeled with its type only when the feature flag is on.
+ * A trustee's public contact, current or from change history. With the feature flag on it shows the
+ * Office and Fax numbers, each labeled with its type. With the flag off it shows only the Office
+ * number, without a label.
  */
 export default function FormattedPublicContact(props: Readonly<FormattedPublicContactProps>) {
-  const featureFlags = useFeatureFlags();
-  const officePhones = normalizePublicPhones(props.contact).filter(({ type }) => type === 'office');
-
-  return (
-    <FormattedContact
-      {...props}
-      phones={officePhones}
-      showPhoneTypeLabel={isFlagEnabled(featureFlags, TRUSTEE_PUBLIC_OFFICE_FAX)}
-    />
+  const officeFaxEnabled = isFlagEnabled(useFeatureFlags(), TRUSTEE_PUBLIC_OFFICE_FAX);
+  const phones = sortPublicPhones(normalizePublicPhones(props.contact)).filter(
+    ({ type }) => officeFaxEnabled || type === 'office',
   );
+
+  return <FormattedContact {...props} phones={phones} showPhoneTypeLabel={officeFaxEnabled} />;
 }
