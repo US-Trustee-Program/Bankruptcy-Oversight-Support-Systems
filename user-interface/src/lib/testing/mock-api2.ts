@@ -1,3 +1,4 @@
+import { SystemConfig, SystemConfigStatus } from '@common/cams/system-config';
 import { CamsHttpError } from '@/lib/models/api';
 import { ResponseBody } from '@common/api/response';
 import { includesIgnoringCase } from '@common/string-helper';
@@ -72,6 +73,9 @@ import {
   activeKeyFor,
   ALL_SCOPE,
   inactiveKeyFor,
+  isNoRegion,
+  isPartialNoRegion,
+  NO_REGION,
   CamsUsersPredicate,
   PermissionScope,
   scopesOverlap,
@@ -3734,6 +3738,9 @@ function mockScope(request: RoleAssignmentGrantRequest): PermissionScope {
     if (!everyRegion || !everyOffice) throw new Error('Invalid scope for this role.');
     return { regionId: null, officeCode: null };
   }
+  if (isPartialNoRegion(request))
+    throw new Error('No Region must be none for both region and office.');
+  if (isNoRegion(request)) return { regionId: NO_REGION, officeCode: NO_REGION };
   if (everyOffice) {
     if (!MOCKED_USTP_OFFICES_ARRAY.some((o) => o.regionId === request.regionId)) {
       throw new Error('The region does not exist.');
@@ -3808,6 +3815,7 @@ const MOCK_TRUSTEE_DATA_REPORT_SUMMARY: TrusteeDataReportSummary = {
   appointmentFieldDifferencesByField: { status: 7, appointedDate: 2, effectiveDate: 3 },
   appointmentsDivisionsNarrowed: 9,
   todAppointmentsNotTranslated: 4,
+  todRecordsDisagree: 3,
   changedOrCreatedInCams: 13,
   differedSinceLoad: 47,
   emailOutcomes: {
@@ -3882,6 +3890,8 @@ function mockDifferencesCount(
       return summary.appointmentsDivisionsNarrowed;
     case 'tod-appointment-not-translated':
       return summary.todAppointmentsNotTranslated;
+    case 'tod-records-disagree':
+      return summary.todRecordsDisagree;
   }
 }
 
@@ -3932,16 +3942,23 @@ function mockDifferenceRow(
       };
     case 'cams-only':
       return { kind, ...inCams, todIds: [], cause: mockCause(n) };
-    case 'field':
+    case 'field': {
+      const rowField = field ?? TRUSTEE_PROFILE_FIELDS[n % TRUSTEE_PROFILE_FIELDS.length];
+      const isAddress = rowField === 'publicAddress' || rowField === 'internalAddress';
       return {
         kind,
         ...inCams,
         todIds: [todId],
-        field: field ?? TRUSTEE_PROFILE_FIELDS[n % TRUSTEE_PROFILE_FIELDS.length],
-        camsValue: `CAMS value ${number}`,
-        todValue: `TOD value ${number}`,
+        field: rowField,
+        camsValue: isAddress
+          ? `${n + 100} West Liberty Street\nSuite ${number}\nCharles Town, WV 25414`
+          : `CAMS value ${number}`,
+        todValue: isAddress
+          ? `${n + 100} West Liberty Street\nCharles Town, WV 25414`
+          : `TOD value ${number}`,
         cause: mockCause(n),
       };
+    }
     case 'appointment-field':
       return {
         kind,
@@ -3973,6 +3990,32 @@ function mockDifferenceRow(
       };
     case 'appointment-cams-only':
       return { kind, ...inCams, todIds: [todId], appointment, cause: mockCause(n) };
+    case 'tod-records-disagree': {
+      // A Chapter 7 record and a Subchapter V record with different office addresses.
+      const otherTodId = String(2000 + n);
+      return {
+        kind,
+        ...inCams,
+        todIds: [todId, otherTodId],
+        disagreeingFields: ['publicAddress', 'phone'],
+        todRecords: [
+          {
+            todId,
+            values: {
+              publicAddress: `${n + 100} West Liberty Street\nCharles Town, WV 25414`,
+              phone: '304-555-0100',
+            },
+          },
+          {
+            todId: otherTodId,
+            values: {
+              publicAddress: `${n + 200} Main Street\nMartinsburg, WV 25401`,
+              phone: '304-555-0199',
+            },
+          },
+        ],
+      };
+    }
     default:
       return { kind, ...inCams, todIds: [todId], appointment };
   }
@@ -4147,6 +4190,27 @@ async function createTrusteeOversightAssignment(
   };
 }
 
+async function getSystemConfig(): Promise<ResponseBody<SystemConfigStatus>> {
+  return {
+    data: {
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: '',
+      dataflowFailureNoticeWebhookStatus: 'not-configured',
+    },
+  };
+}
+
+async function updateSystemConfig(data: SystemConfig): Promise<ResponseBody<SystemConfigStatus>> {
+  return {
+    data: {
+      ...data,
+      dataflowFailureNoticeWebhookStatus: data.dataflowFailureNoticeWebhookUrl
+        ? 'configured'
+        : 'not-configured',
+    },
+  };
+}
+
 async function getNotificationRouting() {
   return {
     data: [
@@ -4303,6 +4367,8 @@ const MockApi2 = {
   getCaseTrusteeAppointment,
   getNotificationRouting,
   updateNotificationRouting,
+  getSystemConfig,
+  updateSystemConfig,
 };
 
 export default MockApi2;

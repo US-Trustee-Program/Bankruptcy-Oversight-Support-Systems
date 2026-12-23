@@ -1,12 +1,13 @@
-import { ALL_SCOPE } from '@common/cams/user-access';
+import { ALL_SCOPE, NO_REGION } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
-import { optionsFor, toScopeOptions } from './scope-options';
+import { optionsFor, toFilterScopeOptions, toScopeOptions } from './scope-options';
 
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
 const BUFFALO = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Buffalo')!;
 const SEATTLE = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_18_Office_Seattle')!;
 
 describe('toScopeOptions', () => {
+  // Never No Region: Add Permission grants it with Region and Office blank (see toFilterScopeOptions).
   test('should list All Regions, then each region in number order with its offices by name', () => {
     // Region 18 has one office, so it gets no "All Offices" option; region 2 has two, so it does.
     const options = toScopeOptions([SEATTLE, MANHATTAN, BUFFALO]);
@@ -54,6 +55,29 @@ describe('toScopeOptions', () => {
         label: 'All Regions',
         scope: { regionId: ALL_SCOPE, officeCode: ALL_SCOPE },
       },
+    ]);
+  });
+});
+
+describe('toFilterScopeOptions', () => {
+  test('should offer No Region right after All Regions, then the Add Permission options', () => {
+    const options = toFilterScopeOptions([SEATTLE, MANHATTAN, BUFFALO]);
+
+    expect(options[1]).toEqual({
+      value: NO_REGION,
+      label: 'No Region',
+      scope: { regionId: NO_REGION, officeCode: NO_REGION },
+    });
+    // Exactly once, and otherwise the Add Permission options in their order.
+    const pickerOptions = toScopeOptions([SEATTLE, MANHATTAN, BUFFALO]);
+    expect(options).toHaveLength(pickerOptions.length + 1);
+    expect(options.filter((option) => option.value !== NO_REGION)).toEqual(pickerOptions);
+  });
+
+  test('should offer No Region even when there are no offices', () => {
+    expect(toFilterScopeOptions([]).map((option) => option.label)).toEqual([
+      'All Regions',
+      'No Region',
     ]);
   });
 });

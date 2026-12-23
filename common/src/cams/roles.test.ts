@@ -2,9 +2,10 @@ import { describe, test, expect } from 'vitest';
 import { CamsRole, CamsRoleLabels, CamsRoles } from './roles';
 
 describe('CamsRoles', () => {
-  test('should list each unique CAMS role once, excluding PrivilegedIdentityUser', () => {
+  test('should list each unique CAMS role once, including PrivilegedIdentityUser', () => {
     expect([...CamsRoles].sort()).toEqual(
       [
+        CamsRole.PrivilegedIdentityUser,
         CamsRole.SuperUser,
         CamsRole.CaseAssignmentManager,
         CamsRole.TrialAttorney,

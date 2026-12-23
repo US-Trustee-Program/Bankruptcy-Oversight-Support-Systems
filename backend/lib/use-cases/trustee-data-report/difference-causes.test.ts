@@ -167,6 +167,44 @@ describe('assignCauses', () => {
       expect(causeOf(fieldRow('phone'), [created])).toEqual({ type: 'since-load' });
     });
 
+    const SPLIT_STREET = {
+      address1: '206 West Liberty Street P.O. Box 386',
+      city: 'Dayton',
+      state: 'OH',
+      zipCode: '45402',
+    };
+    test.each([
+      {
+        edit: 'only moved text between address line 1 and line 2',
+        after: { address1: '206 West Liberty Street', address2: 'P.O. Box 386' },
+        expected: { type: 'since-load' },
+      },
+      {
+        edit: 'only split line 1 at a comma',
+        before: { address1: '206 West Liberty Street, P.O. Box 386' },
+        after: { address1: '206 West Liberty Street', address2: 'P.O. Box 386' },
+        expected: { type: 'since-load' },
+      },
+      {
+        edit: 'changed the street',
+        after: { address1: '208 West Liberty Street', address2: 'P.O. Box 386' },
+        expected: {
+          type: 'changed-in-cams',
+          updatedBy: 'Alex Admin',
+          updatedOn: '2026-06-01T10:00:00.000Z',
+        },
+      },
+    ])(
+      'should give a public address edit that $edit the cause $expected.type',
+      ({ before = {}, after, expected }) => {
+        const edit = publicContactEdit(
+          { address: { ...SPLIT_STREET, ...before } },
+          { address: { ...SPLIT_STREET, ...after } },
+        );
+        expect(causeOf(fieldRow('publicAddress'), [edit])).toEqual(expected);
+      },
+    );
+
     test('should blame a first internal contact edit, which has no before', () => {
       const firstEdit = {
         ...base(ALEX, '2026-06-01T10:00:00.000Z'),
@@ -386,17 +424,19 @@ describe('assignCauses', () => {
     });
   });
 
-  test.each(['tod-only', 'appointment-tod-only', 'tod-appointment-not-translated'] as const)(
-    'should give a %s row no cause',
-    (kind) => {
-      const row: TrusteeDataDifference = {
-        kind,
-        camsTrusteeId: TRUSTEE_ID,
-        todIds: ['1'],
-        trusteeName: 'Pat Example',
-      };
-      const [result] = assignCauses([row], [nameEdit(undefined, 'Pat Example')]);
-      expect(result).not.toHaveProperty('cause');
-    },
-  );
+  test.each([
+    'tod-only',
+    'appointment-tod-only',
+    'tod-appointment-not-translated',
+    'tod-records-disagree',
+  ] as const)('should give a %s row no cause', (kind) => {
+    const row: TrusteeDataDifference = {
+      kind,
+      camsTrusteeId: TRUSTEE_ID,
+      todIds: ['1'],
+      trusteeName: 'Pat Example',
+    };
+    const [result] = assignCauses([row], [nameEdit(undefined, 'Pat Example')]);
+    expect(result).not.toHaveProperty('cause');
+  });
 });

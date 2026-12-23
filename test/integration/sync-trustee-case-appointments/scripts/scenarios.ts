@@ -241,8 +241,18 @@ export type Row = {
   deleted?: boolean;
   /** CMMAP.APPT_TYPE (default 'TR'). */
   apptType?: string;
-  /** ISO CDB_UPDATE_DATE / TX_DATE (default: the pass's changeDate). */
+  /**
+   * The date the source reports this row as changed (default: the pass's changeDate): DXTR TX_DATE;
+   * ACMS CDB_UPDATE_DATE, or CDB_CREATE_DATE when `neverUpdated`.
+   */
   changeDate?: string;
+  /** ACMS only: ISO CDB_CREATE_DATE (default: the change date). */
+  createDate?: string;
+  /**
+   * ACMS only: the row was created and never updated, so CDB_UPDATE_DATE is 0 and CDB_CREATE_DATE
+   * is the change date. ACMS stores most rows this way (18,862 of one trustee's 19,664 rows).
+   */
+  neverUpdated?: boolean;
   /** CMMAP.REGION_CODE (default: the case's region). */
   region?: string;
   /** DXTR only: the professional code packed into the transaction record (REC[17..21]), e.g. '00000'. */
@@ -258,6 +268,8 @@ export type ExpectedAppointment = {
   /** Exact checks.matchedBy, or 'PIPELINE' = present and neither 'professional-id' nor 'variation'. */
   matchedBy?: string;
   matchedTrusteeAppointment?: boolean;
+  /** true = checks.acceptTrusteeAppointmentFromAcms must be true; false = must be absent. */
+  acceptTrusteeAppointmentFromAcms?: boolean;
   chapter?: string;
   closedDate?: string;
   reopenedDate?: string;
@@ -300,6 +312,8 @@ export type Expect = {
   parkedCount?: number;
   /** Total identity tasks in the whole collection, so a task under any name is caught. */
   tasksTotal?: number;
+  /** Total trustee appointment tasks (CAMS-956) in the whole collection. */
+  appointmentTasks?: number;
   /** Existing seeded appointments for these caseIds must be byte-for-byte untouched (same updatedOn). */
   untouched?: string[];
   /**
@@ -959,8 +973,9 @@ function add(s: Scenario): void {
 }
 
 // ===== Jurisdiction check (checks.matchedTrusteeAppointment). The sync writes the appointment either
-// way; a `false` result turns into a "Trustee Appointment" task, so these fixtures span the
-// courts, divisions, chapters and statuses that task needs. =====
+// way. On the DXTR lane a `false` result turns into a "Trustee Appointment" task; on the ACMS lane
+// the appointment is accepted as-is (checks.acceptTrusteeAppointmentFromAcms) and no task opens.
+// These fixtures span the courts, divisions, chapters and statuses that task needs. =====
 
 function jurisdictionScenario(args: {
   key: string;
@@ -983,7 +998,8 @@ function jurisdictionScenario(args: {
     basis: args.basis ?? 'bead',
     note:
       `${args.note} jurisdiction coverage is checked after a trustee is already ` +
-      'resolved, source-agnostic, and no matchedBy is asserted, so DXTR exercises the same rule.',
+      'resolved, source-agnostic, and no matchedBy is asserted, so DXTR exercises the same rule. ' +
+      'Only the task differs by lane: ACMS is accepted as-is (no appointment task), DXTR is verified.',
     lanes: ['ACMS', 'DXTR'],
     region: regionOfDivision(args.caseDivision ?? DIVISION),
     cases: [{ caseId: c, chapter: args.chapter }],
@@ -994,6 +1010,8 @@ function jurisdictionScenario(args: {
           { caseId: c, prof: prof(args.code, p, args.caseDivision ?? DIVISION), apptDate: D1 },
         ],
         changeDate: D2,
+        // ACMS appointments are accepted as-is: coverage is still recorded honestly, but the
+        // appointment is flagged and never opens a trustee appointment task.
         expect: {
           appointments: {
             [c]: [
@@ -1001,14 +1019,31 @@ function jurisdictionScenario(args: {
                 trustee: 'T-J',
                 assignedOn: D1,
                 matchedTrusteeAppointment: args.expectCovered,
+                acceptTrusteeAppointmentFromAcms: true,
                 chapter: args.chapter,
               },
             ],
           },
           tasks: [{ last: args.last, count: 0 }],
+          appointmentTasks: 0,
         },
       },
     ],
+    // DXTR appointments are verified: an uncovered one opens a trustee appointment task.
+    dxtrExpect: {
+      appointments: {
+        [c]: [
+          {
+            trustee: 'T-J',
+            assignedOn: D1,
+            matchedTrusteeAppointment: args.expectCovered,
+            acceptTrusteeAppointmentFromAcms: false,
+            chapter: args.chapter,
+          },
+        ],
+      },
+      appointmentTasks: args.expectCovered ? 0 : 1,
+    },
   });
 }
 
@@ -2011,6 +2046,64 @@ for (const raw of ['7A', '7N']) {
   });
 }
 
+{
+  const cNew = nextCase();
+  const cNewOtherDay = nextCase();
+  const cUpdated = nextCase();
+  const t1 = person('Hornbeam');
+  const rows: Row[] = [
+    { caseId: cNew, prof: nyProf(63, t1), apptDate: D1, changeDate: D2, neverUpdated: true },
+    {
+      caseId: cNewOtherDay,
+      prof: nyProf(63, t1),
+      apptDate: D1,
+      changeDate: D1,
+      neverUpdated: true,
+    },
+    { caseId: cUpdated, prof: nyProf(63, t1), apptDate: D1, createDate: D1, changeDate: D2 },
+  ];
+  add({
+    key: 'never-updated-row-read-on-create-date',
+    title: 'A row that was created and never updated is read on its create date',
+    basis: 'bead',
+    note:
+      'cams-mtcmr. ACMS leaves CDB_UPDATE_DATE at 0 on a row it created and never updated; the creation ' +
+      'date is CDB_CREATE_DATE. A read by CDB_UPDATE_DATE alone never returned such a row, so every new ' +
+      "appointment was silently skipped (production: 124 of one trustee's 142 appointments since cutover). " +
+      'A row that was updated is read on its update date only, never again on its create date. ' +
+      'ACMS-only: CDB_CREATE_DATE/CDB_UPDATE_DATE are ACMS columns; DXTR reads its non-null TX_DATE.',
+    lanes: ['ACMS'],
+    cases: [{ caseId: cNew }, { caseId: cNewOtherDay }, { caseId: cUpdated }],
+    cams: { trustees: [tr('T-1', t1)], links: [{ acms: 'NY-00063', trustee: 'T-1' }] },
+    passes: [
+      {
+        rows,
+        changeDate: D2,
+        expect: {
+          sourceEvents: 2,
+          appointments: {
+            [cNew]: [{ trustee: 'T-1', assignedOn: D1 }],
+            [cUpdated]: [{ trustee: 'T-1', assignedOn: D1 }],
+            [cNewOtherDay]: [],
+          },
+        },
+      },
+      {
+        rows,
+        changeDate: D1,
+        expect: {
+          sourceEvents: 1,
+          appointments: {
+            [cNewOtherDay]: [{ trustee: 'T-1', assignedOn: D1 }],
+            [cNew]: [{ trustee: 'T-1', assignedOn: D1 }],
+            [cUpdated]: [{ trustee: 'T-1', assignedOn: D1 }],
+          },
+        },
+      },
+    ],
+  });
+}
+
 // ===== Region segmentation =====
 
 {
@@ -2752,6 +2845,34 @@ export const DRIVER_SCENARIOS: DriverScenario[] = (() => {
       },
     },
     {
+      key: 'driver-never-updated-rows-catch-up',
+      title: 'Rows that were created and never updated are caught up and bookmarked by create date',
+      basis: 'bead',
+      note:
+        `cams-mtcmr. ${BOOKMARK_RULE} Every row has CDB_UPDATE_DATE 0, as ACMS stores a row it never ` +
+        'updated, so the dates exist only as CDB_CREATE_DATE. The latest-change-date read must see 07-03 ' +
+        'for the bookmark to end at 07-02, and the per-date read must return each row on its create date.',
+      cases: casesAll,
+      cams: camsBase,
+      rows: [
+        acmsRow(c0630, '2026-06-30', { neverUpdated: true }),
+        acmsRow(c0701, '2026-07-01', { neverUpdated: true }),
+        acmsRow(c0702, '2026-07-02', { neverUpdated: true }),
+        acmsRow(c0703, '2026-07-03', { neverUpdated: true }),
+      ],
+      runDate: '2026-07-05',
+      regions: [REGION],
+      expect: {
+        written: {
+          [c0701]: by('T-1', ACMS_ASSIGNED),
+          [c0702]: by('T-1', ACMS_ASSIGNED),
+          [c0703]: by('T-1', ACMS_ASSIGNED),
+        },
+        notWritten: [c0630],
+        bookmarks: { [REGION]: '2026-07-02' },
+      },
+    },
+    {
       key: 'driver-run-date-never-read',
       title: 'Rows changed on the run date are never read',
       basis: 'feature',
@@ -3215,8 +3336,8 @@ export const PENDING_BEHAVIORS: { title: string; reason: string }[] = [
   {
     title: 'Trustee Appointment task (placeholders and parked records never join)',
     reason:
-      'The jurisdiction-* scenarios span court, division, chapter, inactive and missing appointments, but ' +
-      'assert only checks.matchedTrusteeAppointment, not the task documents themselves.',
+      'The jurisdiction-* scenarios assert the appointment task count (ACMS 0, DXTR 1 when uncovered), ' +
+      'but not the task documents themselves, and no scenario drives a placeholder or parked record to join one.',
   },
   {
     title: 'Gap report, SuperUser-only switch and rejecting a switch back to ACMS',

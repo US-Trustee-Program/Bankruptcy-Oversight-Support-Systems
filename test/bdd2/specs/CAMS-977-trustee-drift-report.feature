@@ -290,15 +290,22 @@ Feature: Administrators can see where CAMS and TOD trustee data disagree
   # User Value: The administrator can open the trustees and appointments behind any count and
   #             check each one against CAMS and TOD without database access.
   Scenario: Seeing the rows behind a count
-    Given a completed trustee data report with 6 field differences
-    When I open the field differences count
+    Given a completed trustee data report with 6 profile differences
+    When I open the profile differences count
     Then I see the 6 differences, each with the trustee, field, CAMS value and TOD value
     And I can return to the counts
 
   Scenario: Seeing the differences for one field
-    Given a completed trustee data report with 1 phone difference
-    When I open the phone count
+    Given a completed trustee data report with 6 profile differences, 1 of them in phone
+    When I open the profile differences count
+    And I filter the list to the phone field
     Then I see only the phone difference
+
+  Scenario: The counts show one row per kind of difference
+    Given a completed trustee data report with profile and appointment differences
+    When I view the counts
+    Then I see one Profile differences count and one Appointment differences count
+    And the count for each field is shown in the Field filter of that list, not as its own row
 
   Scenario: Going from a difference to the trustee
     Given a difference for a trustee who is in CAMS

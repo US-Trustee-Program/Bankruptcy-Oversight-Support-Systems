@@ -9,6 +9,7 @@ import BackfillCaseAppointmentDates from './migrations/backfill-case-appointment
 import BackfillTrusteePhoneticTokens from './migrations/backfill-trustee-phonetic-tokens';
 import CorrectTrusteeZoomPhones from './migrations/correct-trustee-zoom-phones';
 import ImportZoomCsv from './migrations/import-zoom-csv';
+import MigrateAdPermissions from './migrations/migrate-ad-permissions';
 import DivisionChangeCleanup from './migrations/division-change-cleanup';
 import FixChapter7Appointments from './migrations/fix-chapter-7-appointments';
 import HandleMissedDivisionChanges from './migrations/handle-missed-division-changes';
@@ -31,6 +32,7 @@ import SyncAcmsProfessionalIds from './import/sync-acms-professional-ids';
 import SyncTrusteeNotesMetrics from './metrics/sync-trustee-notes-metrics';
 import SyncTrusteeDueDateMetrics from './metrics/sync-trustee-due-date-metrics';
 import DailyZoomDigest from './metrics/daily-zoom-digest';
+import DataflowFailureNotice from './metrics/dataflow-failure-notice';
 import PollNotificationBounces from './metrics/poll-notification-bounces';
 import TrusteeVerificationRemap from './trustee-verification-remap';
 import TrusteeDataReport from './migrations/trustee-data-report';
@@ -114,6 +116,7 @@ dataflows.register(
   HandleMissedDivisionChanges,
   HealSentinelCaseAppointments,
   ImportZoomCsv,
+  MigrateAdPermissions,
   MigrateAssignees,
   MigrateCases,
   MigrateChildCasesToMemberCases,
@@ -140,6 +143,7 @@ dataflows.register(
   BackfillUnassignedOn,
   PollNotificationBounces,
   DailyZoomDigest,
+  DataflowFailureNotice,
 );
 
 const registeredDataflows = dataflows.list().join(', ').replaceAll('-', '_');

@@ -1,6 +1,7 @@
 import './TrusteeComparisonTable.scss';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { NewTabLink } from '@/lib/components/cams/NewTabLink/NewTabLink';
+import { ModalShowOptions } from '@/lib/components/uswds/modal/Modal';
 import {
   CamsTable,
   CamsTableBody,
@@ -98,10 +99,11 @@ function CandidateRow({
 }: {
   candidate: ComparisonCandidate;
   showEmail: boolean;
-  onApprove?: (candidate: ComparisonCandidate) => void;
+  onApprove?: (candidate: ComparisonCandidate, options?: ModalShowOptions) => void;
   isProcessing?: boolean;
 }) {
   const { cells } = candidate;
+  const approveButtonRef = useRef<HTMLButtonElement>(null);
   return (
     <CamsTableRow>
       <CamsTableCell className="comparison-col-name" data-cell="Name" rowHeader>
@@ -119,8 +121,9 @@ function CandidateRow({
         <CamsTableCell className="comparison-col-action text-no-wrap" data-cell="Action">
           <button
             type="button"
+            ref={approveButtonRef}
             data-testid={`approve-candidate-${candidate.trusteeId}`}
-            onClick={() => onApprove(candidate)}
+            onClick={() => onApprove(candidate, { openModalButtonRef: approveButtonRef })}
             disabled={isProcessing}
             className="match-trustee-link"
             aria-label={`Match Trustee ${candidate.trusteeName}`}
@@ -136,7 +139,7 @@ function CandidateRow({
 
 export type TrusteeComparisonTableProps = {
   comparison: TrusteeComparison;
-  onApprove?: (candidate: ComparisonCandidate) => void;
+  onApprove?: (candidate: ComparisonCandidate, options?: ModalShowOptions) => void;
   isProcessing?: boolean;
   labelledBy: string;
 };

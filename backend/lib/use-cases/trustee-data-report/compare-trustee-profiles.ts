@@ -13,7 +13,7 @@ import {
 } from '@common/cams/trustee-data-report';
 import { AtsTrusteeRecord } from '../../adapters/types/ats.types';
 import { transformTrusteeRecord } from '../../adapters/gateways/ats/cleansing/ats-mappings';
-import { selectPrimaryRecord } from '../dataflows/trustee-load-rules';
+import { orderByPrimary } from '../dataflows/trustee-load-rules';
 
 export type ProfileSource = Partial<Pick<Trustee, 'name' | 'public' | 'internal'>> | TrusteeInput;
 
@@ -24,12 +24,24 @@ export type ScopedTodRecord = {
   statusMissing?: boolean;
 };
 
-function renderAddress(address: Partial<Address> | undefined): string {
-  if (!address) return '';
-  return [address.address1, address.address2, address.city, address.state, address.zipCode]
+const joinPresent = (parts: (string | undefined)[], separator: string) =>
+  parts
     .map((part) => part?.trim())
     .filter(Boolean)
-    .join(', ');
+    .join(separator);
+
+/**
+ * Renders an address as mailing-label lines: line 1, line 2, then "City, ST ZIP". The comparison
+ * treats line breaks and commas as spaces, so where a street is split between the two lines never
+ * shows up as a difference.
+ */
+function renderAddress(address: Partial<Address> | undefined): string {
+  if (!address) return '';
+  const cityLine = joinPresent(
+    [address.city, joinPresent([address.state, address.zipCode], ' ')],
+    ', ',
+  );
+  return joinPresent([address.address1, address.address2, cityLine], '\n');
 }
 
 export function profileValue(
@@ -68,37 +80,123 @@ export function normalizeForComparison(
   // normalizePhoneDigits drops numbers shorter than 10 digits; keep their digits so two different
   // short numbers still compare as different.
   if (field === 'phone') return normalizePhoneDigits(value) || value.replace(/\D/g, '');
-  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+  // In an address a comma separates parts the same way a line break does, so "100 Main St,
+  // Suite 200" on one line matches "100 Main St" and "Suite 200" on two.
+  const isAddress = field === 'publicAddress' || field === 'internalAddress';
+  const spaced = isAddress ? value.replace(/\s*[,\n]\s*/g, ' ') : value;
+  return spaced.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 function displayValue(value: string | undefined): string | undefined {
   return value?.trim() ? value : undefined;
 }
 
+function sameValue(field: TrusteeProfileField, a: ProfileSource, b: ProfileSource): boolean {
+  return (
+    normalizeForComparison(field, profileValue(a, field)) ===
+    normalizeForComparison(field, profileValue(b, field))
+  );
+}
+
+/**
+ * Compares a CAMS trustee against the TOD records linked to it.
+ *
+ * The original TOD load copied a merged trustee's contact from whichever linked record it
+ * processed last, not from the primary one, so CAMS is compared against the linked record that
+ * matches it best: fewest differing fields other than the internal address, then a matching
+ * internal address, then selectPrimaryRecord's order. One record is chosen for the whole profile
+ * so that a real change to any field still shows. The exception is the internal address: the
+ * load kept an earlier record's internal contact when a later record had no A2 address, so when
+ * the chosen record has none, a match against any linked record's internal address counts.
+ */
 export function compareTrusteeProfile(
   camsTrustee: Trustee,
   linkedTodRecords: AtsTrusteeRecord[],
 ): TrusteeDataDifference[] {
-  const expected = transformTrusteeRecord(selectPrimaryRecord(linkedTodRecords));
   const todIds = linkedTodRecords.map((record) => record.ID.toString());
+  const candidates = orderByPrimary(linkedTodRecords).map((record) => ({
+    todId: record.ID.toString(),
+    profile: transformTrusteeRecord(record),
+  }));
 
-  return TRUSTEE_PROFILE_FIELDS.flatMap((field) => {
+  const differingFields = (expected: TrusteeInput): TrusteeProfileField[] =>
+    TRUSTEE_PROFILE_FIELDS.filter((field) => {
+      if (sameValue(field, camsTrustee, expected)) return false;
+      if (field !== 'internalAddress' || profileValue(expected, field)) return true;
+      return !candidates.some(({ profile }) => sameValue(field, camsTrustee, profile));
+    });
+
+  // Fewest differing fields other than the internal address first, then a matching internal
+  // address. On a tie the earlier candidate, in selectPrimaryRecord's order, is kept.
+  const rank = (fields: TrusteeProfileField[]) => {
+    const internal = fields.includes('internalAddress') ? 1 : 0;
+    return (fields.length - internal) * 2 + internal;
+  };
+  const closest = candidates
+    .map(({ todId, profile }) => ({ todId, expected: profile, fields: differingFields(profile) }))
+    .reduce((best, next) => (rank(next.fields) < rank(best.fields) ? next : best));
+
+  return closest.fields.map((field) => {
     const camsValue = profileValue(camsTrustee, field);
-    const todValue = profileValue(expected, field);
-    if (normalizeForComparison(field, camsValue) === normalizeForComparison(field, todValue)) {
-      return [];
-    }
+    const todValue = profileValue(closest.expected, field);
     const difference: TrusteeDataDifference = {
       kind: 'field',
       camsTrusteeId: camsTrustee.trusteeId,
       todIds,
       trusteeName: camsTrustee.name,
       field,
+      comparedTodId: closest.todId,
       camsValue: displayValue(camsValue),
       todValue: displayValue(todValue),
     };
-    return [difference];
+    return difference;
   });
+}
+
+/**
+ * Lists a trustee whose linked TOD records hold different values for a profile field, so the
+ * Office of Oversight can review them. A trustee can have several records on purpose (one per
+ * chapter or region, or one per appointment after a reappointment), and staff update only the
+ * record a change was asked for, so the records can drift apart. Values are compared as the report
+ * compares CAMS with TOD; a record with no value for a field does not disagree with one that has.
+ */
+export function findDisagreeingTodRecords(
+  camsTrustee: Trustee,
+  linkedTodRecords: AtsTrusteeRecord[],
+): TrusteeDataDifference[] {
+  if (linkedTodRecords.length < 2) return [];
+  const records = [...linkedTodRecords]
+    .sort((a, b) => a.ID - b.ID)
+    .map((record) => ({ todId: record.ID.toString(), profile: transformTrusteeRecord(record) }));
+
+  const disagreeingFields = TRUSTEE_PROFILE_FIELDS.filter((field) => {
+    const values = new Set(
+      records
+        .map(({ profile }) => normalizeForComparison(field, profileValue(profile, field)))
+        .filter(Boolean),
+    );
+    return values.size > 1;
+  });
+  if (disagreeingFields.length === 0) return [];
+
+  return [
+    {
+      kind: 'tod-records-disagree',
+      camsTrusteeId: camsTrustee.trusteeId,
+      todIds: linkedTodRecords.map((record) => record.ID.toString()),
+      trusteeName: camsTrustee.name,
+      disagreeingFields,
+      todRecords: records.map(({ todId, profile }) => ({
+        todId,
+        values: Object.fromEntries(
+          disagreeingFields.flatMap((field) => {
+            const value = displayValue(profileValue(profile, field));
+            return value ? [[field, value]] : [];
+          }),
+        ),
+      })),
+    },
+  ];
 }
 
 export function findTodOnly(
@@ -151,6 +249,7 @@ export function summarize(
     ) as Record<TrusteeAppointmentField, number>,
     appointmentsDivisionsNarrowed: 0,
     todAppointmentsNotTranslated: 0,
+    todRecordsDisagree: 0,
     changedOrCreatedInCams: 0,
     differedSinceLoad: 0,
     emailOutcomes: Object.fromEntries(
@@ -183,6 +282,7 @@ export function summarize(
     if (difference.kind === 'tod-appointment-not-translated') {
       summary.todAppointmentsNotTranslated++;
     }
+    if (difference.kind === 'tod-records-disagree') summary.todRecordsDisagree++;
   }
 
   return summary;

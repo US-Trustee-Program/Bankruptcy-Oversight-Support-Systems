@@ -1,3 +1,4 @@
+import { SystemConfig, SystemConfigStatus } from '@common/cams/system-config';
 import { CaseAssignment, StaffAssignmentAction } from '@common/cams/assignments';
 import {
   TrusteeDataDifferenceCategory,
@@ -859,6 +860,14 @@ async function updateNotificationRouting(routingId: string, data: NotificationRo
   return api().put<NotificationRoutingRecord>(`/dev-tools/notification-routing/${routingId}`, data);
 }
 
+async function getSystemConfig() {
+  return api().get<SystemConfigStatus>('/dev-tools/system-config');
+}
+
+async function updateSystemConfig(data: SystemConfig) {
+  return api().put<SystemConfigStatus>('/dev-tools/system-config', data);
+}
+
 export const _Api2 = {
   getCamsUsers,
   getPermissionChanges,
@@ -950,6 +959,8 @@ export const _Api2 = {
   getCaseTrusteeAppointment,
   getNotificationRouting,
   updateNotificationRouting,
+  getSystemConfig,
+  updateSystemConfig,
 };
 
 const Api2 = getAppConfiguration().useFakeApi ? MockApi2 : _Api2;

@@ -19,7 +19,7 @@ import { Pagination as PaginationModel } from '@common/api/pagination';
 import { CamsRoleLabels } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import {
-  isUnscopedRole,
+  hasNoScopeToName,
   PermissionChange,
   PermissionChangesPredicate,
   PermissionSnapshot,
@@ -28,7 +28,7 @@ import {
 import { PagePredicate, PERMISSIONS_PAGE_SIZE } from './permissions-paging';
 import { PermissionsTextFilter } from './PermissionsTextFilter';
 import { RegionOfficeFilter, RegionOfficeFilterRef } from './RegionOfficeFilter';
-import { optionsFor, Scope, ScopeOption, toScopeOptions } from './scope-options';
+import { optionsFor, Scope, ScopeOption, toFilterScopeOptions } from './scope-options';
 
 // As on CAMS Users.
 const MIN_FILTER_LENGTH = 2;
@@ -147,7 +147,7 @@ export function ChangeHistory() {
     [offices],
   );
 
-  const scopeOptions = useMemo(() => toScopeOptions(offices), [offices]);
+  const scopeOptions = useMemo(() => toFilterScopeOptions(offices), [offices]);
   // One pill per selection, labelled as its option is.
   const scopePills = useMemo(() => optionsFor(scopes, scopeOptions), [scopes, scopeOptions]);
 
@@ -161,10 +161,11 @@ export function ChangeHistory() {
 
   // 'Trial Attorney, Region 2 - Manhattan' may wrap only after its comma or a dash, never inside a
   // role or office name: non-breaking spaces hold each piece together. One run of text, not a span
-  // per piece, so a screen reader reads it as one line. Super User has no scope.
+  // per piece, so a screen reader reads it as one line. Super User and No Region have no scope,
+  // so both show as the role alone.
   function permissionText(permission: PermissionSnapshot): string {
     const role = CamsRoleLabels[permission.role];
-    if (isUnscopedRole(permission.role)) return keepTogether(role);
+    if (hasNoScopeToName(permission)) return keepTogether(role);
     const office = permission.officeCode ? officeNames.get(permission.officeCode) : undefined;
     return [`${role},`, ...scopeLabel(permission, office).split(/(?<= -) /)]
       .map(keepTogether)

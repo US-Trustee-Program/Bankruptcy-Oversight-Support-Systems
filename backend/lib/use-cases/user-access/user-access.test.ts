@@ -6,10 +6,12 @@ import MockUserGroupGateway from '../../testing/mock-gateways/mock-user-group-ga
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { getCamsUserReference } from '@common/cams/session';
 import { CamsUserReference } from '@common/cams/users';
+import { AD_MIGRATION_USER_REFERENCE } from '@common/cams/auditable';
 import {
   RoleAssignmentAuditEntry,
   PermissionRemovalRequest,
   ReplacementLink,
+  NO_REGION,
   RoleAssignmentGrantRequest,
   UserRoleAssignment,
 } from '@common/cams/user-access';
@@ -503,6 +505,46 @@ describe('UserAccessUseCase', () => {
         change: { role: CamsRole.SuperUser, officeCode: 'all' },
         message: /^Super User has no region or office\.$/,
       },
+      {
+        case: 'a Super User grant for No Region',
+        change: { role: CamsRole.SuperUser, regionId: 'none', officeCode: 'none' },
+        message: /^Super User has no region or office\.$/,
+      },
+      {
+        case: 'a Privileged Identity User grant for one office',
+        change: { role: CamsRole.PrivilegedIdentityUser },
+        message: /^Privileged Identity User has no region or office\.$/,
+      },
+      {
+        case: 'a Privileged Identity User grant for a region',
+        change: { role: CamsRole.PrivilegedIdentityUser, officeCode: 'all' },
+        message: /^Privileged Identity User has no region or office\.$/,
+      },
+      {
+        case: 'a Privileged Identity User grant for No Region',
+        change: { role: CamsRole.PrivilegedIdentityUser, regionId: 'none', officeCode: 'none' },
+        message: /^Privileged Identity User has no region or office\.$/,
+      },
+      {
+        case: 'No Region with an office',
+        change: { regionId: 'none' },
+        message: /^No Region must be none for both region and office\.$/,
+      },
+      {
+        case: 'No Region with every office',
+        change: { regionId: 'none', officeCode: 'all' },
+        message: /^No Region must be none for both region and office\.$/,
+      },
+      {
+        case: 'no office in a region',
+        change: { officeCode: 'none' },
+        message: /^No Region must be none for both region and office\.$/,
+      },
+      {
+        case: 'no office in every region',
+        change: { regionId: 'all', officeCode: 'none' },
+        message: /^No Region must be none for both region and office\.$/,
+      },
     ])('should reject $case with a 400 and write nothing', async ({ change, message }) => {
       spyOnMembers();
       spyOnHeld();
@@ -634,6 +676,79 @@ describe('UserAccessUseCase', () => {
       expect(traceSpy).not.toHaveBeenCalled();
     });
 
+    describe('with a performer given, as the AD migration grants', () => {
+      // A dataflow has no signed-in session.
+      const dataflowContext = () => ({ ...context, session: undefined }) as ApplicationContext;
+
+      test('should name the performer on the permission and its audit, with no signed-in session', async () => {
+        spyOnMembers();
+        spyOnHeld();
+        const { createSpy } = spyOnWrites();
+
+        const { result } = await useCase.grantPermission(
+          dataflowContext(),
+          request,
+          AD_MIGRATION_USER_REFERENCE,
+        );
+
+        expect(result.permission).toEqual(
+          expect.objectContaining({
+            assignedBy: 'AD-MIGRATION',
+            assignedByName: 'Initial Migration from AD',
+          }),
+        );
+        expect(auditWrites(createSpy)).toEqual([
+          expect.objectContaining({
+            performedBy: 'AD-MIGRATION',
+            performedByName: 'Initial Migration from AD',
+          }),
+        ]);
+      });
+
+      test('should not let a performer bypass role validation', async () => {
+        spyOnMembers();
+        const { createSpy } = spyOnWrites();
+
+        const error = await getTheThrownError(() =>
+          useCase.grantPermission(
+            context,
+            { ...request, role: 'NotARole' as CamsRoleType },
+            AD_MIGRATION_USER_REFERENCE,
+          ),
+        );
+
+        expect(error).toEqual(
+          expect.objectContaining({ status: 400, message: '$.role: A valid role is required.' }),
+        );
+        expect(createSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    // Unscoped, as Super User: a region or office would add offices to the session that its
+    // elevations then combine with, beyond what the staff lists show.
+    test('should grant Privileged Identity User from the Permissions screen with no region or office', async () => {
+      spyOnMembers();
+      spyOnHeld();
+      spyOnWrites();
+
+      const { result, created } = await useCase.grantPermission(context, {
+        ...request,
+        role: CamsRole.PrivilegedIdentityUser,
+        regionId: 'all',
+        officeCode: 'all',
+      });
+
+      expect(created).toBe(true);
+      expect(result.permission).toEqual(
+        expect.objectContaining({
+          role: CamsRole.PrivilegedIdentityUser,
+          regionId: null,
+          officeCode: null,
+          assignedBy: context.session.user.id,
+        }),
+      );
+    });
+
     describe('scopes', () => {
       test.each([
         {
@@ -653,6 +768,18 @@ describe('UserAccessUseCase', () => {
           change: { regionId: 'all', officeCode: 'all' },
           role: CamsRole.SuperUser,
           expected: { regionId: null, officeCode: null },
+        },
+        {
+          scope: 'No Region',
+          change: { regionId: 'none', officeCode: 'none' },
+          role: CamsRole.TrialAttorney,
+          expected: { regionId: 'none', officeCode: 'none' },
+        },
+        {
+          scope: 'No Region for another role',
+          change: { regionId: 'none', officeCode: 'none' },
+          role: CamsRole.TrusteeAdmin,
+          expected: { regionId: 'none', officeCode: 'none' },
         },
       ])('should grant $scope', async ({ change, role, expected }) => {
         spyOnMembers();
@@ -879,6 +1006,63 @@ describe('UserAccessUseCase', () => {
 
         expect(created).toBe(true);
         expect(result.replaced).toEqual([]);
+        expect(deactivateSpy).not.toHaveBeenCalled();
+      });
+
+      const NO_REGION_SCOPE = { regionId: NO_REGION, officeCode: NO_REGION };
+
+      test.each([
+        { held: 'one office', permission: () => assignmentFor('user-a', MANHATTAN) },
+        { held: 'a whole region', permission: () => scopedAssignmentFor('user-a', '2') },
+        { held: 'every region', permission: () => scopedAssignmentFor('user-a', null) },
+      ])('should keep a $held permission when granting No Region', async ({ permission }) => {
+        spyOnMembers();
+        spyOnHeld([permission()]);
+        spyOnWrites();
+        const deactivateSpy = spyOnDeactivate();
+
+        const { result, created } = await useCase.grantPermission(context, {
+          ...request,
+          ...NO_REGION_SCOPE,
+        });
+
+        expect(created).toBe(true);
+        expect(result.replaced).toEqual([]);
+        expect(deactivateSpy).not.toHaveBeenCalled();
+      });
+
+      test.each([
+        { grant: 'one office', scope: {} },
+        { grant: 'a whole region', scope: REGION_2 },
+        { grant: 'every region', scope: NATIONAL },
+      ])('should not replace a No Region permission when granting $grant', async ({ scope }) => {
+        spyOnMembers();
+        spyOnHeld([assignmentFor('user-a', NO_REGION_SCOPE)]);
+        spyOnWrites();
+        const deactivateSpy = spyOnDeactivate();
+
+        const { result, created } = await useCase.grantPermission(context, {
+          ...request,
+          ...scope,
+        });
+
+        expect(created).toBe(true);
+        expect(result.replaced).toEqual([]);
+        expect(deactivateSpy).not.toHaveBeenCalled();
+      });
+
+      test('should change nothing when the user already holds the role with No Region', async () => {
+        spyOnMembers();
+        const held = assignmentFor('user-a', NO_REGION_SCOPE);
+        spyOnHeld([assignmentFor('user-a', MANHATTAN), held]);
+        const { createSpy, traceSpy } = spyOnWrites();
+        const deactivateSpy = spyOnDeactivate();
+
+        const outcome = await useCase.grantPermission(context, { ...request, ...NO_REGION_SCOPE });
+
+        expect(outcome).toEqual({ result: { permission: held, replaced: [] }, created: false });
+        expect(createSpy).not.toHaveBeenCalled();
+        expect(traceSpy).not.toHaveBeenCalled();
         expect(deactivateSpy).not.toHaveBeenCalled();
       });
 
@@ -1602,6 +1786,44 @@ describe('UserAccessUseCase', () => {
       ]);
     });
 
+    // No Region ('none') must never be read as All Regions (null) or the reverse: each filter keeps
+    // only its own changes. The Manhattan grant shows an office is left out of both.
+    const NO_REGION_SCOPE = { regionId: NO_REGION, officeCode: NO_REGION };
+    test.each([
+      { filter: 'No Region', scope: NO_REGION_SCOPE, kept: NO_REGION_SCOPE },
+      {
+        filter: 'All Regions',
+        scope: { regionId: 'all', officeCode: 'all' },
+        kept: { regionId: null, officeCode: null },
+      },
+    ])(
+      'should list only the changes to $filter permissions when filtered by $filter',
+      async ({ scope, kept }) => {
+        spyOnMembers();
+        const grant = (userId: string, regionId: string, officeCode: string) =>
+          useCase.grantPermission(context, {
+            userId,
+            role: CamsRole.TrialAttorney,
+            regionId,
+            officeCode,
+          });
+        await grant('user-a', NO_REGION, NO_REGION);
+        await grant('user-a', MANHATTAN.regionId, MANHATTAN.officeCode);
+        await grant('user-b', 'all', 'all');
+
+        const { data, totalCount } = await useCase.getPermissionChanges(context, {
+          limit: 20,
+          offset: 0,
+          scopes: [scope],
+        });
+
+        expect(totalCount).toEqual(1);
+        expect(data.map(({ kind, next }) => ({ kind, next }))).toEqual([
+          { kind: 'granted', next: { role: CamsRole.TrialAttorney, ...kept } },
+        ]);
+      },
+    );
+
     test('should grant a permission, list it, and treat a repeat grant as already held', async () => {
       spyOnMembers();
       const request: RoleAssignmentGrantRequest = {
@@ -1645,6 +1867,28 @@ describe('UserAccessUseCase', () => {
       expect(auditSpy).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'DEACTIVATED', role: CamsRole.Auditor }),
       );
+    });
+
+    test('should let a Super User grant Privileged Identity User and remove it', async () => {
+      spyOnMembers();
+      const { result } = await useCase.grantPermission(context, {
+        userId: 'user-b',
+        role: CamsRole.PrivilegedIdentityUser,
+        regionId: 'all',
+        officeCode: 'all',
+      });
+      const held = async () =>
+        (await useCase.getCamsUsers(context, { name: 'Bob', limit: 20, offset: 0 })).data[0]
+          .permissions;
+
+      expect(await held()).toEqual([result.permission]);
+
+      await useCase.removePermission(context, {
+        userId: 'user-b',
+        permissionId: result.permission.id,
+      });
+
+      expect(await held()).toEqual([]);
     });
 
     // One test per kind of change a Super User can make to a user, read back as Change History rows.

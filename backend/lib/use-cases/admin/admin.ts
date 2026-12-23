@@ -7,13 +7,15 @@ import { BadRequestError } from '../../common-errors/bad-request';
 import LocalStorageGateway from '../../adapters/gateways/storage/local-storage-gateway';
 import { UnknownError } from '../../common-errors/unknown-error';
 import UsersGroupManagement from '../users/usersGroupManagement';
+import { CamsRole } from '@common/cams/roles';
+import {
+  ELEVATABLE_ROLES,
+  ElevatePrivilegedUserAction,
+  RoleAndOfficeGroupNames,
+} from '@common/cams/privileged-identity';
 
 const MODULE_NAME = 'ADMIN-USE-CASE';
 
-type RoleAndOfficeGroupNames = {
-  roles: string[];
-  offices: string[];
-};
 /**
  * Accepted expiration input: a date (YYYY-MM-DD, what the admin screen sends) or a UTC date-time
  * ending in Z with optional seconds and milliseconds. Input must also be a real calendar date
@@ -29,6 +31,47 @@ function isComparableExpiry(expires: string | undefined): boolean {
     return false;
   }
   return new Date(expires).toISOString().slice(0, 10) === expires.slice(0, 10);
+}
+
+/**
+ * The users a Super User may elevate, with cams-role-assignments on: each active holder of the
+ * Privileged Identity User permission, in any scope, once, ordered by name.
+ */
+async function privilegedIdentityPermissionHolders(
+  context: ApplicationContext,
+): Promise<CamsUserReference[]> {
+  const holdings = await factory
+    .getUserRoleAssignmentRepository(context)
+    .findActiveByRoles([CamsRole.PrivilegedIdentityUser]);
+  const byId = new Map(holdings.map(({ userId, userName }) => [userId, userName]));
+  return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * An elevation's claims while cams-role-assignments is on: at least one CAMS role (ELEVATABLE_ROLES)
+ * and the codes of at least one existing office. Sign-in adds the roles even with no offices, which
+ * for an office-agnostic role such as Trustee Admin is a real grant, so both are required.
+ * groups stays empty, so code reading AD group names finds none.
+ */
+async function camsElevationClaims(
+  context: ApplicationContext,
+  { roles, officeCodes }: ElevatePrivilegedUserAction,
+): Promise<PrivilegedIdentityUser['claims']> {
+  const offices = await factory.getOfficesGateway(context).getOffices(context);
+  const valid =
+    Array.isArray(roles) &&
+    Array.isArray(officeCodes) &&
+    roles.length > 0 &&
+    officeCodes.length > 0 &&
+    roles.every((role) => ELEVATABLE_ROLES.includes(role)) &&
+    officeCodes.every((code) => offices.some((office) => office.officeCode === code));
+  if (!valid) {
+    throw new BadRequestError(MODULE_NAME, {
+      message:
+        'An elevation needs at least one CAMS role other than Super User and Privileged Identity User, and at least one existing office.',
+    });
+  }
+  return { groups: [], roles, officeCodes };
 }
 
 export class AdminUseCase {
@@ -61,6 +104,9 @@ export class AdminUseCase {
     context: ApplicationContext,
   ): Promise<CamsUserReference[]> {
     try {
+      if (context.featureFlags['cams-role-assignments']) {
+        return await privilegedIdentityPermissionHolders(context);
+      }
       const groupName = LocalStorageGateway.getPrivilegedIdentityUserRoleGroupName();
       const groupsGateway = await factory.getUserGroupGateway(context);
       const group = await groupsGateway.getUserGroupWithUsers(context, groupName);
@@ -94,11 +140,44 @@ export class AdminUseCase {
     }
   }
 
+  /** With cams-role-assignments off: membership of the Privileged Identity Management AD group. */
+  private async findInPrivilegedIdentityGroup(
+    context: ApplicationContext,
+    userId: string,
+    notPrivilegedIdentityUserError: BadRequestError,
+  ): Promise<CamsUserReference> {
+    const groupName = LocalStorageGateway.getPrivilegedIdentityUserRoleGroupName();
+    const groupsGateway = await factory.getUserGroupGateway(context);
+    const privilegedIdentityUserGroup: CamsUserGroup = await groupsGateway.getUserGroupWithUsers(
+      context,
+      groupName,
+    );
+
+    if (!privilegedIdentityUserGroup.users || !privilegedIdentityUserGroup.users.length) {
+      notPrivilegedIdentityUserError.camsStack.push({
+        module: MODULE_NAME,
+        message: 'Privileged Identity group does not contain any users.',
+      });
+      throw notPrivilegedIdentityUserError;
+    }
+
+    const user = privilegedIdentityUserGroup.users.find((user) => user.id === userId);
+
+    if (!user) {
+      notPrivilegedIdentityUserError.camsStack.push({
+        module: MODULE_NAME,
+        message: `User ID ${userId} is not contained in the privileged identity user group.`,
+      });
+      throw notPrivilegedIdentityUserError;
+    }
+    return user;
+  }
+
   public async elevatePrivilegedUser(
     context: ApplicationContext,
     userId: string,
     updatedBy: CamsUserReference,
-    options: { groups: string[]; expires: string },
+    options: ElevatePrivilegedUserAction,
   ) {
     const notPrivilegedIdentityUserError = new BadRequestError(MODULE_NAME, {
       message: 'User does not have privileged identity permission.',
@@ -112,27 +191,15 @@ export class AdminUseCase {
     const expires = new Date(options.expires).toISOString();
 
     try {
-      const groupName = LocalStorageGateway.getPrivilegedIdentityUserRoleGroupName();
-      const groupsGateway = await factory.getUserGroupGateway(context);
-      const privilegedIdentityUserGroup: CamsUserGroup = await groupsGateway.getUserGroupWithUsers(
-        context,
-        groupName,
-      );
-
-      if (!privilegedIdentityUserGroup.users || !privilegedIdentityUserGroup.users.length) {
-        notPrivilegedIdentityUserError.camsStack.push({
-          module: MODULE_NAME,
-          message: 'Privileged Identity group does not contain any users.',
-        });
-        throw notPrivilegedIdentityUserError;
-      }
-
-      const user = privilegedIdentityUserGroup.users.find((user) => user.id === userId);
+      const camsPermissions = context.featureFlags['cams-role-assignments'];
+      const user = camsPermissions
+        ? (await privilegedIdentityPermissionHolders(context)).find((u) => u.id === userId)
+        : await this.findInPrivilegedIdentityGroup(context, userId, notPrivilegedIdentityUserError);
 
       if (!user) {
         notPrivilegedIdentityUserError.camsStack.push({
           module: MODULE_NAME,
-          message: `User ID ${userId} is not contained in the privileged identity user group.`,
+          message: `User ID ${userId} holds no Privileged Identity User permission.`,
         });
         throw notPrivilegedIdentityUserError;
       }
@@ -141,9 +208,9 @@ export class AdminUseCase {
       const privilegedIdentityUser: PrivilegedIdentityUser = {
         documentType: 'PRIVILEGED_IDENTITY_USER',
         ...userReference,
-        claims: {
-          groups: options.groups,
-        },
+        claims: camsPermissions
+          ? await camsElevationClaims(context, options)
+          : { groups: options.groups },
         expires,
       };
       const usersRepo = factory.getUsersRepository(context);
@@ -152,6 +219,9 @@ export class AdminUseCase {
       if (result.upsertedCount === 0 && result.modifiedCount === 0) {
         throw new UnknownError(MODULE_NAME, { message: 'Failed to add privileged identity user.' });
       }
+
+      // AD-era office staff serve the staff lists only while cams-role-assignments is off.
+      if (camsPermissions) return;
 
       const officesRepo = factory.getOfficesRepository(context);
       const offices = await UsersGroupManagement.getOfficesFromGroupNames(

@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import {
   activeKeyFor,
   ALL_SCOPE,
+  NO_REGION,
   filterScope,
   PermissionChange,
   PermissionScope,
@@ -11,6 +12,8 @@ import {
   CamsUsersPredicate,
   PermissionChangesPredicate,
   CamsUserWithPermissions,
+  isNoRegion,
+  isPartialNoRegion,
   isUnscopedRole,
   RoleAssignmentAuditEntry,
   PermissionRemovalRequest,
@@ -19,7 +22,7 @@ import {
   roleAssignmentGrantRequestSpec,
   UserRoleAssignment,
 } from '@common/cams/user-access';
-import { CamsRole } from '@common/cams/roles';
+import { CamsRole, CamsRoleLabels } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { CamsUserReference } from '@common/cams/users';
 import { getCamsUserReference } from '@common/cams/session';
@@ -40,6 +43,9 @@ const MEMBER_CACHE_TTL_MS = 15 * 60 * 1000;
 
 const MAX_CHANGES_PAGE_LIMIT = 100;
 const AUDIT_WRITE_FAILED_MESSAGE = 'ROLE_ASSIGNMENT_AUDIT write failed';
+
+/** Runs an audit write, retrying it while it is throttled; throws to give up on it. */
+export type AuditWriteRetry = (write: () => Promise<unknown>) => Promise<unknown>;
 
 // The "USTP Cams Users" member list, cached per process. Assignments are never cached.
 let memberCache: { members: CamsUserReference[]; expiresAt: number } | null = null;
@@ -74,7 +80,8 @@ function validateRequest<T extends object>(spec: ValidationSpec<T>, request: T) 
 
 /**
  * Turns the path's region and office into a scope, checking them against the office list. Super
- * User has no region or office; 'all' means every region or every office in the region.
+ * User and Privileged Identity User have no region or office; 'all' means every region or every office in the region; 'none' for
+ * both means No Region, a role not tied to any office.
  */
 function resolveScope(
   request: RoleAssignmentGrantRequest,
@@ -83,9 +90,14 @@ function resolveScope(
   const everyRegion = request.regionId === ALL_SCOPE;
   const everyOffice = request.officeCode === ALL_SCOPE;
   if (isUnscopedRole(request.role)) {
-    if (!everyRegion || !everyOffice) throw badRequest('Super User has no region or office.');
+    if (!everyRegion || !everyOffice) {
+      throw badRequest(`${CamsRoleLabels[request.role]} has no region or office.`);
+    }
     return { regionId: null, officeCode: null };
   }
+  if (isPartialNoRegion(request))
+    throw badRequest('No Region must be none for both region and office.');
+  if (isNoRegion(request)) return { regionId: NO_REGION, officeCode: NO_REGION };
   if (everyRegion) {
     if (!everyOffice) throw badRequest('An office needs its region.');
     return { regionId: null, officeCode: null };
@@ -199,10 +211,18 @@ export class UserAccessUseCase {
    *   moment): both are read before either is written, so both stay active until the next grant
    *   to that user and role converges them. Accepted: no access beyond what was granted, and the
    *   same read-then-write gap exists in case assignment and trustee oversight assignment.
+   *
+   * The performer is the signed-in user. A caller with no session, such as the AD migration
+   * dataflow, passes its own systemPerformer instead. Such a caller can also pass
+   * retryAuditWrite to retry a throttled audit write in place: the audit write swallows its own
+   * errors, so a retry around the whole grant would find the permission held and never write the
+   * audit record.
    */
   async grantPermission(
     context: ApplicationContext,
     request: RoleAssignmentGrantRequest,
+    systemPerformer?: CamsUserReference,
+    retryAuditWrite?: AuditWriteRetry,
   ): Promise<{ result: RoleAssignmentGrantResult; created: boolean }> {
     validateRequest(roleAssignmentGrantRequestSpec, request);
 
@@ -214,7 +234,7 @@ export class UserAccessUseCase {
     const offices = await factory.getOfficesGateway(context).getOffices(context);
     const scope = resolveScope(request, offices);
     const activeKey = activeKeyFor(request.role, scope.regionId, scope.officeCode);
-    const performer = getCamsUserReference(context.session.user);
+    const performer = systemPerformer ?? getCamsUserReference(context.session.user);
     const now = new Date().toISOString();
 
     let held = await this.assignmentRepository.findActiveByUserAndRole(member.id, request.role);
@@ -244,6 +264,7 @@ export class UserAccessUseCase {
         await this.writeAudit(
           context,
           auditEntry('CREATED', inserted, null, stateOf(inserted), performer, now, null),
+          retryAuditWrite,
         );
       } else {
         // Another grant wrote the same permission between our read and our write.
@@ -283,6 +304,7 @@ export class UserAccessUseCase {
           now,
           permission,
         ),
+        retryAuditWrite,
       );
     }
 
@@ -443,10 +465,14 @@ export class UserAccessUseCase {
   }
 
   /** The writes are sequential, not atomic: a failed audit write keeps the change. */
-  private async writeAudit(context: ApplicationContext, audit: RoleAssignmentAuditEntry) {
+  private async writeAudit(
+    context: ApplicationContext,
+    audit: RoleAssignmentAuditEntry,
+    retry: AuditWriteRetry = (write) => write(),
+  ) {
     let saved = true;
     try {
-      await this.auditRepository.create(audit);
+      await retry(() => this.auditRepository.create(audit));
     } catch (error) {
       saved = false;
       context.logger.error(MODULE_NAME, `${AUDIT_WRITE_FAILED_MESSAGE}: ${error.message}`, {
@@ -462,7 +488,8 @@ export class UserAccessUseCase {
       .map((member) => member.id);
   }
 
-  private async getMembers(context: ApplicationContext): Promise<CamsUserReference[]> {
+  /** The "USTP Cams Users" members, the users a permission can be granted to. Cached per process. */
+  async getMembers(context: ApplicationContext): Promise<CamsUserReference[]> {
     if (memberCache && Date.now() < memberCache.expiresAt) {
       context.logger.debug(
         MODULE_NAME,

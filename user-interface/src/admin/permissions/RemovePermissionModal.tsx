@@ -8,7 +8,7 @@ import Api2 from '@/lib/models/api2';
 import { CamsRoleLabels } from '@common/cams/roles';
 import { CamsUserReference } from '@common/cams/users';
 import { UstpOfficeDetails } from '@common/cams/offices';
-import { isUnscopedRole, scopeLabel, UserRoleAssignment } from '@common/cams/user-access';
+import { hasNoScopeToName, scopeLabel, UserRoleAssignment } from '@common/cams/user-access';
 
 export type RemovePermissionModalRef = {
   show: (user: CamsUserReference, permission: UserRoleAssignment) => void;
@@ -31,7 +31,7 @@ function removalMessage(
   officeNames: Map<string, string>,
 ) {
   const removal = `This will remove ${user.name}'s ${CamsRoleLabels[permission.role]} permissions`;
-  if (isUnscopedRole(permission.role)) return `${removal}.`;
+  if (hasNoScopeToName(permission)) return `${removal}.`;
   const officeName = permission.officeCode ? officeNames.get(permission.officeCode) : undefined;
   return `${removal} for ${scopeLabel(permission, officeName)}.`;
 }

@@ -528,6 +528,8 @@ async function renderAcms(
     const { div, yr, num } = parseCaseId(r.caseId);
     const seq = (seqByCase.get(r.caseId) ?? 0) + 1;
     seqByCase.set(r.caseId, seq);
+    const changeDate = toAcmsDate(r.changeDate ?? passChangeDate);
+    const createDate = r.createDate ? toAcmsDate(r.createDate) : changeDate;
     await pool
       .request()
       .input('seq', mssql.Numeric(5, 0), seq)
@@ -541,10 +543,11 @@ async function renderAcms(
       .input('disp', mssql.Numeric(11, 0), r.dispDate ? toAcmsDate(r.dispDate) : 0)
       .input('del', mssql.Char(1), r.deleted ? 'D' : ' ')
       .input('region', mssql.Char(2), r.region ?? regionOfCase(r.caseId))
-      .input('cdb', mssql.Numeric(8, 0), toAcmsDate(r.changeDate ?? passChangeDate)).query(`
+      .input('cdbCreate', mssql.Numeric(8, 0), createDate)
+      .input('cdb', mssql.Numeric(8, 0), r.neverUpdated ? 0 : changeDate).query(`
         INSERT INTO dbo.CMMAP (RECORD_SEQ_NBR, CASE_DIV, CASE_YEAR, CASE_NUMBER, GROUP_DESIGNATOR, PROF_CODE, APPT_TYPE,
-          APPT_DATE, DISP_DATE, DELETE_CODE, REGION_CODE, CDB_UPDATE_DATE)
-        VALUES (@seq, @div, @yr, @num, @grp, @code, @type, @appt, @disp, @del, @region, @cdb)`);
+          APPT_DATE, DISP_DATE, DELETE_CODE, REGION_CODE, CDB_CREATE_DATE, CDB_UPDATE_DATE)
+        VALUES (@seq, @div, @yr, @num, @grp, @code, @type, @appt, @disp, @del, @region, @cdbCreate, @cdb)`);
   }
 }
 
@@ -891,7 +894,11 @@ type AppointmentDoc = {
   closedDate?: string;
   reopenedDate?: string;
   updatedOn?: string;
-  checks?: { matchedBy?: string; matchedTrusteeAppointment?: boolean };
+  checks?: {
+    matchedBy?: string;
+    matchedTrusteeAppointment?: boolean;
+    acceptTrusteeAppointmentFromAcms?: boolean;
+  };
 };
 
 function describeAppointment(a: AppointmentDoc): string {
@@ -934,6 +941,15 @@ function matchesExpected(a: AppointmentDoc, e: ExpectedAppointment): string[] {
     problems.push(
       `matchedTrusteeAppointment ${a.checks?.matchedTrusteeAppointment} ≠ ${e.matchedTrusteeAppointment}`,
     );
+  }
+  if (e.acceptTrusteeAppointmentFromAcms !== undefined) {
+    // 'absent' means the property is not stored at all, so a stored `false` is a mismatch too.
+    const present = Boolean(a.checks) && 'acceptTrusteeAppointmentFromAcms' in a.checks!;
+    const actual = present ? String(a.checks!.acceptTrusteeAppointmentFromAcms) : 'absent';
+    const expected = e.acceptTrusteeAppointmentFromAcms ? 'true' : 'absent';
+    if (actual !== expected) {
+      problems.push(`acceptTrusteeAppointmentFromAcms ${actual} ≠ ${expected}`);
+    }
   }
   if (e.chapter !== undefined && a.chapter !== e.chapter)
     problems.push(`chapter ${a.chapter} ≠ ${e.chapter}`);
@@ -1104,6 +1120,15 @@ async function assertExpect(
   }
   await assertUntouched(r, db, expect.untouched ?? []);
   await assertTasks(r, db, expect.tasks ?? [], expect.tasksTotal);
+  if (expect.appointmentTasks !== undefined) {
+    const found = await db.collection('trustee-appointment-verification').countDocuments();
+    r.step('Then', `${expect.appointmentTasks} trustee appointment task(s) exist in total`);
+    r.check(
+      found === expect.appointmentTasks,
+      `${found} trustee appointment task(s)`,
+      `found ${found} trustee appointment task(s), expected ${expect.appointmentTasks}`,
+    );
+  }
   if (expect.historyRead) {
     const { caseId, expectedLength, expectedFirstTrusteeName } = expect.historyRead;
     r.step('Then', `getCaseTrusteeAppointmentHistory(${caseId}) returns ${expectedLength} item(s)`);
@@ -1297,7 +1322,6 @@ async function runQueryGrounding(context: ApplicationContext, s: Scenario): Prom
           context,
           0,
           1000,
-          null,
           region,
           pass.changeDate,
         );
@@ -1548,8 +1572,8 @@ async function replay() {
         .input('region', mssql.Char(2), region)
         .input('cdb', mssql.Numeric(8, 0), toAcmsDate(changeDate)).query(`
           INSERT INTO dbo.CMMAP (RECORD_SEQ_NBR, CASE_DIV, CASE_YEAR, CASE_NUMBER, GROUP_DESIGNATOR, PROF_CODE, APPT_TYPE,
-            APPT_DATE, DISP_DATE, DELETE_CODE, REGION_CODE, CDB_UPDATE_DATE)
-          VALUES (1, @div, @yr, @num, @grp, @code, 'TR', @appt, 0, ' ', @region, @cdb)`);
+            APPT_DATE, DISP_DATE, DELETE_CODE, REGION_CODE, CDB_CREATE_DATE, CDB_UPDATE_DATE)
+          VALUES (1, @div, @yr, @num, @grp, @code, 'TR', @appt, 0, ' ', @region, @cdb, @cdb)`);
       await db.collection('cases').insertOne({
         documentType: 'SYNCED_CASE',
         caseId,
@@ -1573,14 +1597,7 @@ async function replay() {
     let returned = 0;
     let lastId = 0;
     for (let page = 0; page < 10000; page += 1) {
-      const rows = await gateway.getCmmapAppointmentsRaw(
-        context,
-        lastId,
-        500,
-        null,
-        region,
-        changeDate,
-      );
+      const rows = await gateway.getCmmapAppointmentsRaw(context, lastId, 500, region, changeDate);
       if (rows.length === 0) break;
       returned += rows.length;
       lastId = Math.max(...rows.map((r) => Number(r.id)));

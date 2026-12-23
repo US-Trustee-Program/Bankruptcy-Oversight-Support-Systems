@@ -9,6 +9,7 @@ import {
   OrphanedCaseMessage,
 } from '../../../lib/use-cases/dataflows/division-change-cleanup';
 import { STORAGE_QUEUE_CONNECTION } from '../../../lib/storage-queues';
+import { CASE_ID_REGEX } from '@common/cams/regex';
 import { filterToExtendedAscii } from '@common/cams/sanitization';
 import { completeDataflowTrace } from '../../../lib/use-cases/dataflows/dataflow-telemetry';
 import { buildQueueError } from '../../../lib/use-cases/dataflows/queue-types';
@@ -112,6 +113,13 @@ async function handleFix(message: OrphanedCaseMessage, invocationContext: Invoca
   }
 }
 
+function describeCaseId(id: unknown): string {
+  if (id === undefined || id === null || id === '') {
+    return 'unknown';
+  }
+  return typeof id === 'string' && CASE_ID_REGEX.test(id) ? id : 'invalid';
+}
+
 async function handleFixPoison(
   message: Record<string, unknown>,
   invocationContext: InvocationContext,
@@ -121,7 +129,10 @@ async function handleFixPoison(
     MODULE_NAME,
     `Poison message received on fix queue: ${JSON.stringify(buildQueueError(getCamsError(new Error('Poison message'), MODULE_NAME), MODULE_NAME, HANDLE_FIX))}`,
   );
-  logger.error(MODULE_NAME, `Poison message payload: ${JSON.stringify(message)}`);
+  const { orphanedCaseId, currentCaseId } = (message ?? {}) as Partial<OrphanedCaseMessage>;
+  const orphaned = describeCaseId(orphanedCaseId);
+  const current = describeCaseId(currentCaseId);
+  logger.error(MODULE_NAME, `Poison message case IDs: orphaned=${orphaned} current=${current}`);
 }
 
 function setup() {

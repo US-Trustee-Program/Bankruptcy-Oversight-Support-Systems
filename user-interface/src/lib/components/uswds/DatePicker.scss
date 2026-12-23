@@ -46,7 +46,7 @@
 }
 
 .usa-form-group {
-  label:has(+ .usa-date-picker input[required])::after {
+  label:has(~ .usa-date-picker input[required])::after {
     content: ' *';
     color: $secondary-dark;
   }
