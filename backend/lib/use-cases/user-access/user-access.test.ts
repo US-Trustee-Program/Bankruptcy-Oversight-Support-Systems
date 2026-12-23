@@ -2462,6 +2462,24 @@ describe('UserAccessUseCase', () => {
         expect(await rowsFor('banks')).toEqual({ data: [], totalCount: 0 });
       });
 
+      // CAMS-806: matchingUserIds unions current and former matches; this pins that union rather
+      // than one replacing the other, which would silently drop one of the two users' history.
+      test('a name matching both a current and a former member: rows for both', async () => {
+        spyOnMembers([...members, { id: 'user-f', name: 'Fred Baker', email: 'fred@example.com' }]);
+        resetCamsUsersCache();
+        await grant(manhattan, 'user-b');
+        await grant(seattle, 'user-f');
+        // Fred Baker leaves; Bob Baker remains a current member.
+        spyOnMembers(members);
+        resetCamsUsersCache();
+
+        const bakers = await rowsFor('baker');
+        expect(bakers.totalCount).toEqual(2);
+        expect(bakers.data.map((row) => row.userId)).toEqual(
+          expect.arrayContaining(['user-b', 'user-f']),
+        );
+      });
+
       test('a new role: one row, (none) to the role and scope', async () => {
         await grant(manhattan);
 
