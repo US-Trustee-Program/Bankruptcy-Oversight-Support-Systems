@@ -336,6 +336,11 @@ function digestCell(content: string, style: string, width?: string): string {
   return `<td${widthAttribute} style="${CELL_STYLE} ${style}">${content}</td>`;
 }
 
+/** The label cell of a comparison row, so screen readers read each value with its item. */
+function digestRowHeader(content: string, style: string, width: string): string {
+  return `<th scope="row" width="${width}" style="${CELL_STYLE} ${style}">${content}</th>`;
+}
+
 function comparisonRow(item: TrusteeDigestItem): string {
   const changed = isChanged(item);
   const style = changed ? `color: ${INK}; font-weight: bold;` : `color: ${GRAY};`;
@@ -344,7 +349,7 @@ function comparisonRow(item: TrusteeDigestItem): string {
   return `
                                 <tr>
                                     ${digestCell(changed ? PENCIL : '', style, '4%')}
-                                    ${digestCell(escapeHtml(item.label), labelStyle, '24%')}
+                                    ${digestRowHeader(escapeHtml(item.label), labelStyle, '24%')}
                                     ${digestCell(digestCurrentHtml(item), style, '36%')}
                                     ${digestCell(previous, style, '36%')}
                                 </tr>`;
@@ -370,20 +375,22 @@ function digestBlockHtml(section: DigestSection, day: string, level: 'h2' | 'h3'
   const header = changed
     ? `
                                 <tr>
-                                    <th width="4%" style="${CELL_STYLE} padding: 8px 6px;">&nbsp;</th>
-                                    <th width="24%" style="${CELL_STYLE} padding: 8px 6px;">&nbsp;</th>
-                                    <th width="36%" style="${CELL_STYLE} padding: 8px 6px; font-weight: bold;">Current</th>
-                                    <th width="36%" style="${CELL_STYLE} padding: 8px 6px; font-weight: bold;">Previous</th>
+                                    <td width="4%" style="${CELL_STYLE} padding: 8px 6px;">&nbsp;</td>
+                                    <td width="24%" style="${CELL_STYLE} padding: 8px 6px;">&nbsp;</td>
+                                    <th scope="col" width="36%" style="${CELL_STYLE} padding: 8px 6px; font-weight: bold;">Current</th>
+                                    <th scope="col" width="36%" style="${CELL_STYLE} padding: 8px 6px; font-weight: bold;">Previous</th>
                                 </tr>`
     : '';
   const metaText = sectionMeta(section, day);
   const meta = metaText ? `<p style="${META_STYLE}">${escapeHtml(metaText)}</p>` : '';
   const rows = section.items.map(changed ? comparisonRow : referenceRow).join('');
   const tableBorder = changed ? '' : ` border-top: 1px solid ${INK};`;
+  // A changed section is a data table, so screen readers announce its headers.
+  const tableRole = changed ? '' : ' role="presentation"';
   return `
                             <${level} style="${HEADING_STYLES[level]}">${escapeHtml(section.title)}</${level}>
                             ${meta}
-                            <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse: collapse; margin-top: 8px;${tableBorder}">${header}${rows}
+                            <table${tableRole} cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse: collapse; margin-top: 8px;${tableBorder}">${header}${rows}
                             </table>`;
 }
 

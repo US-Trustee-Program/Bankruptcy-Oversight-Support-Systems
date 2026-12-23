@@ -83,40 +83,40 @@ exports[`compileTrusteeChangeTemplate > daily trustee change summary (CAMS-989, 
                         <td style="padding-bottom: 28px;">
                             <h2 style="margin: 0 0 4px 0; font-size: 18px; line-height: 24px; font-weight: bold; color: #1b1b1b;">341 Meeting Information</h2>
                             <p style="margin: 0; font-size: 15px; line-height: 22px; color: #757575;">Changes made by Natarajan, Priya on 12/07/2026.</p>
-                            <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse: collapse; margin-top: 8px;">
+                            <table cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse: collapse; margin-top: 8px;">
                                 <tr>
-                                    <th width="4%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; padding: 8px 6px;">&nbsp;</th>
-                                    <th width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; padding: 8px 6px;">&nbsp;</th>
-                                    <th width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; padding: 8px 6px; font-weight: bold;">Current</th>
-                                    <th width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; padding: 8px 6px; font-weight: bold;">Previous</th>
+                                    <td width="4%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; padding: 8px 6px;">&nbsp;</td>
+                                    <td width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; padding: 8px 6px;">&nbsp;</td>
+                                    <th scope="col" width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; padding: 8px 6px; font-weight: bold;">Current</th>
+                                    <th scope="col" width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; padding: 8px 6px; font-weight: bold;">Previous</th>
                                 </tr>
                                 <tr>
                                     <td width="4%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"></td>
-                                    <td width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Link</td>
+                                    <th scope="row" width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Link</th>
                                     <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"><a href="https://zoom.us/j/333" style="color: #005ea2; text-decoration: underline;">https://zoom.us/j/333</a></td>
                                     <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"></td>
                                 </tr>
                                 <tr>
                                     <td width="4%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;"><span role="img" aria-label="Changed" style="color: #005ea2; font-weight: normal;">&#9998;</span></td>
-                                    <td width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;">Phone</td>
+                                    <th scope="row" width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;">Phone</th>
                                     <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;"><strong><em>Removed</em></strong></td>
                                     <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;">555-555-0000</td>
                                 </tr>
                                 <tr>
                                     <td width="4%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;"><span role="img" aria-label="Changed" style="color: #005ea2; font-weight: normal;">&#9998;</span></td>
-                                    <td width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;">Meeting ID</td>
+                                    <th scope="row" width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;">Meeting ID</th>
                                     <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;">333</td>
                                     <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #1b1b1b; font-weight: bold;">111</td>
                                 </tr>
                                 <tr>
                                     <td width="4%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"></td>
-                                    <td width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Passcode</td>
+                                    <th scope="row" width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Passcode</th>
                                     <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;">9876543210</td>
                                     <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"></td>
                                 </tr>
                                 <tr>
                                     <td width="4%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"></td>
-                                    <td width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Account Email</td>
+                                    <th scope="row" width="24%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65; font-weight: bold;">Account Email</th>
                                     <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"><a href="mailto:zoom@example.test" style="color: #005ea2; text-decoration: underline;">zoom@example.test</a></td>
                                     <td width="36%" style="border-bottom: 1px solid #1b1b1b; padding: 10px 6px; text-align: left; vertical-align: top; color: #565c65;"></td>
                                 </tr>

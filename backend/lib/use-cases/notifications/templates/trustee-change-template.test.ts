@@ -824,16 +824,16 @@ describe('compileTrusteeChangeTemplate', () => {
       return html.slice(start, next === -1 ? undefined : next);
     }
 
-    /** The <td> elements, whole, of the row for `label` in `section`. */
+    /** The cells (<td> or <th>), whole, of the row for `label` in `section`. */
     function rowCells(html: string, section: string, label: string): string[] {
       const sectionPart = sectionHtml(html, section);
-      const labelAt = sectionPart.search(new RegExp(`<td[^>]*>${label}</td>`));
+      const labelAt = sectionPart.search(new RegExp(`<t[dh][^>]*>${label}</t[dh]>`));
       expect(labelAt).toBeGreaterThan(-1);
       const row = sectionPart.slice(
         sectionPart.lastIndexOf('<tr', labelAt),
         sectionPart.indexOf('</tr>', labelAt),
       );
-      return [...row.matchAll(/<td[^>]*>[\s\S]*?<\/td>/g)].map((match) => match[0]);
+      return [...row.matchAll(/<t([dh])[^>]*>[\s\S]*?<\/t\1>/g)].map((match) => match[0]);
     }
 
     /** The cell contents of a row, with tags removed. */
@@ -1150,6 +1150,28 @@ describe('compileTrusteeChangeTemplate', () => {
       const zoomSection = sectionHtml(html, '341 Meeting Information');
       expect(zoomSection).toContain('>Current</th>');
       expect(zoomSection).toContain('>Previous</th>');
+    });
+
+    test('a changed section is a data table that screen readers can read by header', () => {
+      const { html } = compileTrusteeChangeTemplate(buildDigest());
+
+      const zoomSection = sectionHtml(html, '341 Meeting Information');
+      const table = zoomSection.slice(zoomSection.indexOf('<table'));
+      expect(table.slice(0, table.indexOf('>'))).not.toContain('role="presentation"');
+      expect(table).toMatch(/<th scope="col"[^>]*>Current<\/th>/);
+      expect(table).toMatch(/<th scope="col"[^>]*>Previous<\/th>/);
+      expect(rowCells(html, '341 Meeting Information', 'Meeting ID')[1]).toMatch(
+        /^<th scope="row"/,
+      );
+    });
+
+    test('a section with no changes stays a layout table', () => {
+      const { html } = compileTrusteeChangeTemplate(buildDigest());
+
+      const contactSection = sectionHtml(html, 'Public Contact Information');
+      const table = contactSection.slice(contactSection.indexOf('<table'));
+      expect(table.slice(0, table.indexOf('>'))).toContain('role="presentation"');
+      expect(contactSection).not.toContain('<th');
     });
 
     test('an unchanged item in a changed section is gray, unmarked and has no previous value', () => {
