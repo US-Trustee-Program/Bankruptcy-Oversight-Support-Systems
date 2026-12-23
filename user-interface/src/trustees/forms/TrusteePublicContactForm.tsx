@@ -14,11 +14,27 @@ import useDebounce from '@/lib/hooks/UseDebounce';
 import { Stop } from '@/lib/components/Stop';
 import PhoneNumberInput from '@/lib/components/PhoneNumberInput';
 import ZipCodeInput from '@/lib/components/ZipCodeInput';
-import { getOfficePhone, normalizePublicPhones } from '@common/cams/contact';
+import PhoneEntryList from '@/lib/components/cams/PhoneEntryList/PhoneEntryList';
+import useFeatureFlags, {
+  isFlagEnabled,
+  TRUSTEE_PUBLIC_OFFICE_FAX,
+} from '@/lib/hooks/UseFeatureFlags';
+import {
+  getOfficePhone,
+  normalizePublicPhones,
+  PUBLIC_PHONE_TYPES,
+  sortPublicPhones,
+  TypedPhoneNumber,
+} from '@common/cams/contact';
+import { onePublicPhoneOfEachType } from '@common/cams/trustees-validators';
 import { TrusteeInput, TrusteePatchBody } from '@common/cams/trustees';
-import { TrusteePublicFormData, trusteePublicSpec } from './trusteeForms.types';
+import {
+  TrusteePublicFormData,
+  trusteePublicSpec,
+  trusteePublicTypedPhonesSpec,
+} from './trusteeForms.types';
 import { flattenReasonMap, validateEach, validateObject } from '@common/cams/validation';
-import { normalizeFormData } from './trusteeForms.utils';
+import { normalizeFormData, validateTypedPhones } from './trusteeForms.utils';
 import { scrollToFirstError } from '@/lib/utils/form-helpers';
 
 const getInitialFormData = (info: Partial<TrusteeInput> | undefined): TrusteePublicFormData => {
@@ -39,6 +55,15 @@ const getInitialFormData = (info: Partial<TrusteeInput> | undefined): TrusteePub
     website: info?.public?.website,
   };
 };
+
+/** The stored public numbers, starting with an Office number, which is blank if there is none. */
+const getInitialPhones = (info: Partial<TrusteeInput> | undefined): TypedPhoneNumber[] => {
+  const phones = sortPublicPhones(normalizePublicPhones(info?.public));
+  return phones[0]?.type === 'office' ? phones : [{ type: 'office', number: '' }, ...phones];
+};
+
+const withoutBlankPhones = (phones: TypedPhoneNumber[]): TypedPhoneNumber[] =>
+  sortPublicPhones(phones.filter((phone) => phone.number.trim() || phone.extension?.trim()));
 
 export function validateField(
   field: keyof TrusteePublicFormData,
@@ -85,6 +110,22 @@ function TrusteePublicContactForm(props: Readonly<TrusteePublicContactFormProps>
   const initialFormDataRef = useRef<TrusteePublicFormData>(initialFormData);
   const [formData, setFormData] = useState<TrusteePublicFormData>(initialFormData);
 
+  const officeFaxEnabled = isFlagEnabled(useFeatureFlags(), TRUSTEE_PUBLIC_OFFICE_FAX);
+  const initialPhonesRef = useRef<TypedPhoneNumber[]>(getInitialPhones(props.trustee));
+  const [phones, setPhones] = useState<TypedPhoneNumber[]>(initialPhonesRef.current);
+  const [showPhonesError, setShowPhonesError] = useState(false);
+  const enteredPhones = withoutBlankPhones(phones);
+  const phonesError = onePublicPhoneOfEachType(enteredPhones).reasons?.join('. ');
+  const phoneRowErrors = validateTypedPhones(phones);
+  const blankOfficeRow = phones.findIndex(
+    (phone) => phone.type === 'office' && !enteredPhones.includes(phone),
+  );
+  // A blank Office number is an error on its own field. Any other is about the list as a whole.
+  const isBlankOfficeError = !!phonesError && blankOfficeRow >= 0;
+  if (showPhonesError && isBlankOfficeError) {
+    phoneRowErrors[blankOfficeRow] = { number: [phonesError] };
+  }
+
   const canManage = !!session?.user?.roles?.includes(CamsRole.TrusteeAdmin);
   const navigate = useCamsNavigator();
 
@@ -108,12 +149,14 @@ function TrusteePublicContactForm(props: Readonly<TrusteePublicContactFormProps>
       'city',
       'state',
       'zipCode',
-      'phone',
-      'extension',
       'email',
       'website',
     ];
-    const publicChanged = publicFields.some(changed);
+    const phonesChanged = officeFaxEnabled
+      ? JSON.stringify(enteredPhones) !==
+        JSON.stringify(withoutBlankPhones(initialPhonesRef.current))
+      : changed('phone') || changed('extension');
+    const publicChanged = isCreate || phonesChanged || publicFields.some(changed);
 
     if (publicChanged) {
       patch.public = {
@@ -126,15 +169,19 @@ function TrusteePublicContactForm(props: Readonly<TrusteePublicContactFormProps>
           zipCode: formData.zipCode,
           countryCode: 'US',
         },
-        phones: [
-          {
-            number: formData.phone ?? '',
-            extension: formData.extension || undefined,
-            type: 'office',
-          },
-          // This form edits only the Office number.
-          ...normalizePublicPhones(props.trustee?.public).filter(({ type }) => type !== 'office'),
-        ],
+        phones: officeFaxEnabled
+          ? enteredPhones
+          : [
+              {
+                number: formData.phone ?? '',
+                extension: formData.extension || undefined,
+                type: 'office',
+              },
+              // With the flag off, this form edits only the Office number.
+              ...normalizePublicPhones(props.trustee?.public).filter(
+                ({ type }) => type !== 'office',
+              ),
+            ],
         email: formData.email,
         website: formData.website || '',
       };
@@ -220,10 +267,16 @@ function TrusteePublicContactForm(props: Readonly<TrusteePublicContactFormProps>
   }, [navigate, cancelTo, setFieldErrors]);
 
   const validateFormAndUpdateErrors = (formData: TrusteePublicFormData): boolean => {
-    const results = validateObject(trusteePublicSpec, formData);
-    if (!results.valid && results.reasonMap) {
+    const results = validateObject(
+      officeFaxEnabled ? trusteePublicTypedPhonesSpec : trusteePublicSpec,
+      formData,
+    );
+    const phonesValid = !officeFaxEnabled || (!phonesError && !Object.keys(phoneRowErrors).length);
+    setShowPhonesError(!phonesValid);
+
+    if (!results.valid || !phonesValid) {
       const newFieldErrors = Object.fromEntries(
-        Object.entries(flattenReasonMap(results.reasonMap)).map(([jsonPath, reasons]) => {
+        Object.entries(flattenReasonMap(results.reasonMap ?? {})).map(([jsonPath, reasons]) => {
           const field = jsonPath.split('.')[1];
           return [field, reasons.join('. ') + '.'];
         }),
@@ -231,7 +284,7 @@ function TrusteePublicContactForm(props: Readonly<TrusteePublicContactFormProps>
       setFieldErrors(newFieldErrors);
       scrollToFirstError();
     }
-    return !!results.valid;
+    return !!results.valid && phonesValid;
   };
 
   const validateFieldAndUpdate = (field: keyof TrusteePublicFormData, value: string): void => {
@@ -409,30 +462,43 @@ function TrusteePublicContactForm(props: Readonly<TrusteePublicContactFormProps>
 
           <div className="form-column">
             <div className="field-group">
-              <PhoneNumberInput
-                id="trustee-phone"
-                value={formData.phone}
-                className="trustee-phone-input"
-                name="phone"
-                label="Phone"
-                onChange={handleFieldChange}
-                errorMessage={fieldErrors['phone']}
-                autoComplete="off"
-                ariaDescription="Example: 123-456-7890"
-                {...isRequired('phone')}
-              />
-              <Input
-                id="trustee-extension"
-                className="trustee-extension-input"
-                name="extension"
-                label="Extension"
-                value={formData.extension || ''}
-                onChange={handleFieldChange}
-                errorMessage={fieldErrors['extension']}
-                autoComplete="off"
-                ariaDescription="Up to 6 digits"
-                {...isRequired('extension')}
-              />
+              {officeFaxEnabled ? (
+                <PhoneEntryList
+                  phones={phones}
+                  onChange={setPhones}
+                  errors={phoneRowErrors}
+                  oneOfEachType={PUBLIC_PHONE_TYPES}
+                  requiredType="office"
+                  errorMessage={showPhonesError && !isBlankOfficeError ? phonesError : undefined}
+                />
+              ) : (
+                <>
+                  <PhoneNumberInput
+                    id="trustee-phone"
+                    value={formData.phone}
+                    className="trustee-phone-input"
+                    name="phone"
+                    label="Phone"
+                    onChange={handleFieldChange}
+                    errorMessage={fieldErrors['phone']}
+                    autoComplete="off"
+                    ariaDescription="Example: 123-456-7890"
+                    {...isRequired('phone')}
+                  />
+                  <Input
+                    id="trustee-extension"
+                    className="trustee-extension-input"
+                    name="extension"
+                    label="Extension"
+                    value={formData.extension || ''}
+                    onChange={handleFieldChange}
+                    errorMessage={fieldErrors['extension']}
+                    autoComplete="off"
+                    ariaDescription="Up to 6 digits"
+                    {...isRequired('extension')}
+                  />
+                </>
+              )}
             </div>
 
             <div className="field-group">

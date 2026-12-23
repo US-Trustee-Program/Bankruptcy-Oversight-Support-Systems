@@ -24,10 +24,16 @@ export type PhoneEntryListProps = {
   phones: TypedPhoneNumber[];
   onChange: (phones: TypedPhoneNumber[]) => void;
   errors?: Record<number, PhoneRowErrors>;
+  /** Limits the list to these types, one number of each. By default any type can repeat. */
+  oneOfEachType?: PhoneType[];
+  /** Marks the number of this type as required. */
+  requiredType?: PhoneType;
+  /** An error about the list as a whole, such as a missing or repeated type. */
+  errorMessage?: string;
 };
 
 export default function PhoneEntryList(props: Readonly<PhoneEntryListProps>) {
-  const { phones, onChange, errors } = props;
+  const { phones, onChange, errors, oneOfEachType, requiredType, errorMessage } = props;
   const baseId = useId();
   const extensionRefs = useRef<(InputRef | null)[]>([]);
 
@@ -50,11 +56,12 @@ export default function PhoneEntryList(props: Readonly<PhoneEntryListProps>) {
   }
 
   function handleAdd() {
-    onChange([...phones, { type: 'direct', number: '' }]);
+    const type = oneOfEachType?.find((t) => !phones.some((phone) => phone.type === t)) ?? 'direct';
+    onChange([...phones, { type, number: '' }]);
   }
 
   const showRemove = phones.length > 1;
-  const showAdd = phones.length < MAX_PHONE_NUMBERS;
+  const showAdd = phones.length < (oneOfEachType?.length ?? MAX_PHONE_NUMBERS);
 
   return (
     <div className="phone-entry-list">
@@ -82,7 +89,7 @@ export default function PhoneEntryList(props: Readonly<PhoneEntryListProps>) {
                   onChange={(e) => handleTypeChange(index, e.target.value as PhoneType)}
                   aria-label={`Phone type for entry ${index + 1}`}
                 >
-                  {PHONE_TYPES.map((type) => (
+                  {(oneOfEachType ?? PHONE_TYPES).map((type) => (
                     <option key={type} value={type}>
                       {PHONE_TYPE_LABELS[type]}
                     </option>
@@ -102,6 +109,7 @@ export default function PhoneEntryList(props: Readonly<PhoneEntryListProps>) {
                 errorMessage={rowErrors?.number?.join(' ')}
                 autoComplete="off"
                 aria-label={`Phone number for entry ${index + 1}`}
+                required={phone.type === requiredType}
               />
 
               <Input
@@ -140,6 +148,12 @@ export default function PhoneEntryList(props: Readonly<PhoneEntryListProps>) {
           </div>
         );
       })}
+
+      {errorMessage && (
+        <div className="cams-field-error-message phone-entry-list__error" role="alert">
+          {errorMessage}
+        </div>
+      )}
 
       {showAdd && (
         <Button

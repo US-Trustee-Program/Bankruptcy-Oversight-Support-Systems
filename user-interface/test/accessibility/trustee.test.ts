@@ -31,4 +31,30 @@ test.describe('Trustees', () => {
     const accessibilityScanResults = await createAxeBuilder(trusteeProfilePage).analyze();
     expect(accessibilityScanResults.violations).toEqual([]);
   });
+
+  test('public contact form with Office and Fax numbers should not have accessibility issues', async ({
+    page,
+    context,
+  }) => {
+    const trusteeProfilePage = await openFirstTrusteeProfileInNewTab(page, context);
+    await trusteeProfilePage.getByRole('button', { name: /edit trustee public overview/i }).click();
+
+    await trusteeProfilePage.getByRole('button', { name: /add another phone/i }).click();
+    await trusteeProfilePage.getByLabel('Phone number for entry 2').fill('202-555-0101');
+    await trusteeProfilePage.waitForTimeout(ANALYZE_DELAY);
+    const formScanResults = await createAxeBuilder(trusteeProfilePage).analyze();
+    expect(formScanResults.violations).toEqual([]);
+
+    // The mock trustee has no first or last name. Fill them in so only the phone list has an error.
+    await trusteeProfilePage.getByTestId('trustee-first-name').fill('Test');
+    await trusteeProfilePage.getByTestId('trustee-last-name').fill('Trustee');
+    await trusteeProfilePage.getByLabel('Phone type for entry 1').selectOption('fax');
+    await trusteeProfilePage.getByRole('button', { name: /save/i }).click();
+    await expect(trusteeProfilePage.getByRole('alert')).toContainText(
+      'Only one Fax number is allowed',
+    );
+    await trusteeProfilePage.waitForTimeout(ANALYZE_DELAY);
+    const errorScanResults = await createAxeBuilder(trusteeProfilePage).analyze();
+    expect(errorScanResults.violations).toEqual([]);
+  });
 });

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import PhoneEntryList, { PhoneRowErrors } from './PhoneEntryList';
+import PhoneEntryList, { PhoneEntryListProps, PhoneRowErrors } from './PhoneEntryList';
 import {
   PHONE_TYPES,
   PHONE_TYPE_LABELS,
@@ -33,11 +33,19 @@ function setup(
   options: {
     onChange?: (phones: TypedPhoneNumber[]) => void;
     errors?: Record<number, PhoneRowErrors>;
+    listProps?: Partial<PhoneEntryListProps>;
   } = {},
 ) {
   const user = userEvent.setup();
   const onChange = options.onChange ?? vi.fn();
-  render(<PhoneEntryList phones={phones} onChange={onChange} errors={options.errors} />);
+  render(
+    <PhoneEntryList
+      phones={phones}
+      onChange={onChange}
+      errors={options.errors}
+      {...options.listProps}
+    />,
+  );
   return { user, onChange };
 }
 
@@ -231,5 +239,53 @@ describe('PhoneEntryList', () => {
     expect(screen.getByText('Type error')).toBeInTheDocument();
     expect(screen.getByText('Number error')).toBeInTheDocument();
     expect(screen.getByText('Extension error')).toBeInTheDocument();
+  });
+
+  describe('limited to one number of each type', () => {
+    const office: TypedPhoneNumber = { type: 'office', number: '202-555-0100' };
+    const fax: TypedPhoneNumber = { type: 'fax', number: '202-555-0101' };
+    const listProps: Partial<PhoneEntryListProps> = { oneOfEachType: ['office', 'fax'] };
+
+    test('offers only those types', () => {
+      setup([office], { listProps });
+
+      expect([...getTypeSelect(0).options].map((option) => option.text)).toEqual(['Office', 'Fax']);
+    });
+
+    test.each([
+      ['fax', office],
+      ['office', fax],
+    ])('adds a blank %s row when that type is missing', async (missing, existing) => {
+      const { user, onChange } = setup([existing], { listProps });
+
+      await user.click(getAddButton());
+
+      expect(onChange).toHaveBeenCalledWith([existing, { type: missing, number: '' }]);
+    });
+
+    test('hides the add button once every type is present', () => {
+      setup([office, fax], { listProps });
+
+      expect(screen.queryByRole('button', { name: /add another phone/i })).not.toBeInTheDocument();
+    });
+  });
+
+  test('marks only the number of the required type as required', () => {
+    setup(
+      [
+        { type: 'office', number: '' },
+        { type: 'fax', number: '' },
+      ],
+      { listProps: { requiredType: 'office' } },
+    );
+
+    expect(getNumberInput(0)).toBeRequired();
+    expect(getNumberInput(1)).not.toBeRequired();
+  });
+
+  test('announces an error about the whole list', () => {
+    setup([], { listProps: { errorMessage: 'Only one Fax number is allowed' } });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Only one Fax number is allowed');
   });
 });

@@ -5,7 +5,6 @@ describe('form-helpers', () => {
   describe('scrollToFirstError', () => {
     let mockElement: HTMLDivElement;
     let mockInput: HTMLInputElement;
-    let querySelectorSpy: ReturnType<typeof vi.spyOn>;
     let scrollIntoViewSpy: ReturnType<
       typeof vi.fn<(arg?: boolean | ScrollIntoViewOptions) => void>
     >;
@@ -22,24 +21,22 @@ describe('form-helpers', () => {
       mockElement.scrollIntoView = scrollIntoViewSpy;
       mockInput.focus = focusSpy;
 
-      querySelectorSpy = vi.spyOn(document, 'querySelector');
-
       vi.useFakeTimers();
     });
 
     afterEach(() => {
+      document.body.replaceChildren();
       vi.restoreAllMocks();
       vi.useRealTimers();
     });
 
     test('should scroll to first error element and focus input', () => {
-      querySelectorSpy.mockReturnValue(mockElement);
+      document.body.append(mockElement);
 
       scrollToFirstError();
 
       vi.runAllTimers();
 
-      expect(querySelectorSpy).toHaveBeenCalledWith('.usa-input-group--error');
       expect(scrollIntoViewSpy).toHaveBeenCalledWith({
         behavior: 'smooth',
         block: 'center',
@@ -47,13 +44,22 @@ describe('form-helpers', () => {
       expect(focusSpy).toHaveBeenCalled();
     });
 
-    test('should handle case when no error element is found', () => {
-      querySelectorSpy.mockReturnValue(null);
+    test('should scroll to an error about a phone list, which has no input of its own', () => {
+      mockElement.className = 'phone-entry-list__error';
+      mockElement.replaceChildren('Only one Fax number is allowed');
+      document.body.append(mockElement);
 
       scrollToFirstError();
       vi.runAllTimers();
 
-      expect(querySelectorSpy).toHaveBeenCalledWith('.usa-input-group--error');
+      expect(scrollIntoViewSpy).toHaveBeenCalled();
+      expect(focusSpy).not.toHaveBeenCalled();
+    });
+
+    test('should handle case when no error element is found', () => {
+      scrollToFirstError();
+      vi.runAllTimers();
+
       expect(scrollIntoViewSpy).not.toHaveBeenCalled();
       expect(focusSpy).not.toHaveBeenCalled();
     });
