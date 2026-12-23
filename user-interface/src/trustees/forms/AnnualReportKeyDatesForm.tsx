@@ -48,7 +48,7 @@ export default function AnnualReportKeyDatesForm() {
       isLoading={shell.isLoading}
       canManage={shell.canManage}
       isSaving={shell.isSaving}
-      isSaveDisabled={!!completionPairError}
+      isSaveDisabled={shell.loadFailed || !!completionPairError}
       onSave={shell.handleSave}
       onCancel={shell.handleCancel}
     >

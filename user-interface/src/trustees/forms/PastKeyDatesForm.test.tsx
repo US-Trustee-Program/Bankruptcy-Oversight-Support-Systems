@@ -988,4 +988,14 @@ describe('PastKeyDatesForm', () => {
       );
     });
   });
+
+  test('Save button stays disabled when the initial load fails', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockRejectedValue(new Error('network error'));
+
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('button-save-past-key-dates')).toBeDisabled();
+    });
+  });
 });
