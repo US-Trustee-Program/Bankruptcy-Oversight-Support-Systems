@@ -7,7 +7,7 @@ import {
 
 const RECEIVE_BATCH_SIZE = 32;
 /** Long enough that pop receipts stay valid while a notice is sent and the messages are deleted. */
-const VISIBILITY_TIMEOUT_SECONDS = 300;
+const VISIBILITY_TIMEOUT_SECONDS = 900;
 
 export class AzureFailureQueueGateway implements FailureQueueGateway {
   private readonly connectionString: string | undefined;
@@ -47,11 +47,15 @@ export class AzureFailureQueueGateway implements FailureQueueGateway {
         for (const item of response.receivedMessageItems) {
           const already = seen.get(item.messageId);
           if (already) {
-            seen.set(item.messageId, { ...already, popReceipt: item.popReceipt });
+            seen.set(item.messageId, {
+              ...already,
+              popReceipt: item.popReceipt,
+              dequeueCount: item.dequeueCount,
+            });
             continue;
           }
           if (seen.size >= maxMessages) {
-            break;
+            continue;
           }
           seen.set(item.messageId, {
             messageId: item.messageId,

@@ -82,7 +82,7 @@ describe('AzureFailureQueueGateway', () => {
     ]);
   });
 
-  test('returns every message with its body decoded, read with a 300 second visibility timeout', async () => {
+  test('returns every message with its body decoded, read with a 900 second visibility timeout', async () => {
     getProperties.mockResolvedValue(properties(2));
     receiveMessages.mockResolvedValueOnce(
       batch([item('m1', '2026-12-08T09:30:00Z'), item('m2', '2026-12-10T12:00:00Z')]),
@@ -94,7 +94,7 @@ describe('AzureFailureQueueGateway', () => {
       messages: [message('m1', '2026-12-08T09:30:00Z'), message('m2', '2026-12-10T12:00:00Z')],
       complete: true,
     });
-    expect(receiveMessages).toHaveBeenCalledWith({ numberOfMessages: 32, visibilityTimeout: 300 });
+    expect(receiveMessages).toHaveBeenCalledWith({ numberOfMessages: 32, visibilityTimeout: 900 });
   });
 
   test('stops once the approximate message count has been read, without a further empty read', async () => {
@@ -134,13 +134,17 @@ describe('AzureFailureQueueGateway', () => {
     expect(scan.complete).toBe(true);
   });
 
-  test('keeps the newest pop receipt when a message is received again', async () => {
+  test('keeps the newest pop receipt and dequeue count when a message is received again', async () => {
     getProperties.mockResolvedValue(properties(2));
     receiveMessages
       .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
       .mockResolvedValueOnce(
         batch([
-          { ...item('m1', '2026-12-08T00:00:00Z'), popReceipt: 'pop-m1-renewed' },
+          {
+            ...item('m1', '2026-12-08T00:00:00Z'),
+            popReceipt: 'pop-m1-renewed',
+            dequeueCount: 2,
+          },
           item('m2', '2026-12-09T00:00:00Z'),
         ]),
       );
@@ -148,9 +152,34 @@ describe('AzureFailureQueueGateway', () => {
     const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
 
     expect(scan.messages).toEqual([
+      {
+        ...message('m1', '2026-12-08T00:00:00Z'),
+        popReceipt: 'pop-m1-renewed',
+        dequeueCount: 2,
+      },
+      message('m2', '2026-12-09T00:00:00Z'),
+    ]);
+  });
+
+  test('renews the receipt of a message already read even when the cap is reached earlier in the same batch', async () => {
+    getProperties.mockResolvedValue(properties(3));
+    receiveMessages
+      .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
+      .mockResolvedValueOnce(
+        batch([
+          item('m2', '2026-12-09T00:00:00Z'),
+          item('m3', '2026-12-10T00:00:00Z'),
+          { ...item('m1', '2026-12-08T00:00:00Z'), popReceipt: 'pop-m1-renewed' },
+        ]),
+      );
+
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 2);
+
+    expect(scan.messages).toEqual([
       { ...message('m1', '2026-12-08T00:00:00Z'), popReceipt: 'pop-m1-renewed' },
       message('m2', '2026-12-09T00:00:00Z'),
     ]);
+    expect(scan.complete).toBe(false);
   });
 
   test('reports a scan as incomplete when a batch holds only messages already read, and the count is not reached', async () => {

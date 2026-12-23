@@ -169,10 +169,6 @@ param migrateCaseAppointmentsFetchSize string = ''
 @description('Name of the blob container used for migration and operational artifacts.')
 param objectContainerName string = 'migration-files'
 
-@description('Days failed dataflow message records are kept in blob storage before deletion. Minimum 8, which must exceed the 7-day queue message expiry.')
-@minValue(8)
-param failureRecordRetentionDays int = 60
-
 param gitSha string
 
 var webappTags = {
@@ -523,8 +519,9 @@ module ustpDataflowsFunction 'dataflows-resource-deploy.bicep' = {
     enabledDataflows: enabledDataflows
     migrateCaseAppointmentsFetchSize: migrateCaseAppointmentsFetchSize
     objectContainerName: objectContainerName
-    failureRecordRetentionDays: failureRecordRetentionDays
     gitSha: gitSha
     tags: dataflowsTags
   }
 }
+
+output dataflowsFailureRecordStorageAccountName string = ustpDataflowsFunction.outputs.dataflowsFailureRecordStorageAccountName

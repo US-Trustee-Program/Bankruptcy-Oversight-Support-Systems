@@ -204,12 +204,12 @@ describe('DataflowFailureNoticeUseCase', () => {
     ).toEqual([expect.stringContaining('"messageId":"a"')]);
   });
 
-  test('counts each failed delete as undeleted, and still reports the run as sent with one notice', async () => {
+  test('counts each failed delete as undeleted, keeps deleting the rest, and still reports the run as sent with one notice', async () => {
     queues.seed(SYNC_CASES_DLQ, [at('a'), at('b')]);
     queues.seed(OTHER_DLQ, [at('c')]);
     const realDelete = queues.deleteMessage.bind(queues);
     vi.spyOn(queues, 'deleteMessage').mockImplementation(async (queueName, message) => {
-      if (message.messageId === 'b') {
+      if (message.messageId === 'c' || message.messageId === 'a') {
         throw new Error('pop receipt expired');
       }
       return realDelete(queueName, message);
@@ -217,8 +217,9 @@ describe('DataflowFailureNoticeUseCase', () => {
 
     const summary = await new DataflowFailureNoticeUseCase().run(context);
 
-    expect(summary).toEqual({ outcome: 'sent', messages: 3, undeleted: 1 });
+    expect(summary).toEqual({ outcome: 'sent', messages: 3, undeleted: 2 });
     expect(notices.sent).toHaveLength(1);
+    expect(queues.deleted).toEqual([{ queueName: SYNC_CASES_DLQ, messageId: 'b' }]);
   });
 
   test('reports at most the first 2,000 messages of a queue', async () => {
