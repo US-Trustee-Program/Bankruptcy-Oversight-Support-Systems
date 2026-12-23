@@ -646,9 +646,9 @@ export class UserAccessUseCase {
         const details = { userId: assignment.userId, permissionId: assignment.id };
         if (error instanceof LastSuperUserError) {
           superUsersKept++;
-          context.logger.info(
+          context.logger.warn(
             MODULE_NAME,
-            `${AD_OFFBOARDING_KEPT_SUPER_USER_MESSAGE}: ${assignment.userId} is the sole remaining Super User.`,
+            `${AD_OFFBOARDING_KEPT_SUPER_USER_MESSAGE}: ${assignment.userId} is the sole remaining Super User and has left USTP Cams Users; provision another Super User.`,
             details,
           );
         } else {

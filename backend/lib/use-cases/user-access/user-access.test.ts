@@ -1762,7 +1762,7 @@ describe('UserAccessUseCase', () => {
       vi.spyOn(MockMongoRepository.prototype, 'deleteByUserId').mockResolvedValue(undefined);
       vi.spyOn(MockMongoRepository.prototype, 'countActiveByRole').mockResolvedValue(0);
       vi.spyOn(MockMongoRepository.prototype, 'reactivate').mockResolvedValue(superUser);
-      const infoSpy = vi.spyOn(context.logger, 'info');
+      const warnSpy = vi.spyOn(context.logger, 'warn');
       const errorSpy = vi.spyOn(context.logger, 'error');
 
       const summary = await useCase.offboardAdLeavers(context);
@@ -1774,11 +1774,9 @@ describe('UserAccessUseCase', () => {
         permissionsFailed: 0,
       });
       expect(errorSpy).not.toHaveBeenCalled();
-      expect(infoSpy).toHaveBeenCalledWith(
+      expect(warnSpy).toHaveBeenCalledWith(
         'USER-ACCESS-USE-CASE',
-        expect.stringContaining(
-          'AD_OFFBOARDING_REMOVAL kept the Super User permission: user-d1 is the sole remaining Super User.',
-        ),
+        'AD_OFFBOARDING_REMOVAL kept the Super User permission: user-d1 is the sole remaining Super User and has left USTP Cams Users; provision another Super User.',
         expect.objectContaining({ userId: 'user-d1', permissionId: superUser.id }),
       );
     });
