@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { MockInstance, vi } from 'vitest';
 import { ApplicationContext } from '../../adapters/types/basic';
 import { createMockApplicationContext, getTheThrownError } from '../../testing/testing-utilities';
 import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
@@ -87,6 +87,24 @@ describe('UserAccessUseCase', () => {
     return vi
       .spyOn(MockUserGroupGateway.prototype, 'getUserGroupWithUsers')
       .mockResolvedValue({ id: 'group-1', name: 'USTP Cams Users', users });
+  }
+
+  /** For a change to Alice Adams made by the signed-in user. */
+  function expectAuditFailureLoggedWithoutNames(
+    errorSpy: MockInstance,
+    attemptedAudit: RoleAssignmentAuditEntry,
+  ) {
+    const { userName, performedByName, ...auditWithoutNames } = attemptedAudit;
+    expect(userName).toEqual('Alice Adams');
+    expect(performedByName).toEqual(context.session.user.name);
+    expect(errorSpy).toHaveBeenCalledWith(
+      'USER-ACCESS-USE-CASE',
+      expect.stringContaining('ROLE_ASSIGNMENT_AUDIT write failed'),
+      { audit: auditWithoutNames },
+    );
+    const logged = JSON.stringify(errorSpy.mock.calls);
+    expect(logged).not.toContain(userName);
+    expect(logged).not.toContain(performedByName);
   }
 
   describe('getCamsUsers', () => {
@@ -574,33 +592,24 @@ describe('UserAccessUseCase', () => {
       spyOnMembers();
       spyOnHeld();
       const { createSpy, traceSpy } = spyOnWrites();
-      createSpy
-        .mockImplementationOnce((item) => Promise.resolve(item))
-        .mockRejectedValueOnce(new Error('cosmos unavailable'));
+      createSpy.mockImplementation(async (item) => {
+        if (item.documentType === 'ROLE_ASSIGNMENT_AUDIT') throw new Error('cosmos unavailable');
+        return item;
+      });
       const errorSpy = vi.spyOn(context.logger, 'error');
 
       const { result, created } = await useCase.grantPermission(context, request);
 
-      const attemptedAudit = createSpy.mock.calls[1][0];
+      const [attemptedAudit] = auditWrites(createSpy);
       expect(created).toBe(true);
-      expect(result.permission).toEqual(createSpy.mock.calls[0][0]);
+      expect(createSpy).toHaveBeenCalledWith(result.permission);
       expect(attemptedAudit).toEqual(
         expect.objectContaining({
           assignmentId: result.permission.id,
           replacedByAssignmentId: null,
         }),
       );
-      const { userName, performedByName, ...auditWithoutNames } = attemptedAudit;
-      expect(userName).toEqual('Alice Adams');
-      expect(performedByName).toEqual(context.session.user.name);
-      expect(errorSpy).toHaveBeenCalledWith(
-        'USER-ACCESS-USE-CASE',
-        expect.stringContaining('ROLE_ASSIGNMENT_AUDIT write failed'),
-        { audit: auditWithoutNames },
-      );
-      const logged = JSON.stringify(errorSpy.mock.calls);
-      expect(logged).not.toContain(userName);
-      expect(logged).not.toContain(performedByName);
+      expectAuditFailureLoggedWithoutNames(errorSpy, attemptedAudit);
       // The telemetry event still records the grant, flagged as an audit that was not saved.
       expect(traceSpy).toHaveBeenCalledWith(
         expect.anything(),
@@ -1492,17 +1501,7 @@ describe('UserAccessUseCase', () => {
 
       await expect(useCase.removePermission(context, request)).resolves.toBeUndefined();
 
-      const { userName, performedByName, ...auditWithoutNames } = createSpy.mock.calls[0][0];
-      expect(userName).toEqual('Alice Adams');
-      expect(performedByName).toEqual(context.session.user.name);
-      expect(errorSpy).toHaveBeenCalledWith(
-        'USER-ACCESS-USE-CASE',
-        expect.stringContaining('ROLE_ASSIGNMENT_AUDIT write failed'),
-        { audit: auditWithoutNames },
-      );
-      const logged = JSON.stringify(errorSpy.mock.calls);
-      expect(logged).not.toContain(userName);
-      expect(logged).not.toContain(performedByName);
+      expectAuditFailureLoggedWithoutNames(errorSpy, createSpy.mock.calls[0][0]);
       expect(invalidateSpy).toHaveBeenCalledWith('user-a');
     });
   });
