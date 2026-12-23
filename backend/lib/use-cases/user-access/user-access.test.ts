@@ -1694,7 +1694,10 @@ describe('UserAccessUseCase', () => {
 
       await useCase.offboardAdLeavers(context);
 
-      expect(infoSpy).toHaveBeenCalledWith('USER-ACCESS-USE-CASE', expect.stringContaining('1'));
+      expect(infoSpy).toHaveBeenCalledWith(
+        'USER-ACCESS-USE-CASE',
+        'AD offboarding: 1 user(s) departed, 1 permission(s) removed, 0 Super User permission(s) kept, 0 permission(s) failed.',
+      );
     });
 
     test('keeps the sole Super User’s permission, removes their other permission, and counts the two separately', async () => {
