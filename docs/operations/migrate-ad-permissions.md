@@ -211,7 +211,8 @@ the record being written.
 **Lost audit records:** a throttled audit write is retried in place. If the run's time budget ends
 first, the permission stays granted without its audit record, and re-running does not write it,
 because the permission is already held. That error is logged by the user access code, not the
-migration, and its message includes the audit record that could not be written:
+migration, and its message includes the audit record that could not be written, without the names.
+Look those up by `userId` and `performedBy`:
 
 ```kusto
 AppTraces

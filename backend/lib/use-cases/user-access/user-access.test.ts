@@ -570,7 +570,7 @@ describe('UserAccessUseCase', () => {
       );
     });
 
-    test('should keep the grant, log a searchable error with the audit payload, and report the audit as failed when the audit write fails', async () => {
+    test('should keep the grant, log a searchable error with the audit record minus real names, and report the audit as failed when the audit write fails', async () => {
       spyOnMembers();
       spyOnHeld();
       const { createSpy, traceSpy } = spyOnWrites();
@@ -590,10 +590,13 @@ describe('UserAccessUseCase', () => {
           replacedByAssignmentId: null,
         }),
       );
+      const { userName, performedByName, ...auditWithoutNames } = attemptedAudit;
+      expect(userName).toBeTruthy();
+      expect(performedByName).toBeTruthy();
       expect(errorSpy).toHaveBeenCalledWith(
         'USER-ACCESS-USE-CASE',
         expect.stringContaining('ROLE_ASSIGNMENT_AUDIT write failed'),
-        { audit: attemptedAudit },
+        { audit: auditWithoutNames },
       );
       // The telemetry event still records the grant, flagged as an audit that was not saved.
       expect(traceSpy).toHaveBeenCalledWith(
@@ -1479,17 +1482,20 @@ describe('UserAccessUseCase', () => {
       );
     });
 
-    test('should keep the removal and log the searchable message when the audit write fails', async () => {
+    test('should keep the removal and log the audit record minus real names when the audit write fails', async () => {
       const { createSpy, invalidateSpy } = spyOnRemoval();
       createSpy.mockRejectedValue(new Error('audit store down'));
       const errorSpy = vi.spyOn(context.logger, 'error');
 
       await expect(useCase.removePermission(context, request)).resolves.toBeUndefined();
 
+      const { userName, performedByName, ...auditWithoutNames } = createSpy.mock.calls[0][0];
+      expect(userName).toBeTruthy();
+      expect(performedByName).toBeTruthy();
       expect(errorSpy).toHaveBeenCalledWith(
-        expect.anything(),
+        'USER-ACCESS-USE-CASE',
         expect.stringContaining('ROLE_ASSIGNMENT_AUDIT write failed'),
-        expect.anything(),
+        { audit: auditWithoutNames },
       );
       expect(invalidateSpy).toHaveBeenCalledWith('user-a');
     });
