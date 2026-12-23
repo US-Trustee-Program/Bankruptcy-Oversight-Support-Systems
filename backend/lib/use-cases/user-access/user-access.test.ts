@@ -1569,6 +1569,7 @@ describe('UserAccessUseCase', () => {
         departedUserIds: ['user-d1'],
         permissionsRemoved: 1,
         superUsersKept: 0,
+        permissionsFailed: 0,
       });
     });
 
@@ -1602,6 +1603,7 @@ describe('UserAccessUseCase', () => {
         departedUserIds: ['user-d2'],
         permissionsRemoved: 2,
         superUsersKept: 0,
+        permissionsFailed: 0,
       });
     });
 
@@ -1618,7 +1620,12 @@ describe('UserAccessUseCase', () => {
 
       expect(findByUserIdsSpy).not.toHaveBeenCalled();
       expect(removeSpy).not.toHaveBeenCalled();
-      expect(summary).toEqual({ departedUserIds: [], permissionsRemoved: 0, superUsersKept: 0 });
+      expect(summary).toEqual({
+        departedUserIds: [],
+        permissionsRemoved: 0,
+        superUsersKept: 0,
+        permissionsFailed: 0,
+      });
     });
 
     test('a member with no active permissions is simply absent from both sets', async () => {
@@ -1630,6 +1637,7 @@ describe('UserAccessUseCase', () => {
         departedUserIds: [],
         permissionsRemoved: 0,
         superUsersKept: 0,
+        permissionsFailed: 0,
       });
       expect(findByUserIdsSpy).not.toHaveBeenCalled();
     });
@@ -1664,6 +1672,7 @@ describe('UserAccessUseCase', () => {
         departedUserIds: ['user-d1', 'user-d3'],
         permissionsRemoved: 1,
         superUsersKept: 0,
+        permissionsFailed: 1,
       });
     });
 
@@ -1715,6 +1724,7 @@ describe('UserAccessUseCase', () => {
         departedUserIds: ['user-d1'],
         permissionsRemoved: 1,
         superUsersKept: 1,
+        permissionsFailed: 0,
       });
       expect(errorSpy).not.toHaveBeenCalled();
       expect(infoSpy).toHaveBeenCalledWith(
@@ -1745,6 +1755,7 @@ describe('UserAccessUseCase', () => {
         departedUserIds: ['user-d1'],
         permissionsRemoved: 0,
         superUsersKept: 0,
+        permissionsFailed: 1,
       });
     });
   });

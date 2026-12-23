@@ -52,6 +52,7 @@ export type OffboardAdLeaversSummary = {
   departedUserIds: string[];
   permissionsRemoved: number;
   superUsersKept: number;
+  permissionsFailed: number;
 };
 
 // The "USTP Cams Users" member list, cached per process. Assignments are never cached.
@@ -557,12 +558,18 @@ export class UserAccessUseCase {
     );
 
     if (departedUserIds.length === 0) {
-      return { departedUserIds: [], permissionsRemoved: 0, superUsersKept: 0 };
+      return {
+        departedUserIds: [],
+        permissionsRemoved: 0,
+        superUsersKept: 0,
+        permissionsFailed: 0,
+      };
     }
 
     const assignments = await this.assignmentRepository.findActiveByUserIds(departedUserIds);
     let permissionsRemoved = 0;
     let superUsersKept = 0;
+    let permissionsFailed = 0;
     for (const assignment of assignments) {
       try {
         await this.removePermission(
@@ -581,6 +588,7 @@ export class UserAccessUseCase {
             details,
           );
         } else {
+          permissionsFailed++;
           context.logger.error(
             MODULE_NAME,
             `${AD_OFFBOARDING_REMOVAL_FAILED_MESSAGE}: ${error.message}`,
@@ -592,9 +600,9 @@ export class UserAccessUseCase {
 
     context.logger.info(
       MODULE_NAME,
-      `AD offboarding: ${departedUserIds.length} user(s) departed, ${permissionsRemoved} permission(s) removed, ${superUsersKept} Super User permission(s) kept.`,
+      `AD offboarding: ${departedUserIds.length} user(s) departed, ${permissionsRemoved} permission(s) removed, ${superUsersKept} Super User permission(s) kept, ${permissionsFailed} permission(s) failed.`,
     );
-    return { departedUserIds, permissionsRemoved, superUsersKept };
+    return { departedUserIds, permissionsRemoved, superUsersKept, permissionsFailed };
   }
 
   private trackAudit(context: ApplicationContext, audit: RoleAssignmentAuditEntry, saved: boolean) {
