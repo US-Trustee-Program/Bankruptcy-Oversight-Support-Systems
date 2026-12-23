@@ -23,6 +23,9 @@ export const TRANSFER_ORDERS_ENABLED = 'transfer-orders-enabled';
 // for its own boolean sense -- `true` means the current user IS in that segment and CAN add
 // trustees. Use `canAddTrustee()` below instead of reading this flag directly.
 export const RESTRICT_ADDING_TRUSTEES = 'restrict-adding-trustees';
+// Covers typed public numbers (CAMS-997), and fax numbers in the TOD differences report (CAMS-998)
+// and trustee matching (CAMS-999), which are released together.
+export const TRUSTEE_PUBLIC_OFFICE_FAX = 'trustee-public-office-fax';
 export const TRUSTEE_VERIFICATION_ENABLED = 'trustee-verification-enabled';
 export const TRUSTEE_ASSIGNED_STAFF_ENABLED = 'trustee-assigned-staff-enabled';
 export const TRUSTEE_CASE_LIST = 'trustee-case-list';

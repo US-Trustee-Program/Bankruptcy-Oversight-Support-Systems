@@ -1,5 +1,9 @@
 import FormattedContact, { FormattedContactProps } from '@/lib/components/cams/FormattedContact';
-import { getOfficePhone } from '@common/cams/contact';
+import useFeatureFlags, {
+  isFlagEnabled,
+  TRUSTEE_PUBLIC_OFFICE_FAX,
+} from '@/lib/hooks/UseFeatureFlags';
+import { normalizePublicPhones } from '@common/cams/contact';
 import { PublicContactSnapshot } from '@common/cams/trustees';
 
 type FormattedPublicContactProps = Omit<
@@ -9,8 +13,19 @@ type FormattedPublicContactProps = Omit<
   contact?: PublicContactSnapshot;
 };
 
-/** A trustee's public contact, current or from change history, with its Office number. */
+/**
+ * A trustee's public contact, current or from change history, with its Office number. The number is
+ * labeled with its type only when the feature flag is on.
+ */
 export default function FormattedPublicContact(props: Readonly<FormattedPublicContactProps>) {
-  const officePhone = getOfficePhone(props.contact);
-  return <FormattedContact {...props} phones={officePhone ? [officePhone] : []} />;
+  const featureFlags = useFeatureFlags();
+  const officePhones = normalizePublicPhones(props.contact).filter(({ type }) => type === 'office');
+
+  return (
+    <FormattedContact
+      {...props}
+      phones={officePhones}
+      showPhoneTypeLabel={isFlagEnabled(featureFlags, TRUSTEE_PUBLIC_OFFICE_FAX)}
+    />
+  );
 }
