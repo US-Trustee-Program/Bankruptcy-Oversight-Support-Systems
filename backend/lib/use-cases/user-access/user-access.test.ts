@@ -1623,6 +1623,36 @@ describe('UserAccessUseCase', () => {
       });
     });
 
+    test('removes only the departed user’s permission when a current member also holds one', async () => {
+      const currentMemberHeld = assignmentFor('user-a', MANHATTAN);
+      const departed = assignmentFor('user-d1', BUFFALO);
+      spyOnMembers();
+      vi.spyOn(MockMongoRepository.prototype, 'findActiveByRoles').mockResolvedValue([
+        currentMemberHeld,
+        departed,
+      ]);
+      const findByUserIdsSpy = vi
+        .spyOn(MockMongoRepository.prototype, 'findActiveByUserIds')
+        .mockResolvedValue([departed]);
+      const removeSpy = vi.spyOn(useCase, 'removePermission').mockResolvedValue(undefined);
+
+      const summary = await useCase.offboardAdLeavers(context);
+
+      expect(findByUserIdsSpy).toHaveBeenCalledWith(['user-d1']);
+      expect(removeSpy).toHaveBeenCalledTimes(1);
+      expect(removeSpy).toHaveBeenCalledWith(
+        context,
+        { userId: 'user-d1', permissionId: departed.id },
+        AD_OFFBOARDING_USER_REFERENCE,
+      );
+      expect(summary).toEqual({
+        departedUserIds: ['user-d1'],
+        permissionsRemoved: 1,
+        superUsersKept: 0,
+        permissionsFailed: 0,
+      });
+    });
+
     test.each([
       {
         scenario: 'a current member holds the only active permission',
