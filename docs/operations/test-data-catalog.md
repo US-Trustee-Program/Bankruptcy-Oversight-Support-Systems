@@ -164,6 +164,11 @@ Attorney modal on any Manhattan (division 081) case.
 
 Real users granted Trial Attorney on the Permissions screen are offered alongside these.
 
+The daily AD offboarding job (`OFFBOARD-AD-LEAVERS`, 05:30 UTC) treats every `seed-user-*` id as
+departed, since they are not in Okta, and removes their permissions. This includes branch
+deployments, which share the dev database and run the same timer. Re-run
+`trial-attorney-permissions.ts` before testing if the seeded permissions are missing.
+
 ### Trustee Oversight Staff (CAMS-980)
 
 Not seeded. With `cams-role-assignments` on, the staff offered when assigning oversight staff to a
