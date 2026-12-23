@@ -45,7 +45,9 @@ export class AzureFailureQueueGateway implements FailureQueueGateway {
         }
         let added = false;
         for (const item of response.receivedMessageItems) {
-          if (seen.has(item.messageId)) {
+          const already = seen.get(item.messageId);
+          if (already) {
+            seen.set(item.messageId, { ...already, popReceipt: item.popReceipt });
             continue;
           }
           if (seen.size >= maxMessages) {

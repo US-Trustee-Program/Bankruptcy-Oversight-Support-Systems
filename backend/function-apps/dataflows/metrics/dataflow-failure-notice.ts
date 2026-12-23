@@ -14,7 +14,7 @@ const SCHEDULE = '0 0 15,16 * * *';
 // Runs with no notice to send or no webhook saved are not logged or traced.
 const SILENT_OUTCOMES = ['disabled', 'not-configured'];
 
-const FAILED_OUTCOMES = ['send-failed', 'read-failed', 'list-failed'];
+const FAILED_OUTCOMES = ['send-failed', 'capture-failed', 'read-failed', 'list-failed'];
 
 const NOTICE_TIME_ZONE = 'America/Chicago';
 const NOTICE_LOCAL_HOUR = 10;
@@ -60,7 +60,10 @@ export async function timerTrigger(
       context.logger,
       {
         documentsWritten: reported ? summary.messages : 0,
-        documentsFailed: summary.outcome === 'send-failed' ? summary.messages : 0,
+        documentsFailed:
+          (summary.outcome === 'send-failed' || summary.outcome === 'capture-failed'
+            ? summary.messages
+            : 0) + summary.undeleted,
         success: !failed && summary.outcome !== 'invalid-url',
         details: { outcome: summary.outcome },
         ...(summary.outcome === 'invalid-url' ? { error: summary.outcome } : {}),

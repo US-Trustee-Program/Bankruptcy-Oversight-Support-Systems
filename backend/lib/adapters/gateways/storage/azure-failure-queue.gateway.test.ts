@@ -134,6 +134,25 @@ describe('AzureFailureQueueGateway', () => {
     expect(scan.complete).toBe(true);
   });
 
+  test('keeps the newest pop receipt when a message is received again', async () => {
+    getProperties.mockResolvedValue(properties(2));
+    receiveMessages
+      .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
+      .mockResolvedValueOnce(
+        batch([
+          { ...item('m1', '2026-12-08T00:00:00Z'), popReceipt: 'pop-m1-renewed' },
+          item('m2', '2026-12-09T00:00:00Z'),
+        ]),
+      );
+
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
+
+    expect(scan.messages).toEqual([
+      { ...message('m1', '2026-12-08T00:00:00Z'), popReceipt: 'pop-m1-renewed' },
+      message('m2', '2026-12-09T00:00:00Z'),
+    ]);
+  });
+
   test('reports a scan as incomplete when a batch holds only messages already read, and the count is not reached', async () => {
     getProperties.mockResolvedValue(properties(2));
     receiveMessages
