@@ -35,9 +35,7 @@ describe('TrusteesController', () => {
         zipCode: '12345',
         countryCode: 'US',
       },
-      phone: {
-        number: '555-0123',
-      },
+      phones: [{ number: '555-0123', type: 'office' }],
       email: 'john.doe@example.com',
     },
   };

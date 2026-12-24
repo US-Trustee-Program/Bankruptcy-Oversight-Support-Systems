@@ -261,7 +261,7 @@ describe('daily-zoom-digest scenario', () => {
       if (contacts.length) {
         const start = (contacts[0].before ?? {}) as Record<string, unknown>;
         const end = (contacts[contacts.length - 1].after ?? {}) as Record<string, unknown>;
-        for (const key of ['companyName', 'address', 'phone', 'email', 'website']) {
+        for (const key of ['companyName', 'address', 'phones', 'email', 'website']) {
           if (JSON.stringify(start[key]) !== JSON.stringify(end[key])) changed.push(key);
         }
       }
@@ -324,10 +324,10 @@ describe('daily-zoom-digest scenario', () => {
       expect(history.every(inPreviousDay)).toBe(true);
       expect(history[1].before).toEqual(history[0].after);
       const phones = [history[0].before, history[0].after, history[1].after].map(
-        (contact) => (contact as { phone: { number: string } }).phone.number,
+        (contact) => (contact as { phones: { number: string }[] }).phones[0].number,
       );
       expect(new Set(phones).size).toBe(3);
-      expect(netChangedCardItems(docs, 'seed-daily-zoom-contact-phone-steps')).toEqual(['phone']);
+      expect(netChangedCardItems(docs, 'seed-daily-zoom-contact-phone-steps')).toEqual(['phones']);
     });
 
     test('a website added that day has no website before', async () => {
@@ -404,7 +404,7 @@ describe('daily-zoom-digest scenario', () => {
       );
       expect(afterDay.before).toEqual(during.after);
       expect(netChangedCardItems(docs, 'seed-daily-zoom-contact-after-midnight')).toEqual([
-        'phone',
+        'phones',
       ]);
     });
 

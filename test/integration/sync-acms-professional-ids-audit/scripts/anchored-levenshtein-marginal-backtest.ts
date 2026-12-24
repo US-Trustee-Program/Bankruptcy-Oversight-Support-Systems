@@ -7,6 +7,7 @@
  *
  * Usage: npx tsx --tsconfig ../../backend/tsconfig.json sync-acms-professional-ids-audit/scripts/anchored-levenshtein-marginal-backtest.ts
  */
+import { getOfficePhone } from '../../../../common/src/cams/contact';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -204,7 +205,7 @@ function run() {
     const tiCandidates = tokenIntersectionCandidates(acmsFullName, trustees);
     const tiCorroboratedSet = tiCandidates.filter((t) => {
       const addressScore = calculateAddressScore(acmsTrustee.legacy, t.public.address);
-      const phoneScore = calculatePhoneScore(acmsTrustee.legacy?.phone, t.public.phone);
+      const phoneScore = calculatePhoneScore(acmsTrustee.legacy?.phone, getOfficePhone(t.public));
       const emailScore = calculateEmailScore(acmsTrustee.legacy?.email, t.public.email);
       return corroborated(addressScore, phoneScore, emailScore);
     });
@@ -234,7 +235,7 @@ function run() {
     }
     const levCorroboratedSet = levCandidates.filter((t) => {
       const addressScore = calculateAddressScore(acmsTrustee.legacy, t.public.address);
-      const phoneScore = calculatePhoneScore(acmsTrustee.legacy?.phone, t.public.phone);
+      const phoneScore = calculatePhoneScore(acmsTrustee.legacy?.phone, getOfficePhone(t.public));
       const emailScore = calculateEmailScore(acmsTrustee.legacy?.email, t.public.email);
       return corroborated(addressScore, phoneScore, emailScore);
     });

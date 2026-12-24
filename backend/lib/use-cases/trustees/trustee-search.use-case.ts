@@ -1,3 +1,4 @@
+import { getOfficePhone } from '@common/cams/contact';
 import { ApplicationContext } from '../../adapters/types/basic';
 import { TrusteeSearchResult } from '@common/cams/trustee-search';
 import factory from '../../factory';
@@ -55,7 +56,7 @@ export class TrusteeSearchUseCase {
           trusteeId: trustee.trusteeId,
           name: trustee.name,
           address: trustee.public.address,
-          phone: trustee.public.phone,
+          phone: getOfficePhone(trustee.public),
           email: trustee.public.email,
           appointments,
           matchType: 'phonetic',

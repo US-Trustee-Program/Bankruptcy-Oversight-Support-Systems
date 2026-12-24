@@ -8,6 +8,7 @@
  *
  * Usage: npx tsx --tsconfig backend/tsconfig.json /tmp/levenshtein-lastname-experiment.ts
  */
+import { getOfficePhone } from '../../../../common/src/cams/contact';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -148,7 +149,10 @@ function run() {
       if (dist > 2) continue;
 
       const addressScore = calculateAddressScore(acmsTrustee.legacy, trustee.public.address);
-      const phoneScore = calculatePhoneScore(acmsTrustee.legacy?.phone, trustee.public.phone);
+      const phoneScore = calculatePhoneScore(
+        acmsTrustee.legacy?.phone,
+        getOfficePhone(trustee.public),
+      );
       const emailScore = calculateEmailScore(acmsTrustee.legacy?.email, trustee.public.email);
 
       const candidate: NearMiss = {

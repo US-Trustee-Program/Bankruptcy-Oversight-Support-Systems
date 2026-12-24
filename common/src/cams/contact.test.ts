@@ -1,5 +1,12 @@
 import { describe, test, expect } from 'vitest';
-import { getPhonesToDisplay, normalizeContactPhones } from './contact';
+import {
+  getOfficePhone,
+  getPhonesToDisplay,
+  normalizeContactPhones,
+  normalizePublicContact,
+  normalizePublicPhones,
+  TypedPhoneNumber,
+} from './contact';
 
 describe('normalizeContactPhones', () => {
   test('returns an empty array when contact is undefined', () => {
@@ -67,5 +74,40 @@ describe('getPhonesToDisplay', () => {
   test('returns an empty array when given no phones', () => {
     expect(getPhonesToDisplay(true, [])).toEqual([]);
     expect(getPhonesToDisplay(false, [])).toEqual([]);
+  });
+});
+
+describe('public contact phones', () => {
+  const office: TypedPhoneNumber = { number: '202-555-0100', extension: '12', type: 'office' };
+  const fax: TypedPhoneNumber = { number: '202-555-0101', type: 'fax' };
+  const untypedPhone = { number: '202-555-0100', extension: '12' };
+
+  test.each([
+    ['no contact', undefined, []],
+    ['a contact with no phone', {}, []],
+    ['an untyped phone', { phone: untypedPhone }, [office]],
+    ['an untyped phone with no number', { phone: { extension: '12' } }, []],
+    ['typed phones', { phones: [fax, office] }, [fax, office]],
+    ['both shapes', { phones: [fax], phone: untypedPhone }, [fax]],
+  ])('should read the public numbers of %s', (_description, contact, expected) => {
+    expect(normalizePublicPhones(contact)).toEqual(expected);
+  });
+
+  test.each([
+    ['an untyped phone', { phone: untypedPhone }, untypedPhone],
+    ['typed phones', { phones: [fax, office] }, untypedPhone],
+    ['a fax only', { phones: [fax] }, undefined],
+    ['no contact', undefined, undefined],
+  ])(
+    'should read the Office number, without its type, of %s',
+    (_description, contact, expected) => {
+      expect(getOfficePhone(contact)).toStrictEqual(expected);
+    },
+  );
+
+  test('should replace an untyped phone with an Office entry and keep the other fields', () => {
+    expect(
+      normalizePublicContact({ email: 'jane@example.com', phone: untypedPhone }),
+    ).toStrictEqual({ email: 'jane@example.com', phones: [office] });
   });
 });

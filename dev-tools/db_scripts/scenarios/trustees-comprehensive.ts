@@ -2,10 +2,10 @@
  * Scenario: trustees-comprehensive
  * Database: cams only
  *
- * Seeds 41 trustees with comprehensive coverage for testing trustee filtering and multi-division support:
+ * Seeds 42 trustees with comprehensive coverage for testing trustee filtering and multi-division support:
  *
  * Geographic Distribution:
- *   - New York: 41 trustees, using only division codes 081 (Southern District,
+ *   - New York: 42 trustees, using only division codes 081 (Southern District,
  *     Manhattan, courtId 0208) and 091 (Western District, Buffalo, courtId 0209)
  *     - Uses only division codes 081 and 091 (confirmed in DXTR)
  *     - These are the only codes guaranteed to resolve to proper division names
@@ -35,6 +35,13 @@
  * Zoom Phone Correction (CAMS-975):
  *   - 6 Zoomfix trustees (seed-trustee-cams975-01..06) with Zoom phones in the
  *     format the Zoom Info Import stored before validation, plus one valid phone
+ *
+ * Public Phone Migration (CAMS-997):
+ *   - Opal Oldphone (seed-trustee-cams997-01) stores public.phone, the shape used before
+ *     typed public numbers.
+ *   - Nora Nonumber (seed-trustee-cams997-03) stores a public.phone with an extension but no
+ *     number, which the migration converts to an empty list and counts.
+ *   Every other seeded trustee stores public.phones.
  *
  * NOTE: Uses CAMS-only seeding pattern - no DXTR seeding required.
  */
@@ -87,9 +94,7 @@ function createTrustee(opts: {
         zipCode: faker.location.zipCode(),
         countryCode: 'US',
       },
-      phone: {
-        number: fakeUsPhoneNumber(),
-      },
+      phones: [{ number: fakeUsPhoneNumber(), type: 'office' }],
       email: faker.internet.email(),
     },
     updatedOn: '2025-03-01T00:00:00.000Z',
@@ -1244,6 +1249,28 @@ export async function generate(_ctx: SeedContext): Promise<SeedOperation[]> {
       }),
     );
   });
+
+  // CAMS-997: a trustee stored before public numbers had types, for exercising the
+  // CAMS-997-public-contact-phone-types.js migration. Re-seeding restores the old shape.
+  const oldPhoneTrustees = [
+    {
+      id: 'seed-trustee-cams997-01',
+      firstName: 'Opal',
+      lastName: 'Oldphone',
+      phone: { number: '212-555-0197', extension: '42' },
+    },
+    {
+      id: 'seed-trustee-cams997-03',
+      firstName: 'Nora',
+      lastName: 'Nonumber',
+      phone: { extension: '5' },
+    },
+  ];
+  for (const { phone, ...name } of oldPhoneTrustees) {
+    const trustee = createTrustee({ ...name, status: 'active', state: 'NY', city: 'New York' });
+    const { phones: _phones, ...publicContact } = trustee.public as Record<string, unknown>;
+    trustees.push({ ...trustee, public: { ...publicContact, phone } });
+  }
 
   // ═══════════════════════════════════════════════════════════════════════════
   // Return Operations

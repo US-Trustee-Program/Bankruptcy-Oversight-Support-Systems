@@ -13,7 +13,8 @@ import { CourtsUseCase } from '../courts/courts';
 import { CourtDivisionDetails } from '@common/cams/courts';
 import factory from '../../factory';
 import { TrusteeChangeNotificationEvent } from '@common/cams/dataflow-events';
-import { ContactInformation, TypedPhoneNumber } from '@common/cams/contact';
+import { TrusteeInput } from '@common/cams/trustees';
+import { PublicContactInformation, TypedPhoneNumber } from '@common/cams/contact';
 import { BankruptcySoftwareProfile } from '@common/cams/bankruptcy-software';
 
 describe('TrusteesUseCase tests', () => {
@@ -112,6 +113,24 @@ describe('TrusteesUseCase tests', () => {
       const actual = await trusteesUseCase.createTrustee(context, trustee);
 
       expect(actual.public.companyName).toBeUndefined();
+    });
+
+    test('should store an untyped phone sent by an older page as the Office number', async () => {
+      const { phones: _phones, ...contact } = MockData.getPublicContact();
+      const trustee = MockData.getTrusteeInput({
+        public: { ...contact, phone: { number: '202-555-0100' } } as PublicContactInformation,
+      });
+      const createSpy = vi
+        .spyOn(MockMongoRepository.prototype, 'createTrustee')
+        .mockResolvedValue(MockData.getTrustee());
+      vi.spyOn(MockMongoRepository.prototype, 'createTrusteeHistory').mockResolvedValue();
+
+      await trusteesUseCase.createTrustee(context, trustee);
+
+      expect(createSpy.mock.calls[0][0].public).toEqual({
+        ...contact,
+        phones: [{ number: '202-555-0100', type: 'office' }],
+      });
     });
 
     test('should throw BadRequestError for invalid trustee input', async () => {
@@ -539,7 +558,7 @@ describe('TrusteesUseCase tests', () => {
 
     test('should update trustee and create public contact history when public contact changes', async () => {
       const updatedBy = getCamsUserReference(context.session.user);
-      const newPublicContact = MockData.getContactInformation();
+      const newPublicContact = MockData.getPublicContact();
       const updateData = { public: newPublicContact };
       const updatedTrustee = { ...existingTrustee, public: newPublicContact };
 
@@ -563,6 +582,91 @@ describe('TrusteesUseCase tests', () => {
           after: newPublicContact,
         }),
       );
+    });
+
+    describe('public number stored or sent as one untyped phone', () => {
+      const untyped = { number: '202-555-0100', extension: '12' };
+      const office: TypedPhoneNumber = { ...untyped, type: 'office' };
+      const { phones: _phones, ...contact } = MockData.getPublicContact();
+      const typedContact = { ...contact, phones: [office] };
+      const untypedContact = { ...contact, phone: untyped } as PublicContactInformation;
+
+      function mockSave(stored: PublicContactInformation) {
+        vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue({
+          ...existingTrustee,
+          public: stored,
+        });
+        return {
+          updateSpy: vi
+            .spyOn(MockMongoRepository.prototype, 'updateTrustee')
+            .mockResolvedValue({ ...existingTrustee, public: typedContact }),
+          historySpy: vi
+            .spyOn(MockMongoRepository.prototype, 'createTrusteeHistory')
+            .mockResolvedValue(),
+        };
+      }
+
+      test('should save an untyped phone sent by an older page as the Office number', async () => {
+        const { updateSpy } = mockSave(typedContact);
+
+        await trusteesUseCase.updateTrustee(context, trusteeId, { public: untypedContact });
+
+        expect(updateSpy).toHaveBeenCalledWith(
+          trusteeId,
+          { ...existingTrustee, public: typedContact },
+          expect.anything(),
+        );
+      });
+
+      test('should not record a change when an untyped phone is saved as the same Office number', async () => {
+        const { updateSpy, historySpy } = mockSave(untypedContact);
+
+        await trusteesUseCase.updateTrustee(context, trusteeId, { public: typedContact });
+
+        expect(updateSpy).toHaveBeenCalledWith(
+          trusteeId,
+          { ...existingTrustee, public: typedContact },
+          expect.anything(),
+        );
+        expect(historySpy).not.toHaveBeenCalled();
+      });
+
+      const withoutOffice: [string, PublicContactInformation][] = [
+        ['an untyped phone', untypedContact],
+        ['an empty phone list', { ...contact, phones: [] }],
+        ['no phone', { ...contact } as PublicContactInformation],
+      ];
+      const patchesWithoutPublic: [string, Partial<TrusteeInput>][] = [
+        ['no changes', {}],
+        ['only a name', { name: 'New Name' }],
+        ['Zoom information', { zoomInfo: MockData.getTrustee().zoomInfo }],
+        ['internal contact', { internal: { email: 'internal@example.com' } }],
+      ];
+      test.each(
+        withoutOffice.flatMap(([shape, stored]) =>
+          patchesWithoutPublic.map(([change, patch]) => ({ shape, stored, change, patch })),
+        ),
+      )('should save $change for a trustee stored with $shape', async ({ stored, patch }) => {
+        const { updateSpy } = mockSave(stored);
+
+        await trusteesUseCase.updateTrustee(context, trusteeId, patch);
+
+        expect(updateSpy).toHaveBeenCalledWith(
+          trusteeId,
+          expect.objectContaining({ public: stored }),
+          expect.anything(),
+        );
+      });
+
+      test('should reject public contact with no Office number', async () => {
+        const { updateSpy, historySpy } = mockSave(typedContact);
+
+        await expect(
+          trusteesUseCase.updateTrustee(context, trusteeId, { public: { ...contact } }),
+        ).rejects.toThrow('An Office number is required');
+        expect(updateSpy).not.toHaveBeenCalled();
+        expect(historySpy).not.toHaveBeenCalled();
+      });
     });
 
     test('should track a Phone Number Added event for each phone added to internal contact', async () => {
@@ -622,7 +726,7 @@ describe('TrusteesUseCase tests', () => {
     test('should update trustee public contact with company name', async () => {
       const updatedBy = getCamsUserReference(context.session.user);
       const newPublicContact = {
-        ...MockData.getContactInformation(),
+        ...MockData.getPublicContact(),
         companyName: UPDATED_COMPANY_NAME,
       };
       const updateData = { public: newPublicContact };
@@ -660,7 +764,7 @@ describe('TrusteesUseCase tests', () => {
       async (_label, website, expectedPatchedWebsite) => {
         const updatedBy = getCamsUserReference(context.session.user);
         const newPublicContact = {
-          ...MockData.getContactInformation(),
+          ...MockData.getPublicContact(),
           website,
         };
         const updateData = { public: newPublicContact };
@@ -693,7 +797,7 @@ describe('TrusteesUseCase tests', () => {
 
     test('should throw BadRequestError when public contact website is an invalid non-empty string', async () => {
       const newPublicContact = {
-        ...MockData.getContactInformation(),
+        ...MockData.getPublicContact(),
         website: 'not a valid website!!',
       };
       const updateData = { public: newPublicContact };
@@ -1665,7 +1769,7 @@ describe('TrusteesUseCase tests', () => {
 
     test('emits multiple fields for a multi-field profile change', async () => {
       const before = MockData.getTrustee();
-      const newPublic = MockData.getContactInformation();
+      const newPublic = MockData.getPublicContact();
       const after = { ...before, name: 'Renamed', public: newPublic };
 
       const changeSet = await captureChangeSet(before, after, {
@@ -1790,12 +1894,44 @@ describe('TrusteesUseCase tests', () => {
       expect(propertyNames).not.toContain('Account Email');
     });
 
+    test.each([
+      ['an untyped phone', { phone: { number: '555-111-0000' } }],
+      ['an Office number', { phones: [{ number: '555-111-0000', type: 'office' }] }],
+    ])(
+      'changing the number of a trustee stored with %s emits a Phone field',
+      async (_d, stored) => {
+        const { phones: _phones, ...contact } = MockData.getPublicContact();
+        const before = MockData.getTrustee({
+          public: { ...contact, ...stored } as PublicContactInformation,
+        });
+        const newPublic: PublicContactInformation = {
+          ...contact,
+          phones: [{ number: '555-111-0001', extension: '7', type: 'office' }],
+        };
+
+        const changeSet = await captureChangeSet(
+          before,
+          { ...before, public: newPublic },
+          { public: newPublic },
+        );
+
+        expect(changeSet.fields).toEqual([
+          expect.objectContaining({
+            label: 'Public Contact',
+            comparisons: [
+              { propertyName: 'Phone', before: '555-111-0000', after: '555-111-0001 x7' },
+            ],
+          }),
+        ]);
+      },
+    );
+
     test('public contact change emits no Address field when before has no address', async () => {
       const publicWithoutAddress = {
         phone: { number: '555-111-0000' },
         email: 'old@example.test',
-      } as unknown as ContactInformation;
-      const newPublic = MockData.getContactInformation();
+      } as unknown as PublicContactInformation;
+      const newPublic = MockData.getPublicContact();
       const before = MockData.getTrustee({ public: publicWithoutAddress });
       const after = { ...before, public: newPublic };
 
@@ -1890,8 +2026,8 @@ describe('TrusteesUseCase tests', () => {
         phone: { number: '555-111-0000' },
         email: 'old@example.test',
         address: { address1: '', city: '', state: '', zipCode: '', countryCode: '' },
-      } as unknown as ContactInformation;
-      const newPublic = MockData.getContactInformation();
+      } as unknown as PublicContactInformation;
+      const newPublic = MockData.getPublicContact();
       const before = MockData.getTrustee({ public: publicWithEmptyAddress });
       const after = { ...before, public: newPublic };
 
@@ -2089,7 +2225,7 @@ describe('TrusteesUseCase tests', () => {
     });
 
     test('multi-field save enqueues one changeSet whose fields contain every changed label', async () => {
-      const newPublic = MockData.getContactInformation({ companyName: 'New Co' });
+      const newPublic = MockData.getPublicContact({ companyName: 'New Co' });
       const updatedTrustee = {
         ...existingTrustee,
         name: 'Henry G. Green',

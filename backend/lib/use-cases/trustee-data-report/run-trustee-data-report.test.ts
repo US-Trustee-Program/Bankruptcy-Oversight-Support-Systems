@@ -232,9 +232,15 @@ describe('RunTrusteeDataReport', () => {
 
   const unchanged = migrated(1);
   const changedPhone = migrated(2);
-  changedPhone.public = { ...changedPhone.public, phone: { number: '555-010-0199' } };
+  changedPhone.public = {
+    ...changedPhone.public,
+    phones: [{ number: '555-010-0199', type: 'office' }],
+  };
   const formattingOnly = migrated(3);
-  formattingOnly.public = { ...formattingOnly.public, phone: { number: '(555) 0003' } };
+  formattingOnly.public = {
+    ...formattingOnly.public,
+    phones: [{ number: '(555) 0003', type: 'office' }],
+  };
   const noTruIds = MockData.getTrustee({ legacy: undefined });
   const missingInTod = MockData.getTrustee({ legacy: { truIds: ['99'] } });
 
@@ -318,7 +324,7 @@ describe('RunTrusteeDataReport', () => {
     test('should give each difference the cause found in the history of its trustee', async () => {
       const phoneEdit = edit(changedPhone.trusteeId, {
         documentType: 'AUDIT_PUBLIC_CONTACT',
-        before: { ...changedPhone.public, phone: { number: '555-010-0002' } },
+        before: { ...changedPhone.public, phones: [{ number: '555-010-0002', type: 'office' }] },
         after: changedPhone.public,
       });
       const created = edit(missingInTod.trusteeId, {
@@ -364,7 +370,7 @@ describe('RunTrusteeDataReport', () => {
       const systemPhoneEdit = edit(changedPhone.trusteeId, {
         documentType: 'AUDIT_PUBLIC_CONTACT',
         updatedBy: SYSTEM_USER_REFERENCE,
-        before: { ...changedPhone.public, phone: { number: '555-010-0002' } },
+        before: { ...changedPhone.public, phones: [{ number: '555-010-0002', type: 'office' }] },
         after: changedPhone.public,
       });
       const created = edit(missingInTod.trusteeId, {
@@ -426,7 +432,7 @@ describe('RunTrusteeDataReport', () => {
         documentType: 'AUDIT_PUBLIC_CONTACT',
         updatedBy: { id: 'alex', name: 'Alex Admin' },
         updatedOn,
-        before: { ...changedPhone.public, phone: { number: '555-010-0002' } },
+        before: { ...changedPhone.public, phones: [{ number: '555-010-0002', type: 'office' }] },
         after: changedPhone.public,
       }) as TrusteeHistory;
     const created = {

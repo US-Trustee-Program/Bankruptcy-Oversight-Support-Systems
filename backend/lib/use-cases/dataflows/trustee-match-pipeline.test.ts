@@ -32,13 +32,20 @@ const makeTrustee = (overrides: Partial<Trustee> = {}): Trustee =>
   MockData.getTrustee({ firstName: 'John', lastName: 'Doe', ...overrides });
 
 describe('projectTrustee', () => {
-  test('projects only the matching-relevant fields off a full Trustee', () => {
+  const { phones: _phones, ...contact } = MockData.getPublicContact();
+  const phone = { number: '202-555-0100', extension: '12' };
+
+  test.each([
+    ['its Office number', { ...contact, phones: [{ ...phone, type: 'office' as const }] }],
+    ['an untyped phone', { ...contact, phone }],
+  ])('projects only the matching-relevant fields off a Trustee stored with %s', (_d, stored) => {
     const trustee = makeTrustee({
       trusteeId: 't1',
       firstName: 'Jane',
       middleName: 'Q',
       lastName: 'Smith',
       name: 'Jane Q. Smith',
+      public: stored,
     });
 
     const projected = projectTrustee(trustee);
@@ -50,7 +57,7 @@ describe('projectTrustee', () => {
       lastName: 'Smith',
       name: 'Jane Q. Smith',
       address: trustee.public.address,
-      phone: trustee.public.phone,
+      phone,
       email: trustee.public.email,
     });
   });

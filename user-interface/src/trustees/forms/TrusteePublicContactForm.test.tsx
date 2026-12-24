@@ -9,6 +9,7 @@ import { CamsRole } from '@common/cams/roles';
 import * as DebounceModule from '@/lib/hooks/UseDebounce';
 import Api2 from '@/lib/models/api2';
 
+import { getOfficePhone, PublicContactInformation } from '@common/cams/contact';
 import { TrusteeInput, TrusteePatchBody } from '@common/cams/trustees';
 import { TrusteePublicFormData } from './trusteeForms.types';
 import * as NavigatorModule from '@/lib/hooks/UseCamsNavigator';
@@ -130,10 +131,7 @@ describe('TrusteePublicContactForm Tests', () => {
           zipCode: zip,
           countryCode: 'US',
         },
-        phone: {
-          number: phoneNumer,
-          extension,
-        },
+        phones: [{ number: phoneNumer, extension, type: 'office' }],
         email,
         website,
       },
@@ -192,10 +190,7 @@ describe('TrusteePublicContactForm Tests', () => {
           zipCode: zip,
           countryCode: 'US',
         },
-        phone: {
-          number: phoneNumber,
-          extension: undefined,
-        },
+        phones: [{ number: phoneNumber, extension: undefined, type: 'office' }],
         email,
         website: '',
       },
@@ -238,7 +233,7 @@ describe('TrusteePublicContactForm Tests', () => {
     expect(cityInput).toContainHTML(existing.public.address.city);
     expect(stateInput).toContainHTML(existing.public.address.state);
     expect(zipInput).toContainHTML(existing.public.address.zipCode);
-    expect(phoneInput).toContainHTML(existing.public.phone!.number);
+    expect(phoneInput).toContainHTML(getOfficePhone(existing.public)!.number);
     expect(emailInput).toContainHTML(existing.public.email!);
     expect(websiteInput).toContainHTML(existing.public.website!);
 
@@ -276,10 +271,13 @@ describe('TrusteePublicContactForm Tests', () => {
           zipCode: newZip,
           countryCode: 'US',
         },
-        phone: {
-          number: newPhone,
-          extension: existing.public.phone?.extension || undefined,
-        },
+        phones: [
+          {
+            number: newPhone,
+            extension: getOfficePhone(existing.public)?.extension || undefined,
+            type: 'office',
+          },
+        ],
         email: newEmail,
         website: 'example.com',
       },
@@ -287,6 +285,42 @@ describe('TrusteePublicContactForm Tests', () => {
 
     expect(patchSpy).toHaveBeenCalledWith(existing.trusteeId, expectedPayload);
     expect(navigateTo).toHaveBeenCalledWith('/trustees/' + existing.trusteeId);
+  });
+
+  test.each([
+    ['an Office and a Fax number', true],
+    ['an untyped phone', false],
+  ])('should edit the Office number of a trustee stored with %s', async (_d, typed) => {
+    const phone = { number: '202-555-0100', extension: '12' };
+    const fax = { number: '202-555-0101', type: 'fax' as const };
+    const { phones: _phones, ...contact } = MockData.getPublicContact({ website: undefined });
+    const existing = MockData.getTrustee({
+      public: typed
+        ? { ...contact, phones: [fax, { ...phone, type: 'office' }] }
+        : ({ ...contact, phone } as PublicContactInformation),
+    });
+    const patchSpy = vi.spyOn(Api2, 'patchTrustee').mockResolvedValue({ data: existing });
+
+    renderWithProps({
+      action: 'edit',
+      cancelTo: `/trustees/${existing.trusteeId}`,
+      trusteeId: existing.trusteeId,
+      trustee: existing,
+    });
+
+    const phoneInput = screen.getByTestId('trustee-phone');
+    expect(phoneInput).toHaveValue(phone.number);
+    expect(screen.getByTestId('trustee-extension')).toHaveValue(phone.extension);
+
+    await userEvent.clear(phoneInput);
+    await userEvent.type(phoneInput, '202-555-0199');
+    await userEvent.click(screen.getByRole('button', { name: /save/i }));
+
+    await waitFor(() => expect(patchSpy).toHaveBeenCalled());
+    expect(patchSpy.mock.calls[0][1].public?.phones).toEqual([
+      { ...phone, number: '202-555-0199', type: 'office' },
+      ...(typed ? [fax] : []),
+    ]);
   });
 
   test('should send null for middleName when it is cleared during edit', async () => {
@@ -500,10 +534,7 @@ describe('TrusteePublicContactForm Tests', () => {
           zipCode: zip,
           countryCode: 'US',
         },
-        phone: {
-          number: phoneNumber,
-          extension: undefined,
-        },
+        phones: [{ number: phoneNumber, extension: undefined, type: 'office' }],
         email,
         website: '',
       },

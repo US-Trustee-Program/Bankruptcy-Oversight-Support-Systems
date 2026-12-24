@@ -40,7 +40,7 @@ describe('runTrusteeMatchPipeline', () => {
           zipCode: '98999',
           countryCode: 'US',
         },
-        phone: { number: '206-555-1000' },
+        phones: [{ number: '206-555-1000', type: 'office' }],
       },
     });
     vi.spyOn(MockMongoRepository.prototype, 'searchTrusteesByName').mockImplementation(
@@ -115,7 +115,7 @@ describe('runTrusteeMatchPipeline', () => {
           trusteeId: 't1',
           public: {
             address: camsAddress('Longview', 'TX', '75601'),
-            phone: { number: '903-555-2000' },
+            phones: [{ number: '903-555-2000', type: 'office' }],
           },
         }),
       ]);
@@ -132,7 +132,7 @@ describe('runTrusteeMatchPipeline', () => {
           trusteeId: 't1',
           public: {
             address: camsAddress('Key West', 'FL', '33040'),
-            phone: { number: '305-555-1000' },
+            phones: [{ number: '305-555-1000', type: 'office' }],
           },
         }),
       ]);

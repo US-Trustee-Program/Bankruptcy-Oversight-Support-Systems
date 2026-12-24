@@ -139,7 +139,7 @@ export async function generate(ctx: SeedContext): Promise<SeedOperation[]> {
               zipCode: '10004',
               countryCode: 'US',
             },
-            phone: { number: '212-555-0400' },
+            phones: [{ number: '212-555-0400', type: 'office' }],
           },
         },
       ],
