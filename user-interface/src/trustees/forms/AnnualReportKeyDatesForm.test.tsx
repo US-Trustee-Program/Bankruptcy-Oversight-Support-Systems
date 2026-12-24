@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { BrowserRouter } from 'react-router-dom';
 import AnnualReportKeyDatesForm from './AnnualReportKeyDatesForm';
@@ -65,18 +65,23 @@ describe('AnnualReportKeyDatesForm', () => {
     mockNavigate.mockClear();
     mockGlobalAlertRef.current.error.mockClear();
     mockUseNavigate.mockReturnValue(mockNavigate);
+    mockUseParams.mockReturnValue({ trusteeId: 'trustee-001', appointmentId: 'appointment-001' });
     TestingUtilities.setUserWithRoles([CamsRole.TrusteeAdmin]);
     userEvent = TestingUtilities.setupUserEvent();
   });
 
-  function renderForm() {
-    return render(
+  function formTree() {
+    return (
       <BrowserRouter>
         <GlobalAlertContext.Provider value={mockGlobalAlertRef}>
           <AnnualReportKeyDatesForm />
         </GlobalAlertContext.Provider>
-      </BrowserRouter>,
+      </BrowserRouter>
     );
+  }
+
+  function renderForm() {
+    return render(formTree());
   }
 
   test('shows forbidden message when the user lacks the TrusteeAdmin role', async () => {
@@ -327,5 +332,73 @@ describe('AnnualReportKeyDatesForm', () => {
     await waitFor(() => {
       expect(screen.getByTestId('button-save-annual-report-key-dates')).toBeDisabled();
     });
+  });
+
+  test('shows the spinner, not the previous appointment dates, while a newly selected appointment loads', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockImplementation(async (_trusteeId, appointmentId) =>
+      appointmentId === 'appointment-002' ? new Promise(() => {}) : { data: storedDocument },
+    );
+
+    const { rerender } = renderForm();
+    await screen.findByTestId('button-save-annual-report-key-dates');
+
+    mockUseParams.mockReturnValue({ trusteeId: 'trustee-001', appointmentId: 'appointment-002' });
+    rerender(formTree());
+
+    expect(screen.queryByTestId('button-save-annual-report-key-dates')).not.toBeInTheDocument();
+    expect(screen.getByTestId('edit-annual-report-key-dates-loading')).toBeInTheDocument();
+  });
+
+  test('enables Save for a newly selected appointment after the previous appointment failed to load', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockImplementation(async (_trusteeId, appointmentId) => {
+      if (appointmentId === 'appointment-002') {
+        return { data: null };
+      }
+      throw new Error('network error');
+    });
+
+    const { rerender } = renderForm();
+    await waitFor(() => {
+      expect(mockGlobalAlertRef.current.error).toHaveBeenCalled();
+    });
+
+    mockUseParams.mockReturnValue({ trusteeId: 'trustee-001', appointmentId: 'appointment-002' });
+    rerender(formTree());
+
+    expect(await screen.findByTestId('button-save-annual-report-key-dates')).toBeEnabled();
+  });
+
+  test('ignores a response for the previous appointment that arrives after the switch', async () => {
+    let resolvePrevious!: (value: { data: TrusteeUpcomingKeyDates }) => void;
+    const previousResponse = new Promise<{ data: TrusteeUpcomingKeyDates }>((resolve) => {
+      resolvePrevious = resolve;
+    });
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockImplementation((_trusteeId, appointmentId) =>
+      appointmentId === 'appointment-002'
+        ? Promise.resolve({ data: { ...storedDocument, annualReportCompletionStatus: 'COMPLETE' } })
+        : previousResponse,
+    );
+
+    const { rerender } = renderForm();
+    mockUseParams.mockReturnValue({ trusteeId: 'trustee-001', appointmentId: 'appointment-002' });
+    rerender(formTree());
+    await waitFor(() => {
+      expect(screen.getByTestId('annual-report-completion-status')).toHaveValue('COMPLETE');
+    });
+
+    await act(async () => {
+      resolvePrevious({ data: storedDocument });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByTestId('annual-report-completion-status')).toHaveValue('COMPLETE');
+  });
+
+  test('Save button is enabled when no key dates are stored yet', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({ data: null });
+
+    renderForm();
+
+    expect(await screen.findByTestId('button-save-annual-report-key-dates')).toBeEnabled();
   });
 });

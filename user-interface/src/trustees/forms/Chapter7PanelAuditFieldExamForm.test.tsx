@@ -501,6 +501,14 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
       expect(screen.getByTestId('button-save-chapter7-panel-audit-field-exam')).toBeDisabled();
     });
   });
+
+  test('Save button is enabled when no key dates are stored yet', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({ data: null });
+
+    renderComponent();
+
+    expect(await screen.findByTestId('button-save-chapter7-panel-audit-field-exam')).toBeEnabled();
+  });
 });
 
 describe('buildAuditFieldExamKeyDatesInput', () => {
