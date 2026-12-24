@@ -1542,7 +1542,7 @@ describe('UserAccessUseCase', () => {
         expect(createSpy).toHaveBeenCalledWith(
           expect.objectContaining({
             performedBy: 'SYSTEM_AD_SYNC',
-            performedByName: 'System — AD Sync',
+            performedByName: 'System — Left AD group',
           }),
         );
       });
