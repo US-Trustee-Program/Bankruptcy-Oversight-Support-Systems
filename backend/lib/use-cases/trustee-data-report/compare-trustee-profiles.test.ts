@@ -99,6 +99,20 @@ describe('compareTrusteeProfile', () => {
     },
   );
 
+  test('should report nothing when only a Fax number was added in CAMS', () => {
+    const tod = todRecord();
+    const base = migratedTrustee(tod, ['101']);
+    const cams: Trustee = {
+      ...base,
+      public: {
+        ...base.public,
+        phones: [{ number: '555-010-0177', type: 'fax' }, ...base.public.phones!],
+      },
+    };
+
+    expect(compareTrusteeProfile(cams, [tod])).toEqual([]);
+  });
+
   test('should still report a street that differs, even when split differently', () => {
     const tod = todRecord({ STREET: '206 West Liberty Street P.O. Box 386', STREET1: '' });
     const base = migratedTrustee(tod, ['101']);
