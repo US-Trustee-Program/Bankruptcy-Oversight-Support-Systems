@@ -645,9 +645,11 @@ describe('TrusteePublicContactForm Tests', () => {
     const save = () => userEvent.click(screen.getByRole('button', { name: /save/i }));
 
     function renderEdit(phones: TypedPhoneNumber[]) {
-      const trustee = MockData.getTrustee({
-        public: MockData.getPublicContact({ website: undefined, phones }),
-      });
+      return renderStored(MockData.getPublicContact({ website: undefined, phones }));
+    }
+
+    function renderStored(contact: PublicContactInformation) {
+      const trustee = MockData.getTrustee({ public: contact });
       const patchSpy = vi.spyOn(Api2, 'patchTrustee').mockResolvedValue({ data: trustee });
       renderWithProps({
         action: 'edit',
@@ -704,6 +706,20 @@ describe('TrusteePublicContactForm Tests', () => {
       await expectSavedPhones(patchSpy, [office]);
     });
 
+    test('should show an untyped phone as the Office number, and not save it unchanged', async () => {
+      const { phones: _phones, ...contact } = MockData.getPublicContact({ website: undefined });
+      const phone = { number: '202-555-0100', extension: '12' };
+      const { patchSpy } = renderStored({ ...contact, phone } as PublicContactInformation);
+
+      expect(typeSelect(1)).toHaveValue('office');
+      expect(numberInput(1)).toHaveValue(phone.number);
+      expect(extensionInput(1)).toHaveValue(phone.extension);
+      await save();
+
+      await waitFor(() => expect(patchSpy).toHaveBeenCalled());
+      expect(patchSpy.mock.calls[0][1]).not.toHaveProperty('public');
+    });
+
     test('should ignore a blank Fax number', async () => {
       const { patchSpy } = renderEdit([office]);
 
@@ -718,6 +734,7 @@ describe('TrusteePublicContactForm Tests', () => {
       const { patchSpy } = renderEdit([office, fax]);
 
       await userEvent.selectOptions(typeSelect(1), 'fax');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       await save();
 
       expect(screen.getByRole('alert')).toHaveTextContent('Only one Fax number is allowed');
@@ -746,7 +763,8 @@ describe('TrusteePublicContactForm Tests', () => {
       await save();
 
       expect(numberInput(1)).toHaveAttribute('aria-invalid', 'true');
-      expect(screen.getAllByText('An Office number is required')).not.toHaveLength(0);
+      expect(screen.getAllByText('An Office number is required')).toHaveLength(1);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(patchSpy).not.toHaveBeenCalled();
     });
 
@@ -756,6 +774,7 @@ describe('TrusteePublicContactForm Tests', () => {
       expect(typeSelect(1)).toHaveValue('office');
       expect(numberInput(1)).toHaveValue('');
       expect(numberInput(1)).toBeRequired();
+      expect(numberInput(1)).not.toHaveAttribute('aria-invalid', 'true');
       expect(numberInput(2)).toHaveValue(fax.number);
     });
 

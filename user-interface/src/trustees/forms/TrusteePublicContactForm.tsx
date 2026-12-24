@@ -156,7 +156,7 @@ function TrusteePublicContactForm(props: Readonly<TrusteePublicContactFormProps>
       ? JSON.stringify(enteredPhones) !==
         JSON.stringify(withoutBlankPhones(initialPhonesRef.current))
       : changed('phone') || changed('extension');
-    const publicChanged = isCreate || phonesChanged || publicFields.some(changed);
+    const publicChanged = phonesChanged || publicFields.some(changed);
 
     if (publicChanged) {
       patch.public = {

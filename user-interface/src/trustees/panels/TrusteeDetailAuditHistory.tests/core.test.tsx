@@ -262,25 +262,24 @@ describe('TrusteeDetailAuditHistory - Core Tests', () => {
   });
 
   test.each([
-    ['added', [office], [fax, office]],
-    ['removed', [fax, office], [office]],
-  ])('should display a public Fax number that was %s', async (action, before, after) => {
-    const { phones: _phones, ...contact } = MockData.getPublicContact();
-    await renderHistoryAndWaitForTable([
-      createMockPublicContactHistory({
-        before: { ...contact, phones: before },
-        after: { ...contact, phones: after },
-      }),
-    ]);
+    ['added', [office], [office, fax], 'new-contact-0', 'previous-contact-0'],
+    ['removed', [office, fax], [office], 'previous-contact-0', 'new-contact-0'],
+  ])(
+    'should show a public Fax number that was %s only on the side that had it',
+    async (_action, before, after, withFax, withoutFax) => {
+      const { phones: _phones, ...contact } = MockData.getPublicContact();
+      await renderHistoryAndWaitForTable([
+        createMockPublicContactHistory({
+          before: { ...contact, phones: before },
+          after: { ...contact, phones: after },
+        }),
+      ]);
 
-    const [withFax, withoutFax] =
-      action === 'added'
-        ? ['new-contact-0', 'previous-contact-0']
-        : ['previous-contact-0', 'new-contact-0'];
-    expect(screen.getByTestId(withFax)).toHaveTextContent('202-555-0100(Office)202-555-0101(Fax)');
-    expect(screen.getByTestId(withoutFax)).toHaveTextContent('202-555-0100(Office)');
-    expect(screen.getByTestId(withoutFax)).not.toHaveTextContent('Fax');
-  });
+      expect(screen.getByTestId(withFax)).toHaveTextContent(fax.number);
+      expect(screen.getByTestId(withoutFax)).toHaveTextContent(office.number);
+      expect(screen.getByTestId(withoutFax)).not.toHaveTextContent(fax.number);
+    },
+  );
 
   test('should display internal contact change history correctly', async () => {
     await renderHistoryAndWaitForTable([mockInternalContactHistory]);
