@@ -327,51 +327,73 @@ describe('UserRoleAssignmentMongoRepository', () => {
     });
   });
 
-  describe('findActiveByScopes', () => {
-    const scopes = [
-      { regionId: '02', officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' },
-      { regionId: null, officeCode: null },
-    ];
+  describe('findActiveByFilter', () => {
+    const doc = using<UserRoleAssignment>();
+    const manhattan = { regionId: '02', officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' };
+    const allRegions = { regionId: null, officeCode: null };
+    const isManhattan = and(
+      doc('regionId').equals('02'),
+      doc('officeCode').equals('USTP_CAMS_Region_2_Office_Manhattan'),
+    );
+    const isAllRegions = and(doc('regionId').equals(null), doc('officeCode').equals(null));
 
-    test('should query active assignments in exactly any of the scopes', async () => {
+    test.each([
+      { given: 'one scope', filter: { scopes: [manhattan] }, clauses: [or(isManhattan)] },
+      {
+        given: 'several scopes',
+        filter: { scopes: [manhattan, allRegions] },
+        clauses: [or(isManhattan, isAllRegions)],
+      },
+      {
+        given: 'roles',
+        filter: { roles: [CamsRole.SuperUser, CamsRole.Auditor] },
+        clauses: [doc('role').contains([CamsRole.SuperUser, CamsRole.Auditor])],
+      },
+      {
+        given: 'scopes and roles, on the same assignment',
+        filter: { scopes: [manhattan], roles: [CamsRole.Paralegal] },
+        clauses: [or(isManhattan), doc('role').contains([CamsRole.Paralegal])],
+      },
+      {
+        given: 'scopes with an empty list of roles',
+        filter: { scopes: [manhattan], roles: [] },
+        clauses: [or(isManhattan)],
+      },
+    ])('should query active assignments matching $given', async ({ filter, clauses }) => {
       const find = vi
         .spyOn(MongoCollectionAdapter.prototype, 'find')
         .mockResolvedValue([assignment]);
 
-      const result = await repo.findActiveByScopes(scopes);
+      const result = await repo.findActiveByFilter(filter);
 
-      const doc = using<UserRoleAssignment>();
       expect(result).toEqual([assignment]);
       expect(find).toHaveBeenCalledWith(
         and(
           doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
           doc('active').equals(true),
-          or(
-            and(
-              doc('regionId').equals('02'),
-              doc('officeCode').equals('USTP_CAMS_Region_2_Office_Manhattan'),
-            ),
-            and(doc('regionId').equals(null), doc('officeCode').equals(null)),
-          ),
+          ...clauses,
         ),
       );
     });
 
-    test('should return no assignments without querying when given no scopes', async () => {
-      const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find');
+    test.each([{ filter: {} }, { filter: { scopes: [], roles: [] } }])(
+      'should return no assignments without querying when given $filter',
+      async ({ filter }) => {
+        const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find');
 
-      const result = await repo.findActiveByScopes([]);
+        const result = await repo.findActiveByFilter(filter);
 
-      expect(result).toEqual([]);
-      expect(find).not.toHaveBeenCalled();
-    });
+        expect(result).toEqual([]);
+        expect(find).not.toHaveBeenCalled();
+      },
+    );
 
     test('should throw a CamsError when the query fails', async () => {
       vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(
         new Error('connection error'),
       );
 
-      await expect(repo.findActiveByScopes(scopes)).rejects.toThrow(
+      await expect(repo.findActiveByFilter({ scopes: [manhattan] })).rejects.toThrow(
         expect.objectContaining({
           message: 'Unable to retrieve role assignments.',
           status: 500,

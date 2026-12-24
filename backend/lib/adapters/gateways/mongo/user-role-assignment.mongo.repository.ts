@@ -1,7 +1,6 @@
 import {
   PERMISSION_HOLDING_FIELDS,
   PermissionHolding,
-  PermissionScope,
   UserRoleAssignment,
   activeKeyFor,
   inactiveKeyFor,
@@ -10,7 +9,7 @@ import { CamsRoleType } from '@common/cams/roles';
 import { CamsError } from '../../../common-errors/cams-error';
 import { getCamsError } from '../../../common-errors/error-utilities';
 import QueryBuilder from '../../../query/query-builder';
-import { UserRoleAssignmentRepository } from '../../../use-cases/gateways.types';
+import { PermissionFilter, UserRoleAssignmentRepository } from '../../../use-cases/gateways.types';
 import { ApplicationContext } from '../../types/basic';
 import { BaseMongoRepository } from './utils/base-mongo-repository';
 import { isDuplicateKeyError } from './utils/duplicate-key-error';
@@ -200,18 +199,23 @@ export class UserRoleAssignmentMongoRepository
   }
 
   /** Reads across every user's partition. */
-  async findActiveByScopes(scopes: PermissionScope[]): Promise<UserRoleAssignment[]> {
-    if (scopes.length === 0) {
+  async findActiveByFilter({
+    scopes = [],
+    roles = [],
+  }: PermissionFilter): Promise<UserRoleAssignment[]> {
+    if (scopes.length === 0 && roles.length === 0) {
       return [];
     }
+    const inScopes = or(
+      ...scopes.map((scope) =>
+        and(doc('regionId').equals(scope.regionId), doc('officeCode').equals(scope.officeCode)),
+      ),
+    );
     const query = and(
       doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
       doc('active').equals(true),
-      or(
-        ...scopes.map((scope) =>
-          and(doc('regionId').equals(scope.regionId), doc('officeCode').equals(scope.officeCode)),
-        ),
-      ),
+      ...(scopes.length > 0 ? [inScopes] : []),
+      ...(roles.length > 0 ? [doc('role').contains(roles)] : []),
     );
     try {
       return await this.getAdapter<UserRoleAssignment>().find(query);
