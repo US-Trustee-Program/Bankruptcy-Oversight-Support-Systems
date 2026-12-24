@@ -236,6 +236,7 @@ describe('daily-zoom-digest scenario', () => {
       'seed-daily-zoom-contact-back-zoom-passcode',
       'seed-daily-zoom-contact-after-midnight',
       'seed-daily-zoom-contact-internal-only',
+      'seed-daily-zoom-contact-fax-changed',
       'seed-daily-zoom-email-after-midnight',
       'seed-daily-zoom-zoom-link-after-midnight',
     ];
@@ -328,6 +329,21 @@ describe('daily-zoom-digest scenario', () => {
       );
       expect(new Set(phones).size).toBe(3);
       expect(netChangedCardItems(docs, 'seed-daily-zoom-contact-phone-steps')).toEqual(['phones']);
+    });
+
+    test('a public Fax number changed that day leaves the Office number alone', async () => {
+      const docs = docsOf(await generate(undefined, NOW));
+      const trusteeId = 'seed-daily-zoom-contact-fax-changed';
+      const [record] = historyOf(docs, trusteeId, 'AUDIT_PUBLIC_CONTACT');
+      const phonesOf = (contact: unknown) =>
+        (contact as { phones: { number: string; type: string }[] }).phones;
+
+      expect(netChangedCardItems(docs, trusteeId)).toEqual(['phones']);
+      const [officeBefore, faxBefore] = phonesOf(record.before);
+      const [officeAfter, faxAfter] = phonesOf(record.after);
+      expect(officeAfter).toEqual(officeBefore);
+      expect([faxBefore.type, faxAfter.type]).toEqual(['fax', 'fax']);
+      expect(faxAfter.number).not.toBe(faxBefore.number);
     });
 
     test('a website added that day has no website before', async () => {

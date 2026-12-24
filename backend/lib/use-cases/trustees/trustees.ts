@@ -38,7 +38,6 @@ import { createAuditRecord } from '@common/cams/auditable';
 import { normalizeForUndefined } from '@common/normalization';
 import V from '@common/cams/validators';
 import {
-  getOfficePhone,
   normalizePublicContact,
   normalizePublicPhones,
   sortTypedPhoneNumbers,
@@ -52,7 +51,12 @@ import {
 import { ApiToDataflowsGateway } from '../gateways.types';
 import { enqueueTrusteeChangeNotification } from '../notifications/enqueue-trustee-change-notification';
 import { NOTIFICATION_SEND_FAILURE_TAG } from '../notifications/notification-alert-tag';
-import { formatAddress, formatPhone, ZOOM_ITEMS } from '../notifications/trustee-change-formatting';
+import {
+  formatAddress,
+  formatPhone,
+  getPublicPhoneItems,
+  ZOOM_ITEMS,
+} from '../notifications/trustee-change-formatting';
 
 const MODULE_NAME = 'TRUSTEES-USE-CASE';
 
@@ -453,7 +457,12 @@ export class TrusteesUseCase {
           userReference,
         ),
       );
-      const publicField = getContactField('Public Contact', before.public, after.public);
+      const publicField = getContactField(
+        'Public Contact',
+        before.public,
+        after.public,
+        !!context.featureFlags['trustee-public-office-fax'],
+      );
       if (publicField) fields.push(publicField);
     }
 
@@ -695,6 +704,7 @@ function getContactField(
   label: string,
   before: Partial<PublicContactSnapshot> | undefined,
   after: Partial<PublicContactSnapshot> | undefined,
+  officeFaxEnabled: boolean,
 ): TrusteeChangeField | undefined {
   const b = before ?? {};
   const a = after ?? {};
@@ -702,11 +712,11 @@ function getContactField(
   const candidates: TrusteeChangeComparison[] = [
     { propertyName: 'Company', before: b.companyName ?? '', after: a.companyName ?? '' },
     { propertyName: 'Email', before: b.email ?? '', after: a.email ?? '' },
-    {
-      propertyName: 'Phone',
-      before: formatPhone(getOfficePhone(b)),
-      after: formatPhone(getOfficePhone(a)),
-    },
+    ...getPublicPhoneItems(officeFaxEnabled).map(({ label: propertyName, format }) => ({
+      propertyName,
+      before: format(b),
+      after: format(a),
+    })),
     { propertyName: 'Website', before: b.website ?? '', after: a.website ?? '' },
     { propertyName: 'Address', before: formatAddress(b), after: formatAddress(a) },
   ];
