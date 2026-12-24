@@ -666,6 +666,56 @@ test.describe('Administration > Permissions', () => {
   // office on its Previous or New side. Which changes a region or All Regions matches, and the
   // replacement lookup, are proven in the backend repository and use-case tests. Retry-safe like
   // Slice 3: a retry picks a user who still has no permissions; the removal is the cleanup.
+  // CAMS-942 Slice 1: "Choosing an office matches only permissions for exactly that office" and
+  // "Clearing the region and office filter". The No Region permission is the one that must hide.
+  test('filters CAMS Users by office, showing only matching permissions', async ({ page }) => {
+    const user = userWithoutPermissions(users);
+    await removingGrants(page, user, async (granted) => {
+      const { permission, regionId, officeName } = await grantTrialAttorneyInAnOffice(page, user);
+      granted.push(permission.id);
+      const { permission: noRegion } = await grantNoRegion(page, user, CamsRole.Paralegal);
+      granted.push(noRegion.id);
+
+      const scopes = `${permission.regionId}:${permission.officeCode}`;
+      const filtered = page.waitForResponse(
+        (response) =>
+          isUsersListResponse(response) &&
+          new URL(response.url()).searchParams.get('scopes') === scopes,
+        timeoutOption,
+      );
+      await page.locator('#cams-users-region-office-filter-combo-box-input').click();
+      await page
+        .locator(
+          `#cams-users-region-office-filter-item-list li[data-value="${permission.officeCode}"]`,
+        )
+        .click();
+      const matching = (await (await filtered).json()).data as CamsUserWithPermissions[];
+
+      expect(matching.map((match) => match.id)).toContain(user.id);
+      for (const match of matching) {
+        for (const held of match.permissions) {
+          expect(held.officeCode, `permission ${held.id}`).toBe(permission.officeCode);
+        }
+      }
+      const pills = page.locator('#cams-users-scope-pills');
+      await expect(pills).toContainText(`Region ${regionId} - ${officeName}`);
+      await expect(page.locator(`#remove-permission-${permission.id}`)).toBeVisible(timeoutOption);
+      await expect(page.locator(`#remove-permission-${noRegion.id}`)).toBeHidden();
+
+      const cleared = page.waitForResponse(
+        (response) =>
+          isUsersListResponse(response) && !new URL(response.url()).searchParams.has('scopes'),
+        timeoutOption,
+      );
+      // The multi-select list stays open after a choice and can cover the pill.
+      await page.keyboard.press('Escape');
+      await pills.getByRole('button').click();
+      await cleared;
+      await expect(pills).toBeHidden();
+      await expect(page.locator(`#remove-permission-${noRegion.id}`)).toBeVisible(timeoutOption);
+    });
+  });
+
   test('filters Change History by Region and Offices and clears it with the pill', async ({
     page,
   }) => {
