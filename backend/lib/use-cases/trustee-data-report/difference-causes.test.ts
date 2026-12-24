@@ -138,6 +138,13 @@ describe('assignCauses', () => {
       expect(causeOf(fieldRow('phone'), [edit])).toMatchObject({ type: 'changed-in-cams' });
     });
 
+    test('should not blame an edit that only added a Fax number', () => {
+      const office = { number: '555-111-2222', type: 'office' };
+      const fax = { number: '555-111-4444', type: 'fax' };
+      const edit = publicContactEdit({ phones: [office] }, { phones: [fax, office] });
+      expect(causeOf(fieldRow('phone'), [edit])).toEqual({ type: 'since-load' });
+    });
+
     test('should ignore edits by the system and ACMS', () => {
       const edits = [
         publicContactEdit({}, { phone: { number: '555-999-0000' } }, SYSTEM_USER_REFERENCE),
