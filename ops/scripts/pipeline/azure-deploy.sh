@@ -159,9 +159,9 @@ function apply_failure_record_retention_func() {
     fi
 
     errorFile="$(mktemp)"
-    if current="$(az storage account management-policy show --account-name "${account}" --resource-group "${rg}" --query properties.policy -o json 2>"${errorFile}")"; then
+    if current="$(az storage account management-policy show --account-name "${account}" --resource-group "${rg}" --query policy -o json 2>"${errorFile}")"; then
         :
-    elif grep -q 'ResourceNotFound' "${errorFile}"; then
+    elif grep -qE 'ResourceNotFound|ManagementPolicyNotFound' "${errorFile}"; then
         current='null'
     else
         cat "${errorFile}" >&2
