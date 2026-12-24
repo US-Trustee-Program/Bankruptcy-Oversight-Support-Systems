@@ -20,6 +20,7 @@ import type DxtrOrdersGatewayType from './adapters/gateways/dxtr/orders.dxtr.gat
 import type OfficesDxtrGatewayType from './adapters/gateways/dxtr/offices.dxtr.gateway';
 import type { AtsGatewayImpl as AtsGatewayImplType } from './adapters/gateways/ats/ats.gateway';
 import type { AzureBlobObjectStorageGateway as AzureBlobObjectStorageGatewayType } from './adapters/gateways/storage/azure-blob-object-storage.gateway';
+import type { MockObjectStorageGateway as MockObjectStorageGatewayType } from './testing/mock-gateways/mock-object-storage.gateway';
 import type { AcmsGatewayImpl as AcmsGatewayImplType } from './adapters/gateways/acms/acms.gateway';
 import type { ApiToDataflowsGatewayImpl as ApiToDataflowsGatewayImplType } from './adapters/gateways/api-to-dataflows/api-to-dataflows.gateway';
 import type { OfficesMongoRepository as OfficesMongoRepositoryType } from './adapters/gateways/mongo/offices.mongo.repository';
@@ -351,7 +352,7 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
   let CaseDocketUseCase: Constructor<CaseDocketUseCaseType>;
   let MockMongoRepository: Constructor<MockMongoRepositoryType>;
   let MockAtsGateway: Singleton<MockAtsGatewayType>;
-  let AzureBlobObjectStorageGateway: Constructor<AzureBlobObjectStorageGatewayType>;
+  let MockObjectStorageGateway: Constructor<MockObjectStorageGatewayType>;
   let AcmsGatewayImpl: Constructor<AcmsGatewayImplType>;
   let ApiToDataflowsGatewayImpl: Constructor<ApiToDataflowsGatewayImplType>;
   let MockOpenIdConnectGateway: typeof MockOpenIdConnectGatewayType;
@@ -368,8 +369,8 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
     ({ CaseDocketUseCase } = await import('./use-cases/case-docket/case-docket'));
     ({ MockMongoRepository } = await import('./testing/mock-gateways/mock-mongo.repository'));
     ({ MockAtsGateway } = await import('./adapters/gateways/ats/ats.mock.gateway'));
-    ({ AzureBlobObjectStorageGateway } =
-      await import('./adapters/gateways/storage/azure-blob-object-storage.gateway'));
+    ({ MockObjectStorageGateway } =
+      await import('./testing/mock-gateways/mock-object-storage.gateway'));
     ({ AcmsGatewayImpl } = await import('./adapters/gateways/acms/acms.gateway'));
     ({ ApiToDataflowsGatewayImpl } =
       await import('./adapters/gateways/api-to-dataflows/api-to-dataflows.gateway'));
@@ -418,7 +419,7 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
     ['getTrusteeMatchVerificationRepository', () => MockMongoRepository],
     ['getTrusteeAppointmentVerificationRepository', () => MockMongoRepository],
     ['getTrusteeProfessionalIdsRepository', () => MockMongoRepository],
-    ['getObjectStorageGateway', () => AzureBlobObjectStorageGateway],
+    ['getObjectStorageGateway', () => MockObjectStorageGateway],
     ['getAcmsGateway', () => AcmsGatewayImpl],
     ['getAtsGateway', () => MockAtsGateway],
     ['getApiToDataflowsGateway', () => ApiToDataflowsGatewayImpl],

@@ -7,7 +7,7 @@ export type SystemConfig = {
 export type DataflowFailureNoticeWebhookStatus = 'configured' | 'not-configured' | 'invalid-url';
 
 /** The most recent failure notice that could not be sent. Present only while that failure is unresolved. */
-export type DataflowFailureNoticeLastFailureKind = 'list' | 'read' | 'send';
+export type DataflowFailureNoticeLastFailureKind = 'list' | 'read' | 'capture' | 'send';
 
 export type DataflowFailureNoticeLastFailure = {
   failedAt: string;

@@ -5,9 +5,13 @@ export type QueueScan = FailureQueueScan & { queue: string };
 export type FailureGroup = {
   queue: string;
   count: number;
+  complete: boolean;
+  messageIds: string[];
   earliest: Date;
   latest: Date;
 };
+
+const MAX_IDS_PER_QUEUE = 20;
 
 function earliestOf(times: number[]): number {
   return times.reduce((min, time) => Math.min(min, time));
@@ -17,14 +21,11 @@ function latestOf(times: number[]): number {
   return times.reduce((max, time) => Math.max(max, time));
 }
 
-/**
- * Groups every message the scans read. A message stays in its queue until someone clears it, so it
- * is listed in every notice until then.
- */
+/** Groups the messages the scans read, by queue. */
 export function groupFailures(scans: QueueScan[]): FailureGroup[] {
   const groups: FailureGroup[] = [];
 
-  for (const { queue, messages } of scans) {
+  for (const { queue, messages, complete } of scans) {
     if (messages.length === 0) {
       continue;
     }
@@ -33,6 +34,8 @@ export function groupFailures(scans: QueueScan[]): FailureGroup[] {
     groups.push({
       queue,
       count: messages.length,
+      complete,
+      messageIds: messages.map((message) => message.messageId),
       earliest: new Date(earliestOf(times)),
       latest: new Date(latestOf(times)),
     });
@@ -41,14 +44,22 @@ export function groupFailures(scans: QueueScan[]): FailureGroup[] {
   return groups.sort((a, b) => a.queue.localeCompare(b.queue));
 }
 
-export function formatFailureNotice(groups: FailureGroup[], siteName?: string): string {
-  const lines = groups.map(
-    (group) =>
-      `${group.queue}: ${group.count} failed messages, earliest ${group.earliest.toISOString()}, latest ${group.latest.toISOString()}`,
-  );
+export function formatFailureNotice(
+  groups: FailureGroup[],
+  recordLocation: string,
+  siteName?: string,
+): string {
+  const lines = groups.map((group) => {
+    const shown = group.messageIds.slice(0, MAX_IDS_PER_QUEUE).join(', ');
+    const more =
+      group.messageIds.length > MAX_IDS_PER_QUEUE
+        ? `, and ${group.messageIds.length - MAX_IDS_PER_QUEUE} more`
+        : '';
+    return `${group.queue}: ${group.count}${group.complete ? '' : '+'} failed messages, earliest ${group.earliest.toISOString()}, latest ${group.latest.toISOString()}, message ids ${shown}${more}`;
+  });
 
   const header = siteName
     ? `Failed dataflow work on ${siteName} (times UTC):`
     : 'Failed dataflow work (times UTC):';
-  return [header, ...lines].join('\n');
+  return [header, ...lines, `Saved to ${recordLocation}`].join('\n');
 }

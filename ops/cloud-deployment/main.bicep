@@ -523,3 +523,5 @@ module ustpDataflowsFunction 'dataflows-resource-deploy.bicep' = {
     tags: dataflowsTags
   }
 }
+
+output dataflowsFailureRecordStorageAccountName string = ustpDataflowsFunction.outputs.dataflowsFailureRecordStorageAccountName

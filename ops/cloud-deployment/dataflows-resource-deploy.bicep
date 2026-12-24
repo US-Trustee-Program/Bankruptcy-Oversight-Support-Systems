@@ -231,6 +231,17 @@ module dataflowsObjectContainer './lib/storage/storage-blob-container.bicep' = {
   ]
 }
 
+// Failed dataflow message records for every environment; runtime use is gated by the dataflowFailureNoticeEnabled system configuration toggle.
+module dataflowsFailureRecords './lib/storage/storage-failure-records.bicep' = {
+  name: 'dataflows-failure-records-module'
+  params: {
+    storageAccountName: dataflowsFunctionStorageName
+  }
+  dependsOn: [
+    dataflowsFunctionStorageAccount
+  ]
+}
+
 //Function App Resources
 // Attached whenever this app talks to SQL at all. The identity authenticates;
 // it is independent of how the network path is reached, so it must NOT be gated
@@ -828,5 +839,6 @@ module dataflowWorkbooks 'lib/workbooks/dataflow-workbooks.bicep' = if (createAp
 }
 
 output dataflowsStorageConnectionString string = dataflowsFunctionStorageAccount.outputs.connectionString
+output dataflowsFailureRecordStorageAccountName string = dataflowsFunctionStorageName
 output dataflowsSlotStorageConnectionString string = dataflowsFunctionSlotStorageAccount.outputs.connectionString
 output appInsightsId string = createApplicationInsights ? dataflowsFunctionAppInsights.outputs.id : ''

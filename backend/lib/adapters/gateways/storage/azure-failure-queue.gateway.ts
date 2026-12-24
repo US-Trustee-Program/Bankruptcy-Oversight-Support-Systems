@@ -1,8 +1,13 @@
 import { QueueServiceClient, RestError } from '@azure/storage-queue';
-import { FailureQueueGateway, FailureQueueScan } from '../../../use-cases/gateways.types';
+import {
+  FailureQueueGateway,
+  FailureQueueMessage,
+  FailureQueueScan,
+} from '../../../use-cases/gateways.types';
 
 const RECEIVE_BATCH_SIZE = 32;
-const VISIBILITY_TIMEOUT_SECONDS = 60;
+/** Long enough that pop receipts stay valid while a notice is sent and the messages are deleted. */
+const VISIBILITY_TIMEOUT_SECONDS = 900;
 
 export class AzureFailureQueueGateway implements FailureQueueGateway {
   private readonly connectionString: string | undefined;
@@ -12,53 +17,55 @@ export class AzureFailureQueueGateway implements FailureQueueGateway {
   }
 
   async listQueues(): Promise<string[]> {
-    if (!this.connectionString) {
-      throw new Error('Missing required environment variable: AzureWebJobsDataflowsStorage');
-    }
-
     const names: string[] = [];
-    for await (const queue of QueueServiceClient.fromConnectionString(
-      this.connectionString,
-    ).listQueues()) {
+    for await (const queue of this.service().listQueues()) {
       names.push(queue.name);
     }
     return names;
   }
 
   async scanQueue(queueName: string, maxMessages: number): Promise<FailureQueueScan> {
-    if (!this.connectionString) {
-      throw new Error('Missing required environment variable: AzureWebJobsDataflowsStorage');
-    }
-
-    const queueClient = QueueServiceClient.fromConnectionString(
-      this.connectionString,
-    ).getQueueClient(queueName);
+    const queueClient = this.service().getQueueClient(queueName);
     const receive = () =>
       queueClient.receiveMessages({
         numberOfMessages: RECEIVE_BATCH_SIZE,
         visibilityTimeout: VISIBILITY_TIMEOUT_SECONDS,
       });
 
-    const seen = new Map<string, Date>();
-    const messages = () => [...seen].map(([messageId, insertedOn]) => ({ messageId, insertedOn }));
-    let total = 0;
+    const seen = new Map<string, FailureQueueMessage>();
+    const messages = () => [...seen.values()];
+    let count: number | undefined;
+    let drained = false;
     try {
-      total = (await queueClient.getProperties()).approximateMessagesCount ?? 0;
-      const target = Math.min(total, maxMessages);
+      count = (await queueClient.getProperties()).approximateMessagesCount;
+      const target = Math.min(count ?? maxMessages, maxMessages);
       while (seen.size < target) {
         const response = await receive();
         if (response.receivedMessageItems.length === 0) {
+          drained = true;
           break;
         }
         let added = false;
         for (const item of response.receivedMessageItems) {
-          if (seen.has(item.messageId)) {
+          const already = seen.get(item.messageId);
+          if (already) {
+            seen.set(item.messageId, {
+              ...already,
+              popReceipt: item.popReceipt,
+              dequeueCount: item.dequeueCount,
+            });
             continue;
           }
           if (seen.size >= maxMessages) {
-            break;
+            continue;
           }
-          seen.set(item.messageId, item.insertedOn);
+          seen.set(item.messageId, {
+            messageId: item.messageId,
+            popReceipt: item.popReceipt,
+            insertedOn: item.insertedOn ?? new Date(0),
+            dequeueCount: item.dequeueCount,
+            body: Buffer.from(item.messageText, 'base64').toString('utf-8'),
+          });
           added = true;
         }
         if (!added) {
@@ -72,6 +79,20 @@ export class AzureFailureQueueGateway implements FailureQueueGateway {
       return { messages: messages(), complete: true };
     }
 
-    return { messages: messages(), complete: seen.size >= total };
+    const complete = count === undefined ? drained : seen.size >= count;
+    return { messages: messages(), complete };
+  }
+
+  async deleteMessage(queueName: string, message: FailureQueueMessage): Promise<void> {
+    await this.service()
+      .getQueueClient(queueName)
+      .deleteMessage(message.messageId, message.popReceipt);
+  }
+
+  private service(): QueueServiceClient {
+    if (!this.connectionString) {
+      throw new Error('Missing required environment variable: AzureWebJobsDataflowsStorage');
+    }
+    return QueueServiceClient.fromConnectionString(this.connectionString);
   }
 }
