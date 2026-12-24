@@ -34,7 +34,7 @@ function batch(items: ReturnType<typeof item>[]) {
   >;
 }
 
-function properties(approximateMessageCount: number) {
+function properties(approximateMessageCount: number | undefined) {
   return { approximateMessagesCount: approximateMessageCount } as unknown as Awaited<
     ReturnType<QueueClient['getProperties']>
   >;
@@ -192,6 +192,33 @@ describe('AzureFailureQueueGateway', () => {
 
     expect(scan.messages.map((item) => item.messageId)).toEqual(['m1']);
     expect(scan.complete).toBe(false);
+  });
+
+  test('reads a queue with no message count until a receive comes back empty, and reports it complete', async () => {
+    getProperties.mockResolvedValue(properties(undefined));
+    receiveMessages
+      .mockResolvedValueOnce(batch([item('m1', '2026-12-08T00:00:00Z')]))
+      .mockResolvedValueOnce(batch([item('m2', '2026-12-09T00:00:00Z')]))
+      .mockResolvedValueOnce(batch([]));
+
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
+
+    expect(scan.messages.map((item) => item.messageId)).toEqual(['m1', 'm2']);
+    expect(scan.complete).toBe(true);
+    expect(receiveMessages).toHaveBeenCalledTimes(3);
+  });
+
+  test('reports a queue with no message count as incomplete when the cap is reached', async () => {
+    getProperties.mockResolvedValue(properties(undefined));
+    receiveMessages.mockResolvedValueOnce(
+      batch([item('m1', '2026-12-08T00:00:00Z'), item('m2', '2026-12-08T00:00:01Z')]),
+    );
+
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 2);
+
+    expect(scan.messages.map((item) => item.messageId)).toEqual(['m1', 'm2']);
+    expect(scan.complete).toBe(false);
+    expect(receiveMessages).toHaveBeenCalledTimes(1);
   });
 
   test('reports a queue with more messages than the cap as incomplete, with exactly the cap read', async () => {
