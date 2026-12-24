@@ -677,6 +677,7 @@ async function getCamsUsers(predicate: CamsUsersPredicate) {
   };
   if (predicate.name) params.name = predicate.name;
   if (predicate.email) params.email = predicate.email;
+  if (predicate.scopes?.length) params.scopes = formatScopeFilters(predicate.scopes);
   return api().get<CamsUserWithPermissions[]>('/user-access/users', params);
 }
 

@@ -8,6 +8,7 @@ import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { CamsUserWithPermissions, NO_REGION, UserRoleAssignment } from '@common/cams/user-access';
 import { MOCKED_USTP_OFFICE_DATA_MAP } from '@common/cams/test-utilities/offices.mock';
+import { pickComboOptions } from '@/lib/components/combobox/combobox-test-helpers';
 import { CamsUsers } from './CamsUsers';
 import type { AddPermissionModalProps } from './AddPermissionModal';
 import type { RemovePermissionModalProps } from './RemovePermissionModal';
@@ -1098,6 +1099,211 @@ describe('CamsUsers', () => {
 
       expect(document.querySelector('#cams-users-load-error')).toBeInTheDocument();
       expect(nameFilter()).toHaveValue('sarah');
+    });
+  });
+
+  describe('filtering by Region and Offices', () => {
+    const FILTER_ID = 'cams-users-region-office-filter';
+    const MANHATTAN_SCOPE = { regionId: '2', officeCode: MANHATTAN.officeCode };
+    const BUFFALO_SCOPE = { regionId: '2', officeCode: BUFFALO.officeCode };
+
+    const scopeInput = () =>
+      document.querySelector<HTMLInputElement>(`#${FILTER_ID}-combo-box-input`)!;
+    const pillButtons = () => [
+      ...document.querySelectorAll<HTMLButtonElement>('[id^="pill-cams-users-scope-pills-"]'),
+    ];
+    const pills = () => pillButtons().map((pill) => pill.textContent);
+    const pillRow = () => document.querySelector('#cams-users-scope-pills');
+    // Opening the list queues a focusInput on the next animation frame; let it land first.
+    const pick = async (...values: string[]) => {
+      await pickComboOptions(FILTER_ID, ...values);
+      await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    };
+
+    async function showUsers(response = usersResponse([SARAH])) {
+      const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(response);
+      render(<CamsUsers />);
+      await waitFor(() => expect(table()).toBeInTheDocument());
+      return spy;
+    }
+
+    test('should show the filter in the filter row, with no pills', async () => {
+      await showUsers();
+
+      expect(document.querySelector('.cams-users__filters')).toContainElement(scopeInput());
+      expect(pillRow()).not.toBeInTheDocument();
+    });
+
+    test('should load page 1 for a selection and show it as a pill', async () => {
+      const spy = await showUsers();
+
+      await pick(MANHATTAN.officeCode);
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, scopes: [MANHATTAN_SCOPE] }),
+      );
+      expect(pills()).toEqual(['Region 2 - Manhattan']);
+    });
+
+    test('should keep the name search with a selection', async () => {
+      const spy = await showUsers();
+      await userEvent.type(nameFilter(), 'sarah');
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, name: 'sarah' }),
+      );
+
+      await pick(MANHATTAN.officeCode);
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({
+          limit: 20,
+          offset: 0,
+          name: 'sarah',
+          scopes: [MANHATTAN_SCOPE],
+        }),
+      );
+    });
+
+    test('should keep the selection when a name and email are searched afterwards', async () => {
+      const spy = await showUsers();
+      await pick(MANHATTAN.officeCode);
+
+      await userEvent.type(nameFilter(), 'sarah');
+      await userEvent.type(emailFilter(), 'example');
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({
+          limit: 20,
+          offset: 0,
+          name: 'sarah',
+          email: 'example',
+          scopes: [MANHATTAN_SCOPE],
+        }),
+      );
+    });
+
+    test('should return to page 1 when the selection changes', async () => {
+      const spy = await showUsers(usersResponse([SARAH], 21));
+      await userEvent.click(screen.getByTestId('pagination-button-next-results'));
+      await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 }));
+
+      await pick(MANHATTAN.officeCode);
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, scopes: [MANHATTAN_SCOPE] }),
+      );
+    });
+
+    test('should send every selection and reload with the rest when a pill is removed', async () => {
+      const spy = await showUsers();
+      await pick(BUFFALO.officeCode, MANHATTAN.officeCode);
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({
+          limit: 20,
+          offset: 0,
+          scopes: [BUFFALO_SCOPE, MANHATTAN_SCOPE],
+        }),
+      );
+
+      await userEvent.click(pillButtons()[0]);
+
+      await waitFor(() => expect(pills()).toEqual(['Region 2 - Manhattan']));
+      expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, scopes: [MANHATTAN_SCOPE] });
+    });
+
+    test('should focus the filter when the last pill is removed', async () => {
+      const spy = await showUsers();
+      await pick(MANHATTAN.officeCode);
+      await waitFor(() => expect(pills()).toHaveLength(1));
+
+      await userEvent.click(pillButtons()[0]);
+
+      await waitFor(() => expect(scopeInput()).toHaveFocus());
+      expect(pillRow()).not.toBeInTheDocument();
+      expect(spy.mock.lastCall![0].scopes).toBeUndefined();
+    });
+
+    test('should clear the selection and keep the name search', async () => {
+      const spy = await showUsers();
+      await userEvent.type(nameFilter(), 'sarah');
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, name: 'sarah' }),
+      );
+      await pick(MANHATTAN.officeCode);
+      await waitFor(() => expect(pills()).toHaveLength(1));
+
+      await userEvent.click(document.querySelector(`#${FILTER_ID}-clear`)!);
+
+      await waitFor(() => expect(pillRow()).not.toBeInTheDocument());
+      expect(spy.mock.lastCall![0]).toEqual({ limit: 20, offset: 0, name: 'sarah' });
+      expect(spy.mock.lastCall![0].scopes).toBeUndefined();
+    });
+
+    test('should say nothing matches when a selection finds no users', async () => {
+      const spy = await showUsers();
+      spy.mockResolvedValue(usersResponse([]));
+
+      await pick(MANHATTAN.officeCode);
+
+      await waitFor(() =>
+        expect(emptyState()).toHaveTextContent('No CAMS users match your search criteria.'),
+      );
+      expect(count()).toHaveTextContent('0 CAMS Users');
+    });
+
+    test('should drop a user whose last matching permission is removed', async () => {
+      const spy = await showUsers();
+      await pick(MANHATTAN.officeCode);
+      await waitFor(() => expect(table()).toBeInTheDocument());
+      spy.mockClear();
+      spy.mockResolvedValue(usersResponse([]));
+
+      await act(async () => removeModalProps!.onSuccess(SARAH.id));
+
+      expect(spy).toHaveBeenCalledExactlyOnceWith({
+        limit: 20,
+        offset: 0,
+        scopes: [MANHATTAN_SCOPE],
+      });
+      expect(table()).not.toBeInTheDocument();
+      expect(count()).toHaveTextContent('0 CAMS Users');
+    });
+
+    test('should show the previous page when a removal empties the last page', async () => {
+      const spy = await showUsers(usersResponse([SARAH], 41));
+      await pick(MANHATTAN.officeCode);
+      const next = () => screen.getByTestId('pagination-button-next-results');
+      await waitFor(() => expect(next()).toBeInTheDocument());
+      spy.mockResolvedValueOnce(usersResponse([SARAH], 41, 20));
+      await userEvent.click(next());
+      await waitFor(() => expect(next()).toBeInTheDocument());
+      spy.mockResolvedValueOnce(usersResponse([ALEX], 41, 40));
+      await userEvent.click(next());
+      await waitFor(() => expect(row(ALEX)).toBeInTheDocument());
+      spy.mockClear();
+      spy.mockResolvedValueOnce(usersResponse([], 40, 40));
+      spy.mockResolvedValueOnce(usersResponse([SARAH], 40, 20));
+
+      await act(async () => removeModalProps!.onSuccess(ALEX.id));
+
+      const scopes = [MANHATTAN_SCOPE];
+      expect(spy.mock.calls).toEqual([
+        [{ limit: 20, offset: 40, scopes }],
+        [{ limit: 20, offset: 20, scopes }],
+      ]);
+      expect(row(SARAH)).toBeInTheDocument();
+      expect(emptyState()).not.toBeInTheDocument();
+      expect(count()).toHaveTextContent('40 CAMS Users');
+      expect(count()).toHaveFocus();
+    });
+
+    test('should disable the filter when office names fail to load', async () => {
+      vi.spyOn(Api2, 'getOffices').mockRejectedValue(new Error('offices failed'));
+
+      await showUsers();
+
+      // The combobox applies `disabled` in an effect, a render after the table appears.
+      await waitFor(() => expect(scopeInput()).toBeDisabled());
     });
   });
 });

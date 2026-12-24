@@ -32,13 +32,16 @@ import { RemovePermissionModal, RemovePermissionModalRef } from './RemovePermiss
 import { AddPermissionModal, AddPermissionModalRef } from './AddPermissionModal';
 import { PagePredicate, PERMISSIONS_PAGE_SIZE } from './permissions-paging';
 import { PermissionsTextFilter } from './PermissionsTextFilter';
+import { RegionOfficeFilter, RegionOfficeFilterRef } from './RegionOfficeFilter';
+import { optionsFor, Scope, ScopeOption, toFilterScopeOptions } from './scope-options';
+import PillBox, { PillBoxSelection } from '@/lib/components/PillBox';
 
 const ALL = 'All';
 // Same as the data-verification searches (TrusteeMatchModal, TrusteesList).
 const MIN_FILTER_LENGTH = 2;
 const FILTER_DEBOUNCE_MS = 300;
 
-type Filters = Pick<CamsUsersPredicate, 'name' | 'email'>;
+type Filters = Pick<CamsUsersPredicate, 'name' | 'email' | 'scopes'>;
 // The filters a page was loaded with.
 type UsersPage = {
   data: CamsUserWithPermissions[];
@@ -73,6 +76,8 @@ export function CamsUsers() {
   const [officesFailed, setOfficesFailed] = useState(false);
   const [nameText, setNameText] = useState('');
   const [emailText, setEmailText] = useState('');
+  const [scopes, setScopes] = useState<Scope[]>([]);
+  const scopeFilterRef = useRef<RegionOfficeFilterRef>(null);
   const countRef = useRef<HTMLParagraphElement>(null);
   const modalRef = useRef<AddPermissionModalRef>(null);
   const removeModalRef = useRef<RemovePermissionModalRef>(null);
@@ -93,18 +98,23 @@ export function CamsUsers() {
     setLoadFailed(false);
     try {
       // Api2 leaves out a filter that isn't set.
-      const response = await Api2.getCamsUsers({
-        limit: PERMISSIONS_PAGE_SIZE,
-        offset: pageOffset,
-        ...filters,
-      });
+      const fetchPage = (offset: number) =>
+        Api2.getCamsUsers({ limit: PERMISSIONS_PAGE_SIZE, offset, ...filters });
+      let shownOffset = pageOffset;
+      let response = await fetchPage(shownOffset);
+      const totalCount = response.pagination?.totalCount ?? 0;
+      // A removal can take the only user off the last page; show the page that is now last.
+      if (response.data.length === 0 && shownOffset > 0 && totalCount > 0) {
+        shownOffset = Math.floor((totalCount - 1) / PERMISSIONS_PAGE_SIZE) * PERMISSIONS_PAGE_SIZE;
+        response = await fetchPage(shownOffset);
+      }
       if (ticket !== loadTicketRef.current) return false;
       setPage({
         data: response.data,
         pagination: response.pagination!,
         filters,
       });
-      setOffset(pageOffset);
+      setOffset(shownOffset);
       return true;
     } catch {
       if (ticket === loadTicketRef.current) {
@@ -127,10 +137,20 @@ export function CamsUsers() {
     debounce(() => {
       const applied = filtersRef.current;
       if (applied.name === nameFilter && applied.email === emailFilter) return;
-      filtersRef.current = { name: nameFilter, email: emailFilter };
+      filtersRef.current = { ...applied, name: nameFilter, email: emailFilter };
       loadPage(0);
     }, FILTER_DEBOUNCE_MS);
   }, [nameFilter, emailFilter, debounce, loadPage]);
+
+  // A selection applies at once; text still waiting for typing to stop applies when it does.
+  function changeScopes(selected: Scope[]) {
+    setScopes(selected);
+    filtersRef.current = {
+      ...filtersRef.current,
+      scopes: selected.length ? selected : undefined,
+    };
+    loadPage(0);
+  }
 
   useEffect(() => {
     loadPage(0);
@@ -144,6 +164,18 @@ export function CamsUsers() {
     () => new Map(offices.map((office) => [office.officeCode, office.officeName])),
     [offices],
   );
+
+  const scopeOptions = useMemo(() => toFilterScopeOptions(offices), [offices]);
+  // One pill per selection, labelled as its option is.
+  const scopePills = useMemo(() => optionsFor(scopes, scopeOptions), [scopes, scopeOptions]);
+
+  function removeScopePills(remaining: PillBoxSelection[]) {
+    changeScopes((remaining as ScopeOption[]).map((option) => option.scope));
+    // PillBox moves focus to a neighbouring pill; with none left, return it to the filter.
+    if (remaining.length === 0) {
+      scopeFilterRef.current?.focus();
+    }
+  }
 
   function officeName(officeCode: string) {
     return officeNames.get(officeCode) ?? officeCode;
@@ -252,7 +284,24 @@ export function CamsUsers() {
           value={emailText}
           onChange={setEmailText}
         />
+        <RegionOfficeFilter
+          ref={scopeFilterRef}
+          id="cams-users-region-office-filter"
+          offices={offices}
+          selections={scopes}
+          onChange={changeScopes}
+          disabled={officesFailed}
+        />
       </div>
+      {scopePills.length > 0 && (
+        <PillBox
+          id="cams-users-scope-pills"
+          className="cams-users__pills"
+          ariaLabelPrefix="Region and Offices"
+          selections={scopePills}
+          onSelectionChange={removeScopePills}
+        />
+      )}
       <p id="cams-users-count" className="cams-users__count" ref={countRef} tabIndex={-1}>
         {countText}
       </p>
@@ -287,7 +336,7 @@ export function CamsUsers() {
       )}
       {showResults && page.data.length === 0 && (
         <p id="cams-users-empty">
-          {page.filters.name || page.filters.email
+          {page.filters.name || page.filters.email || page.filters.scopes
             ? 'No CAMS users match your search criteria.'
             : 'No CAMS users found.'}
         </p>
