@@ -512,8 +512,14 @@ export class UserAccessUseCase {
       await retry(() => this.auditRepository.create(audit));
     } catch (error) {
       saved = false;
+      // Real names stay out of the logs; the ids are enough to look them up.
+      const {
+        userName: _userName,
+        performedByName: _performedByName,
+        ...auditWithoutNames
+      } = audit;
       context.logger.error(MODULE_NAME, `${AUDIT_WRITE_FAILED_MESSAGE}: ${error.message}`, {
-        audit,
+        audit: auditWithoutNames,
       });
     }
     this.trackAudit(context, audit, saved);
