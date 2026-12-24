@@ -260,6 +260,40 @@ describe('MockApi2.getPermissionChanges', () => {
   });
 });
 
+describe('MockApi2.getCamsUsers filtered by region and office', () => {
+  const userId = 'mock-cams-user-gray-baker';
+  const grayBaker = { name: 'Gray Baker', limit: 20, offset: 0 };
+
+  test('should list only users holding a matching permission, with only those', async () => {
+    const region = { regionId: '2', officeCode: 'all' };
+    const { data: granted } = await MockApi2.grantPermission({
+      userId,
+      role: CamsRole.TrialAttorney,
+      ...region,
+    });
+    await MockApi2.grantPermission({
+      userId,
+      role: CamsRole.DataVerifier,
+      regionId: 'all',
+      officeCode: 'all',
+    });
+
+    const { data } = await MockApi2.getCamsUsers({ ...grayBaker, scopes: [region] });
+
+    expect(data[0].permissions).toEqual([granted.permission]);
+  });
+
+  test('should leave out users with no matching permission and not count them', async () => {
+    const { data, pagination } = await MockApi2.getCamsUsers({
+      ...grayBaker,
+      scopes: [{ regionId: '2', officeCode: 'all' }],
+    });
+
+    expect(data).toEqual([]);
+    expect(pagination!.totalCount).toEqual(0);
+  });
+});
+
 // A11y-test trigger, as for grants: the name 'fail' makes a list fail to load, so the load-error
 // alerts can be seen (and axe-checked) without going offline, which also blocks the alert's icon.
 describe('MockApi2 permissions load-failure trigger', () => {

@@ -331,6 +331,16 @@ $cams-users-columns-min-width: $col-name-floor + $col-email-floor + $col-role-fl
 .cams-users__filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 1.5rem;
+  gap: 1.25rem;
   margin-bottom: 1.1875rem; // 19px above the count, as in Figma
+
+  // Figma Admin 248-151514: 300px filters 20px apart, so three fit on a row.
+  .permissions-filter {
+    flex-basis: 18.75rem;
+  }
+}
+
+// One row of pills below all the filters, then the same space above the count.
+.cams-users__pills {
+  margin-bottom: 1.1875rem;
 }

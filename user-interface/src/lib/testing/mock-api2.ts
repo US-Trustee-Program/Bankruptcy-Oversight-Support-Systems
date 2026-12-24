@@ -3522,10 +3522,19 @@ for (const [userId, role, regionId, officeCode] of SEEDED_PERMISSIONS) {
 // An exact match on purpose, unlike the name filter: a real search such as 'Fail' still searches.
 const LOAD_FAILURE_NAME = 'fail';
 
-// The backend's matching (the shared includesIgnoringCase), on name and email, combined with AND.
+// The backend's matching (the shared includesIgnoringCase and matchesScopeFilter), combined with AND.
 async function getCamsUsers(predicate: CamsUsersPredicate) {
   if (predicate.name === LOAD_FAILURE_NAME) throw new Error('Unable to load CAMS users.');
-  const matching = MOCK_CAMS_USERS.filter(
+  const { scopes } = predicate;
+  const listed = scopes?.length
+    ? MOCK_CAMS_USERS.map((user) => ({
+        ...user,
+        permissions: user.permissions.filter((permission) =>
+          scopes.some((scope) => matchesScopeFilter(permission, scope)),
+        ),
+      })).filter((user) => user.permissions.length > 0)
+    : MOCK_CAMS_USERS;
+  const matching = listed.filter(
     (user) =>
       includesIgnoringCase(user.name, predicate.name) &&
       includesIgnoringCase(user.email, predicate.email),

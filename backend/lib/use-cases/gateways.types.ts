@@ -2,6 +2,7 @@ import {
   PermissionHolding,
   RoleAssignmentAuditEntry,
   UserRoleAssignment,
+  PermissionScope,
 } from '@common/cams/user-access';
 import { CamsRoleType } from '@common/cams/roles';
 import {
@@ -1316,6 +1317,8 @@ export interface UserRoleAssignmentRepository extends Releasable {
   /** How many active assignments for the role exist across all users. */
   countActiveByRole(role: CamsRoleType): Promise<number>;
   findActiveByUserIds(userIds: string[]): Promise<UserRoleAssignment[]>;
+  /** Active permissions, across all users, whose scope is exactly one of the scopes. */
+  findActiveByScopes(scopes: PermissionScope[]): Promise<UserRoleAssignment[]>;
   /** Who holds any of the roles, and where, across all users: active permissions, holding fields only. */
   findActiveByRoles(roles: CamsRoleType[]): Promise<PermissionHolding[]>;
   /**

@@ -785,6 +785,23 @@ describe('_Api2 functions', async () => {
     });
   });
 
+  test('should send the region and office filter when calling getCamsUsers with it', () => {
+    const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: [] });
+    api2.default.getCamsUsers({
+      limit: 20,
+      offset: 0,
+      scopes: [
+        { regionId: 'all', officeCode: 'all' },
+        { regionId: '2', officeCode: 'all' },
+      ],
+    });
+    expect(getSpy).toHaveBeenCalledWith('/user-access/users', {
+      limit: '20',
+      offset: '0',
+      scopes: 'all:all,2:all',
+    });
+  });
+
   test('should call api.get with the paging predicate when calling getPermissionChanges', () => {
     const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: [] });
     api2.default.getPermissionChanges({ limit: 20, offset: 40 });

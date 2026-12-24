@@ -193,20 +193,31 @@ export class UserAccessUseCase {
     this.sessionCacheRepository = factory.getUserSessionCacheRepository(context);
   }
 
+  /**
+   * One page of CAMS users with their active permissions. With scopes, only users holding a
+   * permission in one of them are listed, with only those permissions.
+   */
   async getCamsUsers(
     context: ApplicationContext,
     predicate: CamsUsersPredicate,
   ): Promise<{ data: CamsUserWithPermissions[]; totalCount: number }> {
+    // A permission filter decides who is listed, so it is read before paging. Without one, only the
+    // page's permissions are needed.
+    const scoped = predicate.scopes?.length
+      ? await this.assignmentRepository.findActiveByScopes(predicate.scopes.map(filterScope))
+      : undefined;
+    const holderIds = scoped && new Set(scoped.map((assignment) => assignment.userId));
     const members = (await this.getMembers(context)).filter(
       (member) =>
+        (!holderIds || holderIds.has(member.id)) &&
         includesIgnoringCase(member.name, predicate.name) &&
         includesIgnoringCase(member.email, predicate.email),
     );
     const page = members.slice(predicate.offset, predicate.offset + predicate.limit);
 
-    const assignments = await this.assignmentRepository.findActiveByUserIds(
-      page.map((member) => member.id),
-    );
+    const assignments =
+      scoped ??
+      (await this.assignmentRepository.findActiveByUserIds(page.map((member) => member.id)));
     const data = page.map((member) => ({
       ...member,
       permissions: assignments

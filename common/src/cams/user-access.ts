@@ -186,13 +186,16 @@ export type RoleAssignmentGrantResult = {
 };
 
 /**
- * One page of CAMS users. `name` and `email` filter by case-insensitive contains, combined with AND.
+ * One page of CAMS users. `name` and `email` filter by case-insensitive contains. `scopes` keeps
+ * users holding a permission that matches any selection (see matchesScopeFilter), and only those
+ * permissions. All combine with AND.
  */
 export type CamsUsersPredicate = {
   limit: number;
   offset: number;
   name?: string;
   email?: string;
+  scopes?: ScopeFilter[];
 };
 
 /**
