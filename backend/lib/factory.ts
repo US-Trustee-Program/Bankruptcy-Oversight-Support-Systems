@@ -63,6 +63,7 @@ import ConsolidationOrdersMongoRepository from './adapters/gateways/mongo/consol
 import { ArchivedCasesMongoRepository } from './adapters/gateways/mongo/archived-cases.mongo.repository';
 import { MockMongoRepository } from './testing/mock-gateways/mock-mongo.repository';
 import { MockFailureQueueGateway } from './testing/mock-gateways/mock-failure-queue.gateway';
+import { MockObjectStorageGateway } from './testing/mock-gateways/mock-object-storage.gateway';
 import { MockFailureNoticeGateway } from './testing/mock-gateways/mock-failure-notice.gateway';
 import { RuntimeStateMongoRepository } from './adapters/gateways/mongo/runtime-state.mongo.repository';
 import { UserSessionCacheMongoRepository } from './adapters/gateways/mongo/user-session-cache.mongo.repository';
@@ -448,9 +449,11 @@ const getStorageGateway = (_context: ApplicationContext): StorageGateway => {
   return storageGateway;
 };
 
-const getObjectStorageGateway = (_context: ApplicationContext): ObjectStorageGateway => {
+const getObjectStorageGateway = (context: ApplicationContext): ObjectStorageGateway => {
   if (!objectStorageGateway) {
-    objectStorageGateway = new AzureBlobObjectStorageGateway();
+    objectStorageGateway = context.config.get('dbMock')
+      ? new MockObjectStorageGateway()
+      : new AzureBlobObjectStorageGateway();
   }
   return objectStorageGateway;
 };

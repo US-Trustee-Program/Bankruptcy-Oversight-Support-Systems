@@ -142,6 +142,51 @@ function az_stack_deploy_func() {
         -o json --query properties.outputs | tee outputs.json
 }
 
+# Azure keeps one lifecycle management policy per storage account and replaces it as a whole, so the
+# failure-record rule is merged into the account's current policy here rather than declared in Bicep.
+# Only the rule named below is replaced; every other rule on the account is kept.
+FAILURE_RECORD_RULE_NAME='expire-dataflow-failures'
+FAILURE_RECORD_RETENTION_DAYS=60
+
+function apply_failure_record_retention_func() {
+    local rg=$1
+    local account=$2
+    local current rule merged errorFile
+
+    if [[ -z "${account}" ]]; then
+        echo "ERROR: deployment did not output dataflowsFailureRecordStorageAccountName; failure record retention was not applied." >&2
+        exit 1
+    fi
+
+    errorFile="$(mktemp)"
+    if current="$(az storage account management-policy show --account-name "${account}" --resource-group "${rg}" --query policy -o json 2>"${errorFile}")"; then
+        :
+    elif grep -qE 'ResourceNotFound|ManagementPolicyNotFound' "${errorFile}"; then
+        current='null'
+    else
+        cat "${errorFile}" >&2
+        rm -f "${errorFile}"
+        echo "ERROR: could not read the lifecycle policy of ${account}; it was not changed." >&2
+        exit 1
+    fi
+    rm -f "${errorFile}"
+
+    rule="$(jq -n --arg name "${FAILURE_RECORD_RULE_NAME}" --argjson days "${FAILURE_RECORD_RETENTION_DAYS}" '{
+        enabled: true,
+        name: $name,
+        type: "Lifecycle",
+        definition: {
+            actions: { baseBlob: { delete: { daysAfterCreationGreaterThan: $days } } },
+            filters: { blobTypes: ["blockBlob"], prefixMatch: ["dataflow-failures/"] }
+        }
+    }')"
+    merged="$(jq --arg name "${FAILURE_RECORD_RULE_NAME}" --argjson rule "${rule}" \
+        '.rules = ([(.rules // [])[] | select(.name != $name)] + [$rule])' <<< "${current}")"
+
+    echo "Applying failure record retention of ${FAILURE_RECORD_RETENTION_DAYS} days to ${account}, keeping its other lifecycle rules"
+    az storage account management-policy create --account-name "${account}" --resource-group "${rg}" --policy "${merged}" -o none
+}
+
 while [[ $# -gt 0 ]]; do
     case $1 in
     # default resource group name
@@ -640,3 +685,6 @@ if [[ "${is_branch_deployment:-false}" == "true" ]]; then
 else
     az_deploy_func "${app_rg}" "${deployment_file}" "${deployment_parameters}"
 fi
+
+failure_record_account="$(jq -r '.dataflowsFailureRecordStorageAccountName.value // empty' outputs.json)"
+apply_failure_record_retention_func "${app_rg}" "${failure_record_account}"

@@ -231,7 +231,7 @@ module dataflowsObjectContainer './lib/storage/storage-blob-container.bicep' = {
   ]
 }
 
-// Failed dataflow messages kept for 60 days, one blob per UTC day. Production only: the failure notice runs there.
+// Failed dataflow message records for every environment; runtime use is gated by the dataflowFailureNoticeEnabled system configuration toggle.
 module dataflowsFailureRecords './lib/storage/storage-failure-records.bicep' = {
   name: 'dataflows-failure-records-module'
   params: {
@@ -839,5 +839,6 @@ module dataflowWorkbooks 'lib/workbooks/dataflow-workbooks.bicep' = if (createAp
 }
 
 output dataflowsStorageConnectionString string = dataflowsFunctionStorageAccount.outputs.connectionString
+output dataflowsFailureRecordStorageAccountName string = dataflowsFunctionStorageName
 output dataflowsSlotStorageConnectionString string = dataflowsFunctionSlotStorageAccount.outputs.connectionString
 output appInsightsId string = createApplicationInsights ? dataflowsFunctionAppInsights.outputs.id : ''
