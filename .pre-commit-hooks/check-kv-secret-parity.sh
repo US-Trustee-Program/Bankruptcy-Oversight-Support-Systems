@@ -228,7 +228,7 @@ for script in "$RUNBOOK_DIR"/setup-*-federated-credential.sh; do
   missing=()
   for name in "${required_secrets[@]}"; do
     [[ -z "$name" ]] && continue
-    if ! printf '%s\n' "${declared_secrets[@]:-}" | grep -qx "$name"; then
+    if ! grep -qx "$name" < <(printf '%s\n' "${declared_secrets[@]:-}"); then
       missing+=("$name")
     fi
   done
@@ -250,7 +250,7 @@ for wf_path in "$WORKFLOW_DIR"/*.yml "$WORKFLOW_DIR"/*.yaml; do
   [[ -n "$secrets_read" ]] || continue
 
   wf_name="$(basename "$wf_path")"
-  if printf '%s\n' "${all_tagged_workflows[@]:-}" | grep -qx "$wf_name"; then
+  if grep -qx "$wf_name" < <(printf '%s\n' "${all_tagged_workflows[@]:-}"); then
     continue
   fi
 
