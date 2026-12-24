@@ -206,15 +206,21 @@ export class UserRoleAssignmentMongoRepository
     if (scopes.length === 0 && roles.length === 0) {
       return [];
     }
-    const inScopes = or(
-      ...scopes.map((scope) =>
-        and(doc('regionId').equals(scope.regionId), doc('officeCode').equals(scope.officeCode)),
-      ),
-    );
     const query = and(
       doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
       doc('active').equals(true),
-      ...(scopes.length > 0 ? [inScopes] : []),
+      ...(scopes.length > 0
+        ? [
+            or(
+              ...scopes.map((scope) =>
+                and(
+                  doc('regionId').equals(scope.regionId),
+                  doc('officeCode').equals(scope.officeCode),
+                ),
+              ),
+            ),
+          ]
+        : []),
       ...(roles.length > 0 ? [doc('role').contains(roles)] : []),
     );
     try {

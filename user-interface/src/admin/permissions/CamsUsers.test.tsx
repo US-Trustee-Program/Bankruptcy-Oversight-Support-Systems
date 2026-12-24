@@ -1405,6 +1405,14 @@ describe('CamsUsers', () => {
       ]);
     });
 
+    test('should count the chosen roles as roles', async () => {
+      await showUsers();
+
+      await pick(CamsRole.SuperUser, CamsRole.Auditor);
+
+      await waitFor(() => expect(roleInput()).toHaveValue('2 roles'));
+    });
+
     test('should load page 1 for the chosen roles and show each as a pill', async () => {
       const spy = await showUsers(usersResponse([SARAH], 21));
       await userEvent.click(screen.getByTestId('pagination-button-next-results'));
@@ -1537,7 +1545,7 @@ describe('CamsUsers', () => {
         users: [{ ...SARAH, permissions: [permission(BUFFALO, CamsRole.Auditor)] }],
       },
       {
-        change: 'a grant with another role, which stays hidden',
+        change: 'a grant with another role, which leaves the list unchanged',
         changed: () => modalProps!.onSuccess(ALEX.id),
         users: [SARAH],
       },

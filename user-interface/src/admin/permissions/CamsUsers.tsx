@@ -321,6 +321,8 @@ export function CamsUsers() {
           ref={roleFilterRef}
           id="cams-users-role-filter"
           label="Roles"
+          singularLabel="role"
+          pluralLabel="roles"
           options={ROLE_OPTIONS}
           selections={selectedRoles}
           onChange={(picked) => changeRoles((picked as RoleOption[]).map((option) => option.value))}

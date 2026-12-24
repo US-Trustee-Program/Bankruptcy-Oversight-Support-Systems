@@ -12,6 +12,9 @@ type MultiSelectFilterProps = Readonly<{
   /** Receives the option objects given in `options`. */
   onChange: (selections: ComboOption[]) => void;
   disabled?: boolean;
+  /** How the collapsed box names its selections, e.g. "1 role" or "2 roles". */
+  singularLabel?: string;
+  pluralLabel?: string;
 }>;
 
 /** Lets a screen return focus to the filter, e.g. after its last pill is removed. */
@@ -23,7 +26,19 @@ export type MultiSelectFilterRef = { focus: () => void };
  * filters.
  */
 export const MultiSelectFilter = forwardRef<MultiSelectFilterRef, MultiSelectFilterProps>(
-  function MultiSelectFilter({ id, label, options, selections, onChange, disabled }, ref) {
+  function MultiSelectFilter(
+    {
+      id,
+      label,
+      options,
+      selections,
+      onChange,
+      disabled,
+      singularLabel = 'item',
+      pluralLabel = 'items',
+    },
+    ref,
+  ) {
     const comboBoxRef = useRef<ComboBoxRef>(null);
     useImperativeHandle(ref, () => ({ focus: () => comboBoxRef.current?.focusInput() }), []);
 
@@ -60,8 +75,8 @@ export const MultiSelectFilter = forwardRef<MultiSelectFilterRef, MultiSelectFil
           multiSelect={true}
           disabled={disabled}
           hideClearAllButton={true}
-          singularLabel="item"
-          pluralLabel="items"
+          singularLabel={singularLabel}
+          pluralLabel={pluralLabel}
           placeholder="- Select one or more -"
         />
       </div>
