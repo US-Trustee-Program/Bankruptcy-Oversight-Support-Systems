@@ -340,7 +340,15 @@ $cams-users-columns-min-width: $col-name-floor + $col-email-floor + $col-role-fl
   }
 }
 
-// One row of pills below all the filters, then the same space above the count.
+// One row of pills below all the filters, then the same space above the count. Each filter has its own
+// PillBox; display: contents drops their boxes from the layout, so all the pills wrap as one run.
 .cams-users__pills {
+  display: flex;
+  flex-wrap: wrap;
   margin-bottom: 1.1875rem;
+
+  & > div,
+  .cams-users__pill-group {
+    display: contents;
+  }
 }

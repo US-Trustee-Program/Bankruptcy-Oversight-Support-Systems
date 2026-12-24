@@ -2,16 +2,17 @@ import './AddPermissionModal.scss';
 import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import Modal from '@/lib/components/uswds/modal/Modal';
 import { ModalRefType } from '@/lib/components/uswds/modal/modal-refs';
-import ComboBox, { ComboOption } from '@/lib/components/combobox/ComboBox';
+import ComboBox from '@/lib/components/combobox/ComboBox';
 import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import { FormRequirementsNotice } from '@/lib/components/uswds/FormRequirementsNotice';
 import { ComboBoxRef } from '@/lib/type-declarations/input-fields';
+import { ROLE_OPTIONS } from './role-options';
 import { toScopeOptions } from './scope-options';
 import { useGlobalAlert } from '@/lib/hooks/UseGlobalAlert';
 import { getAppInsights } from '@/lib/hooks/UseApplicationInsights';
 import Api2 from '@/lib/models/api2';
-import { CamsRoleLabels, CamsRoles, CamsRoleType } from '@common/cams/roles';
+import { CamsRoleLabels, CamsRoleType } from '@common/cams/roles';
 import { CamsUserReference } from '@common/cams/users';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import {
@@ -35,11 +36,6 @@ export type AddPermissionModalProps = {
 };
 
 const SAVE_FAILED_MESSAGE = 'Unable to save permission. Please try again.';
-
-const ROLE_OPTIONS: ComboOption[] = CamsRoles.map((role) => ({
-  value: role,
-  label: CamsRoleLabels[role],
-})).sort((a, b) => a.label.localeCompare(b.label));
 
 function successMessage(
   userName: string,

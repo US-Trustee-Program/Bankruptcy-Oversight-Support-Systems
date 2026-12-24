@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { CamsRole } from '@common/cams/roles';
-import { ALL_SCOPE, NO_REGION } from '@common/cams/user-access';
+import { ALL_SCOPE, CamsUsersPredicate, NO_REGION } from '@common/cams/user-access';
 import MockApi2 from './mock-api2';
 
 const GRAY_BAKER_ID = 'mock-cams-user-gray-baker';
@@ -291,6 +291,34 @@ describe('MockApi2.getCamsUsers filtered by region and office', () => {
 
     expect(data).toEqual([]);
     expect(pagination!.totalCount).toEqual(0);
+  });
+});
+
+describe('MockApi2.getCamsUsers filtered by role', () => {
+  const page = { limit: 20, offset: 0 };
+  const names = async (filters: Partial<CamsUsersPredicate>) =>
+    (await MockApi2.getCamsUsers({ ...page, name: 'Adams', ...filters })).data.map((u) => u.name);
+
+  test('should list users holding any of the roles, with only those permissions', async () => {
+    const { data } = await MockApi2.getCamsUsers({
+      ...page,
+      name: 'Adams',
+      roles: [CamsRole.Auditor, CamsRole.SuperUser],
+    });
+
+    expect(data.map((u) => u.name)).toEqual(['Blair Adams', 'Emery Adams']);
+    expect(data[0].permissions.map((p) => p.role)).toEqual([CamsRole.Auditor]);
+  });
+
+  test('should require the role and the scope on the same permission', async () => {
+    // Blair Adams is an Auditor in Buffalo and a Trial Attorney in Manhattan.
+    const inOffice = (office: string) => [
+      { regionId: '2', officeCode: `USTP_CAMS_Region_2_Office_${office}` },
+    ];
+    const roles = [CamsRole.Auditor];
+
+    expect(await names({ roles, scopes: inOffice('Buffalo') })).toEqual(['Blair Adams']);
+    expect(await names({ roles, scopes: inOffice('Manhattan') })).toEqual([]);
   });
 });
 

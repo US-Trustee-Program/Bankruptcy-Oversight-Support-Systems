@@ -1102,6 +1102,19 @@ describe('CamsUsers', () => {
     });
   });
 
+  async function showUsers(response = usersResponse([SARAH])) {
+    const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(response);
+    render(<CamsUsers />);
+    await waitFor(() => expect(table()).toBeInTheDocument());
+    return spy;
+  }
+
+  // Opening the list queues a focusInput on the next animation frame; let it land first.
+  async function pickFrom(filterId: string, ...values: string[]) {
+    await pickComboOptions(filterId, ...values);
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+  }
+
   describe('filtering by Region and Offices', () => {
     const FILTER_ID = 'cams-users-region-office-filter';
     const MANHATTAN_SCOPE = { regionId: '2', officeCode: MANHATTAN.officeCode };
@@ -1114,18 +1127,7 @@ describe('CamsUsers', () => {
     ];
     const pills = () => pillButtons().map((pill) => pill.textContent);
     const pillRow = () => document.querySelector('#cams-users-scope-pills');
-    // Opening the list queues a focusInput on the next animation frame; let it land first.
-    const pick = async (...values: string[]) => {
-      await pickComboOptions(FILTER_ID, ...values);
-      await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-    };
-
-    async function showUsers(response = usersResponse([SARAH])) {
-      const spy = vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(response);
-      render(<CamsUsers />);
-      await waitFor(() => expect(table()).toBeInTheDocument());
-      return spy;
-    }
+    const pick = (...values: string[]) => pickFrom(FILTER_ID, ...values);
 
     test('should show the filter in the filter row, with no pills', async () => {
       await showUsers();
@@ -1360,6 +1362,210 @@ describe('CamsUsers', () => {
 
       // The combobox applies `disabled` in an effect, a render after the table appears.
       await waitFor(() => expect(scopeInput()).toBeDisabled());
+    });
+  });
+
+  describe('filtering by Roles', () => {
+    const FILTER_ID = 'cams-users-role-filter';
+    const REGION_FILTER_ID = 'cams-users-region-office-filter';
+    const MANHATTAN_SCOPE = { regionId: '2', officeCode: MANHATTAN.officeCode };
+    const FIRST_PAGE = { limit: 20, offset: 0 };
+
+    const roleInput = () =>
+      document.querySelector<HTMLInputElement>(`#${FILTER_ID}-combo-box-input`)!;
+    const rolePills = () => [
+      ...document.querySelectorAll<HTMLButtonElement>('[id^="pill-cams-users-role-pills-"]'),
+    ];
+    const labels = () => rolePills().map((pill) => pill.textContent);
+    const clear = (filterId: string) =>
+      userEvent.click(document.querySelector(`#${filterId}-clear`)!);
+    const pick = (...values: string[]) => pickFrom(FILTER_ID, ...values);
+
+    test('should offer the roles Add Permission offers, in the same order', async () => {
+      await showUsers();
+
+      await userEvent.click(roleInput());
+
+      expect(document.querySelector('.cams-users__filters')).toContainElement(roleInput());
+      expect(roleInput()).toHaveAccessibleName('Roles');
+      expect(
+        [...document.querySelectorAll(`#${FILTER_ID}-item-list [role="option"]`)].map(
+          (option) => option.textContent,
+        ),
+      ).toEqual([
+        'Auditor',
+        'Case Assignment Manager',
+        'Data Verifier',
+        'Lead Trial Attorney',
+        'Paralegal',
+        'Privileged Identity User',
+        'Super User',
+        'Trial Attorney',
+        'Trustee Admin',
+      ]);
+    });
+
+    test('should load page 1 for the chosen roles and show each as a pill', async () => {
+      const spy = await showUsers(usersResponse([SARAH], 21));
+      await userEvent.click(screen.getByTestId('pagination-button-next-results'));
+      await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 }));
+
+      await pick(CamsRole.SuperUser, CamsRole.Auditor);
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({
+          ...FIRST_PAGE,
+          roles: [CamsRole.SuperUser, CamsRole.Auditor],
+        }),
+      );
+      expect(labels()).toEqual(['Super User', 'Auditor']);
+    });
+
+    test('should combine with region and office, name and email', async () => {
+      const spy = await showUsers();
+
+      await pick(CamsRole.Auditor);
+      await pickFrom(REGION_FILTER_ID, MANHATTAN.officeCode);
+      await userEvent.type(nameFilter(), 'sarah');
+      await userEvent.type(emailFilter(), 'example');
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({
+          ...FIRST_PAGE,
+          name: 'sarah',
+          email: 'example',
+          scopes: [MANHATTAN_SCOPE],
+          roles: [CamsRole.Auditor],
+        }),
+      );
+    });
+
+    test('should add a name still being typed to a role once typing stops', async () => {
+      const spy = await showUsers();
+
+      fireEvent.change(nameFilter(), { target: { value: 'sarah' } });
+      await pick(CamsRole.Auditor);
+
+      expect(spy).toHaveBeenCalledWith({ ...FIRST_PAGE, roles: [CamsRole.Auditor] });
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({
+          ...FIRST_PAGE,
+          name: 'sarah',
+          roles: [CamsRole.Auditor],
+        }),
+      );
+    });
+
+    test('should share one pill row with regions and offices, each named for its filter', async () => {
+      await showUsers();
+
+      await pickFrom(REGION_FILTER_ID, MANHATTAN.officeCode);
+      await pick(CamsRole.Auditor);
+
+      const pillRow = document.querySelector<HTMLElement>('.cams-users__pills')!;
+      expect(document.querySelectorAll('.cams-users__pills')).toHaveLength(1);
+      expect(
+        within(pillRow)
+          .getAllByRole('button')
+          .map((pill) => pill.getAttribute('aria-label')),
+      ).toEqual([
+        expect.stringMatching(/^Region and Offices.*Region 2 - Manhattan/),
+        expect.stringMatching(/^Roles.*Auditor/),
+      ]);
+    });
+
+    test('should keep focus on a pill while roles remain, then return it to the filter', async () => {
+      const spy = await showUsers();
+      await pickFrom(REGION_FILTER_ID, MANHATTAN.officeCode);
+      await pick(CamsRole.Auditor, CamsRole.SuperUser);
+      await waitFor(() => expect(rolePills()).toHaveLength(2));
+
+      await userEvent.click(rolePills()[0]);
+
+      await waitFor(() => expect(labels()).toEqual(['Super User']));
+      await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+      expect(rolePills()[0]).toHaveFocus();
+      expect(spy).toHaveBeenLastCalledWith({
+        ...FIRST_PAGE,
+        scopes: [MANHATTAN_SCOPE],
+        roles: [CamsRole.SuperUser],
+      });
+
+      await userEvent.click(rolePills()[0]);
+
+      await waitFor(() => expect(roleInput()).toHaveFocus());
+      expect(rolePills()).toHaveLength(0);
+      expect(spy).toHaveBeenLastCalledWith({ ...FIRST_PAGE, scopes: [MANHATTAN_SCOPE] });
+    });
+
+    test('should clear each filter on its own, then list everyone', async () => {
+      const spy = await showUsers();
+      await pickFrom(REGION_FILTER_ID, MANHATTAN.officeCode);
+      await pick(CamsRole.Auditor);
+
+      await clear(REGION_FILTER_ID);
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({ ...FIRST_PAGE, roles: [CamsRole.Auditor] }),
+      );
+      expect(labels()).toEqual(['Auditor']);
+
+      spy.mockResolvedValue(usersResponse([SARAH, ALEX]));
+      await clear(FILTER_ID);
+      await waitFor(() => expect(row(ALEX)).toBeInTheDocument());
+      expect(spy).toHaveBeenLastCalledWith(FIRST_PAGE);
+      expect(document.querySelector('.cams-users__pills')).not.toBeInTheDocument();
+    });
+
+    test('should say nothing matches when a role finds no users', async () => {
+      const spy = await showUsers();
+      spy.mockResolvedValue(usersResponse([]));
+
+      await pick(CamsRole.Auditor);
+
+      await waitFor(() =>
+        expect(emptyState()).toHaveTextContent('No CAMS users match your search criteria.'),
+      );
+    });
+
+    test.each([
+      {
+        change: 'a grant with a chosen role',
+        changed: () => modalProps!.onSuccess(SARAH.id),
+        users: [{ ...SARAH, permissions: [permission(BUFFALO, CamsRole.Auditor)] }],
+      },
+      {
+        change: 'a grant with another role, which stays hidden',
+        changed: () => modalProps!.onSuccess(ALEX.id),
+        users: [SARAH],
+      },
+      {
+        change: 'the removal of a last matching permission',
+        changed: () => removeModalProps!.onSuccess(SARAH.id),
+        users: [],
+      },
+    ])('should reload with the roles after $change', async ({ changed, users }) => {
+      const spy = await showUsers(usersResponse([SARAH, ALEX]));
+      await pick(CamsRole.Auditor);
+      await waitFor(() => expect(table()).toBeInTheDocument());
+      spy.mockClear();
+      spy.mockResolvedValue(usersResponse(users));
+
+      await act(async () => changed());
+
+      expect(spy).toHaveBeenCalledExactlyOnceWith({ ...FIRST_PAGE, roles: [CamsRole.Auditor] });
+      expect(screen.queryAllByTestId('cams-user-email')).toHaveLength(users.length);
+      expect(count()).toHaveTextContent(`${users.length} CAMS User`);
+    });
+
+    test('should stay available when office names fail to load', async () => {
+      vi.spyOn(Api2, 'getOffices').mockRejectedValue(new Error('offices failed'));
+      const spy = await showUsers();
+
+      await pick(CamsRole.Auditor);
+
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({ ...FIRST_PAGE, roles: [CamsRole.Auditor] }),
+      );
     });
   });
 });

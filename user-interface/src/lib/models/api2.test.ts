@@ -802,6 +802,19 @@ describe('_Api2 functions', async () => {
     });
   });
 
+  test.each([
+    { roles: [CamsRole.SuperUser, CamsRole.Auditor], sent: { roles: 'SuperUser,Auditor' } },
+    { roles: [], sent: {} },
+  ])('should send $sent when calling getCamsUsers with roles $roles', ({ roles, sent }) => {
+    const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: [] });
+    api2.default.getCamsUsers({ limit: 20, offset: 0, roles });
+    expect(getSpy).toHaveBeenCalledWith('/user-access/users', {
+      limit: '20',
+      offset: '0',
+      ...sent,
+    });
+  });
+
   test('should call api.get with the paging predicate when calling getPermissionChanges', () => {
     const getSpy = vi.spyOn(api.default, 'get').mockResolvedValue({ data: [] });
     api2.default.getPermissionChanges({ limit: 20, offset: 40 });
