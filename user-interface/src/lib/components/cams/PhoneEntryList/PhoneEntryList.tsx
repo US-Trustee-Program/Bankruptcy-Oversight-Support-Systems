@@ -1,5 +1,5 @@
 import './PhoneEntryList.scss';
-import { useId, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import Input from '@/lib/components/uswds/Input';
 import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import Icon from '@/lib/components/uswds/Icon';
@@ -36,6 +36,16 @@ export default function PhoneEntryList(props: Readonly<PhoneEntryListProps>) {
   const { phones, onChange, errors, oneOfEachType, requiredType, errorMessage } = props;
   const baseId = useId();
   const extensionRefs = useRef<(InputRef | null)[]>([]);
+  const typeRefs = useRef<(HTMLSelectElement | null)[]>([]);
+  const rowToFocus = useRef<number | null>(null);
+
+  // Adding or removing a row can remove the button that had focus, which would send keyboard and
+  // screen reader users back to the top of the page.
+  useEffect(() => {
+    if (rowToFocus.current === null) return;
+    typeRefs.current[rowToFocus.current]?.focus();
+    rowToFocus.current = null;
+  }, [phones]);
 
   function handleTypeChange(index: number, type: PhoneType) {
     onChange(phones.map((p, i) => (i === index ? { ...p, type } : p)));
@@ -52,11 +62,13 @@ export default function PhoneEntryList(props: Readonly<PhoneEntryListProps>) {
   }
 
   function handleRemove(index: number) {
+    rowToFocus.current = Math.min(index, phones.length - 2);
     onChange(phones.filter((_, i) => i !== index));
   }
 
   function handleAdd() {
     const type = oneOfEachType?.find((t) => !phones.some((phone) => phone.type === t)) ?? 'direct';
+    rowToFocus.current = phones.length;
     onChange([...phones, { type, number: '' }]);
   }
 
@@ -82,6 +94,9 @@ export default function PhoneEntryList(props: Readonly<PhoneEntryListProps>) {
                   </div>
                 )}
                 <select
+                  ref={(el) => {
+                    typeRefs.current[index] = el;
+                  }}
                   id={`${rowId}-type`}
                   data-testid={`${rowId}-type`}
                   className={`usa-select phone-entry-list__type-select${rowErrors?.type ? ' usa-input--error' : ''}`}

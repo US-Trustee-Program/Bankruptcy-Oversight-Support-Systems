@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import PhoneEntryList, { PhoneEntryListProps, PhoneRowErrors } from './PhoneEntryList';
@@ -178,6 +179,51 @@ describe('PhoneEntryList', () => {
       { type: 'direct', number: '555-111-2222' },
       { type: 'direct', number: '' },
     ]);
+  });
+
+  describe('keyboard focus', () => {
+    const direct: TypedPhoneNumber = { type: 'direct', number: '555-111-2222' };
+    const home: TypedPhoneNumber = { type: 'home', number: '555-333-4444' };
+    const office: TypedPhoneNumber = { type: 'office', number: '555-555-6666' };
+    const fax: TypedPhoneNumber = { type: 'fax', number: '555-777-8888' };
+
+    function StatefulList(props: Readonly<Partial<PhoneEntryListProps>>) {
+      const [phones, setPhones] = useState(props.phones ?? []);
+      return <PhoneEntryList {...props} phones={phones} onChange={setPhones} />;
+    }
+
+    test.each<[string, Partial<PhoneEntryListProps>]>([
+      ['the add button stays', { phones: [direct] }],
+      ['the add button goes away', { phones: [office], oneOfEachType: ['office', 'fax'] }],
+    ])('moves to the new row after adding, when %s', async (_description, props) => {
+      render(<StatefulList {...props} />);
+
+      await userEvent.click(getAddButton());
+
+      expect(getTypeSelect(1)).toHaveFocus();
+    });
+
+    test.each([
+      ['the row that takes its place', [direct, home, fax], 1, 1, 'fax'],
+      ['the last row when the last one is removed', [direct, home, fax], 2, 1, 'home'],
+      ['the only row left', [office, fax], 0, 0, 'fax'],
+    ])('moves to %s after removing', async (_description, phones, removed, focused, type) => {
+      render(<StatefulList phones={phones} />);
+
+      await userEvent.click(getRemoveButton(removed));
+
+      expect(getTypeSelect(focused)).toHaveFocus();
+      expect(getTypeSelect(focused)).toHaveValue(type);
+    });
+
+    test('stays put when the list first shows and while typing', async () => {
+      render(<StatefulList phones={[direct, home]} />);
+      expect(document.body).toHaveFocus();
+
+      await userEvent.type(getNumberInput(1), '5');
+
+      expect(getNumberInput(1)).toHaveFocus();
+    });
   });
 
   test('shows the add button below the maximum of 20 phones', () => {
