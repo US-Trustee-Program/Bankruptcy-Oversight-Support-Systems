@@ -8,7 +8,7 @@ import { UserRoleAssignment } from '@common/cams/user-access';
 import { CamsRole } from '@common/cams/roles';
 import QueryBuilder from '../../../query/query-builder';
 
-const { and, using } = QueryBuilder;
+const { and, or, using } = QueryBuilder;
 
 describe('UserRoleAssignmentMongoRepository', () => {
   let context: ApplicationContext;
@@ -318,6 +318,60 @@ describe('UserRoleAssignmentMongoRepository', () => {
       );
 
       await expect(repo.findActiveByUserIds(['user-1'])).rejects.toThrow(
+        expect.objectContaining({
+          message: 'Unable to retrieve role assignments.',
+          status: 500,
+          module: 'USER-ROLE-ASSIGNMENT-MONGO-REPOSITORY',
+        }),
+      );
+    });
+  });
+
+  describe('findActiveByScopes', () => {
+    const scopes = [
+      { regionId: '02', officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' },
+      { regionId: null, officeCode: null },
+    ];
+
+    test('should query active assignments in exactly any of the scopes', async () => {
+      const find = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'find')
+        .mockResolvedValue([assignment]);
+
+      const result = await repo.findActiveByScopes(scopes);
+
+      const doc = using<UserRoleAssignment>();
+      expect(result).toEqual([assignment]);
+      expect(find).toHaveBeenCalledWith(
+        and(
+          doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
+          doc('active').equals(true),
+          or(
+            and(
+              doc('regionId').equals('02'),
+              doc('officeCode').equals('USTP_CAMS_Region_2_Office_Manhattan'),
+            ),
+            and(doc('regionId').equals(null), doc('officeCode').equals(null)),
+          ),
+        ),
+      );
+    });
+
+    test('should return no assignments without querying when given no scopes', async () => {
+      const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find');
+
+      const result = await repo.findActiveByScopes([]);
+
+      expect(result).toEqual([]);
+      expect(find).not.toHaveBeenCalled();
+    });
+
+    test('should throw a CamsError when the query fails', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(
+        new Error('connection error'),
+      );
+
+      await expect(repo.findActiveByScopes(scopes)).rejects.toThrow(
         expect.objectContaining({
           message: 'Unable to retrieve role assignments.',
           status: 500,

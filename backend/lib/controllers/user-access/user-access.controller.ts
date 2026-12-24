@@ -178,6 +178,7 @@ export class UserAccessController implements CamsController {
       offset,
       name: optionalTrimmedString(query.name),
       email: optionalTrimmedString(query.email),
+      scopes: optionalScopes(query.scopes),
     });
 
     return httpSuccess({

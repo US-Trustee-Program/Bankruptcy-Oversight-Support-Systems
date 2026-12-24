@@ -20,6 +20,7 @@ import { UserAccessUseCase, resetCamsUsersCache } from './user-access';
 import { CamsError } from '../../common-errors/cams-error';
 import { TooManyRequestsError } from '../../common-errors/too-many-requests-error';
 import { MockOfficesGateway } from '../../testing/mock-gateways/mock.offices.gateway';
+import factory from '../../factory';
 
 const MANHATTAN = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Manhattan')!;
 const BUFFALO = MOCKED_USTP_OFFICE_DATA_MAP.get('USTP_CAMS_Region_2_Office_Buffalo')!;
@@ -283,6 +284,157 @@ describe('UserAccessUseCase', () => {
 
       expect(groupSpy).toHaveBeenCalledTimes(2);
       expect(result.totalCount).toEqual(3);
+    });
+  });
+
+  describe('getCamsUsers filtered by region and office', () => {
+    const inManhattan = { regionId: MANHATTAN.regionId, officeCode: MANHATTAN.officeCode };
+    const manhattan = { limit: 20, offset: 0, scopes: [inManhattan] };
+
+    async function hold(...assignments: UserRoleAssignment[]) {
+      const repository = factory.getUserRoleAssignmentRepository(context);
+      for (const assignment of assignments) await repository.create(assignment);
+    }
+
+    test('should return only members holding a matching permission, with only those', async () => {
+      spyOnMembers();
+      const matching = assignmentFor('user-b', MANHATTAN);
+      await hold(matching, assignmentFor('user-b', BUFFALO), assignmentFor('user-a', BUFFALO));
+
+      const result = await useCase.getCamsUsers(context, manhattan);
+
+      expect(result).toEqual({
+        data: [{ ...members[2], permissions: [matching] }],
+        totalCount: 1,
+      });
+    });
+
+    test('should filter before paging and count every matching member', async () => {
+      spyOnMembers();
+      await hold(assignmentFor('user-b', MANHATTAN), assignmentFor('user-c', MANHATTAN));
+
+      const result = await useCase.getCamsUsers(context, { ...manhattan, limit: 1, offset: 1 });
+
+      expect(result.data.map((user) => user.name)).toEqual(['Charlie Carter']);
+      expect(result.totalCount).toEqual(2);
+    });
+
+    test('should match any selection and sort permissions by region then office', async () => {
+      spyOnMembers();
+      const seattle = assignmentFor('user-a', SEATTLE);
+      const buffalo = assignmentFor('user-a', BUFFALO);
+      await hold(seattle, buffalo, assignmentFor('user-b', SEATTLE));
+
+      const result = await useCase.getCamsUsers(context, {
+        limit: 20,
+        offset: 0,
+        scopes: [
+          { regionId: SEATTLE.regionId, officeCode: SEATTLE.officeCode },
+          { regionId: BUFFALO.regionId, officeCode: BUFFALO.officeCode },
+        ],
+      });
+
+      expect(result.data.map((user) => user.name)).toEqual(['Alice Adams', 'Bob Baker']);
+      expect(result.data[0].permissions).toEqual([buffalo, seattle]);
+    });
+
+    test.each([
+      { selection: 'an office', scopes: [inManhattan], expected: 'Alice Adams' },
+      {
+        selection: 'a whole region',
+        scopes: [{ regionId: MANHATTAN.regionId, officeCode: 'all' }],
+        expected: 'Bob Baker',
+      },
+    ])('should match only the exact scope of $selection', async ({ scopes, expected }) => {
+      spyOnMembers();
+      await hold(
+        assignmentFor('user-a', MANHATTAN),
+        scopedAssignmentFor('user-b', MANHATTAN.regionId),
+        scopedAssignmentFor('user-c', null),
+      );
+
+      const result = await useCase.getCamsUsers(context, { limit: 20, offset: 0, scopes });
+
+      expect(result.data.map((user) => user.name)).toEqual([expected]);
+    });
+
+    test('should list no one when no permission matches', async () => {
+      spyOnMembers();
+      await hold(assignmentFor('user-a', BUFFALO));
+
+      const result = await useCase.getCamsUsers(context, manhattan);
+
+      expect(result).toEqual({ data: [], totalCount: 0 });
+    });
+
+    test('should not list a member who matches the name but not the scope', async () => {
+      spyOnMembers();
+      await hold(assignmentFor('user-a', BUFFALO), assignmentFor('user-b', MANHATTAN));
+
+      const result = await useCase.getCamsUsers(context, { ...manhattan, name: 'alice' });
+
+      expect(result).toEqual({ data: [], totalCount: 0 });
+    });
+
+    test('should match All Regions to national and unscoped permissions only', async () => {
+      spyOnMembers();
+      await hold(
+        scopedAssignmentFor('user-a', null, CamsRole.SuperUser),
+        scopedAssignmentFor('user-b', null, CamsRole.PrivilegedIdentityUser),
+        scopedAssignmentFor('user-c', null),
+        scopedAssignmentFor('user-a', MANHATTAN.regionId),
+      );
+
+      const result = await useCase.getCamsUsers(context, {
+        ...manhattan,
+        scopes: [{ regionId: 'all', officeCode: 'all' }],
+      });
+
+      expect(result.data.map((user) => user.name)).toEqual([
+        'Alice Adams',
+        'Bob Baker',
+        'Charlie Carter',
+      ]);
+      expect(result.data[0].permissions.map((p) => p.role)).toEqual([CamsRole.SuperUser]);
+    });
+
+    test('should match No Region to No Region permissions only', async () => {
+      spyOnMembers();
+      await hold(
+        assignmentFor('user-a', { regionId: 'none', officeCode: 'none' }),
+        scopedAssignmentFor('user-b', null),
+      );
+
+      const result = await useCase.getCamsUsers(context, {
+        ...manhattan,
+        scopes: [{ regionId: 'none', officeCode: 'none' }],
+      });
+
+      expect(result.data.map((user) => user.name)).toEqual(['Alice Adams']);
+    });
+
+    test.each([{ name: 'bob' }, { email: 'bob.baker@' }])(
+      'should require a member to match %j as well',
+      async (filter) => {
+        spyOnMembers();
+        await hold(assignmentFor('user-a', MANHATTAN), assignmentFor('user-b', MANHATTAN));
+
+        const result = await useCase.getCamsUsers(context, { ...manhattan, ...filter });
+
+        expect(result.data.map((user) => user.name)).toEqual(['Bob Baker']);
+      },
+    );
+
+    test('should leave out permission holders who are not CAMS users and inactive permissions', async () => {
+      spyOnMembers();
+      await hold(assignmentFor('departed', MANHATTAN), {
+        ...assignmentFor('user-a', MANHATTAN),
+        active: false,
+      });
+
+      const result = await useCase.getCamsUsers(context, manhattan);
+
+      expect(result).toEqual({ data: [], totalCount: 0 });
     });
   });
 

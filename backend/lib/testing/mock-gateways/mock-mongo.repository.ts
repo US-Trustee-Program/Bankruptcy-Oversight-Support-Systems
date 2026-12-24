@@ -418,6 +418,14 @@ export class MockMongoRepository
     );
   }
 
+  findActiveByScopes(scopes: PermissionScope[]): Promise<UserRoleAssignment[]> {
+    return Promise.resolve(
+      MockMongoRepository.roleAssignments.filter(
+        (a) => a.active && scopes.some((scope) => scopesEqual(a, scope)),
+      ),
+    );
+  }
+
   findActiveByRoles(roles: string[]): Promise<UserRoleAssignment[]> {
     return Promise.resolve(
       MockMongoRepository.roleAssignments.filter((a) => a.active && roles.includes(a.role)),

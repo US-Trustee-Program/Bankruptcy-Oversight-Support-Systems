@@ -1,6 +1,7 @@
 import {
   PERMISSION_HOLDING_FIELDS,
   PermissionHolding,
+  PermissionScope,
   UserRoleAssignment,
   activeKeyFor,
   inactiveKeyFor,
@@ -19,7 +20,7 @@ const COLLECTION_NAME = 'user-role-assignments';
 
 const UNIQUE_INDEX_FIELDS = ['userId', 'activeKey'];
 
-const { and, using } = QueryBuilder;
+const { and, or, using } = QueryBuilder;
 const doc = using<UserRoleAssignment>();
 
 export class UserRoleAssignmentMongoRepository
@@ -190,6 +191,27 @@ export class UserRoleAssignmentMongoRepository
       doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
       doc('active').equals(true),
       doc('userId').contains(userIds),
+    );
+    try {
+      return await this.getAdapter<UserRoleAssignment>().find(query);
+    } catch (originalError) {
+      throw getCamsError(originalError, MODULE_NAME, 'Unable to retrieve role assignments.');
+    }
+  }
+
+  /** Reads across every user's partition. */
+  async findActiveByScopes(scopes: PermissionScope[]): Promise<UserRoleAssignment[]> {
+    if (scopes.length === 0) {
+      return [];
+    }
+    const query = and(
+      doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
+      doc('active').equals(true),
+      or(
+        ...scopes.map((scope) =>
+          and(doc('regionId').equals(scope.regionId), doc('officeCode').equals(scope.officeCode)),
+        ),
+      ),
     );
     try {
       return await this.getAdapter<UserRoleAssignment>().find(query);
