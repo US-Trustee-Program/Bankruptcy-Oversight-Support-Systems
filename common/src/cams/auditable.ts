@@ -16,6 +16,11 @@ export const AD_MIGRATION_USER_REFERENCE: CamsUserReference = {
   id: 'AD-MIGRATION',
   name: 'Initial Migration from AD',
 };
+/** The performer of permission removals CAMS makes when a person leaves "USTP Cams Users" (CAMS-806), and of their audits. */
+export const AD_OFFBOARDING_USER_REFERENCE: CamsUserReference = {
+  id: 'SYSTEM_AD_SYNC',
+  name: 'System — AD Sync',
+};
 
 /**
  * Decorates and returns the record with the Auditable properties. Any necessary overriding of the properties must be

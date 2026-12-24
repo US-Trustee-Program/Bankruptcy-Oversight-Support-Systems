@@ -1340,6 +1340,8 @@ export interface RoleAssignmentAuditRepository extends Releasable {
   search(
     predicate: RoleAssignmentAuditSearchPredicate,
   ): Promise<CamsPaginationResponse<RoleAssignmentAuditEntry>>;
+  /** Distinct userIds of every ROLE_ASSIGNMENT_AUDIT row whose stored userName contains `name`, ignoring case. Used to find a former CAMS user by a name recorded on their own history, since they no longer have a live, current name to match against. */
+  findDistinctUserIdsByName(name: string): Promise<string[]>;
 }
 
 export type ObjectStorageGateway = {

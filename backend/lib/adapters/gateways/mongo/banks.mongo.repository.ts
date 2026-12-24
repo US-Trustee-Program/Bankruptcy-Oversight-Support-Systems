@@ -2,7 +2,7 @@ import { BankAuditHistory, BankProfile } from '@common/cams/banks';
 import { Creatable } from '@common/cams/creatable';
 import { isNotFoundError } from '../../../common-errors/not-found-error';
 import { getCamsError } from '../../../common-errors/error-utilities';
-import { escapeRegex } from '../../../use-cases/dataflows/trustee-match.helpers';
+import { escapeRegex } from '@common/string-helper';
 import QueryBuilder from '../../../query/query-builder';
 import { BanksRepository } from '../../../use-cases/gateways.types';
 import { ApplicationContext } from '../../types/basic';

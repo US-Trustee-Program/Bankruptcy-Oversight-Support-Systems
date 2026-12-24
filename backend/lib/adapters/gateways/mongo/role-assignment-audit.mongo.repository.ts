@@ -1,7 +1,7 @@
 import { PermissionScope, RoleAssignmentAuditEntry } from '@common/cams/user-access';
 import { RoleAssignmentAuditSearchPredicate } from '@common/api/search';
 import { getCamsError } from '../../../common-errors/error-utilities';
-import QueryBuilder, { ConditionOrConjunction } from '../../../query/query-builder';
+import QueryBuilder, { ConditionOrConjunction, pick } from '../../../query/query-builder';
 import {
   CamsPaginationResponse,
   RoleAssignmentAuditRepository,
@@ -9,6 +9,7 @@ import {
 import { ApplicationContext } from '../../types/basic';
 import { BaseMongoRepository } from './utils/base-mongo-repository';
 import QueryPipeline from '../../../query/query-pipeline';
+import { escapeRegex } from '@common/string-helper';
 
 const MODULE_NAME = 'ROLE-ASSIGNMENT-AUDIT-MONGO-REPOSITORY';
 const COLLECTION_NAME = 'role-assignment-audit';
@@ -125,6 +126,28 @@ export class RoleAssignmentAuditMongoRepository
         originalError,
         MODULE_NAME,
         'Unable to search role assignment audit records.',
+      );
+    }
+  }
+
+  async findDistinctUserIdsByName(name: string): Promise<string[]> {
+    try {
+      const query = and(
+        doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
+        doc('userName').regex(new RegExp(escapeRegex(name), 'i')),
+      );
+      const records = await this.getAdapter<RoleAssignmentAuditEntry>().find(
+        query,
+        undefined,
+        undefined,
+        pick<RoleAssignmentAuditEntry>('userId'),
+      );
+      return [...new Set(records.map((record) => record.userId))];
+    } catch (originalError) {
+      throw getCamsError(
+        originalError,
+        MODULE_NAME,
+        'Unable to search role assignment audit records by name.',
       );
     }
   }

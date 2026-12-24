@@ -392,6 +392,14 @@ export class MockMongoRepository
     return Promise.resolve({ metadata: { total: sorted.length }, data });
   }
 
+  findDistinctUserIdsByName(name: string): Promise<string[]> {
+    const lowered = name.toLowerCase();
+    const matches = MockMongoRepository.roleAssignmentAudits.filter((entry) =>
+      entry.userName.toLowerCase().includes(lowered),
+    );
+    return Promise.resolve([...new Set(matches.map((entry) => entry.userId))]);
+  }
+
   searchPaginated(..._ignore): Promise<CamsPaginationResponse<any>> {
     throw new Error('Method not implemented.');
   }

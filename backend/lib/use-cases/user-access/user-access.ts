@@ -22,9 +22,10 @@ import {
   roleAssignmentGrantRequestSpec,
   UserRoleAssignment,
 } from '@common/cams/user-access';
-import { CamsRole, CamsRoleLabels } from '@common/cams/roles';
+import { CamsRole, CamsRoleLabels, CamsRoles } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { CamsUserReference } from '@common/cams/users';
+import { AD_OFFBOARDING_USER_REFERENCE } from '@common/cams/auditable';
 import { getCamsUserReference } from '@common/cams/session';
 import { includesIgnoringCase } from '@common/string-helper';
 import { flatten, validateObject, ValidationSpec } from '@common/cams/validation';
@@ -32,6 +33,8 @@ import { ApplicationContext } from '../../adapters/types/basic';
 import { BadRequestError } from '../../common-errors/bad-request';
 import { CamsError } from '../../common-errors/cams-error';
 import factory from '../../factory';
+import { BASE_DELAY_MS, retryOnRateLimit } from '../dataflows/dataflow-backoff';
+import { DEFAULT_INVOCATION_BUDGET_MS } from '../dataflows/invocation-budget';
 import {
   RoleAssignmentAuditRepository,
   UserRoleAssignmentRepository,
@@ -46,6 +49,13 @@ const AUDIT_WRITE_FAILED_MESSAGE = 'ROLE_ASSIGNMENT_AUDIT write failed';
 
 /** Runs an audit write, retrying it while it is throttled; throws to give up on it. */
 export type AuditWriteRetry = (write: () => Promise<unknown>) => Promise<unknown>;
+
+export type OffboardAdLeaversSummary = {
+  departedUserIds: string[];
+  permissionsRemoved: number;
+  superUsersKept: number;
+  permissionsFailed: number;
+};
 
 // The "USTP Cams Users" member list, cached per process. Assignments are never cached.
 let memberCache: { members: CamsUserReference[]; expiresAt: number } | null = null;
@@ -65,6 +75,9 @@ function byRegionThenOffice(a: UserRoleAssignment, b: UserRoleAssignment): numbe
 const DEACTIVATION_FAILED_MESSAGE = 'ROLE_ASSIGNMENT_DEACTIVATION failed';
 const SUPER_USER_RESTORE_FAILED_MESSAGE = 'SUPER_USER_RESTORE failed';
 const SESSION_INVALIDATION_FAILED_MESSAGE = 'USER_SESSION_CACHE_INVALIDATION failed';
+const AD_OFFBOARDING_REMOVAL_FAILED_MESSAGE = 'AD_OFFBOARDING_REMOVAL failed';
+const AD_OFFBOARDING_KEPT_SUPER_USER_MESSAGE =
+  'AD_OFFBOARDING_REMOVAL kept the Super User permission';
 
 function badRequest(message: string) {
   return new BadRequestError(MODULE_NAME, { message });
@@ -160,6 +173,13 @@ function auditEntry(
     newState,
     ...replacementLink,
   };
+}
+
+/** Thrown by keepASuperUser when a removal would leave no active Super User; the removal is already undone. */
+class LastSuperUserError extends BadRequestError {
+  constructor(module: string) {
+    super(module, { message: 'CAMS must keep at least one Super User.' });
+  }
 }
 
 export class UserAccessUseCase {
@@ -315,11 +335,17 @@ export class UserAccessUseCase {
 
   /**
    * Change History: one row per audit record, newest first. A replacement shows the replacing scope
-   * it recorded. A name keeps only the changes to "USTP Cams Users" members whose name contains it,
-   * ignoring case, as the CAMS Users list matches names. It never matches the Super User who made a
-   * change, and a former member can't be found by name. It matches the member's current name, not
-   * the name saved on each row, so after a rename the user's older rows are found by the new name
-   * while still showing the old one.
+   * it recorded. A name keeps only the changes made to a matching user, ignoring case; it never
+   * matches the Super User who made a change. A current "USTP Cams Users" member is matched only by
+   * their current name, not the name saved on each row, so after a rename the user's older rows are
+   * found by the new name while still showing the old one. A former member -- no longer in "USTP Cams
+   * Users" -- has no current name to match against, so they are matched instead by any name recorded
+   * on any of their own history rows. A renamed former member is therefore findable only by a name
+   * that was already recorded before they left: if they left without any change recorded under their
+   * newest name, that name never finds them, even though it was their name when they left. This is a
+   * known, accepted limitation (CAMS-806): fixing it needs their latest name from somewhere other
+   * than the assignment snapshot, since a departed member is no longer in the member list this job
+   * reads from.
    * Scopes keep the changes whose previous or next permission matches any selection
    * (matchesScopeFilter), including a replacement whose replacing permission matches; they combine
    * with the name.
@@ -340,7 +366,7 @@ export class UserAccessUseCase {
         message: `Offset must be a whole number of 0 or more, and limit a whole number from 1 to ${MAX_CHANGES_PAGE_LIMIT}.`,
       });
     }
-    const userIds = name ? await this.matchingMemberIds(context, name) : undefined;
+    const userIds = name ? await this.matchingUserIds(context, name) : undefined;
     const page = await this.auditRepository.search({
       limit,
       offset,
@@ -361,12 +387,24 @@ export class UserAccessUseCase {
    * nothing. The user need not still be a CAMS user: removal only reduces access. A Super User
    * cannot remove their own Super User permission (their other permissions they can), and a removal
    * that leaves no Super User is undone and refused (best effort; see keepASuperUser).
+   *
+   * The performer is the signed-in user. A caller with no session, such as the AD offboarding
+   * dataflow, passes its own systemPerformer instead; that also bypasses the self-removal check,
+   * which only protects an interactive user from removing their own Super User permission. Such a
+   * caller can also pass retryAuditWrite to retry a throttled audit write in place, mirroring
+   * grantPermission's use of it.
    */
-  async removePermission(context: ApplicationContext, request: PermissionRemovalRequest) {
+  async removePermission(
+    context: ApplicationContext,
+    request: PermissionRemovalRequest,
+    systemPerformer?: CamsUserReference,
+    retryAuditWrite?: AuditWriteRetry,
+  ) {
     validateRequest(permissionRemovalRequestSpec, request);
     // A Super User never removes their own Super User access; the last-Super-User check below
     // covers the rest. One already removed falls through and, like any other, changes nothing.
-    if (request.userId === context.session.user.id) {
+    // A system-attributed removal (no signed-in session) is never "removing your own permission".
+    if (!systemPerformer && request.userId === context.session.user.id) {
       const [own] = await this.assignmentRepository.findByIds([
         { userId: request.userId, id: request.permissionId },
       ]);
@@ -385,7 +423,7 @@ export class UserAccessUseCase {
       await this.keepASuperUser(context, deactivated);
     }
 
-    const performer = getCamsUserReference(context.session.user);
+    const performer = systemPerformer ?? getCamsUserReference(context.session.user);
     const now = new Date().toISOString();
     await this.writeAudit(
       context,
@@ -398,6 +436,7 @@ export class UserAccessUseCase {
         now,
         null,
       ),
+      retryAuditWrite,
     );
     await this.invalidateSessions(context, request.userId);
   }
@@ -418,9 +457,7 @@ export class UserAccessUseCase {
     }
     if (remaining > 0) return;
     await this.restoreSuperUser(context, deactivated);
-    throw new BadRequestError(MODULE_NAME, {
-      message: 'CAMS must keep at least one Super User.',
-    });
+    throw new LastSuperUserError(MODULE_NAME);
   }
 
   /** A failed restore leaves the permission removed, unaudited; the log names it for a manual fix. */
@@ -482,10 +519,15 @@ export class UserAccessUseCase {
     this.trackAudit(context, audit, saved);
   }
 
-  private async matchingMemberIds(context: ApplicationContext, name: string): Promise<string[]> {
-    return (await this.getMembers(context))
+  private async matchingUserIds(context: ApplicationContext, name: string): Promise<string[]> {
+    const members = await this.getMembers(context);
+    const currentMatchIds = members
       .filter((member) => includesIgnoringCase(member.name, name))
       .map((member) => member.id);
+    const currentMemberIds = new Set(members.map((member) => member.id));
+    const auditMatchIds = await this.auditRepository.findDistinctUserIdsByName(name);
+    const formerMatchIds = auditMatchIds.filter((userId) => !currentMemberIds.has(userId));
+    return [...currentMatchIds, ...formerMatchIds];
   }
 
   /** The "USTP Cams Users" members, the users a permission can be granted to. Cached per process. */
@@ -512,6 +554,119 @@ export class UserAccessUseCase {
     );
     memberCache = { members, expiresAt: Date.now() + MEMBER_CACHE_TTL_MS };
     return members;
+  }
+
+  /**
+   * CAMS-806: everyone who holds an active permission but has left "USTP Cams Users" loses it.
+   * Computed fresh each run from current state alone (no persisted snapshot of a previous run), so
+   * a missed or repeated run always converges on the same answer.
+   */
+  async offboardAdLeavers(context: ApplicationContext): Promise<OffboardAdLeaversSummary> {
+    const { logger } = context;
+    const startedAt = Date.now();
+    const retryOptions = (description: string) => ({
+      startedAt,
+      safeThresholdMs: DEFAULT_INVOCATION_BUDGET_MS,
+      baseDelayMs: BASE_DELAY_MS,
+      onBackoff: (attempt: number, backoffMs: number) =>
+        logger.info(
+          MODULE_NAME,
+          `AD offboarding throttled ${description} (attempt ${attempt}) — backing off ${backoffMs}ms before retry.`,
+        ),
+    });
+    // A throttled Cosmos call escapes rather than aborting the run; there is no continuation to
+    // resume from, so escaping just becomes a thrown error for the caller (or this loop's own
+    // per-user try/catch) to handle. Tomorrow's run recomputes from scratch regardless.
+    const escapeToError = (backoffMs: number) =>
+      new Error(`Throttled past the invocation budget; backing off ${backoffMs}ms.`);
+
+    const members = await this.getMembers(context);
+    if (members.length === 0) {
+      // An empty "USTP Cams Users" response from a healthy Okta call (every genuine Okta failure
+      // already throws before reaching here) would otherwise read as everyone having departed,
+      // deactivating every active permission in CAMS except the last Super User's.
+      throw new CamsError(MODULE_NAME, {
+        message:
+          'AD offboarding found "USTP Cams Users" has no members; refusing to treat every active permission holder as departed.',
+      });
+    }
+    const currentMemberIds = new Set(members.map((member) => member.id));
+    const holdingsRead = await retryOnRateLimit(
+      () => this.assignmentRepository.findActiveByRoles(CamsRoles),
+      retryOptions('reading active permissions'),
+    );
+    if (holdingsRead.kind === 'escape') throw escapeToError(holdingsRead.backoffMs);
+    const holdings = holdingsRead.value;
+    const departedUserIds = [...new Set(holdings.map((holding) => holding.userId))].filter(
+      (userId) => !currentMemberIds.has(userId),
+    );
+
+    if (departedUserIds.length === 0) {
+      return {
+        departedUserIds: [],
+        permissionsRemoved: 0,
+        superUsersKept: 0,
+        permissionsFailed: 0,
+      };
+    }
+
+    const assignmentsRead = await retryOnRateLimit(
+      () => this.assignmentRepository.findActiveByUserIds(departedUserIds),
+      retryOptions('reading departed users’ permissions'),
+    );
+    if (assignmentsRead.kind === 'escape') throw escapeToError(assignmentsRead.backoffMs);
+    const assignments = assignmentsRead.value;
+    let permissionsRemoved = 0;
+    let superUsersKept = 0;
+    let permissionsFailed = 0;
+    for (const assignment of assignments) {
+      // A throttled audit write retries in place. If the budget runs out first, removePermission
+      // keeps the permission and logs the audit record it could not write.
+      const retryAuditWrite: AuditWriteRetry = async (write) => {
+        const written = await retryOnRateLimit(
+          write,
+          retryOptions(`writing an audit record for user ${assignment.userId}`),
+        );
+        if (written.kind === 'escape') throw escapeToError(written.backoffMs);
+      };
+      try {
+        const removal = await retryOnRateLimit(
+          () =>
+            this.removePermission(
+              context,
+              { userId: assignment.userId, permissionId: assignment.id },
+              AD_OFFBOARDING_USER_REFERENCE,
+              retryAuditWrite,
+            ),
+          retryOptions(`removing user ${assignment.userId}’s permission`),
+        );
+        if (removal.kind === 'escape') throw escapeToError(removal.backoffMs);
+        permissionsRemoved++;
+      } catch (error) {
+        const details = { userId: assignment.userId, permissionId: assignment.id };
+        if (error instanceof LastSuperUserError) {
+          superUsersKept++;
+          context.logger.warn(
+            MODULE_NAME,
+            `${AD_OFFBOARDING_KEPT_SUPER_USER_MESSAGE}: ${assignment.userId} is the sole remaining Super User and has left USTP Cams Users; provision another Super User.`,
+            details,
+          );
+        } else {
+          permissionsFailed++;
+          context.logger.error(
+            MODULE_NAME,
+            `${AD_OFFBOARDING_REMOVAL_FAILED_MESSAGE}: ${error.message}`,
+            details,
+          );
+        }
+      }
+    }
+
+    context.logger.info(
+      MODULE_NAME,
+      `AD offboarding: ${departedUserIds.length} user(s) departed, ${permissionsRemoved} permission(s) removed, ${superUsersKept} Super User permission(s) kept, ${permissionsFailed} permission(s) failed.`,
+    );
+    return { departedUserIds, permissionsRemoved, superUsersKept, permissionsFailed };
   }
 
   private trackAudit(context: ApplicationContext, audit: RoleAssignmentAuditEntry, saved: boolean) {
