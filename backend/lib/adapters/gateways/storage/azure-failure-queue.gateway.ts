@@ -34,13 +34,15 @@ export class AzureFailureQueueGateway implements FailureQueueGateway {
 
     const seen = new Map<string, FailureQueueMessage>();
     const messages = () => [...seen.values()];
-    let total = 0;
+    let count: number | undefined;
+    let drained = false;
     try {
-      total = (await queueClient.getProperties()).approximateMessagesCount ?? 0;
-      const target = Math.min(total, maxMessages);
+      count = (await queueClient.getProperties()).approximateMessagesCount;
+      const target = Math.min(count ?? maxMessages, maxMessages);
       while (seen.size < target) {
         const response = await receive();
         if (response.receivedMessageItems.length === 0) {
+          drained = true;
           break;
         }
         let added = false;
@@ -77,7 +79,8 @@ export class AzureFailureQueueGateway implements FailureQueueGateway {
       return { messages: messages(), complete: true };
     }
 
-    return { messages: messages(), complete: seen.size >= total };
+    const complete = count === undefined ? drained : seen.size >= count;
+    return { messages: messages(), complete };
   }
 
   async deleteMessage(queueName: string, message: FailureQueueMessage): Promise<void> {
