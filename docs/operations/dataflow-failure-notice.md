@@ -157,8 +157,16 @@ move a message toward the poison threshold sooner. Removing those consumers is l
   the Cosmos runtime-state container can read it too. This is an accepted risk. A leaked URL lets
   someone post to the channel, so rotate it if it is exposed.
 - Notices contain queue names, counts, insertion times, up to 20 message ids per queue and the
-  record location. They never include message bodies, error text, case data or the webhook URL. The
-  records themselves hold message bodies and stay in production (GFE only).
+  record location. They never include message bodies, error text, case data or the webhook URL.
+- Records are written in every environment where the notice is enabled, and each environment writes
+  only to its own dataflows storage account. No environment reads or writes another's records. The
+  records hold message bodies. Those bodies were already in the same account's failure queues, so
+  the records add no new location. They are kept for 60 days, where the queue messages expire
+  after 7.
+- The dataflows storage account is deployed with HTTPS only, TLS 1.2 or later, and anonymous blob
+  access disabled. The `dataflow-failures` container is private. The account has no network rules,
+  so its public endpoint is reachable. Access is through the account keys or Azure RBAC. Reading
+  records from GFE is a team practice that the deployment does not enforce.
 - Each run reads at most 2,000 messages per queue. A queue with more is shown as `2000+` in the
   notice, and the rest are read on a later run. See "Working with a failure" for what the `+` means.
 - A failed send or a failed record write is recorded on the System Configuration screen. The next
