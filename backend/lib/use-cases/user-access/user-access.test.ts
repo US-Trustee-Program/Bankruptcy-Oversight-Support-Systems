@@ -37,20 +37,21 @@ const members: CamsUserReference[] = [
 function assignmentFor(
   userId: string,
   office: { regionId: string; officeCode: string },
+  role: CamsRoleType = CamsRole.TrialAttorney,
 ): UserRoleAssignment {
   return {
     documentType: 'USER_ROLE_ASSIGNMENT',
-    id: `${userId}-${office.officeCode}`,
+    id: `${userId}-${role}-${office.officeCode}`,
     userId,
     userName: 'irrelevant',
-    role: CamsRole.TrialAttorney,
+    role,
     regionId: office.regionId,
     officeCode: office.officeCode,
     assignedBy: 'super-1',
     assignedByName: 'Super User',
     assignedAt: '2026-11-01T00:00:00.000Z',
     active: true,
-    activeKey: `TrialAttorney|${office.regionId}|${office.officeCode}`,
+    activeKey: `${role}|${office.regionId}|${office.officeCode}`,
   };
 }
 
@@ -478,13 +479,10 @@ describe('UserAccessUseCase', () => {
 
     test('should require the role and the scope on the same permission', async () => {
       spyOnMembers();
-      const paralegalInManhattan = {
-        ...assignmentFor('user-b', MANHATTAN),
-        role: CamsRole.Paralegal,
-      };
+      const paralegalInManhattan = assignmentFor('user-b', MANHATTAN, CamsRole.Paralegal);
       await hold(
         assignmentFor('user-a', MANHATTAN),
-        { ...assignmentFor('user-a', BUFFALO), role: CamsRole.Paralegal },
+        assignmentFor('user-a', BUFFALO, CamsRole.Paralegal),
         paralegalInManhattan,
       );
 

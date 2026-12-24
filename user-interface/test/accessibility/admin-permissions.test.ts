@@ -116,6 +116,7 @@ test.describe('Administration > Permissions', () => {
   }) => {
     await pickComboOption(page, 'cams-users-region-office-filter', 'all');
     await page.keyboard.press('Escape');
+    await expect(page.locator('#cams-users-region-office-filter-item-list')).toBeHidden();
     await pickComboOption(page, 'cams-users-role-filter', 'SuperUser');
     await page.keyboard.press('Escape');
     await expect(page.locator('#cams-users-role-filter-item-list')).toBeHidden();

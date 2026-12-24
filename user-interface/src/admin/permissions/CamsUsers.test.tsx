@@ -1509,6 +1509,9 @@ describe('CamsUsers', () => {
       );
       expect(labels()).toEqual(['Auditor']);
 
+      expect(document.querySelector(`#${FILTER_ID}-clear`)).toHaveAccessibleName(
+        'Clear Roles filter',
+      );
       spy.mockResolvedValue(usersResponse([SARAH, ALEX]));
       await clear(FILTER_ID);
       await waitFor(() => expect(row(ALEX)).toBeInTheDocument());

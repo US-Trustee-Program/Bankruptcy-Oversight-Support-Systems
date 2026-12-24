@@ -1294,7 +1294,10 @@ export interface TrusteeVariationRepository extends Releasable {
   createVariation(doc: Creatable<TrusteeVariation>): Promise<TrusteeVariation>;
 }
 
-/** A permission matches when its scope is exactly one of the scopes and its role is one of the roles. */
+/**
+ * A permission matches when its scope is exactly one of the scopes and its role is one of the roles.
+ * An absent or empty list is ignored; with neither list, nothing matches.
+ */
 export type PermissionFilter = { scopes?: PermissionScope[]; roles?: CamsRoleType[] };
 
 export interface UserRoleAssignmentRepository extends Releasable {
