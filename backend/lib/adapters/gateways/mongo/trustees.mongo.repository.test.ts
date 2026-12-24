@@ -978,11 +978,11 @@ describe('TrusteesMongoRepository', () => {
     });
   });
 
-  describe('listZoomHistoryBetween', () => {
+  describe('listDigestHistoryBetween', () => {
     const start = '2026-12-06T05:00:00.000Z';
     const end = '2026-12-07T05:00:00.000Z';
 
-    test('should read Zoom history for all trustees from start (inclusive) to end (exclusive) without sorting', async () => {
+    test('should read Zoom, public contact, name and appointment history for all trustees from start (inclusive) to end (exclusive) without sorting', async () => {
       const history: TrusteeZoomInfoHistory[] = [
         {
           id: 'history-1',
@@ -1001,17 +1001,24 @@ describe('TrusteesMongoRepository', () => {
       ];
       const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue(history);
 
-      const result = await repository.listZoomHistoryBetween(start, end);
+      const result = await repository.listDigestHistoryBetween(start, end);
 
       expect(result).toEqual(history);
       expect(find).toHaveBeenCalledTimes(1);
+      // Cosmos rejects a sort whose keys differ from an index, so no sort is passed.
+      expect(find.mock.calls[0]).toHaveLength(1);
       expect(find).toHaveBeenCalledWith({
         conjunction: 'AND',
         values: [
           {
-            condition: 'EQUALS',
+            condition: 'CONTAINS',
             leftOperand: { name: 'documentType' },
-            rightOperand: 'AUDIT_ZOOM_INFO',
+            rightOperand: [
+              'AUDIT_ZOOM_INFO',
+              'AUDIT_PUBLIC_CONTACT',
+              'AUDIT_NAME',
+              'AUDIT_APPOINTMENT',
+            ],
           },
           {
             condition: 'GREATER_THAN_OR_EQUAL',
@@ -1030,8 +1037,8 @@ describe('TrusteesMongoRepository', () => {
     test('should wrap database errors', async () => {
       vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(new Error('down'));
 
-      await expect(repository.listZoomHistoryBetween(start, end)).rejects.toThrow(
-        `Failed to get Zoom history from ${start} to ${end}.`,
+      await expect(repository.listDigestHistoryBetween(start, end)).rejects.toThrow(
+        `Failed to get digest history from ${start} to ${end}.`,
       );
     });
   });

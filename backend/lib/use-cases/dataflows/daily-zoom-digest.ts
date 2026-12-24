@@ -4,7 +4,16 @@ import {
   TrusteeChangeSet,
   TrusteeDigestItem,
 } from '@common/cams/notifications';
-import { Trustee, TrusteeZoomInfoHistory } from '@common/cams/trustees';
+import {
+  PublicContactSnapshot,
+  Trustee,
+  TrusteeAppointmentHistory,
+  TrusteeDigestHistory,
+  TrusteeNameHistory,
+  TrusteePublicContactHistory,
+  TrusteeZoomInfoHistory,
+  ZoomInfo,
+} from '@common/cams/trustees';
 import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import { isNotFoundError } from '../../common-errors/not-found-error';
@@ -16,8 +25,12 @@ import {
 import { NOTIFICATION_SEND_FAILURE_TAG } from '../notifications/notification-alert-tag';
 import { addDays, EasternDayWindow, getOwedEasternDays } from '@common/eastern-day-windows';
 import { mapDivisionCodeToUstpOffice, UstpOfficeDetails } from '@common/cams/offices';
-import { TrusteeAppointment } from '@common/cams/trustee-appointments';
-import { deriveOfficesAndChapters } from './daily-zoom-digest-offices';
+import { getDivisionCodes, TrusteeAppointment } from '@common/cams/trustee-appointments';
+import {
+  DigestAppointmentDay,
+  DigestAppointmentFields,
+  deriveOfficesAndChapters,
+} from './daily-zoom-digest-offices';
 import {
   buildTrusteeProfileLink,
   formatAddress,
@@ -35,8 +48,9 @@ export type DailyZoomDigestSummary = {
 };
 
 /**
- * CAMS-989: one email per trustee per Eastern calendar day in which the trustee's Zoom
- * information changed, showing the whole current Zoom and public contact entry. Each run
+ * CAMS-989 and CAMS-990: one email per trustee per Eastern calendar day in which the trustee's
+ * name, public contact information or Zoom information changed, showing the whole name, public
+ * contact and Zoom entry as it stood at the end of that day. Each run
  * handles every complete Eastern day not yet processed, oldest first, so re-fires and late
  * starts neither skip nor repeat a day.
  */
@@ -94,7 +108,7 @@ export class DailyZoomDigestUseCase {
     const trusteesRepo = factory.getTrusteesRepository(context);
     const notifier = new TrusteeChangeNotificationUseCase(context);
 
-    const history = await trusteesRepo.listZoomHistoryBetween(window.start, window.end);
+    const history = await trusteesRepo.listDigestHistoryBetween(window.start, window.end);
     const historyByTrustee = groupByTrustee(history);
     const sentIds = [...alreadySent];
     const pendingIds = [...historyByTrustee.keys()].filter((id) => !sentIds.includes(id));
@@ -106,6 +120,13 @@ export class DailyZoomDigestUseCase {
       .getTrusteeAppointmentsRepository(context)
       .getAppointmentsByTrusteeIds(pendingIds);
     const appointmentsByTrustee = groupAppointmentsByTrustee(appointments);
+    // Edits made after the day show what each unchanged group held when the day ended. Read
+    // them after the live data and up to now, so an edit made during the run is in both.
+    const laterHistory = await trusteesRepo.listDigestHistoryBetween(
+      window.end,
+      new Date().toISOString(),
+    );
+    const laterHistoryByTrustee = groupByTrustee(laterHistory);
 
     let sent = 0;
     let failed = 0;
@@ -114,7 +135,7 @@ export class DailyZoomDigestUseCase {
       if (!trustee) {
         context.logger.warn(
           MODULE_NAME,
-          `Trustee ${trusteeId} has Zoom history on ${window.day} but no longer exists; skipped.`,
+          `Trustee ${trusteeId} has name, public contact, Zoom or appointment history on ${window.day} but no longer exists; skipped.`,
         );
         continue;
       }
@@ -125,6 +146,7 @@ export class DailyZoomDigestUseCase {
           context,
           trustee,
           historyByTrustee.get(trusteeId)!,
+          laterHistoryByTrustee.get(trusteeId) ?? [],
           appointmentsByTrustee.get(trusteeId) ?? [],
           window.day,
           officesByDivision,
@@ -174,29 +196,53 @@ export class DailyZoomDigestUseCase {
     return { sent, failed };
   }
 
-  /** The trustee's digest, or undefined when the day's Zoom changes cancel out. */
+  /** The trustee's digest, or undefined when the day's changes cancel out. */
   private buildChangeSet(
     context: ApplicationContext,
     trustee: Trustee,
-    dayHistory: TrusteeZoomInfoHistory[],
+    dayHistory: TrusteeDigestHistory[],
+    laterHistory: TrusteeDigestHistory[],
     appointments: TrusteeAppointment[],
     day: string,
     officesByDivision: Map<string, UstpOfficeDetails>,
   ): TrusteeChangeSet | undefined {
     const { trusteeId } = trustee;
-    const zoom = buildZoomItems(dayHistory);
-    if (!zoom.some((item) => item.previous !== undefined)) {
+    const zoomHistory = ofType(dayHistory, 'AUDIT_ZOOM_INFO');
+    const zoom = zoomHistory.length
+      ? buildZoomItems(zoomHistory)
+      : buildUnchangedZoomItems(
+          endOfDayValue(ofType(laterHistory, 'AUDIT_ZOOM_INFO'), trustee.zoomInfo),
+        );
+    const publicContact = buildPublicContactItems(
+      trustee,
+      { day: ofType(dayHistory, 'AUDIT_NAME'), later: ofType(laterHistory, 'AUDIT_NAME') },
+      {
+        day: ofType(dayHistory, 'AUDIT_PUBLIC_CONTACT'),
+        later: ofType(laterHistory, 'AUDIT_PUBLIC_CONTACT'),
+      },
+    );
+    const {
+      offices,
+      chapters,
+      appointments: appointmentBlocks,
+      unmappedDivisionCodes,
+    } = deriveOfficesAndChapters(
+      buildAppointmentDays(
+        appointments,
+        ofType(dayHistory, 'AUDIT_APPOINTMENT'),
+        ofType(laterHistory, 'AUDIT_APPOINTMENT'),
+      ),
+      officesByDivision,
+    );
+    const appointmentItems = appointmentBlocks.flatMap((block) => block.items);
+    if (![...publicContact, ...zoom, ...appointmentItems].some(isChanged)) {
       context.logger.info(
         MODULE_NAME,
-        `Trustee ${trusteeId}'s Zoom changes on ${day} cancel out; no email sent.`,
+        `Trustee ${trusteeId}'s changes on ${day} cancel out or are not emailed; no email sent.`,
       );
       return undefined;
     }
 
-    const { offices, chapters, unmappedDivisionCodes } = deriveOfficesAndChapters(
-      appointments,
-      officesByDivision,
-    );
     for (const divisionCode of unmappedDivisionCodes) {
       context.logger.warn(
         MODULE_NAME,
@@ -204,7 +250,20 @@ export class DailyZoomDigestUseCase {
       );
     }
 
-    return buildDigestChangeSet(trustee, zoom, { day, offices, chapters });
+    const publicContactHistory = dayHistory.filter(
+      (record) =>
+        record.documentType === 'AUDIT_NAME' || record.documentType === 'AUDIT_PUBLIC_CONTACT',
+    );
+    return buildDigestChangeSet(trustee, {
+      day,
+      offices,
+      chapters,
+      zoom,
+      publicContact,
+      appointments: appointmentBlocks,
+      zoomChangedBy: zoom.some(isChanged) ? changedBy(zoomHistory) : [],
+      publicContactChangedBy: publicContact.some(isChanged) ? changedBy(publicContactHistory) : [],
+    });
   }
 }
 
@@ -226,8 +285,8 @@ async function saveDayComplete(
   await stateRepo.upsert({ documentType: STATE_TYPE, lastProcessedDay: day, sentTrusteeIds: [] });
 }
 
-function groupByTrustee(history: TrusteeZoomInfoHistory[]): Map<string, TrusteeZoomInfoHistory[]> {
-  const grouped = new Map<string, TrusteeZoomInfoHistory[]>();
+function groupByTrustee(history: TrusteeDigestHistory[]): Map<string, TrusteeDigestHistory[]> {
+  const grouped = new Map<string, TrusteeDigestHistory[]>();
   for (const record of history) {
     grouped.set(record.trusteeId, [...(grouped.get(record.trusteeId) ?? []), record]);
   }
@@ -235,6 +294,17 @@ function groupByTrustee(history: TrusteeZoomInfoHistory[]): Map<string, TrusteeZ
     records.sort((a, b) => a.updatedOn.localeCompare(b.updatedOn));
   }
   return grouped;
+}
+
+/** The trustee's day history (oldest first) of one kind, still oldest first. */
+function ofType<T extends TrusteeDigestHistory['documentType']>(
+  dayHistory: TrusteeDigestHistory[],
+  documentType: T,
+): Extract<TrusteeDigestHistory, { documentType: T }>[] {
+  return dayHistory.filter(
+    (record): record is Extract<TrusteeDigestHistory, { documentType: T }> =>
+      record.documentType === documentType,
+  );
 }
 
 function groupAppointmentsByTrustee(
@@ -259,35 +329,139 @@ function buildZoomItems(dayHistory: TrusteeZoomInfoHistory[]): TrusteeDigestItem
   return ZOOM_ITEMS.map(({ key, label }) => {
     const startOfDay = dayHistory[0].before?.[key] ?? '';
     const endOfDay = dayHistory[dayHistory.length - 1].after?.[key] ?? '';
-    const item: TrusteeDigestItem = { label, current: endOfDay };
-    if (startOfDay !== endOfDay) item.previous = startOfDay;
-    return item;
+    return dayItem(label, startOfDay, endOfDay);
   });
 }
 
-function buildPublicContactItems(trustee: Trustee): TrusteeDigestItem[] {
-  const contact = trustee.public;
-  return [
-    { label: 'Name', current: trustee.name },
-    { label: 'Company', current: contact.companyName ?? '' },
-    { label: 'Address', current: formatAddress(contact) },
-    { label: 'Phone', current: formatPhone(getOfficePhone(contact)) },
-    { label: 'Email', current: contact.email ?? '' },
-    { label: 'Website', current: contact.website ?? '' },
-  ];
+/** Zoom items with no history that day: their end-of-day values, none marked changed. */
+function buildUnchangedZoomItems(zoomInfo: ZoomInfo | undefined): TrusteeDigestItem[] {
+  return ZOOM_ITEMS.map(({ key, label }) => ({ label, current: zoomInfo?.[key] ?? '' }));
 }
 
-function buildDigestChangeSet(
+/**
+ * The end-of-day value of a group with no history that day: the value its first later change
+ * (oldest first) replaced, or the live value if it has not changed since.
+ */
+function endOfDayValue<T>(laterHistory: { before?: T }[], live: T): T | undefined {
+  return laterHistory.length ? laterHistory[0].before : live;
+}
+
+type GroupHistory<T> = { day: T[]; later: T[] };
+
+const PUBLIC_CONTACT_ITEMS: {
+  label: string;
+  format: (contact: Partial<PublicContactSnapshot>) => string;
+}[] = [
+  { label: 'Company', format: (contact) => contact.companyName ?? '' },
+  { label: 'Address', format: (contact) => formatAddress(contact) },
+  { label: 'Phone', format: (contact) => formatPhone(getOfficePhone(contact)) },
+  { label: 'Email', format: (contact) => contact.email ?? '' },
+  { label: 'Website', format: (contact) => contact.website ?? '' },
+];
+
+/**
+ * Name first, then the public contact card. A group with history that day (oldest first) shows
+ * its end-of-day value and, if different, its value before the day's first change, as Zoom
+ * items do. A group with no history that day shows its end-of-day value, unchanged.
+ */
+function buildPublicContactItems(
   trustee: Trustee,
-  zoom: TrusteeDigestItem[],
-  digestContext: Pick<TrusteeChangeDigest, 'day' | 'offices' | 'chapters'>,
-): TrusteeChangeSet {
+  name: GroupHistory<TrusteeNameHistory>,
+  contact: GroupHistory<TrusteePublicContactHistory>,
+): TrusteeDigestItem[] {
+  const nameItem = name.day.length
+    ? dayItem('Name', name.day[0].before ?? '', name.day[name.day.length - 1].after ?? '')
+    : { label: 'Name', current: endOfDayValue(name.later, trustee.name) ?? '' };
+
+  // The live card is used as is: a trustee always has one.
+  const unchangedContact = contact.later.length ? (contact.later[0].before ?? {}) : trustee.public;
+  const contactItems = PUBLIC_CONTACT_ITEMS.map(({ label, format }) =>
+    contact.day.length
+      ? dayItem(
+          label,
+          format(contact.day[0].before ?? {}),
+          format(contact.day[contact.day.length - 1].after ?? {}),
+        )
+      : { label, current: format(unchangedContact) },
+  );
+  return [nameItem, ...contactItems];
+}
+
+/** The fields whose change sends the email (Jon Harcey, 2026-12-14); dates alone do not. */
+function appointmentTriggerKey(appointment: DigestAppointmentFields): string {
+  return JSON.stringify([
+    appointment.status,
+    appointment.chapter,
+    appointment.appointmentType,
+    appointment.courtId,
+    // Divisions are a set, as the appointment editor compares them; their order is not a change.
+    [...getDivisionCodes(appointment)].sort(),
+  ]);
+}
+
+/**
+ * Each appointment as it stood at the end of the day, with its start-of-day value when a
+ * trigger field changed that day. An appointment with no history that day ends the day as its
+ * first later change found it, or as it is now; one created after the day is left out.
+ */
+function buildAppointmentDays(
+  live: TrusteeAppointment[],
+  dayHistory: TrusteeAppointmentHistory[],
+  laterHistory: TrusteeAppointmentHistory[],
+): DigestAppointmentDay[] {
+  const ids = new Set([
+    ...live.map((appointment) => appointment.id),
+    ...dayHistory.map((record) => record.appointmentId),
+  ]);
+  const days: DigestAppointmentDay[] = [];
+  for (const id of ids) {
+    const records = dayHistory.filter((record) => record.appointmentId === id);
+    if (records.length) {
+      const startOfDay = records[0].before;
+      const endOfDay = records[records.length - 1].after;
+      if (!endOfDay) continue;
+      const triggered =
+        !startOfDay || appointmentTriggerKey(startOfDay) !== appointmentTriggerKey(endOfDay);
+      days.push(
+        triggered
+          ? { endOfDay, startOfDay: startOfDay ?? null, changedBy: changedBy(records) }
+          : { endOfDay, changedBy: [] },
+      );
+      continue;
+    }
+    const later = laterHistory.filter((record) => record.appointmentId === id);
+    const endOfDay = later.length ? later[0].before : live.find((appt) => appt.id === id);
+    if (endOfDay) days.push({ endOfDay, changedBy: [] });
+  }
+  return days;
+}
+
+function isChanged(item: TrusteeDigestItem): boolean {
+  return item.previous !== undefined;
+}
+
+/** The names of the people who made a section's changes (oldest first), each person once. */
+function changedBy(sectionHistory: TrusteeDigestHistory[]): string[] {
+  const names = new Map<string, string>();
+  for (const { updatedBy } of sectionHistory) {
+    if (!names.has(updatedBy.id)) names.set(updatedBy.id, updatedBy.name);
+  }
+  return [...names.values()];
+}
+
+function dayItem(label: string, startOfDay: string, endOfDay: string): TrusteeDigestItem {
+  const item: TrusteeDigestItem = { label, current: endOfDay };
+  if (startOfDay !== endOfDay) item.previous = startOfDay;
+  return item;
+}
+
+function buildDigestChangeSet(trustee: Trustee, digest: TrusteeChangeDigest): TrusteeChangeSet {
   const changeSet: TrusteeChangeSet = {
     trusteeId: trustee.trusteeId,
     trusteeName: trustee.name,
     // A digest always goes to the 341 Meeting Oversight list and renders only `digest`.
     fields: [],
-    digest: { ...digestContext, zoom, publicContact: buildPublicContactItems(trustee) },
+    digest,
   };
   const profileLink = buildTrusteeProfileLink(trustee.trusteeId);
   if (profileLink) changeSet.profileLink = profileLink;
