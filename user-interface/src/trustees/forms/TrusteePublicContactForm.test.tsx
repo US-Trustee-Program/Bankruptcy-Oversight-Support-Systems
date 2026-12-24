@@ -9,13 +9,15 @@ import { CamsRole } from '@common/cams/roles';
 import * as DebounceModule from '@/lib/hooks/UseDebounce';
 import Api2 from '@/lib/models/api2';
 
-import { getOfficePhone, PublicContactInformation } from '@common/cams/contact';
+import { getOfficePhone, PublicContactInformation, TypedPhoneNumber } from '@common/cams/contact';
 import { TrusteeInput, TrusteePatchBody } from '@common/cams/trustees';
 import { TrusteePublicFormData } from './trusteeForms.types';
 import * as NavigatorModule from '@/lib/hooks/UseCamsNavigator';
 import MockData from '@common/cams/test-utilities/mock-data';
 import * as Validation from '@common/cams/validation';
 import * as useCamsNavigatorModule from '@/lib/hooks/UseCamsNavigator';
+import * as featureFlagsHook from '@/lib/hooks/UseFeatureFlags';
+import { TRUSTEE_PUBLIC_OFFICE_FAX } from '@/lib/hooks/UseFeatureFlags';
 
 function renderWithProps(
   props: TrusteePublicContactFormProps = {
@@ -48,6 +50,7 @@ describe('TrusteePublicContactForm Tests', () => {
     vi.spyOn(DebounceModule, 'default').mockReturnValue(((cb: () => void) =>
       cb()) as unknown as ReturnType<typeof DebounceModule.default>);
     vi.spyOn(useCamsNavigatorModule, 'default').mockReturnValue(navigatorMock);
+    vi.spyOn(featureFlagsHook, 'default').mockReturnValue({ [TRUSTEE_PUBLIC_OFFICE_FAX]: false });
   });
 
   afterEach(() => {
@@ -622,5 +625,191 @@ describe('TrusteePublicContactForm Tests', () => {
     expect(validateField('lastName', 'A'.repeat(21))).toBeTruthy();
     expect(validateField('middleName', 'A'.repeat(15))).toBeUndefined();
     expect(validateField('middleName', 'A'.repeat(16))).toBeTruthy();
+  });
+
+  describe('with the Office and Fax numbers feature flag on', () => {
+    const office: TypedPhoneNumber = { number: '202-555-0100', type: 'office' };
+    const fax: TypedPhoneNumber = { number: '202-555-0101', extension: '3', type: 'fax' };
+
+    beforeEach(() => {
+      vi.spyOn(featureFlagsHook, 'default').mockReturnValue({ [TRUSTEE_PUBLIC_OFFICE_FAX]: true });
+    });
+
+    const typeSelect = (entry: number) => screen.getByLabelText(`Phone type for entry ${entry}`);
+    const numberInput = (entry: number) => screen.getByLabelText(`Phone number for entry ${entry}`);
+    const extensionInput = (entry: number) => screen.getByLabelText(`Extension for entry ${entry}`);
+    const addPhone = () =>
+      userEvent.click(screen.getByRole('button', { name: /add another phone/i }));
+    const removePhone = (entry: number) =>
+      userEvent.click(screen.getByRole('button', { name: `Remove phone entry ${entry}` }));
+    const save = () => userEvent.click(screen.getByRole('button', { name: /save/i }));
+
+    function renderEdit(phones: TypedPhoneNumber[]) {
+      return renderStored(MockData.getPublicContact({ website: undefined, phones }));
+    }
+
+    function renderStored(contact: PublicContactInformation) {
+      const trustee = MockData.getTrustee({ public: contact });
+      const patchSpy = vi.spyOn(Api2, 'patchTrustee').mockResolvedValue({ data: trustee });
+      renderWithProps({
+        action: 'edit',
+        cancelTo: '/trustees',
+        trusteeId: trustee.trusteeId,
+        trustee,
+      });
+      return { patchSpy };
+    }
+
+    async function expectSavedPhones(
+      patchSpy: ReturnType<typeof renderEdit>['patchSpy'],
+      expected: TypedPhoneNumber[],
+    ) {
+      await waitFor(() => expect(patchSpy).toHaveBeenCalled());
+      expect(patchSpy.mock.calls[0][1].public?.phones).toEqual(expected);
+    }
+
+    test('should add a Fax number', async () => {
+      const { patchSpy } = renderEdit([office]);
+
+      await addPhone();
+      expect(typeSelect(2)).toHaveValue('fax');
+      await userEvent.type(numberInput(2), fax.number);
+      await userEvent.type(extensionInput(2), '3');
+      await save();
+
+      await expectSavedPhones(patchSpy, [office, fax]);
+    });
+
+    test('should change the Office and Fax numbers, showing Office first', async () => {
+      const { patchSpy } = renderEdit([fax, office]);
+
+      expect(numberInput(1)).toHaveValue(office.number);
+      await userEvent.clear(numberInput(1));
+      await userEvent.type(numberInput(1), '202-555-0199');
+      await userEvent.type(extensionInput(1), '7');
+      await userEvent.clear(numberInput(2));
+      await userEvent.type(numberInput(2), '202-555-0102');
+      await save();
+
+      await expectSavedPhones(patchSpy, [
+        { number: '202-555-0199', extension: '7', type: 'office' },
+        { ...fax, number: '202-555-0102' },
+      ]);
+    });
+
+    test('should remove the Fax number', async () => {
+      const { patchSpy } = renderEdit([office, fax]);
+
+      await removePhone(2);
+      await save();
+
+      await expectSavedPhones(patchSpy, [office]);
+    });
+
+    test('should show an untyped phone as the Office number, and not save it unchanged', async () => {
+      const { phones: _phones, ...contact } = MockData.getPublicContact({ website: undefined });
+      const phone = { number: '202-555-0100', extension: '12' };
+      const { patchSpy } = renderStored({ ...contact, phone } as PublicContactInformation);
+
+      expect(typeSelect(1)).toHaveValue('office');
+      expect(numberInput(1)).toHaveValue(phone.number);
+      expect(extensionInput(1)).toHaveValue(phone.extension);
+      await save();
+
+      await waitFor(() => expect(patchSpy).toHaveBeenCalled());
+      expect(patchSpy.mock.calls[0][1]).not.toHaveProperty('public');
+    });
+
+    test('should ignore a blank Fax number', async () => {
+      const { patchSpy } = renderEdit([office]);
+
+      await addPhone();
+      await save();
+
+      await waitFor(() => expect(patchSpy).toHaveBeenCalled());
+      expect(patchSpy.mock.calls[0][1]).not.toHaveProperty('public');
+    });
+
+    test('should not save two numbers of the same type, until that is fixed', async () => {
+      const { patchSpy } = renderEdit([office, fax]);
+
+      await userEvent.selectOptions(typeSelect(1), 'fax');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await save();
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Only one Fax number is allowed');
+      expect(patchSpy).not.toHaveBeenCalled();
+
+      await userEvent.selectOptions(typeSelect(1), 'office');
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    test('should not save after the Office number is removed', async () => {
+      const { patchSpy } = renderEdit([office, fax]);
+
+      await removePhone(1);
+      expect(numberInput(1)).toHaveValue(fax.number);
+      await save();
+
+      expect(screen.getByRole('alert')).toHaveTextContent('An Office number is required');
+      expect(patchSpy).not.toHaveBeenCalled();
+    });
+
+    test('should show the error on the Office number when it is blank', async () => {
+      const { patchSpy } = renderEdit([office, fax]);
+
+      await userEvent.clear(numberInput(1));
+      await save();
+
+      expect(numberInput(1)).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getAllByText('An Office number is required')).toHaveLength(1);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(patchSpy).not.toHaveBeenCalled();
+    });
+
+    test('should start with a blank, required Office number when there is none', () => {
+      renderEdit([fax]);
+
+      expect(typeSelect(1)).toHaveValue('office');
+      expect(numberInput(1)).toHaveValue('');
+      expect(numberInput(1)).toBeRequired();
+      expect(numberInput(1)).not.toHaveAttribute('aria-invalid', 'true');
+      expect(numberInput(2)).toHaveValue(fax.number);
+    });
+
+    test('should not save an invalid Fax number', async () => {
+      const { patchSpy } = renderEdit([office]);
+
+      await addPhone();
+      await userEvent.type(numberInput(2), '202');
+      await save();
+
+      expect(numberInput(2)).toHaveAttribute('aria-invalid', 'true');
+      expect(patchSpy).not.toHaveBeenCalled();
+    });
+
+    test('should create a trustee with Office and Fax numbers', async () => {
+      const postSpy = vi
+        .spyOn(Api2, 'postTrustee')
+        .mockResolvedValue({ data: MockData.getTrustee() });
+      renderWithProps();
+
+      await userEvent.type(screen.getByTestId('trustee-first-name'), 'Test');
+      await userEvent.type(screen.getByTestId('trustee-last-name'), 'Trustee');
+      await userEvent.type(screen.getByTestId('trustee-address1'), '1 Main St');
+      await userEvent.type(screen.getByTestId('trustee-city'), 'City');
+      await userEvent.type(screen.getByTestId('trustee-zip'), '90210');
+      await userEvent.type(screen.getByTestId('trustee-email'), 'test@example.com');
+      await TestingUtilities.toggleComboBoxItemSelection('trustee-state', 5);
+      await userEvent.type(numberInput(1), office.number);
+      await addPhone();
+      await userEvent.type(numberInput(2), fax.number);
+      await userEvent.type(extensionInput(2), '3');
+      await save();
+
+      await waitFor(() => expect(postSpy).toHaveBeenCalled());
+      expect(postSpy.mock.calls[0][0].public?.phones).toEqual([office, fax]);
+    });
   });
 });

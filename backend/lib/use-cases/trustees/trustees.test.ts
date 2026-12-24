@@ -584,6 +584,30 @@ describe('TrusteesUseCase tests', () => {
       );
     });
 
+    test('should record a change to only the public Fax number in the trustee history', async () => {
+      const office: TypedPhoneNumber = { number: '202-555-0100', type: 'office' };
+      const fax: TypedPhoneNumber = { number: '202-555-0101', extension: '3', type: 'fax' };
+      const before = MockData.getPublicContact({ phones: [office] });
+      const after = { ...before, phones: [office, fax] };
+      vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue({
+        ...existingTrustee,
+        public: before,
+      });
+      vi.spyOn(MockMongoRepository.prototype, 'updateTrustee').mockResolvedValue({
+        ...existingTrustee,
+        public: after,
+      });
+      const historyCreateSpy = vi
+        .spyOn(MockMongoRepository.prototype, 'createTrusteeHistory')
+        .mockResolvedValue();
+
+      await trusteesUseCase.updateTrustee(context, trusteeId, { public: after });
+
+      expect(historyCreateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ documentType: 'AUDIT_PUBLIC_CONTACT', before, after }),
+      );
+    });
+
     describe('public number stored or sent as one untyped phone', () => {
       const untyped = { number: '202-555-0100', extension: '12' };
       const office: TypedPhoneNumber = { ...untyped, type: 'office' };

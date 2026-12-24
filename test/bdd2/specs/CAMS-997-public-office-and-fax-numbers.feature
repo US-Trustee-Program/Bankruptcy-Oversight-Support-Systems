@@ -86,9 +86,14 @@ Feature: Office and Fax numbers on a trustee's public contact information
     When I choose the type for a public number
     Then the only types offered are "Office" and "Fax"
 
+  Scenario: No more numbers can be added once a trustee has both
+    Given a trustee has a public Office number and a public Fax number
+    When I edit the trustee's public contact information
+    Then I am not offered a way to add another number
+
   Scenario: A second number of the same type can't be saved
     Given a trustee has a public Office number and a public Fax number
-    When I add another number with the type "Fax"
+    When I change the type of the Office number to "Fax"
     Then I can't save the public contact information
     And I am told that only one Fax number is allowed
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import MockData from '@common/cams/test-utilities/mock-data';
 import { PublicContactSnapshot } from '@common/cams/trustees';
 import * as featureFlagsHook from '@/lib/hooks/UseFeatureFlags';
@@ -38,7 +38,7 @@ describe('FormattedPublicContact', () => {
     vi.restoreAllMocks();
   });
 
-  test.each(storedShapes)(
+  test.each(storedShapes.slice(0, 2))(
     'should label the number Office when the flag is on, for a contact with %s',
     (_d, stored) => {
       mockFlags({ [TRUSTEE_PUBLIC_OFFICE_FAX]: true });
@@ -47,8 +47,25 @@ describe('FormattedPublicContact', () => {
     },
   );
 
+  test('should show the Office number, then the Fax number, when the flag is on', () => {
+    mockFlags({ [TRUSTEE_PUBLIC_OFFICE_FAX]: true });
+    render(
+      <FormattedPublicContact
+        contact={storedShapes[2][1]}
+        testIdPrefix="public"
+        showLinks={false}
+      />,
+    );
+
+    const phones = within(screen.getByTestId('public-phones')).getAllByTestId(/^public-phone-\d$/);
+    expect(phones.map((element) => element.textContent?.replace(/\s+/g, ' '))).toEqual([
+      '202-555-0100, ext. 12(Office)',
+      '202-555-0101(Fax)',
+    ]);
+  });
+
   test.each(storedShapes)(
-    'should show the number without a type when the flag is off, for a contact with %s',
+    'should show only the Office number, without a type when the flag is off, for a contact with %s',
     (_d, stored) => {
       mockFlags({ [TRUSTEE_PUBLIC_OFFICE_FAX]: false });
 

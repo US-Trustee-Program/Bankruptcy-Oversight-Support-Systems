@@ -7,13 +7,15 @@ const ZOOMFIX_TRUSTEE_IDS = [1, 2, 3, 4, 5, 6].map((n) => `seed-trustee-cams975-
 
 // CAMS-997's trustees stored with the untyped public phone, for the phone type migration.
 const OLD_PHONE_TRUSTEE_IDS = ['seed-trustee-cams997-01', 'seed-trustee-cams997-03'];
+// CAMS-997's trustee with a public Office and a public Fax number.
+const FAX_TRUSTEE_ID = 'seed-trustee-cams997-02';
 
 describe('trustees-comprehensive scenario', () => {
   const mockContext: SeedContext = {
     generateCaseId: vi.fn(),
   };
 
-  test('generates 43 trustees and 43 appointments', async () => {
+  test('generates 44 trustees and 43 appointments', async () => {
     const ops = await generate(mockContext);
 
     expect(ops).toHaveLength(2);
@@ -22,9 +24,9 @@ describe('trustees-comprehensive scenario', () => {
     const appointmentsOp = ops.find((op) => op.collectionOrTable === 'trustee-appointments');
 
     expect(trusteesOp?.db).toBe('cams');
-    // 35 trustees with appointments + 6 CAMS-975 Zoomfix trustees and 2 CAMS-997 trustees
-    // without any = 43.
-    expect(trusteesOp?.data).toHaveLength(43);
+    // 35 trustees with appointments + 6 CAMS-975 Zoomfix trustees and 3 CAMS-997 trustees
+    // without any = 44.
+    expect(trusteesOp?.data).toHaveLength(44);
 
     // 35 single-court trustees + Patricia Manhattan's 5 extra cross-court
     // appointments (CA Eastern, CA Northern, ID, IA Northern, IA Southern) +
@@ -79,7 +81,7 @@ describe('trustees-comprehensive scenario', () => {
     });
   });
 
-  test('all 43 trustees are based in New York', async () => {
+  test('all 44 trustees are based in New York', async () => {
     const ops = await generate(mockContext);
     const trustees = ops.find((op) => op.collectionOrTable === 'trustees')?.data || [];
 
@@ -93,7 +95,7 @@ describe('trustees-comprehensive scenario', () => {
     // All trustees are seeded with NY public addresses; Patricia Manhattan
     // (seed-trustee-ny-002) holds appointments in other states but the
     // trustee profile itself is NY.
-    expect(byState).toEqual({ NY: 43 });
+    expect(byState).toEqual({ NY: 44 });
   });
 
   test('includes all chapter types', async () => {
@@ -181,14 +183,16 @@ describe('trustees-comprehensive scenario', () => {
 
     const withoutAppointments = [...trusteeIds].filter((id) => !appointmentTrusteeIds.has(id));
 
-    expect(trusteeIds.size).toBe(43);
+    expect(trusteeIds.size).toBe(44);
     expect(appointmentTrusteeIds.size).toBe(35);
     // Every appointment belongs to a seeded trustee, and only the CAMS-975 and CAMS-997 trustees have none.
     expect([...appointmentTrusteeIds].filter((id) => !trusteeIds.has(id))).toEqual([]);
-    expect(withoutAppointments.sort()).toEqual([...ZOOMFIX_TRUSTEE_IDS, ...OLD_PHONE_TRUSTEE_IDS]);
+    expect(withoutAppointments.sort()).toEqual(
+      [...ZOOMFIX_TRUSTEE_IDS, ...OLD_PHONE_TRUSTEE_IDS, FAX_TRUSTEE_ID].sort(),
+    );
   });
 
-  test('only the CAMS-997 trustees store their public phone without a type', async () => {
+  test('only the CAMS-997 migration trustees store their public phone without a type', async () => {
     const ops = await generate(mockContext);
     const trustees = ops.find((op) => op.collectionOrTable === 'trustees')?.data || [];
     const publicOf = (t: Record<string, unknown>) => t.public as Record<string, unknown>;
@@ -202,11 +206,23 @@ describe('trustees-comprehensive scenario', () => {
 
     trustees
       .filter(
-        (t: Record<string, unknown>) => !OLD_PHONE_TRUSTEE_IDS.includes(t.trusteeId as string),
+        (t: Record<string, unknown>) =>
+          ![...OLD_PHONE_TRUSTEE_IDS, FAX_TRUSTEE_ID].includes(t.trusteeId as string),
       )
       .forEach((t: Record<string, unknown>) => {
         expect(publicOf(t).phones).toEqual([{ number: expect.any(String), type: 'office' }]);
       });
+  });
+
+  test('Fiona Faxnumber has a public Office and a public Fax number', async () => {
+    const ops = await generate(mockContext);
+    const trustees = ops.find((op) => op.collectionOrTable === 'trustees')?.data || [];
+    const fiona = trustees.find((t: Record<string, unknown>) => t.trusteeId === FAX_TRUSTEE_ID);
+
+    expect((fiona?.public as Record<string, unknown>).phones).toEqual([
+      { number: '212-555-0198', extension: '7', type: 'office' },
+      { number: '212-555-0199', extension: '8', type: 'fax' },
+    ]);
   });
 
   // Chapter 7: 11 single-court appointments + 2 from Patricia Manhattan (CA Eastern off-panel, CA Eastern panel) + Marcus Whitfield's active and inactive Ch7 Elected appointments (Additional-26)

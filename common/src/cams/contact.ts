@@ -45,6 +45,9 @@ export type PublicContactInformation = Omit<ContactInformation, 'phone'> & {
   phones?: TypedPhoneNumber[];
 };
 
+/** The types a public number can have, in the order they are shown. */
+export const PUBLIC_PHONE_TYPES: PhoneType[] = ['office', 'fax'];
+
 /**
  * The phones of a public contact as stored now (`phones`) or before CAMS-997 (`phone`). Change
  * history keeps the old shape permanently.
@@ -108,6 +111,13 @@ export function normalizePublicPhones(contact: StoredPublicPhones | undefined): 
   if (contact?.phones) return contact.phones;
   if (!contact?.phone?.number) return [];
   return [{ ...contact.phone, number: contact.phone.number, type: 'office' }];
+}
+
+/** Public numbers in the order they are shown and edited: Office, then Fax. */
+export function sortPublicPhones(phones: TypedPhoneNumber[]): TypedPhoneNumber[] {
+  return [...phones].sort(
+    (a, b) => PUBLIC_PHONE_TYPES.indexOf(a.type) - PUBLIC_PHONE_TYPES.indexOf(b.type),
+  );
 }
 
 /** The public Office number in either stored shape, without its type. */
