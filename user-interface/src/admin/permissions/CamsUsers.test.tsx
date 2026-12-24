@@ -1182,6 +1182,23 @@ describe('CamsUsers', () => {
       );
     });
 
+    test('should add a name still being typed to a selection once typing stops', async () => {
+      const spy = await showUsers();
+
+      fireEvent.change(nameFilter(), { target: { value: 'sarah' } });
+      await pick(MANHATTAN.officeCode);
+
+      expect(spy).toHaveBeenCalledWith({ limit: 20, offset: 0, scopes: [MANHATTAN_SCOPE] });
+      await waitFor(() =>
+        expect(spy).toHaveBeenLastCalledWith({
+          limit: 20,
+          offset: 0,
+          name: 'sarah',
+          scopes: [MANHATTAN_SCOPE],
+        }),
+      );
+    });
+
     test('should return to page 1 when the selection changes', async () => {
       const spy = await showUsers(usersResponse([SARAH], 21));
       await userEvent.click(screen.getByTestId('pagination-button-next-results'));
@@ -1209,6 +1226,9 @@ describe('CamsUsers', () => {
 
       await waitFor(() => expect(pills()).toEqual(['Region 2 - Manhattan']));
       expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 0, scopes: [MANHATTAN_SCOPE] });
+      // Focusing the filter is queued on the next animation frame; let it land first.
+      await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+      expect(pillButtons()[0]).toHaveFocus();
     });
 
     test('should focus the filter when the last pill is removed', async () => {
@@ -1295,6 +1315,42 @@ describe('CamsUsers', () => {
       expect(emptyState()).not.toBeInTheDocument();
       expect(count()).toHaveTextContent('40 CAMS Users');
       expect(count()).toHaveFocus();
+    });
+
+    test('should show the page that is now last when the list shrinks by several pages', async () => {
+      const spy = await showUsers(usersResponse([SARAH], 61));
+      const next = () => screen.getByTestId('pagination-button-next-results');
+      for (const offset of [20, 40, 60]) {
+        await waitFor(() => expect(next()).toBeInTheDocument());
+        spy.mockResolvedValueOnce(usersResponse([SARAH], 61, offset));
+        await userEvent.click(next());
+        await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset }));
+      }
+      await waitFor(() => expect(table()).toBeInTheDocument());
+      spy.mockClear();
+      spy.mockResolvedValueOnce(usersResponse([], 25, 60));
+      spy.mockResolvedValue(usersResponse([ALEX], 25, 20));
+
+      await act(async () => removeModalProps!.onSuccess(SARAH.id));
+      expect(spy.mock.calls.map(([{ offset }]) => offset)).toEqual([60, 20]);
+
+      await act(async () => removeModalProps!.onSuccess(ALEX.id));
+      expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 });
+    });
+
+    test('should not look for an earlier page when nobody is left', async () => {
+      const spy = await showUsers(usersResponse([SARAH], 21));
+      spy.mockResolvedValueOnce(usersResponse([SARAH], 21, 20));
+      await userEvent.click(screen.getByTestId('pagination-button-next-results'));
+      await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ limit: 20, offset: 20 }));
+      await waitFor(() => expect(table()).toBeInTheDocument());
+      spy.mockClear();
+      spy.mockResolvedValue(usersResponse([], 0, 20));
+
+      await act(async () => removeModalProps!.onSuccess(SARAH.id));
+
+      expect(spy).toHaveBeenCalledExactlyOnceWith({ limit: 20, offset: 20 });
+      expect(emptyState()).toBeInTheDocument();
     });
 
     test('should disable the filter when office names fail to load', async () => {
