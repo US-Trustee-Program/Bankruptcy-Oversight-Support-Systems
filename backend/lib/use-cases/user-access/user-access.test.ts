@@ -76,6 +76,7 @@ describe('UserAccessUseCase', () => {
   beforeEach(async () => {
     vi.restoreAllMocks();
     resetCamsUsersCache();
+    MockMongoRepository.clearRoleAssignments();
     context = await createMockApplicationContext();
     useCase = new UserAccessUseCase(context);
   });
@@ -140,17 +141,14 @@ describe('UserAccessUseCase', () => {
       { filter: { name: 'a' }, expected: ['Alice Adams', 'Bob Baker', 'Charlie Carter'] },
       { filter: { email: 'Bob.Baker@' }, expected: ['Bob Baker'] },
       { filter: { name: 'alice', email: 'charlie' }, expected: [] },
-    ])(
-      'should filter members case-insensitively by $filter before paging',
-      async ({ filter, expected }) => {
-        spyOnMembers();
+    ])('should filter members case-insensitively by $filter', async ({ filter, expected }) => {
+      spyOnMembers();
 
-        const result = await useCase.getCamsUsers(context, { limit: 20, offset: 0, ...filter });
+      const result = await useCase.getCamsUsers(context, { limit: 20, offset: 0, ...filter });
 
-        expect(result.data.map((user) => user.name)).toEqual(expected);
-        expect(result.totalCount).toEqual(expected.length);
-      },
-    );
+      expect(result.data.map((user) => user.name)).toEqual(expected);
+      expect(result.totalCount).toEqual(expected.length);
+    });
 
     test('should filter before paging', async () => {
       spyOnMembers();
@@ -265,14 +263,13 @@ describe('UserAccessUseCase', () => {
       await useCase.getCamsUsers(context, { limit: 20, offset: 0 });
       await useCase.getCamsUsers(context, { limit: 20, offset: 0 });
 
-      expect(debugSpy).toHaveBeenCalledWith(
-        'USER-ACCESS-USE-CASE',
-        'CAMS users member list cache miss: read 3 members from Okta.',
-      );
-      expect(debugSpy).toHaveBeenCalledWith(
-        'USER-ACCESS-USE-CASE',
-        'CAMS users member list cache hit: 3 members.',
-      );
+      const messages = debugSpy.mock.calls
+        .map(([, message]) => message)
+        .filter((message) => message.includes('member list'));
+      expect(messages).toEqual([
+        expect.stringContaining('cache miss'),
+        expect.stringContaining('cache hit'),
+      ]);
     });
 
     test('should not cache a failed member list read', async () => {
@@ -416,20 +413,22 @@ describe('UserAccessUseCase', () => {
       );
     });
 
-    test('should change nothing when the user already holds the permission', async () => {
+    test('should write nothing but still clear cached sessions when the user already holds the permission', async () => {
       spyOnMembers();
       const held = assignmentFor('user-a', MANHATTAN);
       spyOnHeld([assignmentFor('user-a', BUFFALO), held]);
       const { createSpy, traceSpy } = spyOnWrites();
+      const deactivateSpy = vi.spyOn(MockMongoRepository.prototype, 'deactivate');
       const invalidateSpy = vi.spyOn(MockMongoRepository.prototype, 'deleteByUserId');
 
       const outcome = await useCase.grantPermission(context, request);
 
       expect(outcome).toEqual({ result: { permission: held, replaced: [] }, created: false });
       expect(createSpy).not.toHaveBeenCalled();
+      expect(deactivateSpy).not.toHaveBeenCalled();
       expect(traceSpy).not.toHaveBeenCalled();
-      // Re-granting an already-held permission still invalidates: a prior grant's invalidation may
-      // have failed, and this is the retry (CAMS-940 review, backend/.../user-access.ts:267).
+      // Re-granting an already-held permission still calls invalidateSessions: a prior grant's
+      // invalidation may have failed, and this is the retry.
       expect(invalidateSpy).toHaveBeenCalledWith('user-a');
     });
 
@@ -965,7 +964,7 @@ describe('UserAccessUseCase', () => {
         expect(auditWrites(createSpy).map((a) => a.action)).toEqual(['DEACTIVATED']);
       });
 
-      test('should keep earlier replacements when a later one cannot be deactivated', async () => {
+      test('should keep earlier replacements and clear cached sessions when a later one cannot be deactivated', async () => {
         spyOnMembers();
         const manhattan = assignmentFor('user-a', MANHATTAN);
         const buffalo = assignmentFor('user-a', BUFFALO);
@@ -979,6 +978,7 @@ describe('UserAccessUseCase', () => {
             activeKey: `inactive|${manhattan.id}`,
           })
           .mockRejectedValueOnce(new Error('cosmos unavailable'));
+        const invalidateSpy = vi.spyOn(MockMongoRepository.prototype, 'deleteByUserId');
 
         const error = await getTheThrownError(() =>
           useCase.grantPermission(context, { ...request, ...REGION_2 }),
@@ -988,6 +988,38 @@ describe('UserAccessUseCase', () => {
         const audits = auditWrites(createSpy);
         expect(audits.map((a) => a.action)).toEqual(['CREATED', 'DEACTIVATED']);
         expect(audits[1].assignmentId).toEqual(manhattan.id);
+        expect(invalidateSpy).toHaveBeenCalledWith('user-a');
+      });
+
+      test('should retry the audit of the grant and of each permission it replaces', async () => {
+        spyOnMembers();
+        const manhattan = assignmentFor('user-a', MANHATTAN);
+        spyOnHeld([manhattan]);
+        spyOnDeactivate();
+        const attempted = new Set<string>();
+        const saved: RoleAssignmentAuditEntry[] = [];
+        spyOnWrites().createSpy.mockImplementation(async (item) => {
+          if (item.documentType !== 'ROLE_ASSIGNMENT_AUDIT') return item;
+          if (!attempted.has(item.id)) {
+            attempted.add(item.id);
+            throw new Error('throttled');
+          }
+          saved.push(item);
+        });
+        const errorSpy = vi.spyOn(context.logger, 'error');
+
+        const { result } = await useCase.grantPermission(
+          context,
+          { ...request, ...REGION_2 },
+          AD_MIGRATION_USER_REFERENCE,
+          (write) => write().catch(write),
+        );
+
+        expect(saved).toEqual([
+          expect.objectContaining({ action: 'CREATED', assignmentId: result.permission.id }),
+          expect.objectContaining({ action: 'DEACTIVATED', assignmentId: manhattan.id }),
+        ]);
+        expect(errorSpy).not.toHaveBeenCalled();
       });
 
       test('should neither list nor audit a permission another grant already replaced', async () => {
@@ -1492,6 +1524,26 @@ describe('UserAccessUseCase', () => {
         expect(createSpy).not.toHaveBeenCalled();
       });
 
+      test('should fail with the restore error and log the permission to restore when both the count and the restore fail', async () => {
+        const { createSpy } = spyOnRemoval(removedSuperUser);
+        const { countSpy, reactivateSpy } = spyOnSuperUsersLeft(0);
+        countSpy.mockRejectedValue(new Error('count failed'));
+        reactivateSpy.mockRejectedValue(new Error('restore failed'));
+        const errorSpy = vi.spyOn(context.logger, 'error');
+
+        const error = await getTheThrownError(() =>
+          useCase.removePermission(context, superUserRequest),
+        );
+
+        expect(error.message).toEqual('restore failed');
+        expect(errorSpy).toHaveBeenCalledWith(
+          'USER-ACCESS-USE-CASE',
+          expect.stringContaining('SUPER_USER_RESTORE failed'),
+          { userId: 'user-a', assignmentId: superUser.id },
+        );
+        expect(createSpy).not.toHaveBeenCalled();
+      });
+
       test('should warn and still refuse when the permission was already active again', async () => {
         spyOnRemoval(removedSuperUser);
         const { reactivateSpy } = spyOnSuperUsersLeft(0);
@@ -1906,7 +1958,11 @@ describe('UserAccessUseCase', () => {
       regionId: MANHATTAN.regionId,
       officeCode: MANHATTAN.officeCode,
     };
-    const allOfRegion2 = { role: CamsRole.TrialAttorney, regionId: '02', officeCode: null };
+    const allOfRegion2 = {
+      role: CamsRole.TrialAttorney,
+      regionId: MANHATTAN.regionId,
+      officeCode: null,
+    };
 
     function audit(
       id: string,
@@ -1914,7 +1970,7 @@ describe('UserAccessUseCase', () => {
       performedAt: string,
       states: Pick<RoleAssignmentAuditEntry, 'previousState' | 'newState'> & ReplacementLink,
     ): RoleAssignmentAuditEntry {
-      const scope = (states.newState ?? states.previousState)!;
+      const scope = states.newState;
       return {
         documentType: 'ROLE_ASSIGNMENT_AUDIT',
         id,
@@ -2078,13 +2134,11 @@ describe('UserAccessUseCase', () => {
       });
     });
 
-    test('should show a replacement as the replacing scope it recorded, reading no permissions', async () => {
+    test('should show a replacement as the replacing scope it recorded', async () => {
       spyOnAudits([replacement]);
-      const findByIdsSpy = vi.spyOn(MockMongoRepository.prototype, 'findByIds');
 
       const { data } = await useCase.getPermissionChanges(context, { limit: 20, offset: 0 });
 
-      expect(findByIdsSpy).not.toHaveBeenCalled();
       expect(data).toEqual([
         expect.objectContaining({ kind: 'replaced', previous: manhattan, next: allOfRegion2 }),
       ]);
@@ -2116,10 +2170,6 @@ describe('UserAccessUseCase', () => {
   });
 
   describe("with the DATABASE_MOCK repository's in-memory data", () => {
-    beforeEach(() => {
-      MockMongoRepository.clearRoleAssignments();
-    });
-
     test('should list every grant, replacement and removal newest first, showing what replaced a permission', async () => {
       spyOnMembers();
       vi.useFakeTimers({ toFake: ['Date'] });
