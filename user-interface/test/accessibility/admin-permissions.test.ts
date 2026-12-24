@@ -110,6 +110,24 @@ test.describe('Administration > Permissions', () => {
 
     await expectNoViolations(page);
   });
+
+  test('Roles selection and its pill beside a region pill should not have accessibility issues', async ({
+    page,
+  }) => {
+    await pickComboOption(page, 'cams-users-region-office-filter', 'all');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#cams-users-region-office-filter-item-list')).toBeHidden();
+    await pickComboOption(page, 'cams-users-role-filter', 'SuperUser');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#cams-users-role-filter-item-list')).toBeHidden();
+
+    await expect(page.locator('#cams-users-scope-pills')).toContainText('All Regions');
+    await expect(page.locator('#cams-users-role-pills')).toContainText('Super User');
+    // The fake API's one Super User (mock-api2.ts): Emery Adams.
+    await expect(page.getByTestId('cams-users-status')).toHaveText('1 CAMS User');
+
+    await expectNoViolations(page);
+  });
 });
 
 // CAMS-941 Slice 3.

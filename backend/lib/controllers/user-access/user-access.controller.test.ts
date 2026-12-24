@@ -217,6 +217,43 @@ describe('UserAccessController', () => {
     });
   });
 
+  describe('GET users filtered by role', () => {
+    test.each([
+      { roles: 'SuperUser,Auditor', expected: [CamsRole.SuperUser, CamsRole.Auditor] },
+      { roles: 'Auditor,Auditor', expected: [CamsRole.Auditor] },
+      { roles: '  ', expected: undefined },
+      { roles: undefined, expected: undefined },
+    ])('should pass roles $roles to the use case as $expected', async ({ roles, expected }) => {
+      context.request.query = { roles } as typeof context.request.query;
+      const spy = vi
+        .spyOn(UserAccessUseCase.prototype, 'getCamsUsers')
+        .mockResolvedValue({ data: [], totalCount: 0 });
+
+      await handle();
+
+      expect(spy.mock.calls[0][1].roles).toEqual(expected);
+    });
+
+    // The UI joins roles with no spaces; anything else is malformed, not tidied up.
+    test.each(['Janitor', 'SuperUser,Janitor', 'SuperUser,', 'SuperUser, Auditor', 'superuser'])(
+      'should return 400 for roles %j',
+      async (roles) => {
+        context.request.query = { roles };
+        const spy = vi.spyOn(UserAccessUseCase.prototype, 'getCamsUsers');
+
+        const error = await getTheThrownError(handle);
+
+        expect(error).toEqual(
+          expect.objectContaining({
+            status: 400,
+            message: 'Roles must be comma-separated CAMS roles.',
+          }),
+        );
+        expect(spy).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe('GET changes', () => {
     const change: PermissionChange = {
       auditId: 'audit-1',

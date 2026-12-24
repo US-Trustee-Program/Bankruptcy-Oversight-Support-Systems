@@ -17,7 +17,7 @@ import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import { IconLabel } from '@/lib/components/cams/IconLabel/IconLabel';
 import useDebounce from '@/lib/hooks/UseDebounce';
 import { Pagination as PaginationModel } from '@common/api/pagination';
-import { CamsRole, CamsRoleLabels } from '@common/cams/roles';
+import { CamsRole, CamsRoleLabels, CamsRoleType } from '@common/cams/roles';
 import { CamsUserReference } from '@common/cams/users';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import {
@@ -32,6 +32,8 @@ import { RemovePermissionModal, RemovePermissionModalRef } from './RemovePermiss
 import { AddPermissionModal, AddPermissionModalRef } from './AddPermissionModal';
 import { PagePredicate, PERMISSIONS_PAGE_SIZE } from './permissions-paging';
 import { PermissionsTextFilter } from './PermissionsTextFilter';
+import { MultiSelectFilter, MultiSelectFilterRef } from './MultiSelectFilter';
+import { ROLE_OPTIONS, RoleOption } from './role-options';
 import { RegionOfficeFilter, RegionOfficeFilterRef } from './RegionOfficeFilter';
 import { optionsFor, Scope, ScopeOption, toFilterScopeOptions } from './scope-options';
 import PillBox, { PillBoxSelection } from '@/lib/components/PillBox';
@@ -41,7 +43,7 @@ const ALL = 'All';
 const MIN_FILTER_LENGTH = 2;
 const FILTER_DEBOUNCE_MS = 300;
 
-type Filters = Pick<CamsUsersPredicate, 'name' | 'email' | 'scopes'>;
+type Filters = Pick<CamsUsersPredicate, 'name' | 'email' | 'scopes' | 'roles'>;
 // The filters a page was loaded with.
 type UsersPage = {
   data: CamsUserWithPermissions[];
@@ -77,7 +79,9 @@ export function CamsUsers() {
   const [nameText, setNameText] = useState('');
   const [emailText, setEmailText] = useState('');
   const [scopes, setScopes] = useState<Scope[]>([]);
+  const [roles, setRoles] = useState<CamsRoleType[]>([]);
   const scopeFilterRef = useRef<RegionOfficeFilterRef>(null);
+  const roleFilterRef = useRef<MultiSelectFilterRef>(null);
   const countRef = useRef<HTMLParagraphElement>(null);
   const modalRef = useRef<AddPermissionModalRef>(null);
   const removeModalRef = useRef<RemovePermissionModalRef>(null);
@@ -129,6 +133,14 @@ export function CamsUsers() {
     }
   }, []);
 
+  const applyFilters = useCallback(
+    (filters: Filters) => {
+      filtersRef.current = filters;
+      loadPage(0);
+    },
+    [loadPage],
+  );
+
   const nameFilter = effectiveFilter(nameText);
   const emailFilter = effectiveFilter(emailText);
 
@@ -137,19 +149,19 @@ export function CamsUsers() {
     debounce(() => {
       const applied = filtersRef.current;
       if (applied.name === nameFilter && applied.email === emailFilter) return;
-      filtersRef.current = { ...applied, name: nameFilter, email: emailFilter };
-      loadPage(0);
+      applyFilters({ ...applied, name: nameFilter, email: emailFilter });
     }, FILTER_DEBOUNCE_MS);
-  }, [nameFilter, emailFilter, debounce, loadPage]);
+  }, [nameFilter, emailFilter, debounce, applyFilters]);
 
   // A selection applies at once; text still waiting for typing to stop applies when it does.
   function changeScopes(selected: Scope[]) {
     setScopes(selected);
-    filtersRef.current = {
-      ...filtersRef.current,
-      scopes: selected.length ? selected : undefined,
-    };
-    loadPage(0);
+    applyFilters({ ...filtersRef.current, scopes: selected.length ? selected : undefined });
+  }
+
+  function changeRoles(selected: CamsRoleType[]) {
+    setRoles(selected);
+    applyFilters({ ...filtersRef.current, roles: selected.length ? selected : undefined });
   }
 
   useEffect(() => {
@@ -174,6 +186,19 @@ export function CamsUsers() {
     // PillBox moves focus to a neighbouring pill; with none left, return it to the filter.
     if (remaining.length === 0) {
       scopeFilterRef.current?.focus();
+    }
+  }
+
+  // In the order chosen, as the region and office pills are.
+  const selectedRoles = useMemo(
+    () => roles.map((role) => ROLE_OPTIONS.find((option) => option.value === role)!),
+    [roles],
+  );
+
+  function removeRolePills(remaining: PillBoxSelection[]) {
+    changeRoles((remaining as RoleOption[]).map((option) => option.value));
+    if (remaining.length === 0) {
+      roleFilterRef.current?.focus();
     }
   }
 
@@ -292,15 +317,38 @@ export function CamsUsers() {
           onChange={changeScopes}
           disabled={officesFailed}
         />
-      </div>
-      {scopePills.length > 0 && (
-        <PillBox
-          id="cams-users-scope-pills"
-          className="cams-users__pills"
-          ariaLabelPrefix="Region and Offices"
-          selections={scopePills}
-          onSelectionChange={removeScopePills}
+        <MultiSelectFilter
+          ref={roleFilterRef}
+          id="cams-users-role-filter"
+          label="Roles"
+          singularLabel="role"
+          pluralLabel="roles"
+          options={ROLE_OPTIONS}
+          selections={selectedRoles}
+          onChange={(picked) => changeRoles((picked as RoleOption[]).map((option) => option.value))}
         />
+      </div>
+      {(scopePills.length > 0 || selectedRoles.length > 0) && (
+        <div className="cams-users__pills">
+          {scopePills.length > 0 && (
+            <PillBox
+              id="cams-users-scope-pills"
+              className="cams-users__pill-group"
+              ariaLabelPrefix="Region and Offices"
+              selections={scopePills}
+              onSelectionChange={removeScopePills}
+            />
+          )}
+          {selectedRoles.length > 0 && (
+            <PillBox
+              id="cams-users-role-pills"
+              className="cams-users__pill-group"
+              ariaLabelPrefix="Roles"
+              selections={selectedRoles}
+              onSelectionChange={removeRolePills}
+            />
+          )}
+        </div>
       )}
       <p id="cams-users-count" className="cams-users__count" ref={countRef} tabIndex={-1}>
         {countText}
@@ -336,7 +384,7 @@ export function CamsUsers() {
       )}
       {showResults && page.data.length === 0 && (
         <p id="cams-users-empty">
-          {page.filters.name || page.filters.email || page.filters.scopes
+          {Object.values(page.filters).some(Boolean)
             ? 'No CAMS users match your search criteria.'
             : 'No CAMS users found.'}
         </p>

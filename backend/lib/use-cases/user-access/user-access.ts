@@ -194,8 +194,8 @@ export class UserAccessUseCase {
   }
 
   /**
-   * One page of CAMS users with their active permissions. With scopes, only users holding a
-   * permission in one of them are listed, with only those permissions.
+   * One page of CAMS users with their active permissions. With scopes or roles, only users holding
+   * a permission that matches are listed, with only their matching permissions.
    */
   async getCamsUsers(
     context: ApplicationContext,
@@ -203,10 +203,15 @@ export class UserAccessUseCase {
   ): Promise<{ data: CamsUserWithPermissions[]; totalCount: number }> {
     // A permission filter decides who is listed, so it is read before paging. Without one, only the
     // page's permissions are needed.
-    const scoped = predicate.scopes?.length
-      ? await this.assignmentRepository.findActiveByScopes(predicate.scopes.map(filterScope))
-      : undefined;
-    const holderIds = scoped && new Set(scoped.map((assignment) => assignment.userId));
+    const { scopes, roles } = predicate;
+    const matching =
+      scopes?.length || roles?.length
+        ? await this.assignmentRepository.findActiveByFilter({
+            scopes: scopes?.map(filterScope),
+            roles,
+          })
+        : undefined;
+    const holderIds = matching && new Set(matching.map((assignment) => assignment.userId));
     const members = (await this.getMembers(context)).filter(
       (member) =>
         (!holderIds || holderIds.has(member.id)) &&
@@ -216,7 +221,7 @@ export class UserAccessUseCase {
     const page = members.slice(predicate.offset, predicate.offset + predicate.limit);
 
     const assignments =
-      scoped ??
+      matching ??
       (await this.assignmentRepository.findActiveByUserIds(page.map((member) => member.id)));
     const data = page.map((member) => ({
       ...member,

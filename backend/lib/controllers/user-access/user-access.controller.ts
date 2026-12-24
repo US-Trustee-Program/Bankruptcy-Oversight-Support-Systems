@@ -1,4 +1,4 @@
-import { CamsRole } from '@common/cams/roles';
+import { CamsRole, CamsRoles, CamsRoleType } from '@common/cams/roles';
 import {
   ALL_SCOPE,
   CamsUserWithPermissions,
@@ -65,6 +65,26 @@ function optionalScopes(value: unknown): ScopeFilter[] | undefined {
     throw badScopes(`Choose at most ${MAX_SCOPE_FILTERS} regions and offices.`);
   }
   return scopes;
+}
+
+function isCamsRole(value: string): value is CamsRoleType {
+  return (CamsRoles as string[]).includes(value);
+}
+
+/**
+ * The Roles filter: comma-separated CamsRole values. Absent or blank means no filter; anything that
+ * is not a role is a 400.
+ */
+function optionalRoles(value: unknown): CamsRoleType[] | undefined {
+  const text = optionalTrimmedString(value);
+  if (text === undefined) return undefined;
+  const roles = [...new Set(text.split(','))];
+  if (!roles.every(isCamsRole)) {
+    throw new BadRequestError(MODULE_NAME, {
+      message: 'Roles must be comma-separated CAMS roles.',
+    });
+  }
+  return roles;
 }
 
 function pagingFrom(context: ApplicationContext) {
@@ -179,6 +199,7 @@ export class UserAccessController implements CamsController {
       name: optionalTrimmedString(query.name),
       email: optionalTrimmedString(query.email),
       scopes: optionalScopes(query.scopes),
+      roles: optionalRoles(query.roles),
     });
 
     return httpSuccess({

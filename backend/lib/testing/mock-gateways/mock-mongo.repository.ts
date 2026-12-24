@@ -31,6 +31,7 @@ import {
   OfficeAssigneesRepository,
   OfficesRepository,
   OrdersRepository,
+  PermissionFilter,
   RuntimeState,
   RuntimeStateRepository,
   TrusteeAppointmentsRepository,
@@ -418,10 +419,14 @@ export class MockMongoRepository
     );
   }
 
-  findActiveByScopes(scopes: PermissionScope[]): Promise<UserRoleAssignment[]> {
+  findActiveByFilter({ scopes = [], roles = [] }: PermissionFilter): Promise<UserRoleAssignment[]> {
+    if (scopes.length === 0 && roles.length === 0) return Promise.resolve([]);
     return Promise.resolve(
       MockMongoRepository.roleAssignments.filter(
-        (a) => a.active && scopes.some((scope) => scopesEqual(a, scope)),
+        (a) =>
+          a.active &&
+          (scopes.length === 0 || scopes.some((scope) => scopesEqual(a, scope))) &&
+          (roles.length === 0 || roles.includes(a.role)),
       ),
     );
   }

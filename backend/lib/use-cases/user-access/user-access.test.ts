@@ -37,20 +37,21 @@ const members: CamsUserReference[] = [
 function assignmentFor(
   userId: string,
   office: { regionId: string; officeCode: string },
+  role: CamsRoleType = CamsRole.TrialAttorney,
 ): UserRoleAssignment {
   return {
     documentType: 'USER_ROLE_ASSIGNMENT',
-    id: `${userId}-${office.officeCode}`,
+    id: `${userId}-${role}-${office.officeCode}`,
     userId,
     userName: 'irrelevant',
-    role: CamsRole.TrialAttorney,
+    role,
     regionId: office.regionId,
     officeCode: office.officeCode,
     assignedBy: 'super-1',
     assignedByName: 'Super User',
     assignedAt: '2026-11-01T00:00:00.000Z',
     active: true,
-    activeKey: `TrialAttorney|${office.regionId}|${office.officeCode}`,
+    activeKey: `${role}|${office.regionId}|${office.officeCode}`,
   };
 }
 
@@ -287,14 +288,14 @@ describe('UserAccessUseCase', () => {
     });
   });
 
+  async function hold(...assignments: UserRoleAssignment[]) {
+    const repository = factory.getUserRoleAssignmentRepository(context);
+    for (const assignment of assignments) await repository.create(assignment);
+  }
+
   describe('getCamsUsers filtered by region and office', () => {
     const inManhattan = { regionId: MANHATTAN.regionId, officeCode: MANHATTAN.officeCode };
     const manhattan = { limit: 20, offset: 0, scopes: [inManhattan] };
-
-    async function hold(...assignments: UserRoleAssignment[]) {
-      const repository = factory.getUserRoleAssignmentRepository(context);
-      for (const assignment of assignments) await repository.create(assignment);
-    }
 
     test('should return only members holding a matching permission, with only those', async () => {
       spyOnMembers();
@@ -435,6 +436,91 @@ describe('UserAccessUseCase', () => {
       const result = await useCase.getCamsUsers(context, manhattan);
 
       expect(result).toEqual({ data: [], totalCount: 0 });
+    });
+  });
+
+  describe('getCamsUsers filtered by role', () => {
+    const inManhattan = { regionId: MANHATTAN.regionId, officeCode: MANHATTAN.officeCode };
+    const paging = { limit: 20, offset: 0 };
+
+    test('should list every holder of the role, with only their matching permissions', async () => {
+      spyOnMembers();
+      const superUser = scopedAssignmentFor('user-b', null, CamsRole.SuperUser);
+      await hold(superUser, assignmentFor('user-b', MANHATTAN), assignmentFor('user-a', MANHATTAN));
+
+      const result = await useCase.getCamsUsers(context, {
+        ...paging,
+        roles: [CamsRole.SuperUser],
+      });
+
+      expect(result).toEqual({
+        data: [{ ...members[2], permissions: [superUser] }],
+        totalCount: 1,
+      });
+    });
+
+    test('should match any of several roles, before paging, and count every match', async () => {
+      spyOnMembers();
+      await hold(
+        scopedAssignmentFor('user-a', null, CamsRole.Paralegal),
+        scopedAssignmentFor('user-b', null, CamsRole.SuperUser),
+        scopedAssignmentFor('user-c', null, CamsRole.Auditor),
+      );
+
+      const result = await useCase.getCamsUsers(context, {
+        limit: 1,
+        offset: 1,
+        roles: [CamsRole.SuperUser, CamsRole.Auditor],
+      });
+
+      expect(result.data.map((user) => user.name)).toEqual(['Charlie Carter']);
+      expect(result.totalCount).toEqual(2);
+    });
+
+    test('should require the role and the scope on the same permission', async () => {
+      spyOnMembers();
+      const paralegalInManhattan = assignmentFor('user-b', MANHATTAN, CamsRole.Paralegal);
+      await hold(
+        assignmentFor('user-a', MANHATTAN),
+        assignmentFor('user-a', BUFFALO, CamsRole.Paralegal),
+        paralegalInManhattan,
+      );
+
+      const result = await useCase.getCamsUsers(context, {
+        ...paging,
+        scopes: [inManhattan],
+        roles: [CamsRole.Paralegal],
+      });
+
+      expect(result).toEqual({
+        data: [{ ...members[2], permissions: [paralegalInManhattan] }],
+        totalCount: 1,
+      });
+    });
+
+    test.each([{ name: 'bob' }, { email: 'bob.baker@' }])(
+      'should require a member to match %j as well as the role',
+      async (filter) => {
+        spyOnMembers();
+        await hold(assignmentFor('user-a', MANHATTAN), assignmentFor('user-b', MANHATTAN));
+
+        const result = await useCase.getCamsUsers(context, {
+          ...paging,
+          ...filter,
+          roles: [CamsRole.TrialAttorney],
+        });
+
+        expect(result.data.map((user) => user.name)).toEqual(['Bob Baker']);
+      },
+    );
+
+    test('should list everyone when the filters are empty', async () => {
+      spyOnMembers();
+      await hold(assignmentFor('user-a', MANHATTAN));
+
+      const result = await useCase.getCamsUsers(context, { ...paging, scopes: [], roles: [] });
+
+      expect(result.totalCount).toEqual(3);
     });
   });
 

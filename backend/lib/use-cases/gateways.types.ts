@@ -1294,6 +1294,12 @@ export interface TrusteeVariationRepository extends Releasable {
   createVariation(doc: Creatable<TrusteeVariation>): Promise<TrusteeVariation>;
 }
 
+/**
+ * A permission matches when its scope is exactly one of the scopes and its role is one of the roles.
+ * An absent or empty list is ignored; with neither list, nothing matches.
+ */
+export type PermissionFilter = { scopes?: PermissionScope[]; roles?: CamsRoleType[] };
+
 export interface UserRoleAssignmentRepository extends Releasable {
   /** Returns null when the user already holds that exact active permission. */
   create(assignment: UserRoleAssignment): Promise<UserRoleAssignment | null>;
@@ -1317,8 +1323,11 @@ export interface UserRoleAssignmentRepository extends Releasable {
   /** How many active assignments for the role exist across all users. */
   countActiveByRole(role: CamsRoleType): Promise<number>;
   findActiveByUserIds(userIds: string[]): Promise<UserRoleAssignment[]>;
-  /** Active permissions, across all users, whose scope is exactly one of the scopes. */
-  findActiveByScopes(scopes: PermissionScope[]): Promise<UserRoleAssignment[]>;
+  /**
+   * Active permissions, across all users, that match the filter. An absent or empty list does not
+   * filter; with nothing to filter by, returns [] without querying.
+   */
+  findActiveByFilter(filter: PermissionFilter): Promise<UserRoleAssignment[]>;
   /** Who holds any of the roles, and where, across all users: active permissions, holding fields only. */
   findActiveByRoles(roles: CamsRoleType[]): Promise<PermissionHolding[]>;
   /**
