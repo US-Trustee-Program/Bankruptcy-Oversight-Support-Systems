@@ -1,4 +1,4 @@
-import { CamsRole, CamsRoles, CamsRoleType } from './roles';
+import { CamsRole, CamsRoleType, GrantableRoles } from './roles';
 import { CamsUserReference } from './users';
 import { ValidationSpec } from './validation';
 import V from './validators';
@@ -358,7 +358,7 @@ const NOT_BLANK = /\S/;
 
 export const roleAssignmentGrantRequestSpec: ValidationSpec<RoleAssignmentGrantRequest> = {
   userId: [V.matches(NOT_BLANK, 'A user is required')],
-  role: [V.isInSet<CamsRoleType>(CamsRoles, 'A valid role is required')],
+  role: [V.isInSet<CamsRoleType>(GrantableRoles, 'A valid role is required')],
   regionId: [V.matches(NOT_BLANK, 'A region is required')],
   officeCode: [V.matches(NOT_BLANK, 'An office is required')],
 };

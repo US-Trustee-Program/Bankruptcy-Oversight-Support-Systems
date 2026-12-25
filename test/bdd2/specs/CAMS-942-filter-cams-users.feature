@@ -126,6 +126,8 @@ Feature: Super User filters CAMS Users by region, office and role
   # User Value: A Super User can see who holds a particular permission, such as every Super User.
   # ---------------------------------------------------------------------------
 
+  # Replaced in part by CAMS-1002: Privileged Identity User can no longer be granted, so neither
+  # list offers it.
   Scenario: The Roles filter offers every role a Super User can grant
     When Maria opens the CAMS Users tab
     Then a "Roles" filter offers the same roles as Add Permission, including "Privileged Identity User"

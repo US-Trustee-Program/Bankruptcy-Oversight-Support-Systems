@@ -1398,7 +1398,6 @@ describe('CamsUsers', () => {
         'Data Verifier',
         'Lead Trial Attorney',
         'Paralegal',
-        'Privileged Identity User',
         'Super User',
         'Trial Attorney',
         'Trustee Admin',
