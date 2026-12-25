@@ -1,5 +1,5 @@
 import { AD_MIGRATION_USER_REFERENCE } from '@common/cams/auditable';
-import { CamsRole, CamsRoleLabels, CamsRoleType } from '@common/cams/roles';
+import { CamsRole, CamsRoleLabels, CamsRoleType, GrantableRoles } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import {
   ALL_SCOPE,
@@ -65,9 +65,9 @@ type AdMember = { user: CamsUserReference; roles: CamsRoleType[]; offices: UstpO
 
 /**
  * What AD-based sign-in gives a user from their groups, as permissions: each role group in each
- * office group (decision 2), never collapsed to a region. Super User and Privileged Identity User
- * have no region or office, whatever the offices (decisions 8 and 13; isUnscopedRole); any other
- * role with no office group is No Region (decision 11).
+ * office group (decision 2), never collapsed to a region. Super User has no region or office,
+ * whatever the offices (decision 8; isUnscopedRole); any other role with no office group is No
+ * Region (decision 11).
  */
 function translateAdGroups(
   roles: CamsRoleType[],
@@ -174,7 +174,12 @@ async function runMigrationPass(
   });
 
   try {
-    const roleMapping = factory.getStorageGateway(context).getRoleMapping();
+    // AD sign-in still maps the Privileged Identity group, but its role can no longer be granted.
+    const roleMapping = new Map(
+      [...factory.getStorageGateway(context).getRoleMapping()].filter(([, role]) =>
+        GrantableRoles.includes(role),
+      ),
+    );
     const offices = await factory.getOfficesGateway(context).getOffices(context);
     const officesByGroup = new Map(offices.map((office) => [office.idpGroupName, office]));
 

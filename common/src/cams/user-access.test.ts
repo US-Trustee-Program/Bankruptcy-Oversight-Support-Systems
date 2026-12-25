@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { CamsRole, CamsRoles } from './roles';
+import { CamsRole, CamsRoles, GrantableRoles } from './roles';
 import { validateObject, VALID } from './validation';
 import {
   activeKeyFor,
@@ -137,13 +137,7 @@ describe('user-access', () => {
       expect(validateObject(roleAssignmentGrantRequestSpec, validRequest)).toEqual(VALID);
     });
 
-    // Grantable since CAMS-943 S1.2; it was excluded from CamsRoles before.
-    test('should accept the PrivilegedIdentityUser role', () => {
-      const request = { ...validRequest, role: CamsRole.PrivilegedIdentityUser };
-      expect(validateObject(roleAssignmentGrantRequestSpec, request)).toEqual(VALID);
-    });
-
-    test.each(CamsRoles)('should accept the role %s', (role) => {
+    test.each(GrantableRoles)('should accept the role %s', (role) => {
       const request = { ...validRequest, role };
       expect(validateObject(roleAssignmentGrantRequestSpec, request)).toEqual(VALID);
     });
@@ -156,6 +150,12 @@ describe('user-access', () => {
     test.each([
       { case: 'an empty userId', field: 'userId', value: '', expected: USER_REQUIRED },
       { case: 'a blank userId', field: 'userId', value: '   ', expected: USER_REQUIRED },
+      {
+        case: 'the PrivilegedIdentityUser role',
+        field: 'role',
+        value: CamsRole.PrivilegedIdentityUser,
+        expected: ROLE_REQUIRED,
+      },
       { case: 'a missing userId', field: 'userId', value: undefined, expected: USER_REQUIRED },
       { case: 'a null userId', field: 'userId', value: null, expected: USER_REQUIRED },
       { case: 'an array userId', field: 'userId', value: ['user-1'], expected: USER_REQUIRED },
@@ -440,6 +440,13 @@ describe('user-access', () => {
       {
         name: 'Super User',
         role: CamsRole.SuperUser,
+        regionId: null,
+        officeCode: null,
+        expected: true,
+      },
+      {
+        name: 'Privileged Identity User',
+        role: CamsRole.PrivilegedIdentityUser,
         regionId: null,
         officeCode: null,
         expected: true,

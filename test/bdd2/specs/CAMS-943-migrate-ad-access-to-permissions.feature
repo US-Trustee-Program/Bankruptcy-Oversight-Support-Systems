@@ -195,6 +195,7 @@ Feature: Migrate AD-group roles and offices to CAMS permissions
     Then "Alex" has the roles and offices from their AD groups, as on main 2026-12-10
 
   # Privileged Identity
+  # Replaced by CAMS-1002: it can no longer be granted. An existing one can still be removed.
   Scenario: A Super User grants and removes the Privileged Identity permission
     Given I am signed in as a Super User
     When I grant "Harper" the Privileged Identity User permission
@@ -202,6 +203,7 @@ Feature: Migrate AD-group roles and offices to CAMS permissions
     When I remove that permission
     Then "Harper" no longer holds the Privileged Identity User permission
 
+  # Replaced by CAMS-1002: the migration does not grant Privileged Identity User.
   Scenario: Migration grants Privileged Identity to current AD group members
     Given "Harper" is in the AD group "USTP CAMS Privileged Identity Management"
     And "Harper" is in the AD office group "Region 2 Office Manhattan"

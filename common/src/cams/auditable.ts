@@ -21,6 +21,11 @@ export const AD_OFFBOARDING_USER_REFERENCE: CamsUserReference = {
   id: 'SYSTEM_AD_SYNC',
   name: 'System — Left AD group',
 };
+/** The performer of the permission removals the Privileged Identity cleanup makes (CAMS-1002), and of their audits. */
+export const PRIVILEGED_IDENTITY_CLEANUP_USER_REFERENCE: CamsUserReference = {
+  id: 'SYSTEM_PRIVILEGED_IDENTITY_CLEANUP',
+  name: 'System — Privileged Identity retired',
+};
 
 /**
  * Decorates and returns the record with the Auditable properties. Any necessary overriding of the properties must be

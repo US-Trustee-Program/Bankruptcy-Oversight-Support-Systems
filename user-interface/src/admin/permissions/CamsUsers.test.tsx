@@ -309,6 +309,23 @@ describe('CamsUsers', () => {
     expect(labels('office')).toEqual(['Office: ', null, null]);
   });
 
+  test('should still show and offer to remove a Privileged Identity User permission, which can no longer be granted', async () => {
+    const holder = { ...ALEX, permissions: [permission(null, CamsRole.PrivilegedIdentityUser)] };
+    vi.spyOn(Api2, 'getCamsUsers').mockResolvedValue(usersResponse([holder]));
+
+    render(<CamsUsers />);
+
+    await waitFor(() => expect(table()).toBeInTheDocument());
+    expect(lines(holder, 'Role')).toEqual(['Privileged Identity User']);
+    expect(lines(holder, 'Region')).toEqual([]);
+    expect(lines(holder, 'Office')).toEqual([]);
+    expect(
+      screen.getByRole('button', {
+        name: 'Remove Permission from Alex Brown: Privileged Identity User',
+      }),
+    ).toBeInTheDocument();
+  });
+
   test('should name only the role in the Remove Permission label for a No Region permission', async () => {
     const withNoRegion: CamsUserWithPermissions = {
       ...SARAH,
@@ -1398,7 +1415,6 @@ describe('CamsUsers', () => {
         'Data Verifier',
         'Lead Trial Attorney',
         'Paralegal',
-        'Privileged Identity User',
         'Super User',
         'Trial Attorney',
         'Trustee Admin',

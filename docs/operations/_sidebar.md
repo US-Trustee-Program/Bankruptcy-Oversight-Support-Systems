@@ -12,6 +12,7 @@
 - [People Usage List](/operations/people-usage-list.md)
 - [Phonetic Backfill Migration](/operations/phonetic-backfill.md)
 - [Correct Trustee Zoom Phones Migration](/operations/correct-trustee-zoom-phones.md)
+- [Remove Privileged Identity](/operations/remove-privileged-identity.md)
 - [Trustee Data Report](/operations/trustee-data-report.md)
 - [Scripts](/operations/scripts.md)
 - [Slots](/operations/slots.md)

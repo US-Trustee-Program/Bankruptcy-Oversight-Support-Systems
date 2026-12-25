@@ -20,8 +20,9 @@ import { MockOfficesGateway } from '../../testing/mock-gateways/mock.offices.gat
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { UsersRepository } from '../gateways.types';
 import { MOCKED_USTP_OFFICES_ARRAY } from '@common/cams/test-utilities/offices.mock';
-import { NO_REGION, UserRoleAssignment } from '@common/cams/user-access';
+import { UserRoleAssignment } from '@common/cams/user-access';
 import { CamsUserReference, PrivilegedIdentityUser } from '@common/cams/users';
+import RemovePrivilegedIdentity from '../user-access/remove-privileged-identity';
 
 describe('user-session.gateway test', () => {
   const jwtString = MockData.getJwt();
@@ -329,7 +330,10 @@ describe('user-session.gateway test', () => {
       const PHILADELPHIA = MOCKED_USTP_OFFICES_ARRAY.find(
         (office) => office.officeName === 'Philadelphia',
       )!;
-      const holds = (role: CamsRoleType, scope: { regionId: string; officeCode: string }) =>
+      const holds = (
+        role: CamsRoleType,
+        scope: { regionId: string | null; officeCode: string | null },
+      ) =>
         MockData.getUserRoleAssignment({
           userId: mockUser.id,
           userName: mockUser.name,
@@ -338,8 +342,8 @@ describe('user-session.gateway test', () => {
         });
       const auditorPhiladelphia = holds(CamsRole.Auditor, PHILADELPHIA);
       const privilegedIdentityUser = holds(CamsRole.PrivilegedIdentityUser, {
-        regionId: NO_REGION,
-        officeCode: NO_REGION,
+        regionId: null,
+        officeCode: null,
       });
       const elevationWith = (claims: PrivilegedIdentityUser['claims']): PrivilegedIdentityUser => ({
         documentType: 'PRIVILEGED_IDENTITY_USER',
@@ -375,6 +379,37 @@ describe('user-session.gateway test', () => {
         expect(session.user.offices.map((office) => office.officeCode).sort()).toEqual(
           [PHILADELPHIA.officeCode, MANHATTAN.officeCode].sort(),
         );
+      });
+
+      test('should be gone from the next session once the Privileged Identity cleanup has run', async () => {
+        givenSignIn([], trialAttorneyManhattan);
+        vi.mocked(MockMongoRepository.prototype.findActiveByUserIds).mockRestore();
+        MockMongoRepository.clearRoleAssignments();
+        const permissions = factory.getUserRoleAssignmentRepository(context);
+        await permissions.create(auditorPhiladelphia);
+        await permissions.create(privilegedIdentityUser);
+        // A session cache that remembers, so a session the cleanup did not clear would be reused.
+        let cached: CamsSession | undefined;
+        vi.spyOn(MockMongoRepository.prototype, 'read').mockImplementation(async () => {
+          if (!cached) throw new NotFoundError('');
+          return cached;
+        });
+        vi.spyOn(MockMongoRepository.prototype, 'upsert').mockImplementation(async (session) => {
+          cached = session;
+        });
+        vi.spyOn(MockMongoRepository.prototype, 'deleteByUserId').mockImplementation(
+          async (userId) => {
+            if (cached?.user.id === userId) cached = undefined;
+          },
+        );
+        const elevated = await gateway.lookup(context, jwtString);
+        expect(elevated.user.roles).toContain(CamsRole.TrialAttorney);
+
+        await RemovePrivilegedIdentity.removeFromEveryone(context);
+
+        const { user } = await gateway.lookup(context, jwtString);
+        expect(user.roles).toEqual([CamsRole.Auditor]);
+        expect(user.offices.map((office) => office.officeCode)).toEqual([PHILADELPHIA.officeCode]);
       });
     });
 

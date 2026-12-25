@@ -191,23 +191,29 @@ The Trial Attorney Permissions seed users also appear in the Oversight Attorney 
 one to a trustee fails because they are not in Okta. Branch deployments share the dev Cosmos
 database, so grants made there are visible in dev.
 
-### Privileged Identity Testers in Staff Lists (CAMS-980)
+### Privileged Identity Holder (CAMS-980, CAMS-1002)
 
-Not seeded. With `cams-role-assignments` and `privileged-identity-management` on, a tester with an
-unexpired elevation appears in the staff lists for each elevated role in each elevated office. Their
-own permissions list them separately, and the two are never combined. Test with a real dev user who
-is in the Privileged Identity AD group:
+Seeded by `privileged-identity-holder.ts` into CAMS (`user-role-assignments` and `users`), because
+Privileged Identity User can no longer be granted on the Permissions screen. One fake user, **Seed
+Privileged Identity Holder** (`seed-user-privileged-identity`), has:
 
-1. As a Super User, open the **Privileged Identity** admin screen and elevate the tester to Trial
-   Attorney for Manhattan, with an expiry of tomorrow. The date picker sends a date only, and an
-   elevation ends at 00:00 UTC on its expiry date (the evening before in US time zones), so today is
-   rejected.
-2. Open **Assigned Staff → Edit** on a Manhattan case (division 081). The tester is offered and can
-   be assigned. They are not offered on a Buffalo case.
-3. Elevate the tester to Auditor for any office, then open a trustee's staff assignment: they are
-   offered as Oversight Auditor.
-4. Delete the elevation, or let it pass 00:00 UTC on its expiry date. The tester is no longer
-   offered for the elevated pairs.
+| What                                              | After the [cleanup](/operations/remove-privileged-identity.md) |
+| ------------------------------------------------- | -------------------------------------------------------------- |
+| Privileged Identity User                          | Removed, with an entry in Change History                       |
+| Auditor, Region 3 - Philadelphia                  | Kept                                                           |
+| Elevation to Trial Attorney, Region 2 - Manhattan | Still stored, but no longer counts                             |
+
+With `cams-role-assignments` and `privileged-identity-management` on, an unexpired elevation puts
+its holder in the staff lists for each elevated role in each elevated office. Open **Assigned Staff
+→ Edit** on a Manhattan case (division 081): the user is offered before the cleanup and not after.
+They are never offered on a Buffalo case.
+
+- Seed again to put the permission back for another run.
+- The cleanup removes the permission from **everyone** in the database, including real testers. The
+  dev database is shared, so agree a time with the team first, or use a local MongoDB.
+- The user is fake and cannot sign in.
+- The daily AD offboarding job removes both permissions, as described under Trial Attorney
+  Permissions above. Seed again if they are missing.
 
 ### Administrative Data
 
