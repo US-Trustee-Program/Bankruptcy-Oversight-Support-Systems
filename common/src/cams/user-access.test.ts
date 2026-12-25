@@ -445,6 +445,13 @@ describe('user-access', () => {
         expected: true,
       },
       {
+        name: 'Privileged Identity User',
+        role: CamsRole.PrivilegedIdentityUser,
+        regionId: null,
+        officeCode: null,
+        expected: true,
+      },
+      {
         name: 'No Region',
         role: CamsRole.TrusteeAdmin,
         regionId: NO_REGION,

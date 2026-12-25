@@ -15,8 +15,17 @@ describe('privileged-identity-holder scenario', () => {
     const [elevation] = dataFor('users') as PrivilegedIdentityUser[];
 
     expect(permissions).toEqual([
-      expect.objectContaining({ role: 'PrivilegedIdentityUser', regionId: null, officeCode: null }),
+      // Fixed ids let seeding again replace these instead of adding more.
       expect.objectContaining({
+        id: 'seed-permission-privileged-identity',
+        active: true,
+        role: 'PrivilegedIdentityUser',
+        regionId: null,
+        officeCode: null,
+      }),
+      expect.objectContaining({
+        id: 'seed-permission-pi-auditor-philadelphia',
+        active: true,
         role: 'Auditor',
         regionId: '3',
         officeCode: 'USTP_CAMS_Region_3_Office_Philadelphia',

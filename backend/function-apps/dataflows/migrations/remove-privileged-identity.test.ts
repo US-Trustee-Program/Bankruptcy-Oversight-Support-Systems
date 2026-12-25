@@ -4,7 +4,7 @@ import ApplicationContextCreator from '../../azure/application-context-creator';
 import { ApplicationContext } from '../../../lib/adapters/types/basic';
 import { createMockApplicationContext } from '../../../lib/testing/testing-utilities';
 import RemovePrivilegedIdentityUseCase from '../../../lib/use-cases/user-access/remove-privileged-identity';
-import { buildQueueName } from '../dataflows-common';
+import { STORAGE_QUEUE_CONNECTION } from '../../../lib/storage-queues';
 import RemovePrivilegedIdentityDataflow, { handleStart } from './remove-privileged-identity';
 
 const MODULE_NAME = 'REMOVE-PRIVILEGED-IDENTITY';
@@ -62,7 +62,9 @@ describe('remove-privileged-identity dataflow', () => {
     expect(storageQueue).toHaveBeenCalledExactlyOnceWith(
       `${MODULE_NAME}-handleStart`,
       expect.objectContaining({
-        queueName: buildQueueName(MODULE_NAME, 'start'),
+        // The queue the runbook tells people to use.
+        queueName: 'remove-privileged-identity-start',
+        connection: STORAGE_QUEUE_CONNECTION,
         handler: handleStart,
       }),
     );

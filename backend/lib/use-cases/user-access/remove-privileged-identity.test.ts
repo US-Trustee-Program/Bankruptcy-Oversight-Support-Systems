@@ -1,5 +1,4 @@
 import { vi } from 'vitest';
-import { PRIVILEGED_IDENTITY_CLEANUP_USER_REFERENCE } from '@common/cams/auditable';
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { activeKeyFor, UserRoleAssignment } from '@common/cams/user-access';
 import { CamsUserReference } from '@common/cams/users';
@@ -116,9 +115,6 @@ describe('RemovePrivilegedIdentity', () => {
         replacedByAssignmentId: null,
       }),
     ]);
-    expect(PRIVILEGED_IDENTITY_CLEANUP_USER_REFERENCE.name).toEqual(
-      'System — Privileged Identity retired',
-    );
     expect(clearSessions).toHaveBeenCalledExactlyOnceWith(HARPER.id);
   });
 
@@ -159,6 +155,35 @@ describe('RemovePrivilegedIdentity', () => {
 
     expect(summary).toEqual({ removed: 1, failed: 0, stillHolding: 0 });
     expect(audits().map((audit) => audit.userId)).toEqual([INDIGO.id, HARPER.id]);
+  });
+
+  test('should count someone who gains the permission during the run as still holding it', async () => {
+    await hold(privilegedIdentity(HARPER));
+    const original = MockMongoRepository.prototype.deactivate;
+    vi.spyOn(MockMongoRepository.prototype, 'deactivate').mockImplementationOnce(async function (
+      this: MockMongoRepository,
+      ref,
+    ) {
+      await hold(privilegedIdentity(INDIGO));
+      return original.call(this, ref);
+    });
+
+    const summary = await RemovePrivilegedIdentity.removeFromEveryone(context);
+
+    expect(summary).toEqual({ removed: 1, failed: 0, stillHolding: 1 });
+  });
+
+  test('should fail the run, keeping the removals, when the read after them fails', async () => {
+    await hold(privilegedIdentity(HARPER));
+    vi.spyOn(MockMongoRepository.prototype, 'findActiveByFilter')
+      .mockResolvedValueOnce([privilegedIdentity(HARPER)])
+      .mockRejectedValueOnce(new Error('cosmos unavailable'));
+
+    await expect(RemovePrivilegedIdentity.removeFromEveryone(context)).rejects.toThrow(
+      'cosmos unavailable',
+    );
+
+    expect(await rolesHeldBy(HARPER)).toEqual([]);
   });
 
   test('should refuse to run while cams-role-assignments is off', async () => {

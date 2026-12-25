@@ -20,7 +20,7 @@ import { MockOfficesGateway } from '../../testing/mock-gateways/mock.offices.gat
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { UsersRepository } from '../gateways.types';
 import { MOCKED_USTP_OFFICES_ARRAY } from '@common/cams/test-utilities/offices.mock';
-import { NO_REGION, UserRoleAssignment } from '@common/cams/user-access';
+import { UserRoleAssignment } from '@common/cams/user-access';
 import { CamsUserReference, PrivilegedIdentityUser } from '@common/cams/users';
 import RemovePrivilegedIdentity from '../user-access/remove-privileged-identity';
 
@@ -330,7 +330,10 @@ describe('user-session.gateway test', () => {
       const PHILADELPHIA = MOCKED_USTP_OFFICES_ARRAY.find(
         (office) => office.officeName === 'Philadelphia',
       )!;
-      const holds = (role: CamsRoleType, scope: { regionId: string; officeCode: string }) =>
+      const holds = (
+        role: CamsRoleType,
+        scope: { regionId: string | null; officeCode: string | null },
+      ) =>
         MockData.getUserRoleAssignment({
           userId: mockUser.id,
           userName: mockUser.name,
@@ -339,8 +342,8 @@ describe('user-session.gateway test', () => {
         });
       const auditorPhiladelphia = holds(CamsRole.Auditor, PHILADELPHIA);
       const privilegedIdentityUser = holds(CamsRole.PrivilegedIdentityUser, {
-        regionId: NO_REGION,
-        officeCode: NO_REGION,
+        regionId: null,
+        officeCode: null,
       });
       const elevationWith = (claims: PrivilegedIdentityUser['claims']): PrivilegedIdentityUser => ({
         documentType: 'PRIVILEGED_IDENTITY_USER',
