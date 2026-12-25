@@ -20,6 +20,7 @@ import MigrateChildCasesToMemberCases from './migrations/migrate-childcases-to-m
 import MigrateOrderTypeToTaskType from './migrations/migrate-ordertype-to-tasktype';
 import MigrateConsolidations from './migrations/migrate-consolidations';
 import MigrateTrustees from './migrations/migrate-trustees';
+import RemovePrivilegedIdentity from './migrations/remove-privileged-identity';
 import ResyncCasesByDate from './migrations/resync-cases-by-date';
 import ResyncRemainingCases from './migrations/resync-remaining-cases';
 import ResyncTerminalTransactionCases from './migrations/resync-terminal-transaction-cases';
@@ -125,6 +126,7 @@ dataflows.register(
   MigrateConsolidations,
   MigrateTrustees,
   OffboardAdLeavers,
+  RemovePrivilegedIdentity,
   ResyncCasesByDate,
   ResyncRemainingCases,
   ResyncTerminalTransactionCases,
