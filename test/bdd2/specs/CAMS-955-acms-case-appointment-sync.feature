@@ -39,13 +39,15 @@ Feature: Daily ACMS trustee case appointment sync for all regions
     Then region "02" is processed, then region "03"
     And no other region is processed
 
-  Scenario: A region's first run catches up from 2026-07-01
+  # CAMS-1007 replaced the 2026-07-01 cutover with a 2018-01-01 floor: one dataflow does the daily
+  # sync and the backfill, and its first date reads every older change.
+  Scenario: A region's first run reads every older change on 2018-01-01, then catches up
     Given region "02" has no bookmark
-    And ACMS has CMMAP rows for region "02" with change dates 2026-06-30, 2026-07-01, 2026-07-02 and 2026-07-03
+    And ACMS has CMMAP rows for region "02" with change dates 0, 2016-03-01, 2018-01-01, 2026-07-01, 2026-07-02 and 2026-07-03
     And 2026-07-03 is the latest change date in the replica for region "02"
     When the sync runs on 2026-07-05
-    Then the 2026-07-01, 2026-07-02 and 2026-07-03 rows are processed
-    And the 2026-06-30 row is not read
+    Then the rows with change dates 0, 2016-03-01 and 2018-01-01 are read on 2018-01-01
+    And every later date is read in turn, so the 2026-07-01, 2026-07-02 and 2026-07-03 rows are processed
     And the bookmark for region "02" is 2026-07-02
 
   Scenario: A date is complete only when the replica shows a later date
@@ -199,7 +201,7 @@ Feature: Daily ACMS trustee case appointment sync for all regions
 
   # SLICE 2: Every region syncs across lanes
   # Dependencies: Slice 1
-  # User Value: All regions catch up from 2026-07-01 and stay current without an operator naming regions
+  # User Value: All regions catch up from 2018-01-01 and stay current without an operator naming regions
   Scenario: The start message covers every region in CAMS office data
     When the sync starts without a region list
     Then every region in CAMS office data is scheduled
@@ -215,7 +217,8 @@ Feature: Daily ACMS trustee case appointment sync for all regions
     Given two lanes process region "02" for 2026-07-01 at the same time
     Then no duplicate case appointment records exist
 
-  # SLICE 3: Cases not yet in CAMS are parked and healed; the sync joins the default dataflows
+  # SLICE 3: Cases not yet in CAMS are parked and attached when the case loads; the sync joins the
+  # default dataflows. CAMS-1007 replaced the daily heal with case sync's attach.
   # Dependencies: Slice 2
   # User Value: Appointments for newly filed cases arrive once the case loads, and every region syncs with no admin action
   Scenario: An appointment for a case not yet in CAMS is parked
@@ -232,16 +235,18 @@ Feature: Daily ACMS trustee case appointment sync for all regions
     Then a parked placeholder for "fp-3" is written
     And the pending identity task for "fp-3" lists case "081-26-00008"
 
-  Scenario: Heal attaches parked records once the case loads
-    Given a parked record for case "081-26-00007" filed within the last 14 days
-    And case "081-26-00007" now exists in CAMS
-    When the heal runs at 18:30 UTC
-    Then the record becomes a CASE_APPOINTMENT under the active-trustee rule
+  Scenario: Case sync attaches parked records when the case loads
+    Given a parked record for case "081-26-00007"
+    When case sync loads case "081-26-00007" from DXTR
+    Then the record becomes a CASE_APPOINTMENT in both appointment collections
+    And it carries the loaded case's court, division, chapter, filing date, closed and reopened dates and status
+    And the active-trustee rule is applied to every appointment of the case
+    And no parked record for case "081-26-00007" remains in either collection
 
-  Scenario: Records filed more than 14 days ago stay parked
-    Given a parked record filed 15 days before the heal run
-    When the heal runs
-    Then the record stays parked and is counted as abandoned
+  Scenario: A parked record stays parked until its case loads
+    Given a parked record for case "081-26-00009", which is not in CAMS
+    When the sync and case sync run
+    Then the record stays parked, however long ago the case was filed
 
   Scenario: Approving an identity task whose cases include parked placeholders
     Given the pending identity task for "fp-3" lists a placed case and a parked case
@@ -249,9 +254,9 @@ Feature: Daily ACMS trustee case appointment sync for all regions
     Then the placed placeholder becomes an appointment for "T-5"
     And the parked placeholder stays parked with its trustee changed to "T-5"
 
-  Scenario: Each run records parked, healed and abandoned counts
-    When the sync and the heal complete
-    Then the run records how many records it parked, healed and abandoned
+  Scenario: Each run records how many records it parked
+    When the sync completes
+    Then the run records how many records it parked
 
   Scenario: heal-sentinel-case-appointments cannot overwrite a sync-written row
     Given the sync wrote an appointment for case "081-26-00001"

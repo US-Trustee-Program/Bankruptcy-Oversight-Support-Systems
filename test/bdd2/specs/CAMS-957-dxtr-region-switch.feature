@@ -230,7 +230,7 @@ Feature: Switch a region's trustee appointments to DXTR
     And a DXTR transaction for a case not yet in CAMS
     When the sync runs
     Then the record is parked with the case filing date from AO_CS
-    And it heals once the case loads, the same as a parked ACMS record
+    And case sync attaches it when the case loads, the same as a parked ACMS record
 
   Scenario: The integration harness covers both sources
     Given the local integration harness with region "01" on DXTR and region "02" on ACMS
