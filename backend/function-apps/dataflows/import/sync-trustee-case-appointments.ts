@@ -233,8 +233,9 @@ function invalidDeleteRequest(
 
 /**
  * Why a start message's runFrom cannot run as written, or undefined when it can. Dead-lettered
- * rather than run: a date before the cutover would re-read history the migration already loaded,
- * and a date after the run date would hold every bookmark in the future, stopping the sync.
+ * rather than run: no change before EARLIEST_SYNC_DATE is in the sync's scope (the first date
+ * already reads every older change), and a date after the run date would hold every bookmark in
+ * the future, stopping the sync.
  */
 function invalidRunFromRequest(
   startMessage: SyncTrusteeCaseAppointmentsStartMessage,

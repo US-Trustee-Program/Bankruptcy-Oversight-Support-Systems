@@ -48,8 +48,9 @@ export function getDxtrSource(): TrusteeAppointmentSource {
 /**
  * Seam 2: the per-region driver. For each region named, reads its bookmark
  * and source (DXTR when region.<id>.source.system is 'DXTR', else ACMS), walks
- * change dates (catch-up from 2026-07-01, a date is complete only when a later date exists, the
- * run date itself is never read), processes events, and advances the bookmark.
+ * change dates (catch-up from 2018-01-01, whose read takes every older change too; a date is
+ * complete only when a later date exists; the run date itself is never read), processes events,
+ * and advances the bookmark.
  */
 export async function runRegionDriver(
   context: ApplicationContext,
