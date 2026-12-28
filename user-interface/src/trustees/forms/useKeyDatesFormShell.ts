@@ -23,8 +23,9 @@ export interface UseKeyDatesFormShellArgs<TForm> {
    *  document before the loading spinner can drop (e.g. PastKeyDatesForm's
    *  fetch of the appointment used to derive which fields to show). Runs in
    *  the same Promise.all as the key-dates fetch, so a rejection here surfaces
-   *  through the same load-failure alert and keeps the spinner up until both
-   *  settle, exactly as a form fetching both itself would. */
+   *  through the same load-failure alert. Promise.all rejects on the first
+   *  failure, so the spinner drops then, even while the other request is still
+   *  pending; Save stays disabled. */
   extraLoad?: () => Promise<void>;
 }
 
@@ -73,9 +74,10 @@ export function useKeyDatesFormShell<TForm>(
   const [original, setOriginal] = useState<TrusteeUpcomingKeyDates | null>(null);
 
   useEffect(() => {
-    // The form stays mounted when the route changes to another appointment, so
-    // clear what the previous appointment left behind before loading the new one.
-    // A response for the previous appointment that arrives later is ignored.
+    // The app unmounts the form on a route change, so this reset protects a
+    // caller that keeps the form mounted. A late response for the previous
+    // appointment is ignored here. extraLoad's own callbacks run before that
+    // check, so they are not covered (PastKeyDatesForm's setVariant).
     let isStale = false;
     setIsLoading(true);
     setLoadFailed(false);

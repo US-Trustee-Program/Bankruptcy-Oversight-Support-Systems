@@ -50,9 +50,11 @@ export default function Chapter12StandingOtherKeyDatesForm() {
     };
   }
 
-  const isSaveDisabled =
-    shell.loadFailed ||
-    shell.hasErrorAmong(['lease-expiration', 'past-background-question', 'id-expiration']);
+  const isSaveDisabled = shell.hasErrorAmong([
+    'lease-expiration',
+    'past-background-question',
+    'id-expiration',
+  ]);
 
   return (
     <KeyDatesFormShell
@@ -66,6 +68,7 @@ export default function Chapter12StandingOtherKeyDatesForm() {
       canManage={shell.canManage}
       isSaving={shell.isSaving}
       isSaveDisabled={isSaveDisabled}
+      loadFailed={shell.loadFailed}
       onSave={shell.handleSave}
       onCancel={shell.handleCancel}
     >

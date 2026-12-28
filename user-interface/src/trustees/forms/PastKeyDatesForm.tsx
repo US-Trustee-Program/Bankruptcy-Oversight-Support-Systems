@@ -97,7 +97,12 @@ export default function PastKeyDatesForm() {
     appointmentId: string;
   }>();
 
-  const [variant, setVariant] = useState<PastKeyDatesVariant>('chapter12-standing');
+  // Keyed by appointment id, so a late response for the previous appointment
+  // writes only its own entry and cannot change the selected appointment's fields.
+  const [variantByAppointment, setVariantByAppointment] = useState<
+    Record<string, PastKeyDatesVariant>
+  >({});
+  const variant = variantByAppointment[appointmentId!] ?? 'chapter12-standing';
 
   const shell = useKeyDatesFormShell<PastKeyDatesFormState>({
     emptyForm: EMPTY_FORM,
@@ -126,7 +131,8 @@ export default function PastKeyDatesForm() {
       Api2.getTrusteeAppointments(trusteeId!).then((response) => {
         const appointment = response.data?.find((a) => a.id === appointmentId);
         if (appointment) {
-          setVariant(deriveVariant(appointment.chapter, appointment.appointmentType));
+          const derived = deriveVariant(appointment.chapter, appointment.appointmentType);
+          setVariantByAppointment((prev) => ({ ...prev, [appointmentId!]: derived }));
         }
       }),
   });
@@ -153,7 +159,8 @@ export default function PastKeyDatesForm() {
       isLoading={shell.isLoading}
       canManage={shell.canManage}
       isSaving={shell.isSaving}
-      isSaveDisabled={shell.loadFailed || hasAnyDateError}
+      isSaveDisabled={hasAnyDateError}
+      loadFailed={shell.loadFailed}
       onSave={shell.handleSave}
       onCancel={shell.handleCancel}
     >

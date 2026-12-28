@@ -80,7 +80,8 @@ export default function Chapter12StandingAuditForm() {
       isLoading={shell.isLoading}
       canManage={shell.canManage}
       isSaving={shell.isSaving}
-      isSaveDisabled={shell.loadFailed || hasAnyDateError || !!completionPairError}
+      isSaveDisabled={hasAnyDateError || !!completionPairError}
+      loadFailed={shell.loadFailed}
       onSave={shell.handleSave}
       onCancel={shell.handleCancel}
     >

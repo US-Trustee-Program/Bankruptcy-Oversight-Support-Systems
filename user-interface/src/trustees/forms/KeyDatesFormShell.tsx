@@ -2,6 +2,7 @@ import { ReactNode } from 'react';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import { Stop } from '@/lib/components/Stop';
+import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 
 export interface KeyDatesFormShellProps {
   isLoading: boolean;
@@ -20,6 +21,9 @@ export interface KeyDatesFormShellProps {
   withTestIds?: boolean;
   isSaving: boolean;
   isSaveDisabled: boolean;
+  /** True when the initial load failed. Save is then disabled and an error explains why,
+   *  because the form has no stored dates to merge with and saving would erase the rest. */
+  loadFailed: boolean;
   onSave: () => void;
   onCancel: () => void;
   children: ReactNode;
@@ -44,6 +48,7 @@ export function KeyDatesFormShell(props: Readonly<KeyDatesFormShellProps>) {
     withTestIds,
     isSaving,
     isSaveDisabled,
+    loadFailed,
     onSave,
     onCancel,
     children,
@@ -60,13 +65,25 @@ export function KeyDatesFormShell(props: Readonly<KeyDatesFormShellProps>) {
   return (
     <div className={containerClassName ?? 'edit-upcoming-key-dates'} data-testid={containerTestId}>
       <h3>{title}</h3>
+      {loadFailed && (
+        <Alert
+          id={`${idBase}-load-error`}
+          type={UswdsAlertStyle.Error}
+          inline={true}
+          show={true}
+          slim
+        >
+          Unable to load key dates for this appointment. Save is turned off so existing dates are
+          not overwritten. Reload the page to try again.
+        </Alert>
+      )}
       {children}
       <div className="usa-button-group">
         <Button
           id={`save-${idBase}`}
           data-testid={withTestIds ? `button-save-${idBase}` : undefined}
           onClick={onSave}
-          disabled={isSaving || isSaveDisabled}
+          disabled={isSaving || isSaveDisabled || loadFailed}
         >
           {isSaving ? 'Saving...' : 'Save'}
         </Button>

@@ -60,8 +60,7 @@ export default function Chapter13StandingAuditForm() {
     (!!shell.form.ch13AuditCompletionYear && !shell.form.ch13AuditCompletionStatus) ||
     (!shell.form.ch13AuditCompletionYear && !!shell.form.ch13AuditCompletionStatus);
 
-  const isSaveDisabled =
-    shell.loadFailed || shell.hasErrorAmong(['past-audit']) || isCompletionPairIncomplete;
+  const isSaveDisabled = shell.hasErrorAmong(['past-audit']) || isCompletionPairIncomplete;
 
   return (
     <KeyDatesFormShell
@@ -75,6 +74,7 @@ export default function Chapter13StandingAuditForm() {
       canManage={shell.canManage}
       isSaving={shell.isSaving}
       isSaveDisabled={isSaveDisabled}
+      loadFailed={shell.loadFailed}
       onSave={shell.handleSave}
       onCancel={shell.handleCancel}
     >

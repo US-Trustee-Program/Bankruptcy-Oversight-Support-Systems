@@ -59,7 +59,8 @@ export default function BondKeyDatesForm() {
       isLoading={shell.isLoading}
       canManage={shell.canManage}
       isSaving={shell.isSaving}
-      isSaveDisabled={shell.loadFailed || hasAnyDateError}
+      isSaveDisabled={hasAnyDateError}
+      loadFailed={shell.loadFailed}
       onSave={shell.handleSave}
       onCancel={shell.handleCancel}
     >
