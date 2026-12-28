@@ -204,22 +204,19 @@ describe('MigrateAdPermissions', () => {
     ]);
   });
 
-  test('Harper: the Privileged Identity Management group becomes Privileged Identity User with no region or office, whatever the offices', async () => {
+  test('Harper: the Privileged Identity Management group grants nothing, and other roles still migrate', async () => {
     givenCamsUsers([HARPER]);
     givenAdGroups({
       [PRIVILEGED_IDENTITY_GROUP]: [HARPER],
+      [PARALEGAL_GROUP]: [HARPER],
       [MANHATTAN.idpGroupName]: [HARPER],
     });
 
-    await runMigration();
+    const { summary } = await runMigration();
 
-    expect(await heldBy(HARPER)).toEqual([
-      {
-        role: CamsRole.PrivilegedIdentityUser,
-        regionId: null,
-        officeCode: null,
-        assignedByName: MIGRATION,
-      },
+    expect(await heldBy(HARPER)).toEqual([inOffice(CamsRole.Paralegal, MANHATTAN)]);
+    expect(summary.results).toEqual([
+      expect.objectContaining({ userId: HARPER.id, outcome: 'migrated' }),
     ]);
   });
 

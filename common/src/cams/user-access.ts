@@ -240,11 +240,10 @@ export function inactiveKeyFor(assignmentId: string): string {
 
 /**
  * Whether a role is granted without a region or office. Such a permission is always unscoped, and
- * gives a session the role but no offices. Privileged Identity User is unscoped because the offices
- * of a scoped one would combine with every role its elevation gives.
+ * gives a session the role but no offices.
  */
 export function isUnscopedRole(role: CamsRoleType | null | undefined): boolean {
-  return role === CamsRole.SuperUser || role === CamsRole.PrivilegedIdentityUser;
+  return role === CamsRole.SuperUser;
 }
 
 /**

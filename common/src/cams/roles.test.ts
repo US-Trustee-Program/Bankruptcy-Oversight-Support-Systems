@@ -2,10 +2,9 @@ import { describe, test, expect } from 'vitest';
 import { CamsRole, CamsRoleLabels, CamsRoles } from './roles';
 
 describe('CamsRoles', () => {
-  test('should list each unique CAMS role once, including PrivilegedIdentityUser', () => {
+  test('should list each unique CAMS role once', () => {
     expect([...CamsRoles].sort()).toEqual(
       [
-        CamsRole.PrivilegedIdentityUser,
         CamsRole.SuperUser,
         CamsRole.CaseAssignmentManager,
         CamsRole.TrialAttorney,
@@ -22,7 +21,6 @@ describe('CamsRoles', () => {
 describe('CamsRoleLabels', () => {
   test('should give each role its human-readable label', () => {
     expect(CamsRoleLabels).toEqual({
-      PrivilegedIdentityUser: 'Privileged Identity User',
       SuperUser: 'Super User',
       CaseAssignmentManager: 'Case Assignment Manager',
       TrialAttorney: 'Trial Attorney',
@@ -32,5 +30,12 @@ describe('CamsRoleLabels', () => {
       Auditor: 'Auditor',
       Paralegal: 'Paralegal',
     });
+  });
+});
+
+describe('retired Privileged Identity role', () => {
+  test('should not be a CAMS role', () => {
+    expect(CamsRoles).not.toContain('PrivilegedIdentityUser');
+    expect(Object.keys(CamsRoleLabels)).not.toContain('PrivilegedIdentityUser');
   });
 });

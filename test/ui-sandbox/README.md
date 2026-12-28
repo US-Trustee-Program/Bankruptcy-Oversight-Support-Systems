@@ -125,13 +125,12 @@ more collections, consider harvesting from a real dev environment with
 `test/e2e/scripts/harvest-fixtures.sh` (PII-scrubbed via `synthesize-fixtures.ts`) as a starting
 point, then hand-editing.
 
-## Privileged Identity Management support
+## Okta management API support
 
 `OktaUserGroupGateway` (`backend/lib/adapters/gateways/okta/okta-user-group-gateway.ts`) calls the
-real Okta _management_ API (`@okta/okta-sdk-nodejs`) to look up groups and their members -
-`PrivilegedIdentityUser`-gated admin screens depend on this, separately from the login/JWT flow.
-fake-okta implements the slice of that API `OktaHumble` actually calls (`GET /api/v1/groups`,
-`GET /api/v1/groups/{groupId}/users`, `GET /api/v1/users/{userId}`,
+real Okta _management_ API (`@okta/okta-sdk-nodejs`) to look up groups and their members, separately
+from the login/JWT flow. fake-okta implements the slice of that API `OktaHumble` actually calls
+(`GET /api/v1/groups`, `GET /api/v1/groups/{groupId}/users`, `GET /api/v1/users/{userId}`,
 `GET /api/v1/users/{userId}/groups`), backed by the same `okta.users` Mongo fixtures - group
 membership is just each fixture user's `groups` array, no separate groups collection to maintain.
 Auth uses the simpler SSWS static-token mode (`local.settings.json`'s `OKTA_API_KEY`, checked

@@ -5,7 +5,7 @@ import { closeDeferred } from '../../../deferrable/defer-close';
 import { MongoCollectionAdapter } from './utils/mongo-adapter';
 import { UserRoleAssignmentMongoRepository } from './user-role-assignment.mongo.repository';
 import { UserRoleAssignment } from '@common/cams/user-access';
-import { CamsRole } from '@common/cams/roles';
+import { CamsRole, CamsRoles } from '@common/cams/roles';
 import QueryBuilder from '../../../query/query-builder';
 
 const { and, or, using } = QueryBuilder;
@@ -299,6 +299,7 @@ describe('UserRoleAssignmentMongoRepository', () => {
           doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
           doc('active').equals(true),
           doc('userId').contains(['user-1', 'user-2']),
+          doc('role').contains(CamsRoles),
         ),
       );
     });
@@ -371,6 +372,7 @@ describe('UserRoleAssignmentMongoRepository', () => {
         and(
           doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
           doc('active').equals(true),
+          doc('role').contains(CamsRoles),
           ...clauses,
         ),
       );

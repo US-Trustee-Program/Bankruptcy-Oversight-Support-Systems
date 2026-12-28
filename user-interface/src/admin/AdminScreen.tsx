@@ -5,7 +5,6 @@ import AdminScreenNavigation, { AdminNavState } from './AdminScreenNavigation';
 import DocumentTitle from '@/lib/components/cams/DocumentTitle/DocumentTitle';
 import LocalStorage from '@/lib/utils/local-storage';
 import { CamsRole } from '@common/cams/roles';
-import { PrivilegedIdentity } from './privileged-identity/PrivilegedIdentity';
 import { BankruptcySoftware } from './bankruptcy-software/BankruptcySoftware';
 import { BankruptcySoftwareDetail } from './bankruptcy-software/BankruptcySoftwareDetail';
 import { CaseReload } from './case-reload/CaseReload';
@@ -22,7 +21,6 @@ import { Permissions } from './permissions/Permissions';
 import useFeatureFlags, {
   CAMS_ROLE_ASSIGNMENTS,
   isFlagEnabled,
-  PRIVILEGED_IDENTITY_MANAGEMENT,
 } from '../lib/hooks/UseFeatureFlags';
 
 export function AdminScreen() {
@@ -35,9 +33,6 @@ export function AdminScreen() {
   const getInitialNavState = () => {
     if (location.pathname.includes('/admin/bankruptcy-software')) {
       return AdminNavState.BANKRUPTCY_SOFTWARE;
-    }
-    if (location.pathname.includes('/admin/privileged-identity')) {
-      return AdminNavState.PRIVILEGED_IDENTITY;
     }
     if (location.pathname.includes('/admin/permissions')) {
       return AdminNavState.PERMISSIONS;
@@ -96,9 +91,6 @@ export function AdminScreen() {
                   </div>
                   <div className="main-content-area">
                     <Routes>
-                      {isFlagEnabled(flags, PRIVILEGED_IDENTITY_MANAGEMENT) && (
-                        <Route path="privileged-identity" element={<PrivilegedIdentity />} />
-                      )}
                       {isFlagEnabled(flags, CAMS_ROLE_ASSIGNMENTS) && (
                         <Route path="permissions/*" element={<Permissions />} />
                       )}

@@ -24,7 +24,6 @@ export * from './cams/login';
 export * from './cams/offices';
 export * from './cams/orders';
 export * from './cams/parties';
-export * from './cams/privileged-identity';
 export * from './cams/regex';
 export * from './cams/roles';
 export * from './cams/sanitization';

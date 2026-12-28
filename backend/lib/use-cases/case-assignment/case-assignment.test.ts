@@ -682,27 +682,10 @@ describe('Case assignment tests', () => {
       let permissionsSpy: Mock;
 
       /** Stubs the permission read: only a Trial Attorney query gets these permissions. */
-      /** Trial Attorney permissions, plus the users holding Privileged Identity User. */
-      const holdingTrialAttorney = (
-        permissions: UserRoleAssignment[],
-        privilegedIdentityHolders: { id: string; name: string }[] = [],
-      ) =>
-        permissionsSpy.mockImplementation((roles: CamsRoleType[]) => {
-          if (roles.includes(CamsRole.PrivilegedIdentityUser)) {
-            return Promise.resolve(
-              privilegedIdentityHolders.map((holder) =>
-                MockData.getUserRoleAssignment({
-                  userId: holder.id,
-                  userName: holder.name,
-                  role: CamsRole.PrivilegedIdentityUser,
-                  regionId: NO_REGION,
-                  officeCode: NO_REGION,
-                }),
-              ),
-            );
-          }
-          return Promise.resolve(roles.includes(CamsRole.TrialAttorney) ? permissions : []);
-        });
+      const holdingTrialAttorney = (permissions: UserRoleAssignment[]) =>
+        permissionsSpy.mockImplementation((roles: CamsRoleType[]) =>
+          Promise.resolve(roles.includes(CamsRole.TrialAttorney) ? permissions : []),
+        );
 
       beforeEach(() => {
         applicationContext.featureFlags['cams-role-assignments'] = true;
@@ -853,107 +836,6 @@ describe('Case assignment tests', () => {
             role: CamsRole.LeadTrialAttorney,
           }),
         );
-      });
-
-      test("should accept a tester whose active elevation is Trial Attorney for the case's office", async () => {
-        applicationContext.featureFlags['privileged-identity-management'] = true;
-        const tester = { id: 'user-tester', name: 'Pat Tester' };
-        holdingTrialAttorney([], [tester]);
-        vi.spyOn(
-          MockMongoRepository.prototype,
-          'findActivePrivilegedIdentityUsers',
-        ).mockResolvedValue([
-          MockData.getPrivilegedIdentityUser({
-            ...tester,
-            claims: {
-              groups: [],
-              roles: [CamsRole.TrialAttorney],
-              officeCodes: ['USTP_CAMS_Region_2_Office_Manhattan'],
-            },
-          }),
-        ]);
-
-        await assign([tester]);
-
-        expect(createAssignment).toHaveBeenCalledWith(
-          expect.objectContaining({ userId: tester.id, name: tester.name }),
-        );
-      });
-
-      test('should reject a tester whose Privileged Identity User permission was removed', async () => {
-        applicationContext.featureFlags['privileged-identity-management'] = true;
-        const tester = { id: 'user-tester', name: 'Pat Tester' };
-        vi.spyOn(
-          MockMongoRepository.prototype,
-          'findActivePrivilegedIdentityUsers',
-        ).mockResolvedValue([
-          MockData.getPrivilegedIdentityUser({
-            ...tester,
-            claims: {
-              groups: [],
-              roles: [CamsRole.TrialAttorney],
-              officeCodes: ['USTP_CAMS_Region_2_Office_Manhattan'],
-            },
-          }),
-        ]);
-
-        await expect(assign([tester])).rejects.toThrow('Invalid assignments found.');
-        expect(createAssignment).not.toHaveBeenCalled();
-      });
-
-      test('should reject a tester with an active Trial Attorney elevation when privileged-identity-management is off', async () => {
-        applicationContext.featureFlags['privileged-identity-management'] = false;
-        const tester = { id: 'user-tester', name: 'Pat Tester' };
-        holdingTrialAttorney([], [tester]);
-        vi.spyOn(
-          MockMongoRepository.prototype,
-          'findActivePrivilegedIdentityUsers',
-        ).mockResolvedValue([
-          MockData.getPrivilegedIdentityUser({
-            ...tester,
-            claims: {
-              groups: [],
-              roles: [CamsRole.TrialAttorney],
-              officeCodes: ['USTP_CAMS_Region_2_Office_Manhattan'],
-            },
-          }),
-        ]);
-
-        await expect(assign([tester])).rejects.toThrow('Invalid assignments found.');
-        expect(createAssignment).not.toHaveBeenCalled();
-      });
-
-      test('should fail with the read error, not as invalid assignments, when elevations cannot be read', async () => {
-        applicationContext.featureFlags['privileged-identity-management'] = true;
-        vi.spyOn(
-          MockMongoRepository.prototype,
-          'findActivePrivilegedIdentityUsers',
-        ).mockRejectedValue(new Error('users unavailable'));
-
-        await expect(assign([attorneyJaneSmith])).rejects.toThrow('users unavailable');
-        expect(createAssignment).not.toHaveBeenCalled();
-      });
-
-      test('should reject a tester whose elevation is for another office', async () => {
-        applicationContext.featureFlags['privileged-identity-management'] = true;
-        const tester = { id: 'user-tester', name: 'Pat Tester' };
-        holdingTrialAttorney([], [tester]);
-        vi.spyOn(
-          MockMongoRepository.prototype,
-          'findActivePrivilegedIdentityUsers',
-        ).mockResolvedValue([
-          MockData.getPrivilegedIdentityUser({
-            ...tester,
-            claims: {
-              groups: [],
-              roles: [CamsRole.TrialAttorney],
-              officeCodes: ['USTP_CAMS_Region_2_Office_Buffalo'],
-            },
-          }),
-        ]);
-
-        await expect(assign([tester])).rejects.toThrow('Invalid assignments found.');
-        expect(createAssignment).not.toHaveBeenCalled();
       });
 
       test('should retain an existing Lead Trial Attorney who no longer holds the permission when saved as lead', async () => {

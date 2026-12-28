@@ -12,7 +12,6 @@ import './admin/case-reload.function';
 import './admin/trustee-data-report.function';
 import './admin/notification-routing.function';
 import './admin/system-config.function';
-import './admin/privileged-identity-admin.function';
 import './case-assignments/case.assignment.function';
 import './case-associated/case-associated.function';
 import './case-docket/case-docket.function';

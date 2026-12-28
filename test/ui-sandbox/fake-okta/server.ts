@@ -34,7 +34,7 @@
  *                                                              discovery-doc lookup)
  *
  * Also implements the slice of the real Okta Management API that OktaUserGroupGateway/OktaHumble
- * (backend/lib/humble-objects/okta-humble.ts) call for Privileged Identity Management, using the
+ * (backend/lib/humble-objects/okta-humble.ts) call to read groups and their members, using the
  * simpler SSWS static-token authorizationMode (a bearer token compared against
  * FAKE_OKTA_MANAGEMENT_TOKEN) rather than the private-key JWT mode - confirmed against
  * node_modules/@okta/okta-sdk-nodejs/src/generated/apis/{Group,User}Api.js:
@@ -350,7 +350,7 @@ async function main() {
     });
   });
 
-  // Management API (Privileged Identity Management) - SSWS static-token auth, matching OktaHumble's
+  // Management API (groups and members) - SSWS static-token auth, matching OktaHumble's
   // `authorizationMode: 'SSWS'` path (config.token set, no clientId/keyId/privateKey needed).
   app.use('/api/v1', (req, res, next) => {
     const authHeader = req.headers.authorization || '';

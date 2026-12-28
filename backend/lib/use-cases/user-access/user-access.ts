@@ -93,7 +93,7 @@ function validateRequest<T extends object>(spec: ValidationSpec<T>, request: T) 
 
 /**
  * Turns the path's region and office into a scope, checking them against the office list. Super
- * User and Privileged Identity User have no region or office; 'all' means every region or every office in the region; 'none' for
+ * User has no region or office; 'all' means every region or every office in the region; 'none' for
  * both means No Region, a role not tied to any office.
  */
 function resolveScope(
