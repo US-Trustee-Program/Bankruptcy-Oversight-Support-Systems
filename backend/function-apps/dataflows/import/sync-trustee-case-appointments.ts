@@ -195,6 +195,19 @@ async function queueEventPages(
 const DELETE_KEYS = new Set(['from', 'to']);
 
 /**
+ * Why a start message's region ids cannot scope a delete or runFrom, or undefined when they can.
+ * An unpadded id matches no office and would write a bookmark no region reads (region.9 instead
+ * of region.09).
+ */
+function invalidRegionIds(
+  startMessage: SyncTrusteeCaseAppointmentsStartMessage,
+): string | undefined {
+  const badRegions = (startMessage.regions ?? []).filter((regionId) => !/^\d{2}$/.test(regionId));
+  if (badRegions.length > 0) return `region id(s) ${badRegions.join(', ')} must be two digits`;
+  return undefined;
+}
+
+/**
  * Why a start message's delete request cannot run as written, or undefined when it can. A
  * malformed request is dead-lettered rather than run with a silently different scope: an unknown
  * key would be ignored, a non-ISO date compares wrongly against assignedOn, and an unpadded
@@ -226,9 +239,7 @@ function invalidDeleteRequest(
   if (typeof from === 'string' && typeof to === 'string' && from > to) {
     return 'from is after to';
   }
-  const badRegions = (startMessage.regions ?? []).filter((regionId) => !/^\d{2}$/.test(regionId));
-  if (badRegions.length > 0) return `region id(s) ${badRegions.join(', ')} must be two digits`;
-  return undefined;
+  return invalidRegionIds(startMessage);
 }
 
 /**
@@ -253,10 +264,7 @@ function invalidRunFromRequest(
   if (runFrom > runDate) return `runFrom is after the run date ${runDate}`;
   if (startMessage.delete)
     return 'runFrom cannot be combined with delete, which rewinds on its own';
-  // An unpadded id would write a bookmark no region reads (region.9 instead of region.09).
-  const badRegions = (startMessage.regions ?? []).filter((regionId) => !/^\d{2}$/.test(regionId));
-  if (badRegions.length > 0) return `region id(s) ${badRegions.join(', ')} must be two digits`;
-  return undefined;
+  return invalidRegionIds(startMessage);
 }
 
 type StartQueueError = QueueError & { startMessage: SyncTrusteeCaseAppointmentsStartMessage };

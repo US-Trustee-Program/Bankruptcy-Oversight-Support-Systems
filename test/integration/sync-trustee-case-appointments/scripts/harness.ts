@@ -884,7 +884,7 @@ async function readSource(
   let failures = 0;
   let lastId: string | undefined;
   for (let page = 0; page < 10000; page += 1) {
-    const result = await source.getEventsForDate(context, region, changeDate, lastId);
+    const result = await source.getEventsForDate(context, region, changeDate, lastId, 'ON');
     events.push(...result.events);
     failures += result.failures.length;
     if (!result.lastId) return { events, failures };

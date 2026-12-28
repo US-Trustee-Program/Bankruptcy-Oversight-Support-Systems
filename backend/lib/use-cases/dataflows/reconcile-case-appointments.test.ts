@@ -25,24 +25,21 @@ function appointment(override: Partial<CaseAppointment>): CaseAppointment {
 
 describe('reconcileCaseAppointments', () => {
   let rows: CaseAppointment[];
-  let repo: {
-    getByCaseId: ReturnType<typeof vi.fn>;
-    updateCaseAppointment: ReturnType<typeof vi.fn>;
-  };
+  let getByCaseId: ReturnType<typeof vi.fn<TrusteeCaseAppointmentsRepository['getByCaseId']>>;
+  let updateCaseAppointment: ReturnType<
+    typeof vi.fn<TrusteeCaseAppointmentsRepository['updateCaseAppointment']>
+  >;
+  let repo: Pick<TrusteeCaseAppointmentsRepository, 'getByCaseId' | 'updateCaseAppointment'>;
 
   function reconcile(
     fields: Parameters<typeof reconcileCaseAppointments>[2]['fields'] = {},
     courtDatesAuthoritative = true,
   ) {
-    return reconcileCaseAppointments(
-      repo as unknown as TrusteeCaseAppointmentsRepository,
-      CASE_ID,
-      { fields, courtDatesAuthoritative },
-    );
+    return reconcileCaseAppointments(repo, CASE_ID, { fields, courtDatesAuthoritative });
   }
 
   function written(): CaseAppointment[] {
-    return repo.updateCaseAppointment.mock.calls.map(([row]) => row);
+    return updateCaseAppointment.mock.calls.map(([row]) => row);
   }
 
   function writtenFor(trusteeId: string): CaseAppointment | undefined {
@@ -51,16 +48,9 @@ describe('reconcileCaseAppointments', () => {
 
   beforeEach(() => {
     rows = [];
-    repo = {
-      getByCaseId: vi.fn(async () => rows),
-      updateCaseAppointment: vi.fn(async (row: CaseAppointment) => row),
-    };
-  });
-
-  test("reads the case's appointments by caseId", async () => {
-    await reconcile();
-
-    expect(repo.getByCaseId).toHaveBeenCalledWith(CASE_ID);
+    getByCaseId = vi.fn(async () => rows);
+    updateCaseAppointment = vi.fn(async (row: CaseAppointment) => row);
+    repo = { getByCaseId, updateCaseAppointment };
   });
 
   test('keeps the youngest open appointment open and closes an older open one the day before the next starts', async () => {
@@ -72,6 +62,7 @@ describe('reconcileCaseAppointments', () => {
 
     await reconcile();
 
+    expect(getByCaseId).toHaveBeenCalledWith(CASE_ID);
     expect(writtenFor('tr-a')?.unassignedOn).toBe('2020-06-14');
     expect(writtenFor('tr-b')?.unassignedOn).toBe('2021-02-28');
     expect(writtenFor('tr-c')).toBeUndefined();
@@ -84,9 +75,12 @@ describe('reconcileCaseAppointments', () => {
       appointment({ trusteeId: 'tr-c', assignedOn: '2021-03-01' }),
     ];
 
-    await reconcile();
+    const reconciled = await reconcile();
 
     expect(writtenFor('tr-a')?.unassignedOn).toBe('2020-06-14');
+    expect(writtenFor('tr-b')).toBeUndefined();
+    expect(reconciled.find((row) => row.trusteeId === 'tr-b')?.unassignedOn).toBe('2020-09-01');
+    expect(writtenFor('tr-c')).toBeUndefined();
   });
 
   test('never changes an unassignedOn already recorded', async () => {
@@ -140,7 +134,11 @@ describe('reconcileCaseAppointments', () => {
       closedDate: '2024-05-01',
     });
 
-    expect(written().map((row) => row.trusteeId)).toEqual(['tr-a', 'tr-b', 'fp-1']);
+    expect(
+      written()
+        .map((row) => row.trusteeId)
+        .sort(),
+    ).toEqual(['fp-1', 'tr-a', 'tr-b']);
     for (const row of written()) {
       expect(row).toMatchObject({
         courtId: '0209',
@@ -187,6 +185,27 @@ describe('reconcileCaseAppointments', () => {
     await reconcile({ closedDate: '2019-03-01' });
 
     expect(writtenFor('tr-a')?.caseStatus).toBe('CLOSED');
+  });
+
+  test('writes a reopenedDate after the closedDate and marks the case open', async () => {
+    rows = [appointment({ trusteeId: 'tr-a', closedDate: '2019-03-01', caseStatus: 'CLOSED' })];
+
+    await reconcile({ closedDate: '2019-03-01', reopenedDate: '2019-06-01' });
+
+    expect(writtenFor('tr-a')).toMatchObject({
+      closedDate: '2019-03-01',
+      reopenedDate: '2019-06-01',
+      caseStatus: 'OPEN',
+    });
+  });
+
+  // Parked and older rows can lack a dateFiled, and their caseStatus is left as stored.
+  test('keeps the stored caseStatus of a row with no dateFiled', async () => {
+    rows = [appointment({ trusteeId: 'tr-a', dateFiled: undefined, caseStatus: 'OPEN' })];
+
+    await reconcile({ closedDate: '2019-03-01' });
+
+    expect(writtenFor('tr-a')).toMatchObject({ closedDate: '2019-03-01', caseStatus: 'OPEN' });
   });
 
   test('returns every row of the case as reconciled', async () => {

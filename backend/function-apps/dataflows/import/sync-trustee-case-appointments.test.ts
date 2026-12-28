@@ -1251,6 +1251,46 @@ describe('sync-trustee-case-appointments handleStart', () => {
         );
       },
     );
+
+    test('accepts a runFrom equal to the run date', async () => {
+      const { mockContext } = await setupMocks();
+      const rewindSpy = vi
+        .spyOn(RegionDriverModule.default, 'rewindBookmarks')
+        .mockResolvedValue(['02']);
+
+      await handleStart(
+        { regions: ['02'], runDate: '2026-12-21', runFrom: '2026-12-21' },
+        makeInvocationContext(),
+      );
+
+      expect(rewindSpy).toHaveBeenCalledWith(mockContext, {
+        regions: ['02'],
+        runFrom: '2026-12-21',
+      });
+    });
+
+    test("dead-letters a runFrom after today's date when the message has no runDate", async () => {
+      vi.spyOn(DateHelper, 'getTodaysIsoDate').mockReturnValue('2026-12-21');
+      const startMessage = { regions: ['02'], runFrom: '2026-12-22' };
+      const invocationContext = makeInvocationContext();
+      const extraOutputsSetSpy = vi.spyOn(invocationContext.extraOutputs, 'set');
+      await setupMocks();
+      const rewindSpy = vi.spyOn(RegionDriverModule.default, 'rewindBookmarks');
+
+      await handleStart(startMessage, invocationContext);
+
+      expect(rewindSpy).not.toHaveBeenCalled();
+      expect(extraOutputsSetSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
+        expect.objectContaining({
+          type: 'QUEUE_ERROR',
+          startMessage,
+          error: expect.objectContaining({
+            message: expect.stringContaining('after the run date 2026-12-21'),
+          }),
+        }),
+      );
+    });
   });
 
   // A malformed delete must not run with a silently different scope (PR #3283 review).
@@ -1853,6 +1893,9 @@ describe('sync-trustee-case-appointments timer', () => {
     await timerTrigger({} as never, invocationContext);
 
     expect(extraOutputsSetSpy).toHaveBeenCalledTimes(1);
-    expect(extraOutputsSetSpy).toHaveBeenCalledWith(expect.anything(), {});
+    expect(extraOutputsSetSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queueName: expect.stringContaining('start') }),
+      {},
+    );
   });
 });

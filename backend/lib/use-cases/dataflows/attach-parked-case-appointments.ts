@@ -44,7 +44,10 @@ function toPlacedInput(
  * caseId and trusteeId. Returns the number of parked rows attached.
  */
 export async function attachParkedCaseAppointments(
-  appointmentsRepo: TrusteeCaseAppointmentsRepository,
+  appointmentsRepo: Pick<
+    TrusteeCaseAppointmentsRepository,
+    'getParkedByCaseId' | 'upsert' | 'delete' | 'getByCaseId' | 'updateCaseAppointment'
+  >,
   loadedCase: DxtrCase,
 ): Promise<number> {
   const parkedRows = await appointmentsRepo.getParkedByCaseId(loadedCase.caseId);

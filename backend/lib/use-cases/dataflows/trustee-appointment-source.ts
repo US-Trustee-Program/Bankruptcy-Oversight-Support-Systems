@@ -42,8 +42,8 @@ export interface TrusteeAppointmentSource {
     context: ApplicationContext,
     regionId: string,
     changeDate: string,
-    lastId?: string,
-    match?: ChangeDateMatch,
+    lastId: string | undefined,
+    match: ChangeDateMatch,
   ): Promise<TrusteeAppointmentSourcePage>;
 }
 
@@ -71,8 +71,8 @@ export class DxtrTrusteeAppointmentSource implements TrusteeAppointmentSource {
     context: ApplicationContext,
     regionId: string,
     changeDate: string,
-    lastId?: string,
-    match: ChangeDateMatch = 'ON',
+    lastId: string | undefined,
+    match: ChangeDateMatch,
   ): Promise<TrusteeAppointmentSourcePage> {
     const casesGateway = factory.getCasesGateway(context);
     const page = await casesGateway.getTrusteeAppointmentEventsForRegionDate(context, {
@@ -120,8 +120,8 @@ export class AcmsTrusteeAppointmentSource implements TrusteeAppointmentSource {
     context: ApplicationContext,
     regionId: string,
     changeDate: string,
-    lastId?: string,
-    match: ChangeDateMatch = 'ON',
+    lastId: string | undefined,
+    match: ChangeDateMatch,
   ): Promise<TrusteeAppointmentSourcePage> {
     const acmsGateway = factory.getAcmsGateway(context);
     const rawRecords = await acmsGateway.getCmmapAppointmentsRaw(

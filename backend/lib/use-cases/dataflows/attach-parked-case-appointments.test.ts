@@ -1,10 +1,24 @@
-import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { describe, test, expect, vi, beforeEach, Mock, MockInstance } from 'vitest';
 import { CaseAppointment } from '@common/cams/trustee-appointments';
 import { DxtrCase } from '@common/cams/cases';
 import MockData from '@common/cams/test-utilities/mock-data';
 import { attachParkedCaseAppointments } from './attach-parked-case-appointments';
 import * as reconcileModule from './reconcile-case-appointments';
 import { TrusteeCaseAppointmentsRepository } from '../gateways.types';
+
+type Repo = TrusteeCaseAppointmentsRepository;
+
+/**
+ * The repository methods attachParkedCaseAppointments takes. getByCaseId and updateCaseAppointment
+ * are only passed on to reconcile, which these tests spy on.
+ */
+type FakeRepo = {
+  getParkedByCaseId: Mock<Repo['getParkedByCaseId']>;
+  upsert: Mock<Repo['upsert']>;
+  delete: Mock<Repo['delete']>;
+  getByCaseId: Mock<Repo['getByCaseId']>;
+  updateCaseAppointment: Mock<Repo['updateCaseAppointment']>;
+};
 
 const CASE_ID = '081-19-00001';
 
@@ -47,36 +61,32 @@ function loadedCase(override: Partial<DxtrCase> = {}): DxtrCase {
 describe('attachParkedCaseAppointments', () => {
   let parkedRows: CaseAppointment[];
   let calls: string[];
-  let repo: {
-    getParkedByCaseId: ReturnType<typeof vi.fn>;
-    upsert: ReturnType<typeof vi.fn>;
-    delete: ReturnType<typeof vi.fn>;
-  };
-  let reconcileSpy;
+  let repo: FakeRepo;
+  let reconcileSpy: MockInstance<typeof reconcileModule.reconcileCaseAppointments>;
 
   function attach(bCase: DxtrCase = loadedCase()) {
-    return attachParkedCaseAppointments(
-      repo as unknown as TrusteeCaseAppointmentsRepository,
-      bCase,
-    );
+    return attachParkedCaseAppointments(repo, bCase);
   }
 
-  function upserted(): Array<[Record<string, unknown>, string | undefined]> {
-    return repo.upsert.mock.calls as Array<[Record<string, unknown>, string | undefined]>;
+  function upserted() {
+    return repo.upsert.mock.calls;
   }
 
   beforeEach(() => {
+    vi.restoreAllMocks();
     parkedRows = [];
     calls = [];
     repo = {
       getParkedByCaseId: vi.fn(async () => parkedRows),
       upsert: vi.fn(async (row) => {
         calls.push(`upsert:${row.trusteeId}`);
-        return row;
+        return parked(row);
       }),
       delete: vi.fn(async (row) => {
         calls.push(`delete:${row.id}`);
       }),
+      getByCaseId: vi.fn(async () => []),
+      updateCaseAppointment: vi.fn(),
     };
     reconcileSpy = vi
       .spyOn(reconcileModule, 'reconcileCaseAppointments')
@@ -152,22 +162,43 @@ describe('attachParkedCaseAppointments', () => {
     }
   });
 
-  test('keeps the parked row disposition and placeholder fields', async () => {
+  test('keeps the parked row disposition, placeholder fields and checks', async () => {
+    const checks = {
+      matchedCase: true,
+      matchedTrustee: true,
+      matchedTrusteeAppointment: false,
+      matchedBy: 'variation',
+    };
     parkedRows = [
       parked({
         trusteeId: 'fp-1',
         unassignedOn: '2019-06-30',
         isSurrogate: true,
         variant: 'DXTR',
-      } as Partial<CaseAppointment>),
+        checks,
+      }),
     ];
 
     await attach();
 
     const [[input]] = upserted();
     expect(input).toEqual(
-      expect.objectContaining({ unassignedOn: '2019-06-30', isSurrogate: true, variant: 'DXTR' }),
+      expect.objectContaining({
+        unassignedOn: '2019-06-30',
+        isSurrogate: true,
+        variant: 'DXTR',
+        checks,
+      }),
     );
+  });
+
+  test('omits appointedDate from the placed row when the parked row has none', async () => {
+    parkedRows = [parked({ appointedDate: undefined })];
+
+    await attach();
+
+    const [[input]] = upserted();
+    expect(input).not.toHaveProperty('appointedDate');
   });
 
   test('reconciles the case with the loaded case court dates as authoritative', async () => {
@@ -194,13 +225,13 @@ describe('attachParkedCaseAppointments', () => {
 
     await attach();
 
-    expect(calls).toEqual([
-      'upsert:tr-a',
-      'upsert:tr-b',
-      'reconcile',
-      `delete:${first.id}`,
-      `delete:${second.id}`,
-    ]);
+    const reconcileAt = calls.indexOf('reconcile');
+    const upsertsAt = calls.flatMap((call, i) => (call.startsWith('upsert:') ? [i] : []));
+    const deletesAt = calls.flatMap((call, i) => (call.startsWith('delete:') ? [i] : []));
+    expect(upsertsAt).toHaveLength(2);
+    expect(deletesAt).toHaveLength(2);
+    expect(Math.max(...upsertsAt)).toBeLessThan(reconcileAt);
+    expect(Math.min(...deletesAt)).toBeGreaterThan(reconcileAt);
     expect(repo.delete).toHaveBeenCalledWith(first);
     expect(repo.delete).toHaveBeenCalledWith(second);
   });
@@ -210,6 +241,28 @@ describe('attachParkedCaseAppointments', () => {
     repo.upsert.mockRejectedValueOnce(new Error('write failed'));
 
     await expect(attach()).rejects.toThrow('write failed');
+
+    expect(repo.delete).not.toHaveBeenCalled();
+  });
+
+  test('leaves every parked row in place when a later write fails after an earlier one succeeded', async () => {
+    parkedRows = [parked({ trusteeId: 'tr-a' }), parked({ trusteeId: 'tr-b' })];
+    repo.upsert
+      .mockImplementationOnce(async (row) => parked(row))
+      .mockRejectedValueOnce(new Error('write failed'));
+
+    await expect(attach()).rejects.toThrow('write failed');
+
+    expect(repo.upsert).toHaveBeenCalledTimes(2);
+    expect(reconcileSpy).not.toHaveBeenCalled();
+    expect(repo.delete).not.toHaveBeenCalled();
+  });
+
+  test('leaves every parked row in place when reconciling fails', async () => {
+    parkedRows = [parked({})];
+    reconcileSpy.mockRejectedValueOnce(new Error('reconcile failed'));
+
+    await expect(attach()).rejects.toThrow('reconcile failed');
 
     expect(repo.delete).not.toHaveBeenCalled();
   });

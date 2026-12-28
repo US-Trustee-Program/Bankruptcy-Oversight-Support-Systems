@@ -64,10 +64,10 @@ function withActiveTrusteeRule(rows: CaseAppointment[]): CaseAppointment[] {
     .sort((a, b) => a.assignedOn.localeCompare(b.assignedOn));
   const youngestOpen = real.filter((row) => !row.unassignedOn).at(-1);
   const closedOn = new Map<CaseAppointment, string>();
+  // An open row other than the youngest open one sorts before it, so a next row always exists.
   real.forEach((row, index) => {
-    const next = real[index + 1];
-    if (row.unassignedOn || row === youngestOpen || !next) return;
-    closedOn.set(row, DateHelper.subtractDays(next.assignedOn, 1));
+    if (row.unassignedOn || row === youngestOpen) return;
+    closedOn.set(row, DateHelper.subtractDays(real[index + 1].assignedOn, 1));
   });
   return rows.map((row) => (closedOn.has(row) ? { ...row, unassignedOn: closedOn.get(row) } : row));
 }
@@ -83,7 +83,10 @@ function hasChanged(before: CaseAppointment, after: CaseAppointment): boolean {
  * caller can read back what a row it just wrote ended up with.
  */
 export async function reconcileCaseAppointments(
-  appointmentsRepo: TrusteeCaseAppointmentsRepository,
+  appointmentsRepo: Pick<
+    TrusteeCaseAppointmentsRepository,
+    'getByCaseId' | 'updateCaseAppointment'
+  >,
   caseId: string,
   update: CourtFieldUpdate,
 ): Promise<CaseAppointment[]> {

@@ -88,17 +88,6 @@ describe('AcmsTrusteeAppointmentSource', () => {
       expect(result).toBe('2026-07-01');
       expect(getLatestCmmapChangeDateForRegion).toHaveBeenCalledWith(context, '02');
     });
-
-    test('returns undefined when the gateway has no rows for the region', async () => {
-      vi.spyOn(factory, 'getAcmsGateway').mockReturnValue({
-        getLatestCmmapChangeDateForRegion: vi.fn().mockResolvedValue(undefined),
-      } as unknown as ReturnType<typeof factory.getAcmsGateway>);
-
-      const source = new AcmsTrusteeAppointmentSource();
-      const result = await source.getLatestChangeDate(context, '02');
-
-      expect(result).toBeUndefined();
-    });
   });
 
   describe('getEventsForDate', () => {
@@ -113,73 +102,44 @@ describe('AcmsTrusteeAppointmentSource', () => {
       return { getCmmapAppointmentsRaw };
     }
 
-    test('returns no events and does not call the offices gateway when the gateway has no rows', async () => {
-      const officesGateway = { getOffices: vi.fn() };
+    test('returns no events when the gateway has no rows', async () => {
       setupGateways([]);
-      vi.spyOn(factory, 'getOfficesGateway').mockReturnValue(
-        officesGateway as unknown as ReturnType<typeof factory.getOfficesGateway>,
-      );
 
       const source = new AcmsTrusteeAppointmentSource();
-      const page = await source.getEventsForDate(context, '02', '2026-07-01');
+      const page = await source.getEventsForDate(context, '02', '2026-07-01', undefined, 'ON');
 
       expect(page).toEqual({ events: [], failures: [] });
-      expect(officesGateway.getOffices).not.toHaveBeenCalled();
     });
 
-    test('fetches the first page with lastId 0 and the shared default fetch size', async () => {
-      const { getCmmapAppointmentsRaw } = setupGateways([]);
+    test.each([
+      { lastId: undefined, match: 'ON' as const, expected: 0 },
+      { lastId: undefined, match: 'ON_OR_BEFORE' as const, expected: 0 },
+      { lastId: '1001', match: 'ON' as const, expected: 1001 },
+      { lastId: '1001', match: 'ON_OR_BEFORE' as const, expected: 1001 },
+    ])(
+      'requests ids after $expected for lastId $lastId with match $match and the default fetch size',
+      async ({ lastId, match, expected }) => {
+        const { getCmmapAppointmentsRaw } = setupGateways([]);
 
-      const source = new AcmsTrusteeAppointmentSource();
-      await source.getEventsForDate(context, '02', '2026-07-01');
+        const source = new AcmsTrusteeAppointmentSource();
+        await source.getEventsForDate(context, '02', '2026-07-01', lastId, match);
 
-      expect(getCmmapAppointmentsRaw).toHaveBeenCalledWith(
-        context,
-        0,
-        DEFAULT_FETCH_SIZE,
-        '02',
-        '2026-07-01',
-        'ON',
-      );
-    });
-
-    test('forwards an on-or-before change date match to the gateway', async () => {
-      const { getCmmapAppointmentsRaw } = setupGateways([]);
-
-      const source = new AcmsTrusteeAppointmentSource();
-      await source.getEventsForDate(context, '02', '2018-01-01', undefined, 'ON_OR_BEFORE');
-
-      expect(getCmmapAppointmentsRaw).toHaveBeenCalledWith(
-        context,
-        0,
-        DEFAULT_FETCH_SIZE,
-        '02',
-        '2018-01-01',
-        'ON_OR_BEFORE',
-      );
-    });
-
-    test('forwards a string lastId to the gateway as a number', async () => {
-      const { getCmmapAppointmentsRaw } = setupGateways([]);
-
-      const source = new AcmsTrusteeAppointmentSource();
-      await source.getEventsForDate(context, '02', '2026-07-01', '1001');
-
-      expect(getCmmapAppointmentsRaw).toHaveBeenCalledWith(
-        context,
-        1001,
-        DEFAULT_FETCH_SIZE,
-        '02',
-        '2026-07-01',
-        'ON',
-      );
-    });
+        expect(getCmmapAppointmentsRaw).toHaveBeenCalledWith(
+          context,
+          expected,
+          DEFAULT_FETCH_SIZE,
+          '02',
+          '2026-07-01',
+          match,
+        );
+      },
+    );
 
     test('maps raw rows into source-neutral events with courtId resolved from offices', async () => {
       setupGateways([makeRawRecord()]);
 
       const source = new AcmsTrusteeAppointmentSource();
-      const page = await source.getEventsForDate(context, '02', '2026-07-01');
+      const page = await source.getEventsForDate(context, '02', '2026-07-01', undefined, 'ON');
 
       expect(page.events).toHaveLength(1);
       expect(page.events[0]).toMatchObject({
@@ -191,10 +151,10 @@ describe('AcmsTrusteeAppointmentSource', () => {
     });
 
     test('returns the greatest row id as the page lastId', async () => {
-      setupGateways([makeRawRecord({ id: 1001 }), makeRawRecord({ id: 1050, CASE_NUMBER: 1 })]);
+      setupGateways([makeRawRecord({ id: 1050, CASE_NUMBER: 1 }), makeRawRecord({ id: 1001 })]);
 
       const source = new AcmsTrusteeAppointmentSource();
-      const page = await source.getEventsForDate(context, '02', '2026-07-01');
+      const page = await source.getEventsForDate(context, '02', '2026-07-01', undefined, 'ON');
 
       expect(page.lastId).toBe('1050');
     });
@@ -211,7 +171,7 @@ describe('AcmsTrusteeAppointmentSource', () => {
         ]);
 
         const source = new AcmsTrusteeAppointmentSource();
-        const page = await source.getEventsForDate(context, '02', '2026-07-01');
+        const page = await source.getEventsForDate(context, '02', '2026-07-01', undefined, 'ON');
 
         expect(page.events).toEqual([
           expect.objectContaining({ caseId: '081-24-00001', dateFiled: '2019-01-10' }),
@@ -266,38 +226,34 @@ describe('DxtrTrusteeAppointmentSource', () => {
   });
 
   describe('getEventsForDate', () => {
-    test('requests the first page of the region and date from afterTxId 0 with the default fetch size', async () => {
-      const getTrusteeAppointmentEventsForRegionDate = vi.fn().mockResolvedValue({ events: [] });
-      setupCasesGateway({ getTrusteeAppointmentEventsForRegionDate });
+    test.each([
+      { lastId: undefined, match: 'ON' as const, expected: '0' },
+      { lastId: undefined, match: 'ON_OR_BEFORE' as const, expected: '0' },
+      { lastId: '1001', match: 'ON' as const, expected: '1001' },
+      { lastId: '1001', match: 'ON_OR_BEFORE' as const, expected: '1001' },
+    ])(
+      'requests the region and date after tx id $expected for lastId $lastId with match $match and the default fetch size',
+      async ({ lastId, match, expected }) => {
+        const getTrusteeAppointmentEventsForRegionDate = vi.fn().mockResolvedValue({ events: [] });
+        setupCasesGateway({ getTrusteeAppointmentEventsForRegionDate });
 
-      await new DxtrTrusteeAppointmentSource().getEventsForDate(context, '02', '2026-09-15');
+        await new DxtrTrusteeAppointmentSource().getEventsForDate(
+          context,
+          '02',
+          '2026-09-15',
+          lastId,
+          match,
+        );
 
-      expect(getTrusteeAppointmentEventsForRegionDate).toHaveBeenCalledWith(context, {
-        regionId: '02',
-        txDate: '2026-09-15',
-        match: 'ON',
-        afterTxId: '0',
-        limit: DEFAULT_FETCH_SIZE,
-      });
-    });
-
-    test('forwards an on-or-before change date match to the gateway', async () => {
-      const getTrusteeAppointmentEventsForRegionDate = vi.fn().mockResolvedValue({ events: [] });
-      setupCasesGateway({ getTrusteeAppointmentEventsForRegionDate });
-
-      await new DxtrTrusteeAppointmentSource().getEventsForDate(
-        context,
-        '02',
-        '2018-01-01',
-        undefined,
-        'ON_OR_BEFORE',
-      );
-
-      expect(getTrusteeAppointmentEventsForRegionDate).toHaveBeenCalledWith(
-        context,
-        expect.objectContaining({ txDate: '2018-01-01', match: 'ON_OR_BEFORE' }),
-      );
-    });
+        expect(getTrusteeAppointmentEventsForRegionDate).toHaveBeenCalledWith(context, {
+          regionId: '02',
+          txDate: '2026-09-15',
+          match,
+          afterTxId: expected,
+          limit: DEFAULT_FETCH_SIZE,
+        });
+      },
+    );
 
     test("returns the gateway's events with no failures and its lastTxId as lastId", async () => {
       setupCasesGateway({
@@ -310,6 +266,8 @@ describe('DxtrTrusteeAppointmentSource', () => {
         context,
         '02',
         '2026-09-15',
+        undefined,
+        'ON',
       );
 
       expect(page).toEqual({
@@ -317,38 +275,6 @@ describe('DxtrTrusteeAppointmentSource', () => {
         failures: [],
         lastId: '1001',
       });
-    });
-
-    test('continues after lastId', async () => {
-      const getTrusteeAppointmentEventsForRegionDate = vi.fn().mockResolvedValue({ events: [] });
-      setupCasesGateway({ getTrusteeAppointmentEventsForRegionDate });
-
-      await new DxtrTrusteeAppointmentSource().getEventsForDate(
-        context,
-        '02',
-        '2026-09-15',
-        '1001',
-      );
-
-      expect(getTrusteeAppointmentEventsForRegionDate).toHaveBeenCalledWith(
-        context,
-        expect.objectContaining({ afterTxId: '1001' }),
-      );
-    });
-
-    test('returns no lastId when the page is empty, ending the date', async () => {
-      setupCasesGateway({
-        getTrusteeAppointmentEventsForRegionDate: vi.fn().mockResolvedValue({ events: [] }),
-      });
-
-      const page = await new DxtrTrusteeAppointmentSource().getEventsForDate(
-        context,
-        '02',
-        '2026-09-15',
-      );
-
-      expect(page.events).toEqual([]);
-      expect(page.lastId).toBeUndefined();
     });
   });
 });

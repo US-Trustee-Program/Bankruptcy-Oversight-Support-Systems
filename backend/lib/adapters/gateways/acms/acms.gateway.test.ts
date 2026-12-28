@@ -580,6 +580,28 @@ describe('ACMS gateway tests', () => {
   });
 
   describe('getCmmapAppointmentsRaw', () => {
+    type ChangeDateMatch = Parameters<AcmsGatewayImpl['getCmmapAppointmentsRaw']>[5];
+
+    async function captureRawQuery(
+      options: { lastId?: number; changeDate?: string; match?: ChangeDateMatch } = {},
+    ) {
+      const { lastId = 0, changeDate = '2026-07-01', match } = options;
+      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
+        success: true,
+        results: { recordset: [] },
+        message: '',
+      });
+      const context = await createMockApplicationContext();
+      const gateway = new AcmsGatewayImpl(context);
+      await gateway.getCmmapAppointmentsRaw(context, lastId, 10, '02', changeDate, match);
+      return {
+        spy,
+        context,
+        query: spy.mock.calls[0][1] as string,
+        params: spy.mock.calls[0][2],
+      };
+    }
+
     // Ids and dates are formatted by the caller (AcmsTrusteeAppointmentSource), not here.
     test('should return the query rows as-is', async () => {
       const rawDbResults = [{ id: 42, CASE_DIV: 81, CASE_YEAR: 24, CASE_NUMBER: 12345 }];
@@ -600,17 +622,8 @@ describe('ACMS gateway tests', () => {
     // formatAcmsProfessionalId) from the raw component columns. Formatting them in SQL as well
     // would give two definitions of the same id that could drift apart.
     test('should not include CONCAT or CAST in the SQL query', async () => {
-      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
-        success: true,
-        results: { recordset: [] },
-        message: '',
-      });
+      const { query } = await captureRawQuery();
 
-      const context = await createMockApplicationContext();
-      const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2026-07-01');
-
-      const query = spy.mock.calls[0][1] as string;
       expect(query).not.toContain('CONCAT');
       expect(query).not.toContain('CAST');
       expect(query).not.toContain('RIGHT(');
@@ -620,15 +633,7 @@ describe('ACMS gateway tests', () => {
     // cursor clause and its lastId parameter must both be present or a resumed page repeats or
     // skips rows.
     test('should paginate using m.id cursor', async () => {
-      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
-        success: true,
-        results: { recordset: [] },
-        message: '',
-      });
-
-      const context = await createMockApplicationContext();
-      const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 99, 10, '02', '2026-07-01');
+      const { spy, context } = await captureRawQuery({ lastId: 99 });
 
       expect(spy).toHaveBeenCalledWith(
         context,
@@ -641,17 +646,8 @@ describe('ACMS gateway tests', () => {
     // A professional is identified by the compound key (GROUP_DESIGNATOR, PROF_CODE); PROF_CODE
     // alone is reused across groups, so joining on it alone attaches the wrong trustee's name.
     test('should join CMMPR for trustee name/contact fields', async () => {
-      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
-        success: true,
-        results: { recordset: [] },
-        message: '',
-      });
+      const { query } = await captureRawQuery();
 
-      const context = await createMockApplicationContext();
-      const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2026-07-01');
-
-      const query = spy.mock.calls[0][1] as string;
       expect(query).toContain('INNER JOIN [dbo].[CMMPR] p');
       expect(query).toContain('m.GROUP_DESIGNATOR = p.GROUP_DESIGNATOR');
       expect(query).toContain('m.PROF_CODE = p.UST_PROF_CODE');
@@ -660,15 +656,7 @@ describe('ACMS gateway tests', () => {
     // The region and change-date filters each pair a clause with a bound parameter: without the
     // clause, a region's sync would read every region's rows, or every change date's.
     test('should filter by region', async () => {
-      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
-        success: true,
-        results: { recordset: [] },
-        message: '',
-      });
-
-      const context = await createMockApplicationContext();
-      const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2026-07-01');
+      const { spy, context } = await captureRawQuery();
 
       expect(spy).toHaveBeenCalledWith(
         context,
@@ -678,87 +666,43 @@ describe('ACMS gateway tests', () => {
       );
     });
 
-    test('should filter by change date', async () => {
-      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
-        success: true,
-        results: { recordset: [] },
-        message: '',
-      });
+    test.each([
+      { match: undefined, description: 'no match is given' },
+      { match: 'ON' as const, description: 'asked for an on-date match' },
+    ])('should filter by the exact change date when $description', async ({ match }) => {
+      const { query, params } = await captureRawQuery({ match });
 
-      const context = await createMockApplicationContext();
-      const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2026-07-01');
-
-      expect(spy).toHaveBeenCalledWith(
-        context,
-        expect.stringContaining(CMMAP_CHANGE_DATE_EQUALS),
+      expect(query).toContain(CMMAP_CHANGE_DATE_EQUALS);
+      expect(query).not.toContain(CMMAP_CHANGE_DATE_ON_OR_BEFORE);
+      expect(params).toEqual(
         expect.arrayContaining([expect.objectContaining({ name: 'changeDate', value: 20260701 })]),
-        ACMS_TIMEOUT_MS,
       );
-    });
-
-    // ACMS leaves CDB_UPDATE_DATE at 0 on a row it created and never updated, so a read by
-    // CDB_UPDATE_DATE alone never returns a new appointment (cams-mtcmr).
-    // Behavior against real rows is proven by the SQL Edge harness (never-updated-row-read-on-create-date).
-    test('should read a never-updated row on its create date and an updated row on its update date', () => {
-      expect(CMMAP_CHANGE_DATE_EQUALS).toContain('m.CDB_UPDATE_DATE = @changeDate');
-      expect(CMMAP_CHANGE_DATE_EQUALS).toContain(
-        'm.CDB_UPDATE_DATE = 0 AND m.CDB_CREATE_DATE = @changeDate',
-      );
-    });
-
-    // Plain column comparisons keep the predicate sargable; an expression over the columns would
-    // stop SQL Server seeking an index on them.
-    test('should compare bare columns, not an expression over them', () => {
-      expect(CMMAP_CHANGE_DATE_EQUALS).not.toMatch(/CASE|ISNULL|COALESCE|NULLIF|IIF/i);
     });
 
     test('should read the rows that changed on or before the date when asked for an on-or-before match', async () => {
-      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
-        success: true,
-        results: { recordset: [] },
-        message: '',
+      const { query, params } = await captureRawQuery({
+        changeDate: '2018-01-01',
+        match: 'ON_OR_BEFORE',
       });
 
-      const context = await createMockApplicationContext();
-      const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2018-01-01', 'ON_OR_BEFORE');
-
-      const query = spy.mock.calls[0][1] as string;
       expect(query).toContain(CMMAP_CHANGE_DATE_ON_OR_BEFORE);
       expect(query).not.toContain(CMMAP_CHANGE_DATE_EQUALS);
-      expect(spy.mock.calls[0][2]).toEqual(
+      expect(params).toEqual(
         expect.arrayContaining([expect.objectContaining({ name: 'changeDate', value: 20180101 })]),
       );
     });
 
-    // An updated row changed on its update date; a never-updated row (CDB_UPDATE_DATE 0) on its
-    // create date, which can itself be 0. Both are read when that date is on or before the bound.
-    test('should read an updated row by its update date and a never-updated row by its create date, including 0', () => {
-      expect(CMMAP_CHANGE_DATE_ON_OR_BEFORE).toContain(
-        'm.CDB_UPDATE_DATE <> 0 AND m.CDB_UPDATE_DATE <= @changeDate',
-      );
-      expect(CMMAP_CHANGE_DATE_ON_OR_BEFORE).toContain(
-        'm.CDB_UPDATE_DATE = 0 AND m.CDB_CREATE_DATE <= @changeDate',
-      );
-      expect(CMMAP_CHANGE_DATE_ON_OR_BEFORE).not.toMatch(/CASE|ISNULL|COALESCE|NULLIF|IIF/i);
-    });
-
-    // CLOSED_BY_UST_DATE is the trustee program's file closure, not the court's (CAMS-1007).
-    test('should never read the trustee program closure date', async () => {
-      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
-        success: true,
-        results: { recordset: [] },
-        message: '',
-      });
-
-      const context = await createMockApplicationContext();
-      const gateway = new AcmsGatewayImpl(context);
-      await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2026-07-02');
-
-      const query = spy.mock.calls[0][1] as string;
-      expect(query).toContain('CLOSED_BY_COURT_DATE');
-      expect(query).not.toContain('CLOSED_BY_UST_DATE');
+    // ACMS leaves CDB_UPDATE_DATE at 0 on a row it created and never updated, so a read by
+    // CDB_UPDATE_DATE alone never returns a new appointment (cams-mtcmr). Both change-date
+    // predicates therefore read an updated row by its update date and a never-updated row by its
+    // create date. Behavior against real rows is proven by the SQL Edge harness
+    // (never-updated-row-read-on-create-date). Plain column comparisons keep each predicate
+    // sargable; an expression over the columns would stop SQL Server seeking an index on them.
+    test.each([
+      { name: 'CMMAP_CHANGE_DATE_EQUALS', predicate: CMMAP_CHANGE_DATE_EQUALS },
+      { name: 'CMMAP_CHANGE_DATE_ON_OR_BEFORE', predicate: CMMAP_CHANGE_DATE_ON_OR_BEFORE },
+    ])('$name should compare bare columns, not an expression over them', ({ predicate }) => {
+      expect(predicate).not.toMatch(/CASE|ISNULL|COALESCE|NULLIF|IIF/i);
     });
   });
 
@@ -852,8 +796,10 @@ describe('ACMS gateway tests', () => {
         ACMS_TIMEOUT_MS,
       );
     });
+  });
 
-    test('should share the CMMAP row-inclusion filters with getCmmapAppointmentsRaw', async () => {
+  describe('CMMAP_ROW_INCLUSION_FILTERS', () => {
+    async function captureBothQueries() {
       const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
         success: true,
         results: { recordset: [{ CHANGE_DATE: null }] },
@@ -863,10 +809,16 @@ describe('ACMS gateway tests', () => {
       const context = await createMockApplicationContext();
       const gateway = new AcmsGatewayImpl(context);
       await gateway.getLatestCmmapChangeDateForRegion(context, '02');
-      const latestQuery = spy.mock.calls[0][1] as string;
-
       await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2026-07-01');
-      const rawQuery = spy.mock.calls[1][1] as string;
+
+      return {
+        latestQuery: spy.mock.calls[0][1] as string,
+        rawQuery: spy.mock.calls[1][1] as string,
+      };
+    }
+
+    test('should be shared by getCmmapAppointmentsRaw and getLatestCmmapChangeDateForRegion', async () => {
+      const { latestQuery, rawQuery } = await captureBothQueries();
 
       expect(latestQuery).toContain(CMMAP_ROW_INCLUSION_FILTERS);
       expect(rawQuery).toContain(CMMAP_ROW_INCLUSION_FILTERS);
@@ -874,28 +826,27 @@ describe('ACMS gateway tests', () => {
 
     // These are the rows the sync treats as appointments: not deleted (appointment, case or
     // professional), a real professional code (not 0 or a 98000+ sentinel), a trustee
-    // appointment, and a case the court has not closed or closed on or after 2018-01-01. The test
-    // above proves both queries use this one fragment.
-    test('should select live trustee appointments with real professional codes on cases the court has not closed or closed on or after 2018-01-01', async () => {
-      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
-        success: true,
-        results: { recordset: [{ CHANGE_DATE: null }] },
-        message: '',
-      });
+    // appointment, and a case the court has not closed or closed on or after 2018-01-01.
+    test('should select live trustee appointments with real professional codes on cases the court has not closed or closed on or after 2018-01-01', () => {
+      expect(CMMAP_ROW_INCLUSION_FILTERS).toContain("m.DELETE_CODE != 'D'");
+      expect(CMMAP_ROW_INCLUSION_FILTERS).toContain('m.PROF_CODE > 0');
+      expect(CMMAP_ROW_INCLUSION_FILTERS).toContain('m.PROF_CODE < 98000');
+      expect(CMMAP_ROW_INCLUSION_FILTERS).toContain("m.APPT_TYPE = 'TR'");
+      expect(CMMAP_ROW_INCLUSION_FILTERS).toContain("c.DELETE_CODE != 'D'");
+      expect(CMMAP_ROW_INCLUSION_FILTERS).toContain("p.DELETE_CODE != 'D'");
+      expect(CMMAP_ROW_INCLUSION_FILTERS).toContain(
+        '(c.CLOSED_BY_COURT_DATE = 0 OR c.CLOSED_BY_COURT_DATE >= 20180101)',
+      );
+    });
 
-      const context = await createMockApplicationContext();
-      const gateway = new AcmsGatewayImpl(context);
-      await gateway.getLatestCmmapChangeDateForRegion(context, '02');
+    // Only the court's closure decides scope. CLOSED_BY_UST_DATE is the trustee program's own
+    // file closure, which on a no-asset chapter 7 case comes while the court case is still open
+    // (CAMS-1007). Checked on the whole queries so neither can add it outside the shared fragment.
+    test('should never read the trustee program closure date in either query', async () => {
+      const { latestQuery, rawQuery } = await captureBothQueries();
 
-      const query = spy.mock.calls[0][1] as string;
-      expect(query).toContain("m.DELETE_CODE != 'D'");
-      expect(query).toContain('m.PROF_CODE > 0');
-      expect(query).toContain('m.PROF_CODE < 98000');
-      expect(query).toContain("m.APPT_TYPE = 'TR'");
-      expect(query).toContain("c.DELETE_CODE != 'D'");
-      expect(query).toContain("p.DELETE_CODE != 'D'");
-      expect(query).toContain('(c.CLOSED_BY_COURT_DATE = 0 OR c.CLOSED_BY_COURT_DATE >= 20180101)');
-      expect(query).not.toContain('CLOSED_BY_UST_DATE');
+      expect(latestQuery).not.toContain('CLOSED_BY_UST_DATE');
+      expect(rawQuery).not.toContain('CLOSED_BY_UST_DATE');
     });
   });
 

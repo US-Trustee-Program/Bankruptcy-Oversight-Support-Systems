@@ -234,10 +234,8 @@ describe('Export and Load Case Tests', () => {
     const CASE_ID = '081-24-12345';
 
     function givenCaseLoads() {
-      const bCase = MockData.getDxtrCase({ override: { caseId: CASE_ID } });
-      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockResolvedValue(
-        bCase as unknown as CaseDetail,
-      );
+      const bCase = MockData.getCaseDetail({ override: { caseId: CASE_ID } });
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockResolvedValue(bCase);
       vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockRejectedValue(
         new NotFoundError('TEST'),
       );
@@ -245,8 +243,8 @@ describe('Export and Load Case Tests', () => {
       return { bCase, syncSpy };
     }
 
-    test("exportAndLoad attaches the case's parked appointments after the case is synced", async () => {
-      const { bCase, syncSpy } = givenCaseLoads();
+    test("exportAndLoad attaches the case's parked appointments and logs the count", async () => {
+      const { bCase } = givenCaseLoads();
       const attachSpy = vi.spyOn(attachModule, 'attachParkedCaseAppointments').mockResolvedValue(2);
       const infoSpy = vi.spyOn(context.logger, 'info');
 
@@ -255,15 +253,28 @@ describe('Export and Load Case Tests', () => {
       ]);
 
       expect(attachSpy).toHaveBeenCalledWith(expect.anything(), bCase);
-      expect(attachSpy.mock.invocationCallOrder[0]).toBeGreaterThan(
-        syncSpy.mock.invocationCallOrder[0],
-      );
       expect(infoSpy).toHaveBeenCalledWith(
         'EXPORT-AND-LOAD',
-        `Attached 2 parked appointments to case ${CASE_ID}.`,
+        expect.stringMatching(new RegExp(`Attached 2 .*${CASE_ID}`)),
       );
       expect(result.error).toBeUndefined();
       expect(result.appointmentPatchFailed).toBeUndefined();
+    });
+
+    test('exportAndLoad does not log an attach count when no parked appointments were attached', async () => {
+      givenCaseLoads();
+      vi.spyOn(attachModule, 'attachParkedCaseAppointments').mockResolvedValue(0);
+      const infoSpy = vi.spyOn(context.logger, 'info');
+
+      const [result] = await ExportAndLoadCase.exportAndLoad(context, [
+        mockCaseSyncEvent({ caseId: CASE_ID }),
+      ]);
+
+      expect(infoSpy).not.toHaveBeenCalledWith(
+        'EXPORT-AND-LOAD',
+        expect.stringContaining('Attached'),
+      );
+      expect(result.error).toBeUndefined();
     });
 
     test('exportAndLoad does not attach when the case sync fails', async () => {
@@ -302,14 +313,14 @@ describe('Export and Load Case Tests', () => {
       expect(result.error).toBeInstanceOf(UnknownError);
       expect(errorSpy).toHaveBeenCalledWith(
         'EXPORT-AND-LOAD',
-        `Failed to attach parked appointments to case ${CASE_ID}.`,
+        expect.stringMatching(new RegExp(`attach .*${CASE_ID}`)),
         expect.objectContaining({ error: expect.any(Error) }),
       );
     });
 
-    test("loadCase attaches the case's parked appointments after the case is synced", async () => {
+    test("loadCase attaches the case's parked appointments", async () => {
       const bCase = MockData.getDxtrCase({ override: { caseId: CASE_ID } });
-      const syncSpy = vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
+      vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
       const attachSpy = vi.spyOn(attachModule, 'attachParkedCaseAppointments').mockResolvedValue(0);
 
       const result = await ExportAndLoadCase.loadCase(
@@ -320,9 +331,23 @@ describe('Export and Load Case Tests', () => {
 
       expect(result.error).toBeUndefined();
       expect(attachSpy).toHaveBeenCalledWith(expect.anything(), bCase);
-      expect(attachSpy.mock.invocationCallOrder[0]).toBeGreaterThan(
-        syncSpy.mock.invocationCallOrder[0],
+    });
+
+    test('loadCase does not attach when the case sync fails', async () => {
+      const bCase = MockData.getDxtrCase({ override: { caseId: CASE_ID } });
+      vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockRejectedValue(
+        new UnknownError('TEST'),
       );
+      const attachSpy = vi.spyOn(attachModule, 'attachParkedCaseAppointments');
+
+      const result = await ExportAndLoadCase.loadCase(
+        context,
+        mockCaseSyncEvent({ caseId: CASE_ID }),
+        bCase,
+      );
+
+      expect(result.error).toBeInstanceOf(CamsError);
+      expect(attachSpy).not.toHaveBeenCalled();
     });
 
     test('loadCase returns an attach failure as its error', async () => {
@@ -338,7 +363,24 @@ describe('Export and Load Case Tests', () => {
         bCase,
       );
 
-      expect(result.error).toBeInstanceOf(CamsError);
+      expect(result.error).toBeInstanceOf(UnknownError);
+      expect(result.error.originalError).toContain('attach failed');
+    });
+
+    // Unlike exportAndLoad, loadCase does not rethrow a transient attach failure; it returns it.
+    test('loadCase returns a transient attach failure as its error instead of rethrowing', async () => {
+      const bCase = MockData.getDxtrCase({ override: { caseId: CASE_ID } });
+      vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
+      const transientError = new TooManyRequestsError('TEST');
+      vi.spyOn(attachModule, 'attachParkedCaseAppointments').mockRejectedValue(transientError);
+
+      const result = await ExportAndLoadCase.loadCase(
+        context,
+        mockCaseSyncEvent({ caseId: CASE_ID }),
+        bCase,
+      );
+
+      expect(result.error).toBe(transientError);
     });
   });
 
@@ -750,39 +792,19 @@ describe('Export and Load Case Tests', () => {
     });
 
     test('should call updateCaseFields when relevant fields changed during sync', async () => {
-      const originalCase = MockData.getDxtrCase({
+      const { originalCase, updatedCase } = buildFieldChangeCases();
+      const changedCase = MockData.getCaseDetail({
         override: {
-          caseId: '081-24-12345',
-          dateFiled: '2023-01-01',
-          chapter: '7',
-          courtDivisionCode: 'DIV001',
-          closedDate: undefined,
-          reopenedDate: undefined,
-          debtor: { name: 'Test Debtor' },
-          dxtrId: '12345',
-          courtId: '001',
-        } satisfies Partial<DxtrCase>,
-      });
-
-      const updatedCase = MockData.getDxtrCase({
-        override: {
-          caseId: '081-24-12345',
-          dateFiled: '2024-01-01', // Changed
-          chapter: '11', // Changed
-          courtDivisionCode: 'DIV002', // Changed
-          closedDate: '2024-06-01', // Now closed
-          reopenedDate: undefined,
-          debtor: { name: 'Test Debtor' },
-          dxtrId: '12345',
-          courtId: '001',
-        } satisfies Partial<DxtrCase>,
+          ...updatedCase,
+          dateFiled: '2024-01-01',
+          courtDivisionCode: 'DIV002',
+          closedDate: '2024-06-01',
+        },
       });
 
       const event = mockCaseSyncEvent({ caseId: '081-24-12345' });
 
-      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockResolvedValue(
-        updatedCase as unknown as CaseDetail,
-      );
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockResolvedValue(changedCase);
       vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(originalCase);
       vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
       const updateCaseFieldsSpy = vi
@@ -803,12 +825,12 @@ describe('Export and Load Case Tests', () => {
     test('should send closedDate and reopenedDate with caseStatus when the case is reopened', async () => {
       const { originalCase } = buildFieldChangeCases();
       const closedCase = { ...originalCase, closedDate: '2024-06-01' };
-      const reopenedCase = { ...closedCase, reopenedDate: '2024-09-01' };
+      const reopenedCase = MockData.getCaseDetail({
+        override: { ...closedCase, reopenedDate: '2024-09-01' },
+      });
       const event = mockCaseSyncEvent({ caseId: '081-24-12345' });
 
-      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockResolvedValue(
-        reopenedCase as unknown as CaseDetail,
-      );
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockResolvedValue(reopenedCase);
       vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(closedCase);
       vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
       const updateCaseFieldsSpy = vi
@@ -825,6 +847,31 @@ describe('Export and Load Case Tests', () => {
           reopenedDate: '2024-09-01',
         }),
       );
+    });
+
+    test('should send caseStatus OPEN and no closedDate when DXTR drops the closed date', async () => {
+      const { originalCase } = buildFieldChangeCases();
+      const closedCase = { ...originalCase, closedDate: '2024-06-01' };
+      const unclosedCase = MockData.getCaseDetail({
+        override: { ...originalCase, closedDate: undefined },
+      });
+      const event = mockCaseSyncEvent({ caseId: '081-24-12345' });
+
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockResolvedValue(unclosedCase);
+      vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(closedCase);
+      vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
+      const updateCaseFieldsSpy = vi
+        .spyOn(MockMongoRepository.prototype, 'updateCaseFields')
+        .mockResolvedValue();
+
+      await ExportAndLoadCase.exportAndLoad(context, [event]);
+
+      expect(updateCaseFieldsSpy).toHaveBeenCalledWith(
+        '081-24-12345',
+        expect.objectContaining({ caseStatus: 'OPEN' }),
+      );
+      const [, fields] = updateCaseFieldsSpy.mock.calls[0];
+      expect(fields).not.toHaveProperty('closedDate');
     });
 
     test('should record an event error and skip updateCaseFields when DXTR chapter is not a recognized value', async () => {

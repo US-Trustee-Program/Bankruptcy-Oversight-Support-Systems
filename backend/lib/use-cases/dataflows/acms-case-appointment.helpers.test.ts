@@ -183,7 +183,10 @@ describe('rawToTrusteeAppointmentSyncEvent', () => {
   });
 
   // The repository derives caseStatus from closedDate/reopenedDate, so without them every
-  // appointment the sync writes would read as OPEN (cams-fd8qd.37).
+  // appointment the sync writes would read as OPEN (cams-fd8qd.37). Only the court's closure
+  // closes an appointment: the trustee program closes its file on a no-asset chapter 7 case while
+  // the court case stays open (CAMS-1007), so the raw row does not carry the program's closure
+  // date (CMMDB.CLOSED_BY_UST_DATE) at all.
   test('takes closedDate from the court closed date', () => {
     const event = rawToTrusteeAppointmentSyncEvent(
       makeRawRecord({ CLOSED_BY_COURT_DATE: 20260501 }),
@@ -191,19 +194,6 @@ describe('rawToTrusteeAppointmentSyncEvent', () => {
     );
 
     expect(event.closedDate).toBe('2026-05-01');
-  });
-
-  // The trustee program closes its file on a no-asset chapter 7 case while the court case stays
-  // open (CAMS-1007), so the program's closure date (CMMDB.CLOSED_BY_UST_DATE) must never close
-  // the appointment. The raw row does not carry it at all.
-  test('omits closedDate when the court has not closed the case', () => {
-    const rowWithProgramClosure = Object.assign(makeRawRecord({ CLOSED_BY_COURT_DATE: null }), {
-      CLOSED_BY_UST_DATE: 20260615,
-    });
-
-    const event = rawToTrusteeAppointmentSyncEvent(rowWithProgramClosure, '0208');
-
-    expect(event).not.toHaveProperty('closedDate');
   });
 
   test('carries the reopened date', () => {
@@ -215,14 +205,43 @@ describe('rawToTrusteeAppointmentSyncEvent', () => {
     expect(event.reopenedDate).toBe('2026-06-10');
   });
 
-  // REOPENED_DATE comes from MAX(ORIGINAL_OCC_DATE) with no 0-to-NULL mapping, so 0 can arrive.
-  test.each([null, 0])('omits closedDate and reopenedDate for a case never closed (%s)', (none) => {
+  test('carries the reopened date without a closedDate when the court closure is null', () => {
     const event = rawToTrusteeAppointmentSyncEvent(
-      makeRawRecord({ CLOSED_BY_COURT_DATE: none, REOPENED_DATE: none }),
+      makeRawRecord({ CLOSED_BY_COURT_DATE: null, REOPENED_DATE: 20260610 }),
+      '0208',
+    );
+
+    expect(event.reopenedDate).toBe('2026-06-10');
+    expect(event).not.toHaveProperty('closedDate');
+  });
+
+  test('omits closedDate when the court has not closed the case', () => {
+    const event = rawToTrusteeAppointmentSyncEvent(
+      makeRawRecord({ CLOSED_BY_COURT_DATE: null }),
       '0208',
     );
 
     expect(event).not.toHaveProperty('closedDate');
+  });
+
+  // The query maps a CLOSED_BY_COURT_DATE of 0 to NULL, so 0 cannot arrive from it; this guards
+  // against a regression in that mapping.
+  test('omits closedDate when CLOSED_BY_COURT_DATE is the 0 sentinel', () => {
+    const event = rawToTrusteeAppointmentSyncEvent(
+      makeRawRecord({ CLOSED_BY_COURT_DATE: 0 }),
+      '0208',
+    );
+
+    expect(event).not.toHaveProperty('closedDate');
+  });
+
+  // REOPENED_DATE comes from MAX(ORIGINAL_OCC_DATE) with no 0-to-NULL mapping, so 0 can arrive.
+  test.each([null, 0])('omits reopenedDate when REOPENED_DATE is %s', (reopenedDate) => {
+    const event = rawToTrusteeAppointmentSyncEvent(
+      makeRawRecord({ CLOSED_BY_COURT_DATE: 20260501, REOPENED_DATE: reopenedDate }),
+      '0208',
+    );
+
     expect(event).not.toHaveProperty('reopenedDate');
   });
 

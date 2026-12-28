@@ -64,11 +64,7 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
   });
 
   describe('getParkedByCaseId', () => {
-    const collectionOf = (adapter: unknown): string =>
-      (adapter as { collectionHumble: { collection: { collectionName: string } } }).collectionHumble
-        .collection.collectionName;
-
-    test("should read the case's parked rows from the case partition by caseId", async () => {
+    test("should read the case's parked rows by documentType and caseId", async () => {
       const findSpy = vi
         .spyOn(MongoCollectionAdapter.prototype, 'find')
         .mockResolvedValue([baseAppointment]);
@@ -78,7 +74,6 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       const result = await repo.getParkedByCaseId(CASE_ID);
 
       expect(result).toHaveLength(1);
-      expect(collectionOf(findSpy.mock.contexts[0])).toBe('case-trustee-appointments');
       const [query] = findSpy.mock.calls[0];
       expect(conditionOn(query, 'documentType')).toEqual(
         expect.objectContaining({
@@ -2113,16 +2108,24 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
 
       await repo.updateCaseFields(CASE_ID, fields);
 
-      // Verify updateMany was called (not updateOne) on case partition
-      expect(updateManySpy).toHaveBeenCalled();
+      const [query] = updateManySpy.mock.calls[0];
+      expect(conditionOn(query, 'documentType')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: 'CASE_APPOINTMENT' }),
+      );
+      expect(conditionOn(query, 'caseId')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: CASE_ID }),
+      );
+      expect(conditionOn(query, 'trusteeId')).toBeUndefined();
       repo.release();
     });
 
     test('should fetch all trusteeIds from case partition before updating trustee partition', async () => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'updateMany').mockResolvedValue({
-        modifiedCount: 1,
-        matchedCount: 1,
-      });
+      const updateManySpy = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'updateMany')
+        .mockResolvedValue({
+          modifiedCount: 1,
+          matchedCount: 1,
+        });
       const findSpy = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValueOnce([
         // First call: getByCaseId from case partition
         { ...baseAppointment, id: 'appt-001', trusteeId: 'TRUSTEE-001', caseId: CASE_ID },
@@ -2145,8 +2148,17 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
 
       await repo.updateCaseFields(CASE_ID, fields);
 
-      // Verify find was called to get trusteeIds
-      expect(findSpy).toHaveBeenCalled();
+      const [query] = findSpy.mock.calls[0];
+      expect(conditionOn(query, 'documentType')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: 'CASE_APPOINTMENT' }),
+      );
+      expect(conditionOn(query, 'caseId')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: CASE_ID }),
+      );
+      const trusteeIdsUpdated = updateManySpy.mock.calls
+        .slice(1)
+        .map(([trusteeQuery]) => conditionOn(trusteeQuery, 'trusteeId')?.rightOperand);
+      expect(trusteeIdsUpdated).toEqual(['TRUSTEE-001', 'TRUSTEE-002']);
       repo.release();
     });
 
@@ -2187,35 +2199,6 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       repo.release();
     });
 
-    test('should NOT include source field in the update document', async () => {
-      let capturedUpdateDoc: Record<string, unknown> | undefined;
-      vi.spyOn(MongoCollectionAdapter.prototype, 'updateMany').mockImplementation(
-        async (_query, update) => {
-          capturedUpdateDoc = update as Record<string, unknown>;
-          return { modifiedCount: 1, matchedCount: 1 };
-        },
-      );
-      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValueOnce([
-        { ...baseAppointment, id: 'appt-001', trusteeId: 'TRUSTEE-001', caseId: CASE_ID },
-      ]);
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
-
-      const fields: CaseDenormalizedFields = {
-        dateFiled: '2024-01-01',
-        caseStatus: 'CLOSED' as const,
-        chapter: '7',
-        courtDivisionCode: 'DIV001',
-      };
-
-      await repo.updateCaseFields(CASE_ID, fields);
-
-      // Verify source is NOT in the update document
-      expect(capturedUpdateDoc).toBeDefined();
-      expect(capturedUpdateDoc).not.toHaveProperty('source');
-      repo.release();
-    });
-
     describe('update document', () => {
       async function captureUpdates(fields: CaseDenormalizedFields) {
         const updates: Record<string, unknown>[] = [];
@@ -2242,60 +2225,56 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
         courtDivisionCode: 'DIV001',
       };
 
-      test('should $set the court fields and caseStatus in both partitions', async () => {
-        const updates = await captureUpdates(openFields);
+      const courtFieldsSet = {
+        dateFiled: '2024-01-01',
+        caseStatus: 'OPEN',
+        chapter: '7',
+        courtDivisionCode: 'DIV001',
+      };
 
-        expect(updates).toHaveLength(2);
-        for (const update of updates) {
-          expect(update.$set).toEqual({
-            dateFiled: '2024-01-01',
-            caseStatus: 'OPEN',
-            chapter: '7',
-            courtDivisionCode: 'DIV001',
-          });
-        }
-      });
+      test.each([
+        {
+          label: 'both court dates present',
+          dates: { closedDate: '2024-03-01', reopenedDate: '2024-06-01' },
+          expected: {
+            $set: { ...courtFieldsSet, closedDate: '2024-03-01', reopenedDate: '2024-06-01' },
+          },
+        },
+        {
+          label: 'closedDate present, reopenedDate absent',
+          dates: { closedDate: '2024-03-01' },
+          expected: {
+            $set: { ...courtFieldsSet, closedDate: '2024-03-01' },
+            $unset: { reopenedDate: '' },
+          },
+        },
+        {
+          label: 'reopenedDate present, closedDate absent',
+          dates: { reopenedDate: '2024-06-01' },
+          expected: {
+            $set: { ...courtFieldsSet, reopenedDate: '2024-06-01' },
+            $unset: { closedDate: '' },
+          },
+        },
+        {
+          label: 'both court dates absent',
+          dates: {},
+          expected: {
+            $set: courtFieldsSet,
+            $unset: { closedDate: '', reopenedDate: '' },
+          },
+        },
+      ])(
+        'should write the same $set/$unset to both partitions when $label',
+        async ({ dates, expected }) => {
+          const updates = await captureUpdates({ ...openFields, ...dates });
 
-      test('should $set closedDate and reopenedDate together with caseStatus', async () => {
-        const updates = await captureUpdates({
-          ...openFields,
-          caseStatus: 'OPEN',
-          closedDate: '2024-03-01',
-          reopenedDate: '2024-06-01',
-        });
-
-        for (const update of updates) {
-          expect(update.$set).toEqual(
-            expect.objectContaining({
-              caseStatus: 'OPEN',
-              closedDate: '2024-03-01',
-              reopenedDate: '2024-06-01',
-            }),
-          );
-          expect(update).not.toHaveProperty('$unset');
-        }
-      });
-
-      test('should $unset a court date the case no longer has', async () => {
-        const updates = await captureUpdates({
-          ...openFields,
-          caseStatus: 'CLOSED',
-          closedDate: '2024-03-01',
-        });
-
-        for (const update of updates) {
-          expect(update.$set).toEqual(expect.objectContaining({ closedDate: '2024-03-01' }));
-          expect(update.$unset).toEqual({ reopenedDate: '' });
-        }
-      });
-
-      test('should $unset both court dates when the case has neither', async () => {
-        const updates = await captureUpdates(openFields);
-
-        for (const update of updates) {
-          expect(update.$unset).toEqual({ closedDate: '', reopenedDate: '' });
-        }
-      });
+          expect(updates).toHaveLength(2);
+          for (const update of updates) {
+            expect(update).toStrictEqual(expected);
+          }
+        },
+      );
     });
 
     test('should deduplicate trusteeIds when multiple appointments share same trustee', async () => {

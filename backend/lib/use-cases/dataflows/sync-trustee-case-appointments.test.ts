@@ -147,6 +147,47 @@ describe('SyncTrusteeCaseAppointments', () => {
       acmsProfessionalId,
     });
 
+    /** A stored, open appointment of case-001 carrying makeEvent's court fields. */
+    const storedRow = (override: Partial<CaseAppointment> = {}): CaseAppointment => ({
+      id: 'ca-1',
+      caseId: 'case-001',
+      trusteeId: 'trustee-123',
+      assignedOn: '2024-01-15',
+      courtId: '081',
+      courtDivisionCode: '081',
+      chapter: '7',
+      dateFiled: '2023-12-01',
+      caseStatus: 'OPEN',
+      createdOn: '2024-01-01T00:00:00Z',
+      createdBy: { id: 'system', name: 'System' },
+      updatedOn: '2024-01-01T00:00:00Z',
+      updatedBy: { id: 'system', name: 'System' },
+      ...override,
+    });
+
+    /** Stores the case's rows: getByCaseId returns them all, getActiveByCaseId the open one. */
+    function givenCaseRows(...rows: CaseAppointment[]) {
+      (
+        mockTrusteeCaseAppointmentsRepo.getActiveByCaseId as ReturnType<typeof vi.fn>
+      ).mockResolvedValue(rows.find((row) => !row.unassignedOn) ?? null);
+      (mockTrusteeCaseAppointmentsRepo.getByCaseId as ReturnType<typeof vi.fn>).mockResolvedValue(
+        rows,
+      );
+    }
+
+    /** Stores the case's active appointment only; getByCaseId keeps its default []. */
+    function givenActiveAppointment(row: CaseAppointment) {
+      (
+        mockTrusteeCaseAppointmentsRepo.getActiveByCaseId as ReturnType<typeof vi.fn>
+      ).mockResolvedValue(row);
+    }
+
+    /** Every row updateCaseAppointment wrote for the given appointment id. */
+    const updatesTo = (id: string): CaseAppointment[] =>
+      (mockTrusteeCaseAppointmentsRepo.updateCaseAppointment as ReturnType<typeof vi.fn>).mock.calls
+        .map(([row]) => row as CaseAppointment)
+        .filter((row) => row.id === id);
+
     beforeEach(async () => {
       vi.restoreAllMocks();
       if (context) await closeDeferred(context);
@@ -2430,31 +2471,25 @@ describe('SyncTrusteeCaseAppointments', () => {
       // CAMS-1007: processing a source row reconciles every row of the case, so a rerun corrects
       // court fields and caseStatus instead of leaving the stored row as it was.
       describe('reconciling the case after a write', () => {
-        const storedRow = (override: Partial<CaseAppointment> = {}): CaseAppointment => ({
-          id: 'ca-1',
-          caseId: 'case-001',
-          trusteeId: 'trustee-123',
-          assignedOn: '2024-01-15',
-          courtId: '081',
-          courtDivisionCode: '081',
-          chapter: '7',
-          dateFiled: '2023-12-01',
-          caseStatus: 'OPEN',
-          createdOn: '2024-01-01T00:00:00Z',
-          createdBy: { id: 'system', name: 'System' },
-          updatedOn: '2024-01-01T00:00:00Z',
-          updatedBy: { id: 'system', name: 'System' },
-          ...override,
-        });
-
-        function givenCaseRows(...rows: CaseAppointment[]) {
-          (
-            mockTrusteeCaseAppointmentsRepo.getActiveByCaseId as ReturnType<typeof vi.fn>
-          ).mockResolvedValue(rows.find((row) => !row.unassignedOn) ?? null);
-          (
-            mockTrusteeCaseAppointmentsRepo.getByCaseId as ReturnType<typeof vi.fn>
-          ).mockResolvedValue(rows);
-        }
+        // A stored court date per field, each paired with the ACMS event fields that omit it.
+        const storedCourtDates = [
+          {
+            field: 'closedDate',
+            stored: { closedDate: '2024-05-01', caseStatus: 'CLOSED' as const },
+            acmsCourtDates: {},
+            statusAfterClear: 'OPEN',
+          },
+          {
+            field: 'reopenedDate',
+            stored: {
+              closedDate: '2024-05-01',
+              reopenedDate: '2024-06-01',
+              caseStatus: 'OPEN' as const,
+            },
+            acmsCourtDates: { closedDate: '2024-05-01' },
+            statusAfterClear: 'CLOSED',
+          },
+        ];
 
         test("a rerun after the court closes the case updates the same appointment's closedDate and caseStatus", async () => {
           givenCaseRows(storedRow());
@@ -2475,27 +2510,33 @@ describe('SyncTrusteeCaseAppointments', () => {
           );
         });
 
-        test('an ACMS row with no court closure clears a stored closedDate', async () => {
-          givenCaseRows(storedRow({ closedDate: '2024-05-01', caseStatus: 'CLOSED' }));
-          const event = {
-            ...makeAcmsEvent('case-001', 'John Doe', 'NY-00063'),
-            dateFiled: '2023-12-01',
-          };
+        test.each(storedCourtDates)(
+          'an ACMS row without a $field clears the stored one',
+          async ({ field, stored, acmsCourtDates, statusAfterClear }) => {
+            givenCaseRows(storedRow(stored));
+            const event = {
+              ...makeAcmsEvent('case-001', 'John Doe', 'NY-00063'),
+              dateFiled: '2023-12-01',
+              ...acmsCourtDates,
+            };
 
-          await SyncTrusteeCaseAppointments.processAppointments(
-            SyncTrusteeCaseAppointments.createDeps(context),
-            [event],
-          );
+            await SyncTrusteeCaseAppointments.processAppointments(
+              SyncTrusteeCaseAppointments.createDeps(context),
+              [event],
+            );
 
-          const written = (
-            mockTrusteeCaseAppointmentsRepo.updateCaseAppointment as ReturnType<typeof vi.fn>
-          ).mock.calls.map(([row]) => row);
-          expect(written).toEqual([expect.objectContaining({ id: 'ca-1', caseStatus: 'OPEN' })]);
-          expect(written[0]).not.toHaveProperty('closedDate');
-        });
+            const written = (
+              mockTrusteeCaseAppointmentsRepo.updateCaseAppointment as ReturnType<typeof vi.fn>
+            ).mock.calls.map(([row]) => row);
+            expect(written).toEqual([
+              expect.objectContaining({ id: 'ca-1', caseStatus: statusAfterClear }),
+            ]);
+            expect(written[0]).not.toHaveProperty(field);
+          },
+        );
 
-        test('a DXTR event keeps a stored closedDate', async () => {
-          givenCaseRows(storedRow({ closedDate: '2024-05-01', caseStatus: 'CLOSED' }));
+        test.each(storedCourtDates)('a DXTR event keeps a stored $field', async ({ stored }) => {
+          givenCaseRows(storedRow(stored));
 
           await SyncTrusteeCaseAppointments.processAppointments(
             SyncTrusteeCaseAppointments.createDeps(context),
@@ -2523,19 +2564,7 @@ describe('SyncTrusteeCaseAppointments', () => {
       });
 
       test('closes the active appointment using event.unassignedOn directly when the same trustee is disposed, with no replacement', async () => {
-        const existingAppointment: CaseAppointment = {
-          id: 'ca-1',
-          caseId: 'case-001',
-          trusteeId: 'trustee-123',
-          assignedOn: '2024-01-15',
-          createdOn: '2024-01-01T00:00:00Z',
-          createdBy: { id: 'system', name: 'System' },
-          updatedOn: '2024-01-01T00:00:00Z',
-          updatedBy: { id: 'system', name: 'System' },
-        };
-        (
-          mockTrusteeCaseAppointmentsRepo.getActiveByCaseId as ReturnType<typeof vi.fn>
-        ).mockResolvedValue(existingAppointment);
+        givenActiveAppointment(storedRow());
 
         const event = { ...makeEvent('case-001', 'John Doe'), unassignedOn: '2024-03-01' };
 
@@ -2555,19 +2584,7 @@ describe('SyncTrusteeCaseAppointments', () => {
       });
 
       test("records a DISP_DATE that predates the appointment's own assignedOn as given, and warns", async () => {
-        const existingAppointment: CaseAppointment = {
-          id: 'ca-1',
-          caseId: 'case-001',
-          trusteeId: 'trustee-123',
-          assignedOn: '2024-01-15',
-          createdOn: '2024-01-01T00:00:00Z',
-          createdBy: { id: 'system', name: 'System' },
-          updatedOn: '2024-01-01T00:00:00Z',
-          updatedBy: { id: 'system', name: 'System' },
-        };
-        (
-          mockTrusteeCaseAppointmentsRepo.getActiveByCaseId as ReturnType<typeof vi.fn>
-        ).mockResolvedValue(existingAppointment);
+        givenActiveAppointment(storedRow());
 
         // An out-of-order DISP_DATE older than the appointment's own assignedOn.
         const warnSpy = vi.spyOn(context.logger, 'warn');
@@ -2625,19 +2642,9 @@ describe('SyncTrusteeCaseAppointments', () => {
       );
 
       test('writes the new appointment already closed when a normal-order reassignment carries DISP_DATE', async () => {
-        const existingAppointment: CaseAppointment = {
-          id: 'ca-old',
-          caseId: 'case-001',
-          trusteeId: 'old-trustee',
-          assignedOn: '2024-01-01T00:00:00Z',
-          createdOn: '2024-01-01T00:00:00Z',
-          createdBy: { id: 'system', name: 'System' },
-          updatedOn: '2024-01-01T00:00:00Z',
-          updatedBy: { id: 'system', name: 'System' },
-        };
-        (
-          mockTrusteeCaseAppointmentsRepo.getActiveByCaseId as ReturnType<typeof vi.fn>
-        ).mockResolvedValue(existingAppointment);
+        givenActiveAppointment(
+          storedRow({ id: 'ca-old', trusteeId: 'old-trustee', assignedOn: '2024-01-01T00:00:00Z' }),
+        );
 
         const event = { ...makeEvent('case-001', 'John Doe'), unassignedOn: '2024-03-01' };
 
@@ -2658,58 +2665,41 @@ describe('SyncTrusteeCaseAppointments', () => {
         );
       });
 
-      test('an older record for the same trustee is written closed and leaves the newer appointment untouched', async () => {
-        const newer: CaseAppointment = {
-          id: 'ca-newer',
-          caseId: 'case-001',
-          trusteeId: 'trustee-123',
-          assignedOn: '2024-02-01',
-          createdOn: '2024-01-01T00:00:00Z',
-          createdBy: { id: 'system', name: 'System' },
-          updatedOn: '2024-01-01T00:00:00Z',
-          updatedBy: { id: 'system', name: 'System' },
-        };
-        (
-          mockTrusteeCaseAppointmentsRepo.getActiveByCaseId as ReturnType<typeof vi.fn>
-        ).mockResolvedValue(newer);
+      test.each([
+        { activeTrustee: 'the same trustee', trusteeId: 'trustee-123' },
+        { activeTrustee: 'a different trustee', trusteeId: 'old-trustee' },
+      ])(
+        "an older out-of-order record is written open and leaves the case's later active appointment of $activeTrustee untouched",
+        async ({ trusteeId }) => {
+          givenActiveAppointment(
+            storedRow({ id: 'ca-active', trusteeId, assignedOn: '2024-02-01' }),
+          );
 
-        // makeEvent's appointedDate (2024-01-15) predates the newer appointment's 2024-02-01.
-        await SyncTrusteeCaseAppointments.processAppointments(
-          SyncTrusteeCaseAppointments.createDeps(context),
-          [makeEvent('case-001', 'John Doe')],
-        );
+          // makeEvent's appointedDate (2024-01-15) predates the active appointment's 2024-02-01.
+          await SyncTrusteeCaseAppointments.processAppointments(
+            SyncTrusteeCaseAppointments.createDeps(context),
+            [makeEvent('case-001', 'John Doe')],
+          );
 
-        expect(mockTrusteeCaseAppointmentsRepo.updateCaseAppointment).not.toHaveBeenCalledWith(
-          expect.objectContaining({ id: 'ca-newer' }),
-        );
-        // Written open: the reconcile closes it against the next appointment, and never replaces a
-        // court disposition already stored for this row.
-        expect(mockTrusteeCaseAppointmentsRepo.upsert).toHaveBeenCalledWith(
-          expect.objectContaining({
-            caseId: 'case-001',
-            trusteeId: 'trustee-123',
-            assignedOn: '2024-01-15',
-          }),
-        );
-        expect(
-          (mockTrusteeCaseAppointmentsRepo.upsert as ReturnType<typeof vi.fn>).mock.calls[0][0],
-        ).not.toHaveProperty('unassignedOn');
-      });
+          // The currently-active appointment is not displaced.
+          expect(mockTrusteeCaseAppointmentsRepo.updateCaseAppointment).not.toHaveBeenCalled();
+          // Written open. getByCaseId is left at its default [] here, so no reconcile close runs;
+          // 'closes an older open appointment the day before the next one starts' covers that close.
+          expect(mockTrusteeCaseAppointmentsRepo.upsert).toHaveBeenCalledWith(
+            expect.objectContaining({
+              caseId: 'case-001',
+              trusteeId: 'trustee-123',
+              assignedOn: '2024-01-15',
+            }),
+          );
+          expect(
+            (mockTrusteeCaseAppointmentsRepo.upsert as ReturnType<typeof vi.fn>).mock.calls[0][0],
+          ).not.toHaveProperty('unassignedOn');
+        },
+      );
 
       test('a newer record for the same trustee closes the existing appointment and opens the new one (latest wins)', async () => {
-        const existing: CaseAppointment = {
-          id: 'ca-older',
-          caseId: 'case-001',
-          trusteeId: 'trustee-123',
-          assignedOn: '2024-01-01',
-          createdOn: '2024-01-01T00:00:00Z',
-          createdBy: { id: 'system', name: 'System' },
-          updatedOn: '2024-01-01T00:00:00Z',
-          updatedBy: { id: 'system', name: 'System' },
-        };
-        (
-          mockTrusteeCaseAppointmentsRepo.getActiveByCaseId as ReturnType<typeof vi.fn>
-        ).mockResolvedValue(existing);
+        givenActiveAppointment(storedRow({ id: 'ca-older', assignedOn: '2024-01-01' }));
 
         // makeEvent's appointedDate (2024-01-15) is later than the existing 2024-01-01 appointment.
         await SyncTrusteeCaseAppointments.processAppointments(
@@ -2730,58 +2720,10 @@ describe('SyncTrusteeCaseAppointments', () => {
         expect(mockTrusteeCaseAppointmentsRepo.upsert).toHaveBeenCalledTimes(1);
       });
 
-      test('writes an older out-of-order appointment already closed instead of displacing the active one', async () => {
-        const existingAppointment: CaseAppointment = {
-          id: 'ca-active',
-          caseId: 'case-001',
-          trusteeId: 'old-trustee',
-          assignedOn: '2024-02-01',
-          createdOn: '2024-01-01T00:00:00Z',
-          createdBy: { id: 'system', name: 'System' },
-          updatedOn: '2024-01-01T00:00:00Z',
-          updatedBy: { id: 'system', name: 'System' },
-        };
-        (
-          mockTrusteeCaseAppointmentsRepo.getActiveByCaseId as ReturnType<typeof vi.fn>
-        ).mockResolvedValue(existingAppointment);
-
-        // makeEvent's appointedDate ('2024-01-15') is older than existingAppointment.assignedOn.
-        const events = [makeEvent('case-001', 'John Doe')];
-
-        await SyncTrusteeCaseAppointments.processAppointments(
-          SyncTrusteeCaseAppointments.createDeps(context),
-          events,
-        );
-
-        // The currently-active appointment is left untouched — it is not displaced.
-        expect(mockTrusteeCaseAppointmentsRepo.updateCaseAppointment).not.toHaveBeenCalled();
-        // The older row is written open; the reconcile closes it (see the reconcile tests below).
-        expect(mockTrusteeCaseAppointmentsRepo.upsert).toHaveBeenCalledWith(
-          expect.objectContaining({
-            caseId: 'case-001',
-            trusteeId: 'trustee-123',
-            assignedOn: '2024-01-15',
-          }),
-        );
-        expect(
-          (mockTrusteeCaseAppointmentsRepo.upsert as ReturnType<typeof vi.fn>).mock.calls[0][0],
-        ).not.toHaveProperty('unassignedOn');
-      });
-
       test('records an older out-of-order row with its own DISP_DATE as given, instead of the derived close', async () => {
-        const existingAppointment: CaseAppointment = {
-          id: 'ca-active',
-          caseId: 'case-001',
-          trusteeId: 'old-trustee',
-          assignedOn: '2024-02-01',
-          createdOn: '2024-01-01T00:00:00Z',
-          createdBy: { id: 'system', name: 'System' },
-          updatedOn: '2024-01-01T00:00:00Z',
-          updatedBy: { id: 'system', name: 'System' },
-        };
-        (
-          mockTrusteeCaseAppointmentsRepo.getActiveByCaseId as ReturnType<typeof vi.fn>
-        ).mockResolvedValue(existingAppointment);
+        givenActiveAppointment(
+          storedRow({ id: 'ca-active', trusteeId: 'old-trustee', assignedOn: '2024-02-01' }),
+        );
 
         const event = { ...makeEvent('case-001', 'John Doe'), unassignedOn: '2024-01-20' };
 
@@ -3752,20 +3694,16 @@ describe('SyncTrusteeCaseAppointments', () => {
           trusteeId: fingerprint,
           assignedOn: '2024-01-15',
           unassignedOn: '2026-09-01',
-          // The court fields the event carries, so the case's reconcile has nothing to change.
-          courtId: '081',
-          courtDivisionCode: '081',
-          chapter: '7',
           isSurrogate: true,
           createdOn: '2024-01-01T00:00:00Z',
           createdBy: { id: 'system', name: 'System' },
           updatedOn: '2024-01-01T00:00:00Z',
           updatedBy: { id: 'system', name: 'System' },
         };
-        mockTrusteeCaseAppointmentsRepo.getByCaseId = vi.fn().mockResolvedValue([closedSurrogate]);
-        mockTrusteeCaseAppointmentsRepo.getSurrogatesByFingerprint = vi
-          .fn()
-          .mockResolvedValue([closedSurrogate]);
+        givenCaseRows(closedSurrogate);
+        (
+          mockTrusteeCaseAppointmentsRepo.getSurrogatesByFingerprint as ReturnType<typeof vi.fn>
+        ).mockResolvedValue([closedSurrogate]);
 
         await SyncTrusteeCaseAppointments.processAppointments(
           SyncTrusteeCaseAppointments.createDeps(context),
@@ -3781,7 +3719,9 @@ describe('SyncTrusteeCaseAppointments', () => {
             unassignedOn: '2026-09-01',
           }),
         );
-        expect(mockTrusteeCaseAppointmentsRepo.updateCaseAppointment).not.toHaveBeenCalled();
+        expect(updatesTo('surrogate-closed')).not.toContainEqual(
+          expect.not.objectContaining({ unassignedOn: '2026-09-01' }),
+        );
       });
 
       test('a later appointment of an already-placeholdered fingerprint writes a second placeholder for its own appointedDate', async () => {
@@ -3799,17 +3739,13 @@ describe('SyncTrusteeCaseAppointments', () => {
           assignedOn: '2024-01-15',
           appointedDate: '2024-01-15',
           unassignedOn: '2026-09-01',
-          // The court fields the event carries, so the case's reconcile has nothing to change.
-          courtId: '081',
-          courtDivisionCode: '081',
-          chapter: '7',
           isSurrogate: true,
           createdOn: '2024-01-01T00:00:00Z',
           createdBy: { id: 'system', name: 'System' },
           updatedOn: '2024-01-01T00:00:00Z',
           updatedBy: { id: 'system', name: 'System' },
         };
-        mockTrusteeCaseAppointmentsRepo.getByCaseId = vi.fn().mockResolvedValue([closedSurrogate]);
+        givenCaseRows(closedSurrogate);
 
         await SyncTrusteeCaseAppointments.processAppointments(
           SyncTrusteeCaseAppointments.createDeps(context),
@@ -3824,7 +3760,33 @@ describe('SyncTrusteeCaseAppointments', () => {
             assignedOn: '2026-10-01',
           }),
         );
-        expect(mockTrusteeCaseAppointmentsRepo.updateCaseAppointment).not.toHaveBeenCalled();
+        expect(updatesTo('surrogate-closed')).not.toContainEqual(
+          expect.not.objectContaining({ unassignedOn: '2026-09-01' }),
+        );
+      });
+
+      test("an unresolved ACMS row carrying a closedDate closes the case's stored appointments after writing its placeholder", async () => {
+        (
+          pipelineOrchestrator.runTrusteeMatchPipeline as ReturnType<typeof vi.fn>
+        ).mockResolvedValueOnce(makeUnresolvedState(0));
+        givenCaseRows(storedRow());
+        const event = {
+          ...makeAcmsEvent('case-001', 'Ghost Trustee', 'NY-00099'),
+          dateFiled: '2023-12-01',
+          closedDate: '2024-05-01',
+        };
+
+        await SyncTrusteeCaseAppointments.processAppointments(
+          SyncTrusteeCaseAppointments.createDeps(context),
+          [event],
+        );
+
+        expect(mockTrusteeCaseAppointmentsRepo.upsert).toHaveBeenCalledWith(
+          expect.objectContaining({ caseId: 'case-001', isSurrogate: true }),
+        );
+        expect(mockTrusteeCaseAppointmentsRepo.updateCaseAppointment).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'ca-1', closedDate: '2024-05-01', caseStatus: 'CLOSED' }),
+        );
       });
 
       test('a disposition for a different appointedDate leaves the open placeholder open and records its own closed one', async () => {
