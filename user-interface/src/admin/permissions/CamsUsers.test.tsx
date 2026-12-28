@@ -803,7 +803,10 @@ describe('CamsUsers', () => {
       }
     }
 
-    afterEach(() => {
+    // jsdom (31.3+) schedules animation frames with setTimeout. Dropping a pending fake one would
+    // stop requestAnimationFrame from firing for the rest of the file, so run it first.
+    afterEach(async () => {
+      await act(() => vi.runOnlyPendingTimersAsync());
       vi.useRealTimers();
     });
 
