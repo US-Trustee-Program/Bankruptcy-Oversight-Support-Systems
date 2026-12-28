@@ -396,7 +396,10 @@ describe('search screen', () => {
     renderWithoutProps();
 
     await waitFor(() => {
-      expect(screen.getByTestId('alert-default-state-alert')).toBeInTheDocument();
+      const alert = screen.getByTestId('alert-default-state-alert');
+      expect(alert).toBeVisible();
+      expect(alert).toHaveTextContent('Enter search terms');
+      expect(alert).toHaveTextContent('Use the Search Filters to find cases.');
     });
   });
 
