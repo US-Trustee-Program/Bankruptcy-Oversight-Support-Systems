@@ -1,5 +1,4 @@
 export const CamsRole = {
-  PrivilegedIdentityUser: 'PrivilegedIdentityUser',
   SuperUser: 'SuperUser',
   CaseAssignmentManager: 'CaseAssignmentManager',
   TrialAttorney: 'TrialAttorney',
@@ -17,22 +16,12 @@ export const CamsRole = {
 export type CamsRoleType = (typeof CamsRole)[keyof typeof CamsRole];
 
 /**
- * Every role a CAMS permission (role assignment) can hold: each unique CamsRole value. The
- * Oversight* keys alias other values and drop out. For the roles that can be granted, see
- * GrantableRoles.
+ * The roles a CAMS permission (role assignment) can grant: every unique CamsRole value. The
+ * Oversight* keys alias other values and drop out.
  */
 export const CamsRoles: CamsRoleType[] = [...new Set(Object.values(CamsRole))];
 
-/**
- * The roles a CAMS permission can grant. Privileged Identity User is being retired (CAMS-1002):
- * existing permissions and audit records still carry it, but no one can be given it.
- */
-export const GrantableRoles: CamsRoleType[] = CamsRoles.filter(
-  (role) => role !== CamsRole.PrivilegedIdentityUser,
-);
-
 export const CamsRoleLabels: Record<CamsRoleType, string> = {
-  PrivilegedIdentityUser: 'Privileged Identity User',
   SuperUser: 'Super User',
   CaseAssignmentManager: 'Case Assignment Manager',
   TrialAttorney: 'Trial Attorney',

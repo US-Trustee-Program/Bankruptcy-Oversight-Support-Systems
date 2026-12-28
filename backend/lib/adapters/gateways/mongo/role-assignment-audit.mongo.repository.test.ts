@@ -1,3 +1,4 @@
+import { CamsRoles } from '@common/cams/roles';
 import { vi } from 'vitest';
 import { ApplicationContext } from '../../types/basic';
 import { createMockApplicationContext } from '../../../testing/testing-utilities';
@@ -92,7 +93,10 @@ describe('RoleAssignmentAuditMongoRepository', () => {
           expect.objectContaining({
             stage: 'MATCH',
             conjunction: 'AND',
-            values: [doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT')],
+            values: [
+              doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
+              doc('role').contains(CamsRoles),
+            ],
           }),
           expect.objectContaining({
             stage: 'SORT',
@@ -129,6 +133,7 @@ describe('RoleAssignmentAuditMongoRepository', () => {
               conjunction: 'AND',
               values: [
                 doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
+                doc('role').contains(CamsRoles),
                 doc('userId').contains(['user-1', 'user-2']),
               ],
             }),
@@ -195,6 +200,7 @@ describe('RoleAssignmentAuditMongoRepository', () => {
 
         expect(matchValues(paginate)).toEqual([
           doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
+          doc('role').contains(CamsRoles),
           or(storedScopeMatches, replacingScopeMatches),
         ]);
         expect(result).toEqual(expectedPage);
@@ -210,6 +216,7 @@ describe('RoleAssignmentAuditMongoRepository', () => {
 
         expect(matchValues(paginate)).toEqual([
           doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
+          doc('role').contains(CamsRoles),
         ]);
       });
 
@@ -222,6 +229,7 @@ describe('RoleAssignmentAuditMongoRepository', () => {
 
         expect(matchValues(paginate)).toEqual([
           doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
+          doc('role').contains(CamsRoles),
           doc('userId').contains(['user-1']),
           or(storedScopeMatches, replacingScopeMatches),
         ]);

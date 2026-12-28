@@ -6,21 +6,16 @@ import MockData from '@common/cams/test-utilities/mock-data';
 import { CamsRole } from '@common/cams/roles';
 import { testFeatureFlags } from '@common/feature-flags';
 import * as FeatureFlags from '@/lib/hooks/UseFeatureFlags';
-import { CAMS_ROLE_ASSIGNMENTS, PRIVILEGED_IDENTITY_MANAGEMENT } from '@/lib/hooks/UseFeatureFlags';
+import { CAMS_ROLE_ASSIGNMENTS } from '@/lib/hooks/UseFeatureFlags';
 
 vi.mock('@/lib/hooks/UseFeatureFlags', () => ({
   default: () => testFeatureFlags,
   isFlagEnabled: (flags: Record<string, boolean>, flag: string) => flags[flag] === true,
-  PRIVILEGED_IDENTITY_MANAGEMENT: 'privileged-identity-management',
   CAMS_ROLE_ASSIGNMENTS: 'cams-role-assignments',
 }));
 
 vi.mock('./permissions/Permissions', () => ({
   Permissions: () => <div data-testid="mocked-permissions" />,
-}));
-
-vi.mock('./privileged-identity/PrivilegedIdentity', () => ({
-  PrivilegedIdentity: () => <div data-testid="mocked-privileged-identity" />,
 }));
 
 vi.mock('./bankruptcy-software/BankruptcySoftware', () => ({
@@ -113,7 +108,6 @@ describe('Admin screen tests', () => {
 
   const adminRoutes = [
     ['bankruptcy-software', '/admin/bankruptcy-software', 'mocked-bankruptcy-software'],
-    ['privileged-identity', '/admin/privileged-identity', 'mocked-privileged-identity'],
     ['permissions', '/admin/permissions/cams-users', 'mocked-permissions'],
     ['trustee-task-regions', '/admin/trustee-task-regions', 'mocked-trustee-task-regions'],
     ['case-reload', '/admin/case-reload', 'mocked-case-reload'],
@@ -166,25 +160,6 @@ describe('Admin screen tests', () => {
     expect(screen.queryByTestId('bankruptcy-software-nav-link')).not.toBeInTheDocument();
   });
 
-  test('should hide privileged-identity nav link when privileged-identity-management flag is off', () => {
-    vi.spyOn(FeatureFlags, 'default').mockReturnValue({
-      ...testFeatureFlags,
-      [PRIVILEGED_IDENTITY_MANAGEMENT]: false,
-    });
-    renderWithoutProps();
-    expect(screen.queryByTestId('privileged-identity-nav-link')).not.toBeInTheDocument();
-  });
-
-  test('should not render PrivilegedIdentity route when privileged-identity-management flag is off', () => {
-    vi.spyOn(FeatureFlags, 'default').mockReturnValue({
-      ...testFeatureFlags,
-      [PRIVILEGED_IDENTITY_MANAGEMENT]: false,
-    });
-    renderAtPath('/admin/privileged-identity');
-    expect(screen.queryByTestId('mocked-privileged-identity')).not.toBeInTheDocument();
-    expect(screen.getByTestId('no-admin-panel-selected')).toBeInTheDocument();
-  });
-
   test('should not render Permissions when the cams-role-assignments flag is off', () => {
     vi.spyOn(FeatureFlags, 'default').mockReturnValue({
       ...testFeatureFlags,
@@ -193,5 +168,12 @@ describe('Admin screen tests', () => {
     renderAtPath('/admin/permissions/cams-users');
     expect(screen.queryByTestId('mocked-permissions')).not.toBeInTheDocument();
     expect(screen.getByTestId('no-admin-panel-selected')).toBeInTheDocument();
+  });
+
+  test('should not offer the retired Privileged Identity tool', () => {
+    renderAtPath('/admin/privileged-identity');
+
+    expect(screen.getByTestId('no-admin-panel-selected')).toBeInTheDocument();
+    expect(screen.queryByTestId('privileged-identity-nav-link')).not.toBeInTheDocument();
   });
 });

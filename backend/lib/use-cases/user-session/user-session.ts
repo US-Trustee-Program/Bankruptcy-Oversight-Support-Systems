@@ -224,20 +224,13 @@ export class UserSessionUseCase {
         verifiedJwt.claims.groups || [],
       );
 
-      // Augment the user session with additional roles if applicable.
-      const user = await UsersGroupManagement.getPrivilegedIdentityUser(
-        context,
-        camsUserReference.id,
-        {
-          idpUser: {
-            id: camsUserReference.id,
-            name: camsUserReference.name,
-            email: camsUserReference.email,
-            offices,
-            roles,
-          },
-        },
-      );
+      const user: CamsUser = {
+        id: camsUserReference.id,
+        name: camsUserReference.name,
+        email: camsUserReference.email,
+        offices,
+        roles,
+      };
 
       context.logger.debug(
         MODULE_NAME,

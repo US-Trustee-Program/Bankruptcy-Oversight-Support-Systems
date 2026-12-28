@@ -114,10 +114,6 @@ describe('_Api2 functions', async () => {
     await callApiFunction(api2.default.putConsolidationOrderApproval, 'some-id', api);
     await callApiFunction(api2.default.searchCases, 'some-id', api);
     await callApiFunction(api2.default.getCaseNotes, 'some-id', api);
-    await callApiFunction(api2.default.getPrivilegedIdentityUsers, null, api);
-    await callApiFunction(api2.default.getPrivilegedIdentityUser, 'some-id', api);
-    await callApiFunction(api2.default.deletePrivilegedIdentityUser, 'some-id', api);
-    await callApiFunction(api2.default.getRoleAndOfficeGroupNames, 'some-id', api);
     await callApiFunction(api2.default.getCaseAppointmentSources, null, api);
     await callApiFunction(api2.default.getTrustees, null, api);
     await callApiFunction(api2.default.getTrustee, 'some-id', api);
@@ -140,13 +136,6 @@ describe('_Api2 functions', async () => {
       { recipientAddresses: ['test@example.com'] },
       {},
     );
-  });
-
-  test('should call api.put function when calling putPrivilegedIdentityUser', () => {
-    const putSpy = vi.spyOn(api.default, 'put').mockResolvedValue({ data: '' });
-    const action = { groups: ['some-group'], expires: '00-00-0000' };
-    api2.default.putPrivilegedIdentityUser('some-id', action);
-    expect(putSpy).toHaveBeenCalledWith(`/dev-tools/privileged-identity/some-id`, action, {});
   });
 
   test('should call putCaseNote api function', async () => {
@@ -332,7 +321,6 @@ describe('_Api2 functions', async () => {
       api2.default.patchTransferOrderRejection({ reason: 'some-string' }),
     ).rejects.toThrow(error);
     await expect(api2.default.searchCases({})).rejects.toThrow(error);
-    await expect(api2.default.deletePrivilegedIdentityUser('userId')).rejects.toThrow(error);
     await expect(api2.default.getTrustees()).rejects.toThrow(error);
     await expect(api2.default.getTrustee('trustee-id')).rejects.toThrow(error);
     await expect(api2.default.getTrusteeHistory('trustee-id')).rejects.toThrow(error);

@@ -199,14 +199,11 @@ Privileged Identity Holder** (`seed-user-privileged-identity`), has:
 
 | What                                              | After the [cleanup](/operations/remove-privileged-identity.md) |
 | ------------------------------------------------- | -------------------------------------------------------------- |
-| Privileged Identity User                          | Removed, with an entry in Change History                       |
+| Privileged Identity User                          | Removed                                                        |
 | Auditor, Region 3 - Philadelphia                  | Kept                                                           |
-| Elevation to Trial Attorney, Region 2 - Manhattan | Still stored, but no longer counts                             |
+| Elevation to Trial Attorney, Region 2 - Manhattan | Removed                                                        |
 
-With `cams-role-assignments` and `privileged-identity-management` on, an unexpired elevation puts
-its holder in the staff lists for each elevated role in each elevated office. Open **Assigned Staff
-→ Edit** on a Manhattan case (division 081): the user is offered before the cleanup and not after.
-They are never offered on a Buffalo case.
+CAMS ignores the Privileged Identity permission and the elevation, before and after the cleanup.
 
 - Seed again to put the permission back for another run.
 - The cleanup removes the permission from **everyone** in the database, including real testers. The

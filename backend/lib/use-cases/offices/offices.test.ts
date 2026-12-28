@@ -8,7 +8,6 @@ import MockData from '@common/cams/test-utilities/mock-data';
 import { MOCKED_USTP_OFFICES_ARRAY } from '@common/cams/test-utilities/offices.mock';
 import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
 import { CamsRole } from '@common/cams/roles';
-import UsersGroupManagement from '../users/usersGroupManagement';
 import MockUserGroupGateway from '../../testing/mock-gateways/mock-user-group-gateway';
 import { buildOfficeCode, getOfficeName } from './offices';
 import * as StaffAccess from '../user-access/staff-access';
@@ -128,18 +127,6 @@ describe('offices use case tests', () => {
       },
     );
 
-    vi.spyOn(UsersGroupManagement, 'getPrivilegedIdentityUser').mockImplementation(
-      async (_context: ApplicationContext, userId: string) => {
-        const user = { id: userId, name: '', roles: [], offices: [] };
-        users.forEach((staff) => {
-          if (staff.id === userId) {
-            user.name = staff.name;
-            user.roles = staff.roles;
-          }
-        });
-        return user;
-      },
-    );
     const putSpy = vi
       .spyOn(MockMongoRepository.prototype, 'putOfficeStaff')
       .mockResolvedValueOnce({ id: users[1].id, modifiedCount: 1, upsertedCount: 0 })
@@ -164,17 +151,37 @@ describe('offices use case tests', () => {
     );
   });
 
+  test('should sync without failures and give no role for the retired Privileged Identity AD group', async () => {
+    const pimGroup: CamsUserGroup = { id: 'pim', name: 'USTP CAMS Privileged Identity Management' };
+    const officeGroup: CamsUserGroup = { id: 'sea', name: 'USTP CAMS Region 18 Office Seattle' };
+    const inBoth = { id: 'harper', name: 'Harper' };
+    const pimOnly = { id: 'indigo', name: 'Indigo' };
+    vi.spyOn(MockUserGroupGateway.prototype, 'getUserGroups').mockResolvedValue([
+      pimGroup,
+      officeGroup,
+    ]);
+    vi.spyOn(MockUserGroupGateway.prototype, 'getUserGroupUsers').mockImplementation(
+      async (_context, group) =>
+        group.name === pimGroup.name ? [{ ...inBoth }, { ...pimOnly }] : [{ ...inBoth }],
+    );
+    const getUserSpy = vi.spyOn(MockUserGroupGateway.prototype, 'getUserById');
+    const putSpy = vi.spyOn(MockMongoRepository.prototype, 'putOfficeStaff').mockResolvedValue({});
+    vi.spyOn(MockMongoRepository.prototype, 'upsertUserGroupsBatch').mockResolvedValue();
+    vi.spyOn(MockMongoRepository.prototype, 'upsert').mockResolvedValue('');
+
+    const result = await new OfficesUseCase().syncOfficeStaff(applicationContext);
+
+    expect(result).toEqual({ success: 1, fail: 0 });
+    expect(putSpy).toHaveBeenCalledTimes(1);
+    expect(putSpy).toHaveBeenCalledWith(SEATTLE_OFFICE.officeCode, { ...inBoth, roles: [] });
+    expect(getUserSpy).not.toHaveBeenCalled();
+  });
+
   test('should log only success when all users are synced successfully', async () => {
     const officeGroup: CamsUserGroup = { id: 'three', name: 'USTP CAMS Region 18 Office Seattle' };
     const users: Staff[] = MockData.buildArray(MockData.getAttorneyUser, 3);
     vi.spyOn(MockUserGroupGateway.prototype, 'getUserGroups').mockResolvedValue([officeGroup]);
     vi.spyOn(MockUserGroupGateway.prototype, 'getUserGroupUsers').mockResolvedValue(users);
-    vi.spyOn(UsersGroupManagement, 'getPrivilegedIdentityUser').mockImplementation(
-      async (_context, userId) => {
-        const user = users.find((u) => u.id === userId);
-        return { ...user };
-      },
-    );
     const putSpy = vi.spyOn(MockMongoRepository.prototype, 'putOfficeStaff').mockResolvedValue({});
     vi.spyOn(MockMongoRepository.prototype, 'upsertUserGroupsBatch').mockResolvedValue();
     const logSpy = vi.spyOn(applicationContext.logger, 'info').mockImplementation(() => {});
@@ -198,12 +205,6 @@ describe('offices use case tests', () => {
     const users: Staff[] = MockData.buildArray(MockData.getAttorneyUser, 2);
     vi.spyOn(MockUserGroupGateway.prototype, 'getUserGroups').mockResolvedValue([officeGroup]);
     vi.spyOn(MockUserGroupGateway.prototype, 'getUserGroupUsers').mockResolvedValue(users);
-    vi.spyOn(UsersGroupManagement, 'getPrivilegedIdentityUser').mockImplementation(
-      async (_context, userId) => {
-        const user = users.find((u) => u.id === userId);
-        return { ...user };
-      },
-    );
     const putSpy = vi
       .spyOn(MockMongoRepository.prototype, 'putOfficeStaff')
       .mockRejectedValue(new Error('fail'));

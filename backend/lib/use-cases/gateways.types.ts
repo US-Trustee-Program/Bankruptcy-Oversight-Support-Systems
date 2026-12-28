@@ -41,7 +41,6 @@ import {
 } from '@common/api/search';
 import {
   AttorneyUser,
-  PrivilegedIdentityUser,
   CamsUserGroup,
   CamsUserReference,
   Staff,
@@ -677,17 +676,6 @@ export interface BankruptcySoftwareRepository extends Releasable {
   updateSoftware(id: string, update: BankruptcySoftwareProfile): Promise<BankruptcySoftwareProfile>;
   createSoftwareAuditRecord(history: Creatable<BankruptcySoftwareAuditHistory>): Promise<void>;
   getSoftwareHistory(softwareId: string): Promise<BankruptcySoftwareAuditHistory[]>;
-}
-
-export interface UsersRepository extends Releasable {
-  getPrivilegedIdentityUser(id: string, includeExpired?: boolean): Promise<PrivilegedIdentityUser>;
-  /** Every elevation that expires after `asOf` (an ISO date-time), across all users. */
-  findActivePrivilegedIdentityUsers(asOf: string): Promise<PrivilegedIdentityUser[]>;
-  putPrivilegedIdentityUser(
-    privilegedIdentityUser: PrivilegedIdentityUser,
-    updatedBy: CamsUserReference,
-  ): Promise<ReplaceResult>;
-  deletePrivilegedIdentityUser(id: string): Promise<void>;
 }
 
 export interface OfficeAssigneesRepository

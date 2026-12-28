@@ -1,3 +1,4 @@
+import { CamsRoles } from '@common/cams/roles';
 import { PermissionScope, RoleAssignmentAuditEntry } from '@common/cams/user-access';
 import { RoleAssignmentAuditSearchPredicate } from '@common/api/search';
 import { getCamsError } from '../../../common-errors/error-utilities';
@@ -106,6 +107,8 @@ export class RoleAssignmentAuditMongoRepository
       );
       const conditions: ConditionOrConjunction<RoleAssignmentAuditEntry>[] = [
         doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
+        // Records for a retired role are kept but not shown.
+        doc('role').contains(CamsRoles),
       ];
       if (predicate.userIds) {
         conditions.push(doc('userId').contains(predicate.userIds));

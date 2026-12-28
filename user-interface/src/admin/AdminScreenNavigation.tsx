@@ -1,14 +1,9 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import useFeatureFlags, {
-  CAMS_ROLE_ASSIGNMENTS,
-  isFlagEnabled,
-  PRIVILEGED_IDENTITY_MANAGEMENT,
-} from '@/lib/hooks/UseFeatureFlags';
+import useFeatureFlags, { CAMS_ROLE_ASSIGNMENTS, isFlagEnabled } from '@/lib/hooks/UseFeatureFlags';
 
 export enum AdminNavState {
   UNKNOWN,
-  PRIVILEGED_IDENTITY,
   TRUSTEE_TASK_REGIONS,
   BANKRUPTCY_SOFTWARE,
   CASE_RELOAD,
@@ -34,14 +29,6 @@ type AdminNavItem = {
 };
 
 const ADMIN_NAV_ITEMS: AdminNavItem[] = [
-  {
-    state: AdminNavState.PRIVILEGED_IDENTITY,
-    to: '/admin/privileged-identity',
-    testId: 'privileged-identity-nav-link',
-    title: 'Manage privileged identity',
-    label: 'Privileged Identity',
-    flag: PRIVILEGED_IDENTITY_MANAGEMENT,
-  },
   {
     state: AdminNavState.PERMISSIONS,
     to: '/admin/permissions',

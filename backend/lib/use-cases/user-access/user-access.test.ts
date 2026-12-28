@@ -381,7 +381,7 @@ describe('UserAccessUseCase', () => {
       spyOnMembers();
       await hold(
         scopedAssignmentFor('user-a', null, CamsRole.SuperUser),
-        scopedAssignmentFor('user-b', null, CamsRole.PrivilegedIdentityUser),
+        scopedAssignmentFor('user-b', null, CamsRole.SuperUser),
         scopedAssignmentFor('user-c', null),
         scopedAssignmentFor('user-a', MANHATTAN.regionId),
       );
@@ -765,11 +765,6 @@ describe('UserAccessUseCase', () => {
         case: 'a Super User grant for No Region',
         change: { role: CamsRole.SuperUser, regionId: 'none', officeCode: 'none' },
         message: /^Super User has no region or office\.$/,
-      },
-      {
-        case: 'a Privileged Identity User grant',
-        change: { role: CamsRole.PrivilegedIdentityUser, regionId: 'all', officeCode: 'all' },
-        message: /A valid role is required/,
       },
       {
         case: 'No Region with an office',
@@ -1857,26 +1852,6 @@ describe('UserAccessUseCase', () => {
       });
     });
 
-    // Reads the in-memory store rather than stubbing findActiveByRoles, so it fails if offboarding
-    // stops looking for a role that can no longer be granted.
-    test('removes Privileged Identity User from a departed user who holds nothing else', async () => {
-      const departed = scopedAssignmentFor('user-d1', null, CamsRole.PrivilegedIdentityUser);
-      spyOnMembers();
-      await hold(departed);
-
-      const summary = await useCase.offboardAdLeavers(context);
-
-      expect(summary).toEqual({
-        departedUserIds: ['user-d1'],
-        permissionsRemoved: 1,
-        superUsersKept: 0,
-        permissionsFailed: 0,
-      });
-      expect(
-        await factory.getUserRoleAssignmentRepository(context).findActiveByUserIds(['user-d1']),
-      ).toEqual([]);
-    });
-
     test('removes every active permission a departed user holds, across roles and offices', async () => {
       const regional = scopedAssignmentFor('user-d2', '02', CamsRole.TrialAttorney);
       const superUser = scopedAssignmentFor('user-d2', null, CamsRole.SuperUser);
@@ -2544,21 +2519,6 @@ describe('UserAccessUseCase', () => {
       expect(auditSpy).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'DEACTIVATED', role: CamsRole.Auditor }),
       );
-    });
-
-    // No longer grantable, but people granted it earlier hold it until it is removed.
-    test('should let a Super User remove a Privileged Identity User permission granted earlier', async () => {
-      spyOnMembers();
-      const permission = scopedAssignmentFor('user-b', null, CamsRole.PrivilegedIdentityUser);
-      await hold(permission);
-      const held = async () =>
-        (await useCase.getCamsUsers(context, { name: 'Bob', limit: 20, offset: 0 })).data[0]
-          .permissions;
-      expect(await held()).toEqual([permission]);
-
-      await useCase.removePermission(context, { userId: 'user-b', permissionId: permission.id });
-
-      expect(await held()).toEqual([]);
     });
 
     // One test per kind of change a Super User can make to a user, read back as Change History rows.

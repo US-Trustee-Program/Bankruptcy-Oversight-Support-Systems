@@ -108,7 +108,7 @@ describe('AddPermissionModal', () => {
     expect(screen.getByRole('heading', { name: 'Add Permission to Sarah Williams' })).toBeVisible();
   });
 
-  test('should offer every role a permission can grant, without Privileged Identity User', async () => {
+  test('should offer every role a permission can grant', async () => {
     await openFor();
 
     expect(optionLabels(ROLE_ID)).toEqual(ROLE_LABELS_IN_ORDER);

@@ -5,7 +5,7 @@ import {
   activeKeyFor,
   inactiveKeyFor,
 } from '@common/cams/user-access';
-import { CamsRoleType } from '@common/cams/roles';
+import { CamsRoles, CamsRoleType } from '@common/cams/roles';
 import { CamsError } from '../../../common-errors/cams-error';
 import { getCamsError } from '../../../common-errors/error-utilities';
 import QueryBuilder from '../../../query/query-builder';
@@ -190,6 +190,8 @@ export class UserRoleAssignmentMongoRepository
       doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
       doc('active').equals(true),
       doc('userId').contains(userIds),
+      // Stored permissions can name a retired role; they grant nothing.
+      doc('role').contains(CamsRoles),
     );
     try {
       return await this.getAdapter<UserRoleAssignment>().find(query);
@@ -209,6 +211,7 @@ export class UserRoleAssignmentMongoRepository
     const query = and(
       doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
       doc('active').equals(true),
+      doc('role').contains(CamsRoles),
       ...(scopes.length > 0
         ? [
             or(

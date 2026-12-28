@@ -1,8 +1,5 @@
 import { CamsRole, CamsRoleType } from '@common/cams/roles';
 import { StorageGateway } from '../../types/storage';
-import { NotFoundError } from '../../../common-errors/not-found-error';
-
-const MODULE_NAME = 'LOCAL-STORAGE-GATEWAY';
 
 let roleMapping: Map<string, CamsRoleType>;
 export const ROLE_MAPPING_PATH = '/rolemapping.csv';
@@ -10,7 +7,6 @@ export const ROLE_MAPPING_PATH = '/rolemapping.csv';
 const ROLE_MAPPING =
   'ad_group_name,idp_group_name,cams_role\n' +
   'USTP_CAMS_Super_User,USTP CAMS Super User,SuperUser\n' +
-  'USTP_CAMS_Privileged_Identity_Management,USTP CAMS Privileged Identity Management,PrivilegedIdentityUser\n' +
   'USTP_CAMS_Case_Assignment_Manager,USTP CAMS Case Assignment Manager,CaseAssignmentManager\n' +
   'USTP_CAMS_Trial_Attorney,USTP CAMS Trial Attorney,TrialAttorney\n' +
   'USTP_CAMS_Data_Verifier,USTP CAMS Data Verifier,DataVerifier\n' +
@@ -44,24 +40,6 @@ function getRoleMapping(): Map<string, CamsRoleType> {
   return roleMapping;
 }
 
-function getPrivilegedIdentityUserRoleGroupName(): string {
-  const mapping = getRoleMapping();
-  let groupNameToReturn: string | undefined = undefined;
-
-  for (const [groupName, camsRole] of mapping) {
-    if (camsRole === CamsRole.PrivilegedIdentityUser) {
-      groupNameToReturn = groupName;
-    }
-  }
-
-  if (!groupNameToReturn) {
-    throw new NotFoundError(MODULE_NAME, {
-      message: 'Cannot find privileged identity user role group name.',
-    });
-  }
-  return groupNameToReturn;
-}
-
 /**
  * The Okta group whose members are every CAMS user.
  */
@@ -72,7 +50,6 @@ function getCamsUsersGroupName(): string {
 const LocalStorageGateway: StorageGateway = {
   get,
   getRoleMapping,
-  getPrivilegedIdentityUserRoleGroupName,
   getCamsUsersGroupName,
 };
 

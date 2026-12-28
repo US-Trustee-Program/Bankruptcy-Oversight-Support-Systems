@@ -37,7 +37,7 @@ import {
 } from '@common/cams/trustee-appointment-verification';
 import { CamsSession } from '@common/cams/session';
 import { CaseHistory } from '@common/cams/history';
-import { AttorneyUser, CamsUserReference, PrivilegedIdentityUser, Staff } from '@common/cams/users';
+import { AttorneyUser, Staff } from '@common/cams/users';
 import {
   CasesSearchPredicate,
   TrusteeCasesSearchPredicate,
@@ -62,10 +62,6 @@ import LocalCache from '../utils/local-cache';
 import DateTimeUtils from '../utils/datetime';
 import { sanitizeText } from '../utils/sanitize-text';
 import { isValidUserInput } from '@common/cams/sanitization';
-import {
-  ElevatePrivilegedUserAction,
-  RoleAndOfficeGroupNames,
-} from '@common/cams/privileged-identity';
 import getAppConfiguration from '@/configuration/appConfiguration';
 import {
   Trustee,
@@ -607,18 +603,6 @@ async function postStaffAssignments(action: StaffAssignmentAction) {
   await api().post('/case-assignments', action);
 }
 
-async function getRoleAndOfficeGroupNames() {
-  const path = '/dev-tools/privileged-identity/groups';
-  return withCache({ key: path, ttl: DateTimeUtils.MINUTE * 15 }).get<RoleAndOfficeGroupNames>(
-    path,
-  );
-}
-
-async function getPrivilegedIdentityUsers() {
-  const path = '/dev-tools/privileged-identity';
-  return withCache({ key: path, ttl: DateTimeUtils.MINUTE * 15 }).get<CamsUserReference[]>(path);
-}
-
 async function getCaseAppointmentSources() {
   return api().get<RegionCaseAppointmentSource[]>('/dev-tools/case-appointment-source');
 }
@@ -628,19 +612,6 @@ async function patchCaseAppointmentSource(regionId: string) {
     `/dev-tools/case-appointment-source/${regionId}`,
     { source: 'DXTR' },
   );
-}
-
-async function getPrivilegedIdentityUser(userId: string) {
-  const path = `/dev-tools/privileged-identity/${userId}`;
-  return withCache({ key: path, ttl: DateTimeUtils.MINUTE * 15 }).get<PrivilegedIdentityUser>(path);
-}
-
-async function putPrivilegedIdentityUser(userId: string, action: ElevatePrivilegedUserAction) {
-  await api().put(`/dev-tools/privileged-identity/${userId}`, action);
-}
-
-async function deletePrivilegedIdentityUser(userId: string) {
-  await api().delete(`/dev-tools/privileged-identity/${userId}`);
 }
 
 async function getBanks() {
@@ -892,7 +863,6 @@ export const _Api2 = {
   createTrusteeOversightAssignment,
   postTrustee,
   patchTrustee,
-  deletePrivilegedIdentityUser,
   getCaseDetail,
   getCaseDocket,
   getCaseSummary,
@@ -924,9 +894,6 @@ export const _Api2 = {
   patchTrusteeVerificationOrderApproval,
   patchTrusteeMatchManualCandidate,
   getOrderSuggestions,
-  getPrivilegedIdentityUsers,
-  getPrivilegedIdentityUser,
-  getRoleAndOfficeGroupNames,
   getCaseAppointmentSources,
   patchCaseAppointmentSource,
   patchTransferOrderApproval,
@@ -934,7 +901,6 @@ export const _Api2 = {
   postStaffAssignments,
   putConsolidationOrderApproval,
   putConsolidationOrderRejection,
-  putPrivilegedIdentityUser,
   searchCases,
   getBanks,
   getBank,

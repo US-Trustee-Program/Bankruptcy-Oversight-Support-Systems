@@ -1,5 +1,5 @@
 import { AD_MIGRATION_USER_REFERENCE } from '@common/cams/auditable';
-import { CamsRole, CamsRoleLabels, CamsRoleType, GrantableRoles } from '@common/cams/roles';
+import { CamsRole, CamsRoleLabels, CamsRoleType } from '@common/cams/roles';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import {
   ALL_SCOPE,
@@ -174,12 +174,7 @@ async function runMigrationPass(
   });
 
   try {
-    // AD sign-in still maps the Privileged Identity group, but its role can no longer be granted.
-    const roleMapping = new Map(
-      [...factory.getStorageGateway(context).getRoleMapping()].filter(([, role]) =>
-        GrantableRoles.includes(role),
-      ),
-    );
+    const roleMapping = factory.getStorageGateway(context).getRoleMapping();
     const offices = await factory.getOfficesGateway(context).getOffices(context);
     const officesByGroup = new Map(offices.map((office) => [office.idpGroupName, office]));
 

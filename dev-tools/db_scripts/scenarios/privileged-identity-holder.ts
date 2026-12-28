@@ -8,10 +8,9 @@
  *
  *   - Privileged Identity User                          removed by the cleanup
  *   - Auditor, Region 3 - Philadelphia                  kept
- *   - an elevation to Trial Attorney for Manhattan      stays stored, but stops counting
+ *   - an elevation to Trial Attorney for Manhattan      removed by the cleanup
  *
- * With `cams-role-assignments` and `privileged-identity-management` on, the user is offered as an
- * attorney for a Manhattan case before the cleanup, and not after.
+ * CAMS ignores the permission and the elevation, before and after the cleanup.
  *
  * Ids are stable, so seeding again puts the permission back for another run.
  */
@@ -19,12 +18,14 @@
 import type { SeedContext, SeedOperation } from '../../runner.js';
 import { CamsRole, CamsRoleType } from '@common/cams/roles.js';
 import { activeKeyFor, UserRoleAssignment } from '@common/cams/user-access.js';
-import { PrivilegedIdentityUser } from '@common/cams/users.js';
 
 const MANHATTAN = 'USTP_CAMS_Region_2_Office_Manhattan';
 const PHILADELPHIA = 'USTP_CAMS_Region_3_Office_Philadelphia';
 
 const HOLDER = { id: 'seed-user-privileged-identity', name: 'Seed Privileged Identity Holder' };
+
+// CAMS no longer has this role or the elevation type; this is the data it used to write.
+const RETIRED_ROLE = 'PrivilegedIdentityUser' as CamsRoleType;
 
 function seedPermission(
   key: string,
@@ -49,7 +50,7 @@ function seedPermission(
 }
 
 export async function generate(_ctx: SeedContext): Promise<SeedOperation[]> {
-  const elevation: PrivilegedIdentityUser = {
+  const elevation = {
     ...HOLDER,
     documentType: 'PRIVILEGED_IDENTITY_USER',
     claims: { groups: [], roles: [CamsRole.TrialAttorney], officeCodes: [MANHATTAN] },
@@ -61,7 +62,7 @@ export async function generate(_ctx: SeedContext): Promise<SeedOperation[]> {
       db: 'cams',
       collectionOrTable: 'user-role-assignments',
       data: [
-        seedPermission('privileged-identity', CamsRole.PrivilegedIdentityUser, null, null),
+        seedPermission('privileged-identity', RETIRED_ROLE, null, null),
         seedPermission('pi-auditor-philadelphia', CamsRole.Auditor, '3', PHILADELPHIA),
       ],
     },

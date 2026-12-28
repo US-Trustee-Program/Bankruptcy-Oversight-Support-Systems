@@ -220,26 +220,6 @@ describe('MigrateAdPermissions', () => {
     ]);
   });
 
-  test('Harper: with no other role group, a Privileged Identity Management member is skipped, not failed', async () => {
-    givenCamsUsers([HARPER]);
-    givenAdGroups({
-      [PRIVILEGED_IDENTITY_GROUP]: [HARPER],
-      [MANHATTAN.idpGroupName]: [HARPER],
-    });
-
-    const { summary } = await runMigration();
-
-    expect(await heldBy(HARPER)).toEqual([]);
-    expect(summary.results).toEqual([
-      {
-        userId: HARPER.id,
-        userName: 'Harper',
-        outcome: 'skipped',
-        reason: 'office group without a role group',
-      },
-    ]);
-  });
-
   test('Devon: an office group without a role group is skipped with the reason', async () => {
     givenCamsUsers([DEVON]);
     givenAdGroups({ [MANHATTAN.idpGroupName]: [DEVON] });

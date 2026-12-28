@@ -1,18 +1,16 @@
 import { describe, test, expect } from 'vitest';
 import type { SeedContext } from '../../runner.js';
-import { isCamsFormatElevation } from '@common/cams/privileged-identity.js';
 import { UserRoleAssignment } from '@common/cams/user-access.js';
-import { PrivilegedIdentityUser } from '@common/cams/users.js';
 import { generate } from './privileged-identity-holder.js';
 
 describe('privileged-identity-holder scenario', () => {
-  test('gives one user Privileged Identity User, another permission and an elevation that counts', async () => {
+  test('gives one user Privileged Identity User, another permission and an elevation', async () => {
     const ops = await generate({} as SeedContext);
     const dataFor = (collection: string) =>
       ops.filter((op) => op.collectionOrTable === collection).flatMap((op) => op.data);
 
     const permissions = dataFor('user-role-assignments') as UserRoleAssignment[];
-    const [elevation] = dataFor('users') as PrivilegedIdentityUser[];
+    const [elevation] = dataFor('users') as { id: string; claims: object; expires: string }[];
 
     expect(permissions).toEqual([
       // Fixed ids let seeding again replace these instead of adding more.
@@ -33,8 +31,6 @@ describe('privileged-identity-holder scenario', () => {
     ]);
     // An elevation is matched to its holder by id.
     expect(new Set(permissions.map(({ userId }) => userId))).toEqual(new Set([elevation.id]));
-    // One holding only AD group names is ignored while cams-role-assignments is on.
-    expect(isCamsFormatElevation(elevation.claims)).toBe(true);
     expect(elevation.claims).toEqual({
       groups: [],
       roles: ['TrialAttorney'],

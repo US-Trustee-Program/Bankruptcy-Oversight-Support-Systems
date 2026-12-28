@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { CamsRole, CamsRoles, GrantableRoles } from './roles';
+import { CamsRole, CamsRoles } from './roles';
 import { validateObject, VALID } from './validation';
 import {
   activeKeyFor,
@@ -137,7 +137,7 @@ describe('user-access', () => {
       expect(validateObject(roleAssignmentGrantRequestSpec, validRequest)).toEqual(VALID);
     });
 
-    test.each(GrantableRoles)('should accept the role %s', (role) => {
+    test.each(CamsRoles)('should accept the role %s', (role) => {
       const request = { ...validRequest, role };
       expect(validateObject(roleAssignmentGrantRequestSpec, request)).toEqual(VALID);
     });
@@ -150,12 +150,6 @@ describe('user-access', () => {
     test.each([
       { case: 'an empty userId', field: 'userId', value: '', expected: USER_REQUIRED },
       { case: 'a blank userId', field: 'userId', value: '   ', expected: USER_REQUIRED },
-      {
-        case: 'the PrivilegedIdentityUser role',
-        field: 'role',
-        value: CamsRole.PrivilegedIdentityUser,
-        expected: ROLE_REQUIRED,
-      },
       { case: 'a missing userId', field: 'userId', value: undefined, expected: USER_REQUIRED },
       { case: 'a null userId', field: 'userId', value: null, expected: USER_REQUIRED },
       { case: 'an array userId', field: 'userId', value: ['user-1'], expected: USER_REQUIRED },
@@ -445,13 +439,6 @@ describe('user-access', () => {
         expected: true,
       },
       {
-        name: 'Privileged Identity User',
-        role: CamsRole.PrivilegedIdentityUser,
-        regionId: null,
-        officeCode: null,
-        expected: true,
-      },
-      {
         name: 'No Region',
         role: CamsRole.TrusteeAdmin,
         regionId: NO_REGION,
@@ -485,9 +472,9 @@ describe('user-access', () => {
   });
 
   describe('isUnscopedRole', () => {
-    test('should treat only Super User and Privileged Identity User as granted without a region or office', () => {
+    test('should treat only Super User as granted without a region or office', () => {
       const unscoped = CamsRoles.filter((role) => isUnscopedRole(role));
-      expect(unscoped.sort()).toEqual([CamsRole.PrivilegedIdentityUser, CamsRole.SuperUser].sort());
+      expect(unscoped).toEqual([CamsRole.SuperUser]);
     });
 
     test('should treat no role selected as scoped', () => {
