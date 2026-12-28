@@ -1093,7 +1093,9 @@ describe('sync-trustee-case-appointments handleStart', () => {
       );
     });
 
-    test('does not rewind when another run holds the lock', async () => {
+    test('dead-letters a runFrom start skipped by the run lock, rewinding nothing', async () => {
+      // An operator's reload that silently skipped looked like it ran. Dead-lettered, it shows in
+      // the failure notices and can be replayed once the active run finishes.
       await setupMocks();
       vi.spyOn(TrusteeAppointmentSyncRun, 'claimRun').mockResolvedValue({
         claimed: false,
@@ -1101,14 +1103,21 @@ describe('sync-trustee-case-appointments handleStart', () => {
       });
       const rewindSpy = vi.spyOn(RegionDriverModule.default, 'rewindBookmarks');
       const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+      const startMessage = { regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' };
+      const invocationContext = makeInvocationContext();
+      const extraOutputsSetSpy = vi.spyOn(invocationContext.extraOutputs, 'set');
 
-      await handleStart(
-        { regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
-        makeInvocationContext(),
-      );
+      await handleStart(startMessage, invocationContext);
 
       expect(rewindSpy).not.toHaveBeenCalled();
-      // The skip names the runFrom it dropped, so a skipped reload is not mistaken for a routine skip.
+      expect(extraOutputsSetSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
+        expect.objectContaining({
+          type: 'QUEUE_ERROR',
+          startMessage,
+          error: expect.objectContaining({ message: expect.stringContaining('run-0') }),
+        }),
+      );
       expect(telemetrySpy).toHaveBeenCalledWith(
         expect.anything(),
         expect.anything(),
@@ -1116,6 +1125,7 @@ describe('sync-trustee-case-appointments handleStart', () => {
         'handleStart',
         expect.anything(),
         expect.objectContaining({
+          success: false,
           details: { skipped: 'run-active', activeRunId: 'run-0', runFrom: '2026-07-01' },
         }),
       );
@@ -1843,9 +1853,16 @@ describe('sync-trustee-case-appointments run lock', () => {
       'deleteAppointments',
     );
 
-    await handleStart({ delete: {} }, makeInvocationContext());
+    const invocationContext = makeInvocationContext();
+    const extraOutputsSetSpy = vi.spyOn(invocationContext.extraOutputs, 'set');
+
+    await handleStart({ delete: {} }, invocationContext);
 
     expect(deleteAppointmentsSpy).not.toHaveBeenCalled();
+    expect(extraOutputsSetSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
+      expect.objectContaining({ startMessage: { delete: {} } }),
+    );
   });
 
   test('a lane whose driver throws a non-transient error keeps the lock held', async () => {
@@ -1875,9 +1892,18 @@ describe('sync-trustee-case-appointments run lock', () => {
       claim: { claimed: false, activeRunId: 'run-active' },
     });
 
-    await handleStart({ regions: ['02'] }, makeInvocationContext());
+    const invocationContext = makeInvocationContext();
+    const extraOutputsSetSpy = vi.spyOn(invocationContext.extraOutputs, 'set');
+
+    await handleStart({ regions: ['02'] }, invocationContext);
 
     expect(runRegionDriverSpy).not.toHaveBeenCalled();
+    // A start with no runFrom or delete loses nothing by skipping: the active run, or the next
+    // timer start, syncs the same regions from their bookmarks.
+    expect(extraOutputsSetSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
+      expect.anything(),
+    );
   });
 });
 

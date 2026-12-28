@@ -152,6 +152,9 @@ The K-lane bound above holds within one run. A lock document in runtime state
   either) mints a `runId` and calls `claimRun`. If a lock exists for a different run, the start
   skips and logs a warning. Otherwise it writes the lock, waits `CLAIM_CONFIRM_DELAY_MS`, and reads
   it back; only the start whose `runId` is still there proceeds.
+- A skipped start that carries a one-time operator request (`runFrom` or `delete`) is also
+  dead-lettered with its message, so the request is not lost silently and can be replayed once the
+  active run finishes.
 - Every lane message, continuation and transient requeue carries the `runId`. A lane first checks
   `isCurrentRun` and stops if another run holds the lock.
 - The kickoff records `lanesRemaining` before it sends lanes. A lane whose chain ends with nothing

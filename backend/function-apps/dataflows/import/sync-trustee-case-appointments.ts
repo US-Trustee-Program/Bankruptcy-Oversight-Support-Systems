@@ -450,14 +450,25 @@ async function handleStart(
     } else {
       const claim = await TrusteeAppointmentSyncRun.claimRun(runDeps, runId);
       if ('activeRunId' in claim) {
-        logger.warn(
-          MODULE_NAME,
-          `Run ${claim.activeRunId} holds the lock (run-active); this start is skipped. If that run died, delete the TRUSTEE_APPOINTMENT_SYNC_RUN runtime-state document after finding the cause.`,
-        );
+        const skipReason = `Run ${claim.activeRunId} holds the lock (run-active); this start is skipped. If that run died, delete the TRUSTEE_APPOINTMENT_SYNC_RUN runtime-state document after finding the cause.`;
+        logger.warn(MODULE_NAME, skipReason);
+        // A runFrom or delete is an operator's one-time request that only this start carries, so
+        // a skip would drop it while looking like a success. Dead-lettering it with its message
+        // puts it in the failure notices, ready to replay once the active run finishes. A start
+        // with neither loses nothing: the active run or the next timer start covers it.
+        const dropsOperatorRequest = Boolean(startMessage.runFrom || startMessage.delete);
+        if (dropsOperatorRequest) {
+          deadLetterWithStartMessage(
+            invocationContext,
+            getCamsError(new Error(skipReason), MODULE_NAME, skipReason),
+            startMessage,
+          );
+        }
         completeDataflowTrace(observability, trace, MODULE_NAME, 'handleStart', logger, {
           documentsWritten: 0,
           documentsFailed: 0,
-          success: true,
+          success: !dropsOperatorRequest,
+          ...(dropsOperatorRequest ? { error: skipReason } : {}),
           details: {
             skipped: 'run-active',
             activeRunId: claim.activeRunId,
