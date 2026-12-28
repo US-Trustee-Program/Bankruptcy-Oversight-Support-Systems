@@ -83,8 +83,8 @@ class TrusteeVerificationRemapUseCase {
    * A parked placeholder (CASE_APPOINTMENT_UNATTACHED: the case is not in CAMS yet) stays parked
    * with only its trustee and checks changed: there is no CAMS case to settle against, so no
    * getActiveByCaseId/settleOpenCopy. Case sync attaches it when the case loads
-   * (attachParkedCaseAppointments), keeping these checks; that attach opens no trustee appointment
-   * task (cams-x9024).
+   * (attachParkedCaseAppointments), keeping these checks; by design that attach opens no trustee
+   * appointment task.
    */
   private async remapSurrogateAppointment(
     surrogate: SurrogateAppointment,

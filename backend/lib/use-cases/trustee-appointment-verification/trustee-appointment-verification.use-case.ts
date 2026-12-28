@@ -81,7 +81,7 @@ export function isAppointmentTaskCandidate(
  * trustee holds no active appointment covering the case's court, division and chapter, belongs to
  * a "Trustee Appointment" task for that (trustee, court, division, chapter). Every site that
  * writes a case appointment calls this right after its write, except case sync's
- * attachParkedCaseAppointments (cams-x9024); the repository's atomic upsert makes repeat calls for
+ * attachParkedCaseAppointments, which by design does no task work; the repository's atomic upsert makes repeat calls for
  * the same case a no-op.
  *
  * Does nothing unless isAppointmentTaskCandidate holds.
