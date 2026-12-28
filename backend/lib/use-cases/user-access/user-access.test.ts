@@ -747,6 +747,15 @@ describe('UserAccessUseCase', () => {
         message: /^The region does not exist\.$/,
       },
       {
+        case: 'a grant of the retired Privileged Identity User role',
+        change: {
+          role: 'PrivilegedIdentityUser' as CamsRoleType,
+          regionId: 'all',
+          officeCode: 'all',
+        },
+        message: /A valid role is required/,
+      },
+      {
         case: 'a Super User grant for one office',
         change: { role: CamsRole.SuperUser },
         message: /^Super User has no region or office\.$/,

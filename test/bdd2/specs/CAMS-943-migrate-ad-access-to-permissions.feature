@@ -195,7 +195,8 @@ Feature: Migrate AD-group roles and offices to CAMS permissions
     Then "Alex" has the roles and offices from their AD groups, as on main 2026-12-10
 
   # Privileged Identity
-  # Replaced by CAMS-1002: it can no longer be granted. An existing one can still be removed.
+  # Replaced by CAMS-1002: it can no longer be granted or removed on the screen. CAMS hides stored
+  # permissions, and the CAMS-1002 cleanup script deletes them.
   Scenario: A Super User grants and removes the Privileged Identity permission
     Given I am signed in as a Super User
     When I grant "Harper" the Privileged Identity User permission

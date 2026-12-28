@@ -1,6 +1,6 @@
 # Ticket: CAMS-1002 (GitHub #3532)
 # Beads epic: cams-ph5gm
-# Total Slices: 3
+# Total Slices: 2
 #
 # Feature flag: every scenario runs with `cams-role-assignments` ON. `privileged-identity-management`
 # is removed. Release waits until CAMS-943 is running in production and the product owner decides CAMS
@@ -23,7 +23,7 @@ Feature: Remove Privileged Identity
   # SLICE 1: Privileged Identity is gone from CAMS
   # Dependencies: None
   # User Value: Access comes from CAMS permissions alone.
-  # Not included: AD-group sign-in code and the `cams-role-assignments` flag; dashboards (Slice 3).
+  # Not included: AD-group sign-in code and the `cams-role-assignments` flag; dashboards (Slice 2).
   Scenario: Privileged Identity is not offered when adding a permission
     Given I am a Super User
     When I add a permission for "Harper"
@@ -112,7 +112,7 @@ Feature: Remove Privileged Identity
     Then I can sign in with any role and office I need
     And no user has the Privileged Identity User role
 
-  # SLICE 3: Usage dashboards show Privileged Identity as retired
+  # SLICE 2: Usage dashboards show Privileged Identity as retired
   # Dependencies: Slice 1
   # User Value: Leadership sees current roles without losing past usage.
   # [DOUBLE-CHECK] W5: the "retired" label.

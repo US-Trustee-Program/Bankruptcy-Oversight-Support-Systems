@@ -1,3 +1,4 @@
+import { CamsRoles } from '@common/cams/roles';
 import {
   activeKeyFor,
   inactiveKeyFor,
@@ -267,10 +268,6 @@ export class MockMongoRepository
     throw new Error('Method not implemented.');
   }
 
-  putOrExtendOfficeStaff(..._ignore): Promise<void> {
-    throw new Error('Method not implemented.');
-  }
-
   putOfficeStaff(..._ignore): Promise<any> {
     throw new Error('Method not implemented.');
   }
@@ -405,7 +402,9 @@ export class MockMongoRepository
 
   findActiveByUserIds(userIds: string[]): Promise<UserRoleAssignment[]> {
     return Promise.resolve(
-      MockMongoRepository.roleAssignments.filter((a) => a.active && userIds.includes(a.userId)),
+      MockMongoRepository.roleAssignments.filter(
+        (a) => a.active && CamsRoles.includes(a.role) && userIds.includes(a.userId),
+      ),
     );
   }
 
@@ -415,6 +414,7 @@ export class MockMongoRepository
       MockMongoRepository.roleAssignments.filter(
         (a) =>
           a.active &&
+          CamsRoles.includes(a.role) &&
           (scopes.length === 0 || scopes.some((scope) => scopesEqual(a, scope))) &&
           (roles.length === 0 || roles.includes(a.role)),
       ),

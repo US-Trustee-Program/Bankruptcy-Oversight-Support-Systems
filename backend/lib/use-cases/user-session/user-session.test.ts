@@ -69,7 +69,6 @@ describe('user-session.gateway test', () => {
     context = await createMockApplicationContext({
       env: { CAMS_LOGIN_PROVIDER: provider, CAMS_LOGIN_PROVIDER_CONFIG: 'something' },
     });
-    context.featureFlags['privileged-identity-management'] = true;
     // These tests cover sessions built from AD groups; the flag-on path is tested below.
     context.featureFlags['cams-role-assignments'] = false;
     gateway = new UserSessionUseCase(context);

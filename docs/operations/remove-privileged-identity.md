@@ -15,7 +15,10 @@ History records, which CAMS no longer displays.
 
 Check all of these for the environment:
 
-1. `cams-role-assignments` is on for everyone.
+1. `cams-role-assignments` is on for everyone, as a global flag with no targeting rules or
+   percentage rollout. See
+   [Flags that must not use targeting](/contributing/feature-flags.md#flags-that-must-not-use-targeting).
+   Turning it off after this release does not bring back any Privileged Identity access.
 2. The product owner has decided that CAMS will not go back to AD groups.
 3. In non-production environments, testers are already Super Users.
 
@@ -43,8 +46,8 @@ After step 2, rolling back to an older release does not bring Privileged Identit
 1. In MongoDB Compass, connect to the environment's Cosmos account and open the mongosh shell.
 2. Run `use <CAMS database name>`.
 3. Paste the whole script. It runs as a dry run and prints what it would delete.
-4. Check the database name and the counts.
+4. Check the database name, the counts and the user IDs of the people affected.
 5. Change `const DRY_RUN = true;` to `false` and paste it again.
-6. Paste the unchanged script once more. Every count should be 0.
+6. Paste a fresh copy of the script, with `DRY_RUN = true`. Every count should be 0.
 
 If a run stops partway, for example because Cosmos keeps throttling it, run it again.

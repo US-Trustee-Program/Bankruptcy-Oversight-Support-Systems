@@ -1,7 +1,6 @@
 # Migration Guide: Unit Tests to BDD Full-Stack Tests
 
-This guide provides step-by-step instructions for AI assistants to migrate existing unit tests to
-BDD (Behavior-Driven Development) full-stack tests in the CAMS application.
+This guide provides step-by-step instructions for AI assistants to migrate existing unit tests to BDD (Behavior-Driven Development) full-stack tests in the CAMS application.
 
 ## Table of Contents
 
@@ -45,7 +44,6 @@ test('should render trustee name', () => {
 ```
 
 **Characteristics:**
-
 - Tests single layer (component, use case, controller)
 - Heavy mocking of dependencies
 - Fast execution
@@ -61,7 +59,8 @@ test('should display trustee details', async () => {
   const testTrustee = MockData.getTrustee({ override: { name: 'John Doe' } });
 
   // WHEN: User performs action
-  await TestSetup.forUser(TestSessions.trusteeAdmin())
+  await TestSetup
+    .forUser(TestSessions.trusteeAdmin())
     .withTrustee(testTrustee)
     .renderAt('/trustees/123');
 
@@ -73,7 +72,6 @@ test('should display trustee details', async () => {
 ```
 
 **Characteristics:**
-
 - Tests entire stack (React → API → Express → Controller → Use Case → Gateway)
 - Minimal mocking (only gateways/repositories)
 - Behavior-focused scenarios
@@ -81,15 +79,15 @@ test('should display trustee details', async () => {
 
 ### Key Differences
 
-| Aspect          | Unit Tests                | BDD Full-Stack Tests    |
-| --------------- | ------------------------- | ----------------------- |
-| **Scope**       | Single component/function | Entire user journey     |
-| **Mocking**     | Heavy (all dependencies)  | Light (only data layer) |
-| **Test Count**  | Many (40+ tests)          | Few (6-10 scenarios)    |
-| **Focus**       | Implementation details    | User behavior           |
-| **Execution**   | Very fast (ms)            | Slower (seconds)        |
-| **Confidence**  | Medium (integration gaps) | High (real integration) |
-| **Maintenance** | Higher (brittle)          | Lower (behavior-stable) |
+| Aspect | Unit Tests | BDD Full-Stack Tests |
+|--------|-----------|---------------------|
+| **Scope** | Single component/function | Entire user journey |
+| **Mocking** | Heavy (all dependencies) | Light (only data layer) |
+| **Test Count** | Many (40+ tests) | Few (6-10 scenarios) |
+| **Focus** | Implementation details | User behavior |
+| **Execution** | Very fast (ms) | Slower (seconds) |
+| **Confidence** | Medium (integration gaps) | High (real integration) |
+| **Maintenance** | Higher (brittle) | Lower (behavior-stable) |
 
 ---
 
@@ -107,7 +105,6 @@ test('should display trustee details', async () => {
 ### When to Keep Unit Tests
 
 Not everything should migrate to BDD:
-
 - ✅ **Migrate**: User-facing features, CRUD operations, navigation flows
 - ⚠️ **Consider**: Complex business logic (can test both ways)
 - ❌ **Keep as Unit Tests**: Pure utility functions, validators, formatters, complex algorithms
@@ -177,10 +174,9 @@ grep -r "describe.*[Tt]rustee" --include="*.test.ts" --include="*.test.tsx"
 ```
 
 **Using Task Agent:**
-
 ```typescript
 await Task({
-  description: 'Find trustee tests',
+  description: "Find trustee tests",
   prompt: `Find all test files (*.test.ts, *.test.tsx) that test trustee functionality.
   Search in:
   - backend/ directories
@@ -190,7 +186,7 @@ await Task({
   - File path
   - Number of test cases
   - Brief summary of what's tested`,
-  subagent_type: 'Explore',
+  subagent_type: "Explore"
 });
 ```
 
@@ -199,7 +195,6 @@ await Task({
 Organize tests by layer and feature area:
 
 **Backend Tests:**
-
 ```
 Use Cases:
   - backend/lib/use-cases/trustees/trustees.test.ts
@@ -222,7 +217,6 @@ Repositories:
 ```
 
 **Frontend Tests:**
-
 ```
 Screens:
   - user-interface/src/trustees/TrusteeDetailScreen.test.tsx
@@ -244,12 +238,10 @@ List the source files that need coverage:
 
 ```markdown
 **Backend Source Files:**
-
 - backend/lib/use-cases/trustees/trustees.ts
 - backend/lib/controllers/trustees/trustees.controller.ts
 
 **Frontend Source Files:**
-
 - user-interface/src/trustees/TrusteeDetailScreen.tsx
 - user-interface/src/trustees/TrusteeDetailHeader.tsx
 - user-interface/src/trustees/panels/TrusteeDetailProfile.tsx
@@ -266,7 +258,6 @@ Think about how users interact with the feature, not how the code is structured.
 **Example: Trustee Detail View**
 
 **Unit Test Structure (by layer):**
-
 ```
 Backend:
   ✓ Use case gets trustee from repository
@@ -279,7 +270,6 @@ Frontend:
 ```
 
 **BDD Scenario Structure (by journey):**
-
 ```
 Scenario 1: View Basic Trustee Information
   GIVEN a trustee exists with basic contact info
@@ -305,17 +295,17 @@ Scenario 3: Access Denied for Non-Admin Users
 Document which unit tests are replaced by each BDD scenario:
 
 ```markdown
-| BDD Scenario                        | Unit Tests Replaced                                                         | Coverage Notes          |
-| ----------------------------------- | --------------------------------------------------------------------------- | ----------------------- |
-| **Scenario 1: View Basic Trustee**  |                                                                             |                         |
-|                                     | Backend: `trustees.test.ts` - "should return a single trustee"              | Use case read path      |
-|                                     | Backend: `trustees.controller.test.ts` - "should return individual trustee" | Controller GET endpoint |
-|                                     | Frontend: `TrusteeDetailScreen.test.tsx` - "should render trustee header"   | UI rendering            |
-|                                     | Frontend: `TrusteeDetailProfile.test.tsx` - "should render public contact"  | Contact display         |
-| **Scenario 2: Missing Information** |                                                                             |                         |
-|                                     | Frontend: `TrusteeDetailScreen.test.tsx` - "should handle missing contact"  | Conditional rendering   |
-| **Scenario 3: Access Denied**       |                                                                             |                         |
-|                                     | Backend: `trustees.controller.test.ts` - "should deny access without role"  | Authorization           |
+| BDD Scenario | Unit Tests Replaced | Coverage Notes |
+|--------------|-------------------|----------------|
+| **Scenario 1: View Basic Trustee** | | |
+| | Backend: `trustees.test.ts` - "should return a single trustee" | Use case read path |
+| | Backend: `trustees.controller.test.ts` - "should return individual trustee" | Controller GET endpoint |
+| | Frontend: `TrusteeDetailScreen.test.tsx` - "should render trustee header" | UI rendering |
+| | Frontend: `TrusteeDetailProfile.test.tsx` - "should render public contact" | Contact display |
+| **Scenario 2: Missing Information** | | |
+| | Frontend: `TrusteeDetailScreen.test.tsx` - "should handle missing contact" | Conditional rendering |
+| **Scenario 3: Access Denied** | | |
+| | Backend: `trustees.controller.test.ts` - "should deny access without role" | Authorization |
 ```
 
 ### Extract Test Fixtures
@@ -330,8 +320,8 @@ const mockTrustee = {
   public: {
     address: { address1: '123 Main St', city: 'Anytown', state: 'NY', zipCode: '12345' },
     email: 'john@example.com',
-    phone: { number: '555-1234', extension: '100' },
-  },
+    phone: { number: '555-1234', extension: '100' }
+  }
 };
 
 // Reuse in BDD tests using MockData:
@@ -339,8 +329,8 @@ const testTrustee = MockData.getTrustee({
   override: {
     trusteeId: '123',
     name: 'John Doe',
-    public: {/* same structure */},
-  },
+    public: { /* same structure */ }
+  }
 });
 ```
 
@@ -388,20 +378,17 @@ Create a baseline coverage document:
 
 ```markdown
 # Baseline Coverage Report
-
 Date: 2025-01-15
 
 ## Backend Coverage
 
 ### trustees.ts (Use Case)
-
 - Line Coverage: 95.2%
 - Branch Coverage: 92.5%
 - Function Coverage: 100%
 - Uncovered Lines: 145, 203 (error handling edge cases)
 
 ### trustees.controller.ts
-
 - Line Coverage: 100%
 - Branch Coverage: 100%
 - Function Coverage: 100%
@@ -409,14 +396,12 @@ Date: 2025-01-15
 ## Frontend Coverage
 
 ### TrusteeDetailScreen.tsx
-
 - Line Coverage: 92.3%
 - Branch Coverage: 88.9%
 - Function Coverage: 100%
 - Uncovered Lines: 78-82 (loading timeout edge case)
 
 ### TrusteeDetailProfile.tsx
-
 - Line Coverage: 100%
 - Branch Coverage: 100%
 - Function Coverage: 100%
@@ -439,7 +424,6 @@ cat coverage-baseline/backend/coverage-summary.json | \
 ### Create BDD Test File
 
 **File Structure:**
-
 ```
 test/bdd/features/
   ├── case-management/
@@ -451,10 +435,8 @@ test/bdd/features/
 ```
 
 **Naming Convention:**
-
 - Use feature area as directory: `trustee-management/`, `case-management/`
-- Use short, descriptive names: `trustee-detail.spec.tsx` (not
-  `trustee-detail-fullstack-test.spec.tsx`)
+- Use short, descriptive names: `trustee-detail.spec.tsx` (not `trustee-detail-fullstack-test.spec.tsx`)
 - Mirror user-facing feature names
 
 ### BDD Test Template
@@ -560,7 +542,8 @@ describe('Feature: View Trustee Details (Full Stack)', () => {
     });
 
     // WHEN: User navigates to trustee detail page
-    await TestSetup.forUser(TestSessions.trusteeAdmin())
+    await TestSetup
+      .forUser(TestSessions.trusteeAdmin())
       .withTrustee(testTrustee)
       .renderAt(`/trustees/${testTrustee.trusteeId}`);
 
@@ -615,7 +598,8 @@ describe('Feature: View Trustee Details (Full Stack)', () => {
     });
 
     // WHEN: User navigates to trustee page
-    await TestSetup.forUser(TestSessions.trusteeAdmin())
+    await TestSetup
+      .forUser(TestSessions.trusteeAdmin())
       .withTrustee(testTrustee)
       .renderAt(`/trustees/${testTrustee.trusteeId}`);
 
@@ -645,7 +629,8 @@ describe('Feature: View Trustee Details (Full Stack)', () => {
     });
 
     // WHEN: Non-admin user tries to access trustee page
-    await TestSetup.forUser(TestSessions.trialAttorney()) // Not a trustee admin
+    await TestSetup
+      .forUser(TestSessions.trialAttorney()) // Not a trustee admin
       .withTrustee(testTrustee)
       .renderAt(`/trustees/${testTrustee.trusteeId}`);
 
@@ -745,7 +730,6 @@ npm run test:bdd:coverage -- trustee-detail.spec.tsx
 **Manual Comparison:**
 
 Open both reports in browser:
-
 ```bash
 # Baseline (unit tests)
 open coverage-baseline/backend/index.html
@@ -778,7 +762,6 @@ cat coverage/coverage-summary.json | \
 # Coverage Comparison: Trustee Detail View Migration
 
 ## Summary
-
 - Unit Tests Replaced: 18
 - BDD Scenarios Created: 6
 - Migration Date: 2025-01-15
@@ -786,56 +769,48 @@ cat coverage/coverage-summary.json | \
 ## Backend Coverage
 
 ### trustees.ts (Use Case)
-
-| Metric    | Baseline (Unit) | BDD   | Delta | Status        |
-| --------- | --------------- | ----- | ----- | ------------- |
-| Lines     | 95.2%           | 93.5% | -1.7% | ✅ Acceptable |
-| Branches  | 92.5%           | 90.0% | -2.5% | ✅ Acceptable |
-| Functions | 100%            | 100%  | 0%    | ✅ Perfect    |
+| Metric | Baseline (Unit) | BDD | Delta | Status |
+|--------|----------------|-----|-------|--------|
+| Lines | 95.2% | 93.5% | -1.7% | ✅ Acceptable |
+| Branches | 92.5% | 90.0% | -2.5% | ✅ Acceptable |
+| Functions | 100% | 100% | 0% | ✅ Perfect |
 
 **Notes:**
-
 - Missing coverage on lines 145, 203 (error logging, not user-facing)
 - Acceptable gap: internal implementation details
 
 ### trustees.controller.ts
-
-| Metric    | Baseline (Unit) | BDD   | Delta | Status        |
-| --------- | --------------- | ----- | ----- | ------------- |
-| Lines     | 100%            | 98.5% | -1.5% | ✅ Acceptable |
-| Branches  | 100%            | 97.2% | -2.8% | ✅ Acceptable |
-| Functions | 100%            | 100%  | 0%    | ✅ Perfect    |
+| Metric | Baseline (Unit) | BDD | Delta | Status |
+|--------|----------------|-----|-------|--------|
+| Lines | 100% | 98.5% | -1.5% | ✅ Acceptable |
+| Branches | 100% | 97.2% | -2.8% | ✅ Acceptable |
+| Functions | 100% | 100% | 0% | ✅ Perfect |
 
 **Notes:**
-
 - Missing: PUT method error handling (unsupported HTTP method)
 - Acceptable: Not a user-facing path
 
 ## Frontend Coverage
 
 ### TrusteeDetailScreen.tsx
-
-| Metric    | Baseline (Unit) | BDD   | Delta | Status        |
-| --------- | --------------- | ----- | ----- | ------------- |
-| Lines     | 92.3%           | 91.0% | -1.3% | ✅ Acceptable |
-| Branches  | 88.9%           | 87.5% | -1.4% | ✅ Acceptable |
-| Functions | 100%            | 100%  | 0%    | ✅ Perfect    |
+| Metric | Baseline (Unit) | BDD | Delta | Status |
+|--------|----------------|-----|-------|--------|
+| Lines | 92.3% | 91.0% | -1.3% | ✅ Acceptable |
+| Branches | 88.9% | 87.5% | -1.4% | ✅ Acceptable |
+| Functions | 100% | 100% | 0% | ✅ Perfect |
 
 **Notes:**
-
 - Missing: Loading timeout edge case (lines 78-82)
 - Acceptable: Rare timeout scenario
 
 ### TrusteeDetailProfile.tsx
-
-| Metric    | Baseline (Unit) | BDD  | Delta | Status     |
-| --------- | --------------- | ---- | ----- | ---------- |
-| Lines     | 100%            | 100% | 0%    | ✅ Perfect |
-| Branches  | 100%            | 100% | 0%    | ✅ Perfect |
-| Functions | 100%            | 100% | 0%    | ✅ Perfect |
+| Metric | Baseline (Unit) | BDD | Delta | Status |
+|--------|----------------|-----|-------|--------|
+| Lines | 100% | 100% | 0% | ✅ Perfect |
+| Branches | 100% | 100% | 0% | ✅ Perfect |
+| Functions | 100% | 100% | 0% | ✅ Perfect |
 
 **Notes:**
-
 - Perfect match!
 
 ## Decision
@@ -858,7 +833,6 @@ If gaps are too large (>5% on critical paths):
    - Determine if user-facing behavior
 
 2. **Add BDD scenarios:**
-
    ```typescript
    test('should handle <missing scenario>', async () => {
      // Add scenario that covers the gap
@@ -941,10 +915,10 @@ Update relevant docs:
 ```markdown
 ## Migrated Features
 
-| Feature             | BDD Test File                                | Unit Tests Removed | Date       | Coverage Report                                        |
-| ------------------- | -------------------------------------------- | ------------------ | ---------- | ------------------------------------------------------ |
-| Case Detail View    | `case-management/case-detail.spec.tsx`       | 12 tests           | 2025-01-10 | [Report](../docs/coverage/case-detail-migration.md)    |
-| Trustee Detail View | `trustee-management/trustee-detail.spec.tsx` | 18 tests           | 2025-01-15 | [Report](../docs/coverage/trustee-detail-migration.md) |
+| Feature | BDD Test File | Unit Tests Removed | Date | Coverage Report |
+|---------|---------------|-------------------|------|-----------------|
+| Case Detail View | `case-management/case-detail.spec.tsx` | 12 tests | 2025-01-10 | [Report](../docs/coverage/case-detail-migration.md) |
+| Trustee Detail View | `trustee-management/trustee-detail.spec.tsx` | 18 tests | 2025-01-15 | [Report](../docs/coverage/trustee-detail-migration.md) |
 ```
 
 ---
@@ -993,7 +967,8 @@ test('should display Chapter 11 case details', async () => {
   });
 
   // WHEN: User navigates to case detail page
-  await TestSetup.forUser(TestSessions.caseAssignmentManager())
+  await TestSetup
+    .forUser(TestSessions.caseAssignmentManager())
     .withCase(testCase)
     .renderAt(`/case-detail/${testCase.caseId}`);
 
@@ -1051,13 +1026,14 @@ test('should add a case note and display it', async () => {
 
   // GIVEN: A case with no notes
   const testCase = MockData.getCaseDetail({
-    override: { caseId: '081-23-12345' },
+    override: { caseId: '081-23-12345' }
   });
 
   // Capture state for assertions
-  const state = await TestSetup.forUser(TestSessions.trialAttorney())
+  const state = await TestSetup
+    .forUser(TestSessions.trialAttorney())
     .withCase(testCase)
-    .withCaseNotes(testCase.caseId, []) // Empty initially
+    .withCaseNotes(testCase.caseId, [])  // Empty initially
     .renderAt(`/case-detail/${testCase.caseId}`);
 
   await waitForAppLoad();
@@ -1096,18 +1072,17 @@ test('should add a case note and display it', async () => {
 **Scenario:** User views data (no writes)
 
 **Characteristics:**
-
 - Simple data setup with `.withCase()`, `.withTrustee()`, etc.
 - No state capture needed
 - Use `expectPageToContain()` for assertions
 
 **Template:**
-
 ```typescript
 test('should display <entity> details', async () => {
-  const testEntity = MockData.getEntity({ override: {/* data */} });
+  const testEntity = MockData.getEntity({ override: { /* data */ } });
 
-  await TestSetup.forUser(TestSessions.someRole())
+  await TestSetup
+    .forUser(TestSessions.someRole())
     .withEntity(testEntity)
     .renderAt(`/entity/${testEntity.id}`);
 
@@ -1123,19 +1098,18 @@ test('should display <entity> details', async () => {
 **Scenario:** User creates/updates data
 
 **Characteristics:**
-
 - Capture `state` from `renderAt()`
 - Use stateful setup methods with explicit `caseId`
 - Assert on state: `state.expectNoteCount()`, `state.expectNoteExists()`
 - Verify UI reflects changes
 
 **Template:**
-
 ```typescript
 test('should create <entity> and display it', async () => {
   const user = userEvent.setup();
 
-  const state = await TestSetup.forUser(TestSessions.someRole())
+  const state = await TestSetup
+    .forUser(TestSessions.someRole())
     .withEntityList(entityId, [])
     .renderAt('/entity/page');
 
@@ -1162,20 +1136,21 @@ test('should create <entity> and display it', async () => {
 **Scenario:** System handles errors gracefully
 
 **Characteristics:**
-
 - Mock gateway to throw errors
 - Verify error messages display
 - Ensure system doesn't crash
 
 **Template:**
-
 ```typescript
 test('should handle <error condition> gracefully', async () => {
   // Mock error response
   const { EntityGateway } = await import('path/to/gateway');
-  vi.spyOn(EntityGateway.prototype, 'getEntity').mockRejectedValue(new Error('Entity not found'));
+  vi.spyOn(EntityGateway.prototype, 'getEntity')
+    .mockRejectedValue(new Error('Entity not found'));
 
-  await TestSetup.forUser(TestSessions.someRole()).renderAt('/entity/nonexistent');
+  await TestSetup
+    .forUser(TestSessions.someRole())
+    .renderAt('/entity/nonexistent');
 
   await waitForAppLoad();
 
@@ -1190,15 +1165,14 @@ test('should handle <error condition> gracefully', async () => {
 **Scenario:** Different roles have different access
 
 **Characteristics:**
-
 - Test with different user sessions
 - Verify access granted/denied appropriately
 
 **Template:**
-
 ```typescript
 test('should allow <role> to access <feature>', async () => {
-  await TestSetup.forUser(TestSessions.authorizedRole())
+  await TestSetup
+    .forUser(TestSessions.authorizedRole())
     .withEntity(testEntity)
     .renderAt('/entity/page');
 
@@ -1207,7 +1181,9 @@ test('should allow <role> to access <feature>', async () => {
 }, 20000);
 
 test('should deny <role> access to <feature>', async () => {
-  await TestSetup.forUser(TestSessions.unauthorizedRole()).renderAt('/entity/page');
+  await TestSetup
+    .forUser(TestSessions.unauthorizedRole())
+    .renderAt('/entity/page');
 
   await waitForAppLoad();
   await expectPageToMatch(/access denied|not found/i);
@@ -1221,29 +1197,26 @@ test('should deny <role> access to <feature>', async () => {
 **Scenario:** User navigates between tabs/pages
 
 **Characteristics:**
-
 - Render at specific routes
 - Verify tab content displays correctly
 
 **Template:**
-
 ```typescript
 test.each([
   { route: '/entity/123/tab1', expectedText: 'Tab 1 Content' },
   { route: '/entity/123/tab2', expectedText: 'Tab 2 Content' },
   { route: '/entity/123/tab3', expectedText: 'Tab 3 Content' },
-])(
-  'should display correct content for $route',
-  async ({ route, expectedText }) => {
-    const testEntity = MockData.getEntity({ override: { id: '123' } });
+])('should display correct content for $route', async ({ route, expectedText }) => {
+  const testEntity = MockData.getEntity({ override: { id: '123' } });
 
-    await TestSetup.forUser(TestSessions.someRole()).withEntity(testEntity).renderAt(route);
+  await TestSetup
+    .forUser(TestSessions.someRole())
+    .withEntity(testEntity)
+    .renderAt(route);
 
-    await waitForAppLoad();
-    await expectPageToContain(expectedText);
-  },
-  20000,
-);
+  await waitForAppLoad();
+  await expectPageToContain(expectedText);
+}, 20000);
 ```
 
 ---
@@ -1253,18 +1226,17 @@ test.each([
 **Scenario:** Testing features behind feature flags
 
 **Characteristics:**
-
 - Features gated by LaunchDarkly feature flags
 - Need to enable/disable flags for specific tests
 
 **Template:**
-
 ```typescript
 test('should display feature when flag is enabled', async () => {
   const testEntity = MockData.getEntity({ override: { id: '123' } });
 
-  await TestSetup.forUser(TestSessions.someRole())
-    .withFeatureFlag('my-feature', true) // Enable the feature flag
+  await TestSetup
+    .forUser(TestSessions.someRole())
+    .withFeatureFlag('my-feature', true)  // Enable the feature flag
     .withEntity(testEntity)
     .renderAt('/entity/123');
 
@@ -1275,8 +1247,9 @@ test('should display feature when flag is enabled', async () => {
 test('should hide feature when flag is disabled', async () => {
   const testEntity = MockData.getEntity({ override: { id: '123' } });
 
-  await TestSetup.forUser(TestSessions.someRole())
-    .withFeatureFlag('my-feature', false) // Disable the feature flag
+  await TestSetup
+    .forUser(TestSessions.someRole())
+    .withFeatureFlag('my-feature', false)  // Disable the feature flag
     .withEntity(testEntity)
     .renderAt('/entity/123');
 
@@ -1286,7 +1259,8 @@ test('should hide feature when flag is disabled', async () => {
 
 // Multiple feature flags
 test('should enable multiple features', async () => {
-  await TestSetup.forUser(TestSessions.someRole())
+  await TestSetup
+    .forUser(TestSessions.someRole())
     .withFeatureFlags({
       'feature-one': true,
       'feature-two': true,
@@ -1300,14 +1274,12 @@ test('should enable multiple features', async () => {
 ```
 
 **How Feature Flags Work:**
-
 - **Backend**: Mocks `@launchdarkly/node-server-sdk` module
 - **Frontend**: Mocks `launchdarkly-react-client-sdk` module
 - **Default**: All flags in `common/src/feature-flags.ts` are enabled by default in tests
 - **Override**: Use `.withFeatureFlag()` to override defaults for specific tests
 
 **Common Feature Flags:**
-
 - `chapter-eleven-enabled` - Chapter 11 case support
 - `transfer-orders-enabled` - Case transfer functionality
 - `consolidations-enabled` - Case consolidation functionality
@@ -1321,15 +1293,12 @@ test('should enable multiple features', async () => {
 **Symptom:** BDD coverage is 60%, baseline was 95%
 
 **Possible Causes:**
-
 1. Missing BDD scenarios for specific branches
 2. Unit tests tested implementation details (not user-facing)
 3. Mock configurations don't trigger code paths
 
 **Solution:**
-
 1. **Review uncovered lines:**
-
    ```bash
    # Open coverage report and find uncovered lines
    open coverage/index.html
@@ -1354,15 +1323,12 @@ test('should enable multiple features', async () => {
 **Symptom:** Tests pass sometimes, fail other times
 
 **Possible Causes:**
-
 1. Race conditions (not waiting for async operations)
 2. Test pollution (shared state between tests)
 3. Timing issues
 
 **Solution:**
-
 1. **Add proper waits:**
-
    ```typescript
    // Instead of:
    expect(screen.getByText('Text')).toBeInTheDocument();
@@ -1374,7 +1340,6 @@ test('should enable multiple features', async () => {
    ```
 
 2. **Ensure cleanup:**
-
    ```typescript
    afterEach(() => {
      clearAllRepositorySpies(); // Clear spies between tests
@@ -1395,15 +1360,12 @@ test('should enable multiple features', async () => {
 **Symptom:** `screen.getByText()` fails, but text is visible
 
 **Possible Causes:**
-
 1. Text is split across multiple DOM elements
 2. Loading state hasn't completed
 3. Text has special formatting (regex needed)
 
 **Solution:**
-
 1. **Use document.body.textContent:**
-
    ```typescript
    await waitFor(() => {
      const body = document.body.textContent || '';
@@ -1412,7 +1374,6 @@ test('should enable multiple features', async () => {
    ```
 
 2. **Use regex for partial matches:**
-
    ```typescript
    await expectPageToMatch(/partial.*text/i);
    ```
@@ -1429,14 +1390,11 @@ test('should enable multiple features', async () => {
 **Symptom:** Coverage includes unrelated files
 
 **Possible Causes:**
-
 1. Coverage tool is including all files by default
 2. Need to filter coverage report
 
 **Solution:**
-
 1. **Extract coverage for specific files:**
-
    ```bash
    # Use jq to filter JSON coverage report
    cat coverage/coverage-summary.json | \
@@ -1452,8 +1410,8 @@ test('should enable multiple features', async () => {
      include: [
        'backend/lib/use-cases/trustees/**',
        'backend/lib/controllers/trustees/**',
-       'user-interface/src/trustees/**',
-     ];
+       'user-interface/src/trustees/**'
+     ]
    }
    ```
 
@@ -1464,12 +1422,10 @@ test('should enable multiple features', async () => {
 **Symptom:** `.withTrustee()` is not a function
 
 **Possible Causes:**
-
 1. Method not yet implemented
 2. Import path incorrect
 
 **Solution:**
-
 1. **Add method to Fluent API:**
    - Edit `test/bdd/helpers/fluent-test-setup.ts`
    - Add method following existing patterns
@@ -1484,7 +1440,6 @@ test('should enable multiple features', async () => {
 ## Summary Checklist
 
 ### Pre-Migration
-
 - [ ] Identify all unit tests for the feature
 - [ ] Categorize tests by layer (backend/frontend)
 - [ ] Map tests to user journeys
@@ -1492,7 +1447,6 @@ test('should enable multiple features', async () => {
 - [ ] Document coverage targets
 
 ### Implementation
-
 - [ ] Create BDD test file in appropriate feature directory
 - [ ] Extend Fluent API if needed
 - [ ] Add test fixtures (sessions, data) if needed
@@ -1501,7 +1455,6 @@ test('should enable multiple features', async () => {
 - [ ] Run full BDD suite to check for pollution
 
 ### Verification
-
 - [ ] Run BDD tests with coverage
 - [ ] Compare coverage with baseline
 - [ ] Document coverage comparison
@@ -1509,7 +1462,6 @@ test('should enable multiple features', async () => {
 - [ ] Get team review
 
 ### Cleanup
-
 - [ ] Document migration in BDD test file
 - [ ] Create PR with BDD tests (keep unit tests)
 - [ ] After approval, create PR to remove unit tests
@@ -1543,9 +1495,9 @@ test('should enable multiple features', async () => {
    - Total: _____
 
 4. **What are the main user journeys?**
-   1. ***
-   2. ***
-   3. ***
+   1. _________________
+   2. _________________
+   3. _________________
 
 5. **Is this read-only or does it involve writes?**
    - [ ] Read-only (simpler, no state)

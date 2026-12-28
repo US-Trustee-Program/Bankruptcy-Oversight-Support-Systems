@@ -54,6 +54,7 @@
     ...new Set([...permissions.map((p) => p.userId), ...elevations.map((e) => e.id)]),
   ];
   print(`People affected: ${userIds.length}`);
+  print(`User IDs: ${JSON.stringify(userIds)}`);
 
   // Sessions go first: once the permissions are gone, a re-run could not tell whose they were.
   const sessions = read(
