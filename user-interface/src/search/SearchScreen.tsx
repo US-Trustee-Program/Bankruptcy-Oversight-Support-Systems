@@ -106,6 +106,7 @@ export default function SearchScreen() {
 
   const showNoResultsOpenOnlyHint =
     !isSearching &&
+    !searchError &&
     hasResults === false &&
     searchPredicate.excludeClosedCases === true &&
     !searchPredicate.caseNumber;
@@ -125,6 +126,7 @@ export default function SearchScreen() {
 
   const showNoResultsWithCountHint =
     !isSearching &&
+    !searchError &&
     hasResults === false &&
     searchPredicate.excludeClosedCases === true &&
     !!searchPredicate.caseNumber &&
