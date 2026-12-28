@@ -117,16 +117,26 @@ describe('search screen', () => {
       expect.objectContaining({ ...pagination, chapters: ['11', '12'] }),
       includeAssignments,
     );
+  });
 
-    const clearButton = document.querySelector('#case-chapter-search .clear-all-button');
-    expect(clearButton).toBeInTheDocument();
+  test('should leave chapters out of the search after they are cleared', async () => {
+    renderWithoutProps();
 
-    await userEvent.click(clearButton!);
-
+    await TestingUtilities.toggleComboBoxItemSelection('case-chapter-search', 2);
+    await userEvent.click(document.querySelector('#case-chapter-search .clear-all-button')!);
     await waitFor(() => {
       expect(
         document.querySelector('#case-chapter-search-item-list li.selected'),
       ).not.toBeInTheDocument();
+    });
+
+    await userEvent.click(getSearchButton());
+
+    await waitFor(() => {
+      expect(searchCasesSpy).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ chapters: expect.anything() }),
+        includeAssignments,
+      );
     });
   });
 
@@ -281,8 +291,11 @@ describe('search screen', () => {
       expect(table).not.toBeInTheDocument();
 
       noResultsAlert = document.querySelector('#no-results-alert');
-      expect(noResultsAlert).toBeInTheDocument();
       expect(noResultsAlert).toBeVisible();
+      expect(noResultsAlert).toHaveTextContent('No Open cases found');
+      expect(noResultsAlert).toHaveTextContent(
+        'There may be closed cases that match your search filters.',
+      );
     });
 
     emptySpy.mockResolvedValue(searchResponseBody);
@@ -335,8 +348,8 @@ describe('search screen', () => {
       expect(getResultsTable()).not.toBeInTheDocument();
 
       const searchErrorAlert = document.querySelector('#search-error-alert');
-      expect(searchErrorAlert).toBeInTheDocument();
       expect(searchErrorAlert).toBeVisible();
+      expect(searchErrorAlert).toHaveTextContent('Search results not available');
     });
 
     await waitFor(() => {
@@ -412,7 +425,9 @@ describe('search screen', () => {
 
     await waitFor(() => {
       expect(getResultsTable()).toBeInTheDocument();
-      expect(document.querySelector('#closed-cases-hint-alert')).toBeInTheDocument();
+      expect(document.querySelector('#closed-cases-hint-alert')).toHaveTextContent(
+        'There may be closed cases that match your search filters.',
+      );
     });
   });
 
@@ -668,7 +683,7 @@ describe('search screen', () => {
     expect(rows).toHaveLength(caseList.length);
     expect(searchCasesSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        chapters: expect.any(Array<string>),
+        chapters: ['11'],
       }),
       includeAssignments,
     );
@@ -836,15 +851,6 @@ describe('search screen', () => {
   });
 
   describe('debtor name search', () => {
-    test('should show debtor name field', async () => {
-      renderWithoutProps();
-
-      await waitFor(() => {
-        const debtorNameInput = screen.queryByLabelText(/debtor name/i);
-        expect(debtorNameInput).toBeInTheDocument();
-      });
-    });
-
     test('should search by debtor name', async () => {
       renderWithoutProps();
 
@@ -954,7 +960,7 @@ describe('search screen', () => {
       expect(searchCasesSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           debtorName: 'Michael Johnson',
-          chapters: expect.any(Array<string>),
+          chapters: ['11'],
         }),
         includeAssignments,
       );
@@ -1086,8 +1092,11 @@ describe('search screen', () => {
     const checkboxEvent = { name: 'Include Closed Cases Checkbox Checked' };
     const linkEvent = { name: 'Include Closed Cases Link Clicked' };
     let trackEventMock: ReturnType<typeof vi.fn>;
+    let now: number;
 
     beforeEach(() => {
+      now = 1000;
+      vi.spyOn(performance, 'now').mockImplementation(() => now);
       trackEventMock = vi.fn();
       const { reactPlugin } = AppInsightsModule.getAppInsights();
       vi.spyOn(AppInsightsModule, 'getAppInsights').mockReturnValue({
@@ -1111,26 +1120,37 @@ describe('search screen', () => {
       expect(trackEventMock).toHaveBeenCalledWith(checkboxEvent, { msFromFirstSearch: undefined });
     });
 
-    test('should send the time since the first search when the checkbox is checked', async () => {
+    test('should send nothing when the checkbox is unchecked', async () => {
+      renderWithoutProps();
+      const checkbox = document.querySelector('#checkbox-include-closed-click-target')!;
+
+      await userEvent.click(checkbox);
+      await userEvent.click(checkbox);
+
+      expect(screen.getByTestId('checkbox-include-closed')).not.toBeChecked();
+      expect(trackEventMock).toHaveBeenCalledTimes(1);
+    });
+
+    test('should send the time since the first of two searches when the checkbox is checked', async () => {
       renderWithoutProps();
       await searchAndWaitForHint();
+      now = 5000;
+      await searchAndWaitForHint();
+      now = 9000;
 
       await userEvent.click(document.querySelector('#checkbox-include-closed-click-target')!);
 
-      expect(trackEventMock).toHaveBeenCalledWith(checkboxEvent, {
-        msFromFirstSearch: expect.any(Number),
-      });
+      expect(trackEventMock).toHaveBeenCalledWith(checkboxEvent, { msFromFirstSearch: 8000 });
     });
 
     test('should send the time since the first search when the link is clicked', async () => {
       renderWithoutProps();
       await searchAndWaitForHint();
+      now = 4000;
 
       await userEvent.click(screen.getByRole('button', { name: 'Include Closed Cases' }));
 
-      expect(trackEventMock).toHaveBeenCalledWith(linkEvent, {
-        msFromFirstSearch: expect.any(Number),
-      });
+      expect(trackEventMock).toHaveBeenCalledWith(linkEvent, { msFromFirstSearch: 3000 });
     });
   });
 });
