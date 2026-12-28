@@ -247,14 +247,6 @@ export async function spyOnAllGateways(
     explicitMocks.UserGroupsMongoRepository,
   );
 
-  const { UsersMongoRepository } =
-    await import('../../../backend/lib/adapters/gateways/mongo/user.repository');
-  spyOnAllGatewayMethods(
-    UsersMongoRepository,
-    'UsersMongoRepository',
-    explicitMocks.UsersMongoRepository,
-  );
-
   const { UserSessionCacheMongoRepository } =
     await import('../../../backend/lib/adapters/gateways/mongo/user-session-cache.mongo.repository');
   spyOnAllGatewayMethods(

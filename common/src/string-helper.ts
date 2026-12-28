@@ -22,6 +22,13 @@ export function includesIgnoringCase(
 }
 
 /**
+ * Escapes special regex characters in a string for safe use in RegExp.
+ */
+export function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+}
+
+/**
  * Normalize a yes/no string flag to a canonical lowercase value.
  * Trims whitespace and lowercases. Returns undefined when the input is absent.
  *

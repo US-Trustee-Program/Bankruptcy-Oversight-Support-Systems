@@ -109,42 +109,6 @@ export class OfficesMongoRepository extends BaseMongoRepository implements Offic
     }
   }
 
-  public async putOrExtendOfficeStaff(officeCode: string, staff: Staff, expires: string) {
-    try {
-      const existing = await this.findOneOfficeStaff(officeCode, staff);
-      const newTtl = (new Date(expires).valueOf() - Date.now()) / 1000;
-
-      let officeStaff: OfficeStaff;
-      if (existing) {
-        officeStaff = createAuditRecord<OfficeStaff>({
-          ...existing,
-          ttl: Math.max(existing.ttl, newTtl),
-        });
-        officeStaff.roles = Array.from(new Set([...existing.roles, ...staff.roles]));
-      } else {
-        officeStaff = createAuditRecord<OfficeStaff>({
-          id: staff.id,
-          documentType: 'OFFICE_STAFF',
-          officeCode,
-          ...staff,
-          ttl: newTtl,
-        });
-      }
-
-      const query = and(
-        doc('officeCode').equals(officeCode),
-        doc('id').equals(staff.id),
-        doc('documentType').equals('OFFICE_STAFF'),
-      );
-
-      await this.getAdapter<OfficeStaff>().replaceOne(query, officeStaff, true);
-    } catch (originalError) {
-      throw getCamsErrorWithStack(originalError, MODULE_NAME, {
-        camsStackInfo: { message: 'Failed to create or update office staff.', module: MODULE_NAME },
-      });
-    }
-  }
-
   public async search(predicate?: OfficeUserRolesPredicate): Promise<OfficeStaff[]> {
     const conditions: ConditionOrConjunction<OfficeStaff>[] = [];
     if (predicate?.userId) {

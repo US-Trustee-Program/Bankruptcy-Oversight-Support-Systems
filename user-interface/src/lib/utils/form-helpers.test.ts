@@ -44,16 +44,20 @@ describe('form-helpers', () => {
       expect(focusSpy).toHaveBeenCalled();
     });
 
-    test('should scroll to an error about a phone list, which has no input of its own', () => {
+    test('should scroll to an error about a phone list and focus its first Phone Type', () => {
+      const phoneList = document.createElement('div');
+      phoneList.className = 'phone-entry-list';
+      const firstType = document.createElement('select');
       mockElement.className = 'phone-entry-list__error';
       mockElement.replaceChildren('Only one Fax number is allowed');
-      document.body.append(mockElement);
+      phoneList.append(firstType, document.createElement('select'), mockElement);
+      document.body.append(phoneList);
 
       scrollToFirstError();
       vi.runAllTimers();
 
       expect(scrollIntoViewSpy).toHaveBeenCalled();
-      expect(focusSpy).not.toHaveBeenCalled();
+      expect(firstType).toHaveFocus();
     });
 
     test('should handle case when no error element is found', () => {

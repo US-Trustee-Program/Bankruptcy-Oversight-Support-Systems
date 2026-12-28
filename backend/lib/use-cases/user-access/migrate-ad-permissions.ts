@@ -65,9 +65,9 @@ type AdMember = { user: CamsUserReference; roles: CamsRoleType[]; offices: UstpO
 
 /**
  * What AD-based sign-in gives a user from their groups, as permissions: each role group in each
- * office group (decision 2), never collapsed to a region. Super User and Privileged Identity User
- * have no region or office, whatever the offices (decisions 8 and 13; isUnscopedRole); any other
- * role with no office group is No Region (decision 11).
+ * office group (decision 2), never collapsed to a region. Super User has no region or office,
+ * whatever the offices (decision 8; isUnscopedRole); any other role with no office group is No
+ * Region (decision 11).
  */
 function translateAdGroups(
   roles: CamsRoleType[],

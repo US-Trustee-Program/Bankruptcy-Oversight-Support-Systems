@@ -35,6 +35,7 @@ export type PhoneEntryListProps = {
 export default function PhoneEntryList(props: Readonly<PhoneEntryListProps>) {
   const { phones, onChange, errors, oneOfEachType, requiredType, errorMessage } = props;
   const baseId = useId();
+  const listErrorId = `${baseId}-list-error`;
   const extensionRefs = useRef<(InputRef | null)[]>([]);
   const typeRefs = useRef<(HTMLSelectElement | null)[]>([]);
   const rowToFocus = useRef<number | null>(null);
@@ -103,6 +104,8 @@ export default function PhoneEntryList(props: Readonly<PhoneEntryListProps>) {
                   value={phone.type}
                   onChange={(e) => handleTypeChange(index, e.target.value as PhoneType)}
                   aria-label={`Phone type for entry ${index + 1}`}
+                  aria-invalid={errorMessage ? true : undefined}
+                  aria-describedby={errorMessage ? listErrorId : undefined}
                 >
                   {(oneOfEachType ?? PHONE_TYPES).map((type) => (
                     <option key={type} value={type}>
@@ -165,7 +168,11 @@ export default function PhoneEntryList(props: Readonly<PhoneEntryListProps>) {
       })}
 
       {errorMessage && (
-        <div className="cams-field-error-message phone-entry-list__error" role="alert">
+        <div
+          id={listErrorId}
+          className="cams-field-error-message phone-entry-list__error"
+          role="alert"
+        >
           {errorMessage}
         </div>
       )}

@@ -7,7 +7,7 @@
  * @remarks
  * Uses `setTimeout` to ensure error classes are applied to DOM after React state updates.
  * Works with USWDS Input and ComboBox components that apply `.usa-input-group--error` class, and
- * with PhoneEntryList errors about the list as a whole.
+ * with PhoneEntryList errors about the list as a whole, which focus the first Phone Type.
  *
  * @example
  * ```typescript
@@ -25,8 +25,10 @@ export function scrollToFirstError(): void {
     );
     if (errorElement && 'scrollIntoView' in errorElement) {
       errorElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      const inputElement = errorElement.querySelector('input');
-      inputElement?.focus();
+      const fieldToFix =
+        errorElement.querySelector('input') ??
+        errorElement.closest('.phone-entry-list')?.querySelector('select');
+      fieldToFix?.focus();
     }
   }, 0);
 }

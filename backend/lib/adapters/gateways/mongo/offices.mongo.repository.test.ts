@@ -14,7 +14,6 @@ import { createAuditRecord, SYSTEM_USER_REFERENCE } from '@common/cams/auditable
 import { getCamsError } from '../../../common-errors/error-utilities';
 import { CamsSession } from '@common/cams/session';
 import { DEFAULT_STAFF_TTL } from '../../../use-cases/offices/offices';
-import { Staff } from '@common/cams/users';
 import { NotFoundError } from '../../../common-errors/not-found-error';
 import { OfficeUserRolesPredicate } from '@common/api/search';
 
@@ -137,132 +136,6 @@ describe('offices repo', () => {
     expect(deleteOneSpy).toHaveBeenCalled();
   });
 
-  const staff: Staff = {
-    ...MockData.getCamsUserReference(),
-    roles: [CamsRole.TrialAttorney],
-  };
-  const staffRecords = [
-    ['nonexisting', null],
-    [
-      'existing',
-      {
-        documentType: 'OFFICE_STAFF',
-        officeCode: 'test-office',
-        ...staff,
-        roles: [CamsRole.CaseAssignmentManager],
-        updatedBy: SYSTEM_USER_REFERENCE,
-        updatedOn: '2025-01-01',
-        ttl: DEFAULT_STAFF_TTL,
-      } as OfficeStaff,
-    ],
-  ];
-  test.each(staffRecords)(
-    'should extend %s staff when calling putOrExtendOfficeStaff',
-    async (_name: string, existing: OfficeStaff | null) => {
-      const findOneSpy = vi
-        .spyOn(MongoCollectionAdapter.prototype, 'findOne')
-        .mockResolvedValue(existing);
-      const replaceOneSpy = vi
-        .spyOn(MongoCollectionAdapter.prototype, 'replaceOne')
-        .mockResolvedValue({ id: 'inserted-id', modifiedCount: 1, upsertedCount: 0 });
-
-      const expires = MockData.someDateAfterThisDate(new Date().toISOString(), 2);
-
-      const expectedRoles = existing
-        ? [CamsRole.TrialAttorney, CamsRole.CaseAssignmentManager]
-        : [CamsRole.TrialAttorney];
-      const expectedStaff: OfficeStaff = {
-        documentType: 'OFFICE_STAFF',
-        officeCode: 'test-office',
-        ...staff,
-        roles: expect.arrayContaining(expectedRoles),
-        updatedBy: expect.anything(),
-        updatedOn: expect.anything(),
-        createdBy: expect.anything(),
-        createdOn: expect.anything(),
-        ttl: expect.anything(),
-      };
-
-      await repo.putOrExtendOfficeStaff('test-office', staff, expires);
-
-      expect(findOneSpy).toHaveBeenCalled();
-      expect(replaceOneSpy).toHaveBeenCalledWith(expect.anything(), expectedStaff, true);
-    },
-  );
-
-  test('should insert when no existing staff', async () => {
-    vi.spyOn(MongoCollectionAdapter.prototype, 'findOne').mockRejectedValue(
-      new NotFoundError('test-module'),
-    );
-    const replaceOneSpy = vi
-      .spyOn(MongoCollectionAdapter.prototype, 'replaceOne')
-      .mockResolvedValue({ id: 'inserted-id', modifiedCount: 0, upsertedCount: 1 });
-    const expectedStaff: OfficeStaff = {
-      documentType: 'OFFICE_STAFF',
-      officeCode: 'test-office',
-      ...staff,
-      roles: [CamsRole.TrialAttorney],
-      updatedBy: expect.anything(),
-      updatedOn: expect.anything(),
-      createdBy: expect.anything(),
-      createdOn: expect.anything(),
-      ttl: expect.anything(),
-    };
-
-    await repo.putOrExtendOfficeStaff(
-      'test-office',
-      staff,
-      MockData.someDateAfterThisDate(new Date().toISOString()),
-    );
-    expect(replaceOneSpy).toHaveBeenCalledWith(expect.anything(), expectedStaff, true);
-  });
-
-  test('putOrExtendOfficeStaff uses existing.ttl if it is greater than newTtl', async () => {
-    const officeCode = 'test-office';
-    const staff = { ...MockData.getCamsUserReference(), roles: [CamsRole.TrialAttorney] };
-    const existing = {
-      documentType: 'OFFICE_STAFF',
-      officeCode,
-      ...staff,
-      roles: [CamsRole.CaseAssignmentManager],
-      updatedBy: SYSTEM_USER_REFERENCE,
-      updatedOn: '2025-01-01',
-      ttl: 10000, // greater than newTtl
-    };
-    vi.spyOn(MongoCollectionAdapter.prototype, 'findOne').mockResolvedValue(existing);
-    const replaceOneSpy = vi
-      .spyOn(MongoCollectionAdapter.prototype, 'replaceOne')
-      .mockResolvedValue({ id: 'inserted-id', modifiedCount: 1, upsertedCount: 0 });
-    // newTtl is less than existing.ttl
-    const expires = new Date(Date.now() + 5000 * 1000).toISOString();
-    await repo.putOrExtendOfficeStaff(officeCode, staff, expires);
-    const calledStaff = replaceOneSpy.mock.calls[0][1];
-    expect(calledStaff.ttl).toBe(10000);
-  });
-
-  test('putOrExtendOfficeStaff uses newTtl if it is greater than existing.ttl', async () => {
-    const officeCode = 'test-office';
-    const staff = { ...MockData.getCamsUserReference(), roles: [CamsRole.TrialAttorney] };
-    const existing = {
-      documentType: 'OFFICE_STAFF',
-      officeCode,
-      ...staff,
-      roles: [CamsRole.CaseAssignmentManager],
-      updatedBy: SYSTEM_USER_REFERENCE,
-      updatedOn: '2025-01-01',
-      ttl: 5000, // less than newTtl
-    };
-    vi.spyOn(MongoCollectionAdapter.prototype, 'findOne').mockResolvedValue(existing);
-    const replaceOneSpy = vi
-      .spyOn(MongoCollectionAdapter.prototype, 'replaceOne')
-      .mockResolvedValue({ id: 'inserted-id', modifiedCount: 1, upsertedCount: 0 });
-    // newTtl is greater than existing.ttl
-    const expires = new Date(Date.now() + 10000 * 1000).toISOString();
-    await repo.putOrExtendOfficeStaff(officeCode, staff, expires);
-    const calledStaff = replaceOneSpy.mock.calls[0][1];
-    expect(calledStaff.ttl).toBeGreaterThan(9000); // allow for some clock drift
-  });
-
   test('should search', async () => {
     const findSpy = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
     const predicate: OfficeUserRolesPredicate = {
@@ -326,40 +199,6 @@ describe('offices repo', () => {
       vi.spyOn(MongoCollectionAdapter.prototype, 'deleteOne').mockRejectedValue(error);
 
       await expect(repo.findAndDeleteStaff(officeCode, session.user.id)).rejects.toThrow(
-        expect.objectContaining({
-          message: 'Unknown Error',
-          status: 500,
-          module: 'OFFICES-MONGO-REPOSITORY',
-          originalError: expect.stringContaining('Error: some error'),
-        }),
-      );
-    });
-
-    test('should throw CamsError when putOrExtendOfficeStaff encounters an error', async () => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'findOne').mockRejectedValue(
-        new NotFoundError('test-module'),
-      );
-      vi.spyOn(MongoCollectionAdapter.prototype, 'replaceOne').mockRejectedValue(
-        new Error('some error'),
-      );
-      const expires = MockData.someDateAfterThisDate(new Date().toISOString(), 2);
-      await expect(repo.putOrExtendOfficeStaff('test-office', staff, expires)).rejects.toThrow(
-        expect.objectContaining({
-          message: 'Unknown Error',
-          status: 500,
-          module: 'OFFICES-MONGO-REPOSITORY',
-          originalError: expect.stringContaining('Error: some error'),
-        }),
-      );
-    });
-
-    test('should throw CamsError when findOne throws an error other than NotFound when putOrExtendOfficeStaff is called', async () => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'findOne').mockRejectedValue(
-        new Error('some error'),
-      );
-      const expires = MockData.someDateAfterThisDate(new Date().toISOString(), 2);
-
-      await expect(repo.putOrExtendOfficeStaff('test-office', staff, expires)).rejects.toThrow(
         expect.objectContaining({
           message: 'Unknown Error',
           status: 500,
@@ -455,36 +294,6 @@ describe('offices repo', () => {
         new NotFoundError('OFFICES-MONGO-REPOSITORY'),
       );
       await expect(repo.findAndDeleteStaff('office', 'user')).rejects.toThrow(NotFoundError);
-    });
-
-    test('putOrExtendOfficeStaff merges roles and updates TTL', async () => {
-      const staff = { ...MockData.getCamsUserReference(), roles: [CamsRole.TrialAttorney] };
-      const existing = {
-        documentType: 'OFFICE_STAFF',
-        officeCode: 'test-office',
-        ...staff,
-        roles: [CamsRole.CaseAssignmentManager],
-        updatedBy: SYSTEM_USER_REFERENCE,
-        updatedOn: '2025-01-01',
-        ttl: DEFAULT_STAFF_TTL,
-      };
-      const findOneSpy = vi
-        .spyOn(MongoCollectionAdapter.prototype, 'findOne')
-        .mockResolvedValue(existing);
-      const replaceOneSpy = vi
-        .spyOn(MongoCollectionAdapter.prototype, 'replaceOne')
-        .mockResolvedValue({ id: 'inserted-id', modifiedCount: 1, upsertedCount: 0 });
-      const expires = MockData.someDateAfterThisDate(new Date().toISOString(), 2);
-      await repo.putOrExtendOfficeStaff('test-office', staff, expires);
-      expect(findOneSpy).toHaveBeenCalled();
-      expect(replaceOneSpy).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          roles: expect.arrayContaining([CamsRole.TrialAttorney, CamsRole.CaseAssignmentManager]),
-          ttl: expect.anything(),
-        }),
-        true,
-      );
     });
 
     test('getOfficeAttorneys throws error from find', async () => {

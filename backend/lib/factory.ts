@@ -35,7 +35,6 @@ import {
   TrusteesRepository,
   UserGroupsRepository,
   UserSessionCacheRepository,
-  UsersRepository,
 } from './use-cases/gateways.types';
 import DxtrOrdersGateway from './adapters/gateways/dxtr/orders.dxtr.gateway';
 import { OfficesGateway } from './use-cases/offices/offices.types';
@@ -72,7 +71,6 @@ import { MockAtsGateway } from './adapters/gateways/ats/ats.mock.gateway';
 import { deferRelease } from './deferrable/defer-release';
 import { CaseNotesMongoRepository } from './adapters/gateways/mongo/case-notes.mongo.repository';
 import { TrusteeNotesMongoRepository } from './adapters/gateways/mongo/trustee-notes.mongo.repository';
-import { UsersMongoRepository } from './adapters/gateways/mongo/user.repository';
 import MockUserGroupGateway from './testing/mock-gateways/mock-user-group-gateway';
 import { getCamsErrorWithStack } from './common-errors/error-utilities';
 import { OfficeAssigneeMongoRepository } from './adapters/gateways/mongo/office-assignee.mongo.repository';
@@ -152,7 +150,6 @@ let officeStaffSyncStateRepo: RuntimeStateRepository<OfficeStaffSyncState>;
 let phoneticBackfillStateRepo: RuntimeStateRepository<PhoneticBackfillState>;
 let caseAppointmentDateBackfillStateRepo: RuntimeStateRepository<CaseAppointmentDateBackfillState>;
 let trusteeNotesMetricsSyncStateRepo: RuntimeStateRepository<TrusteeNotesMetricsState>;
-let usersRepository: UsersRepository;
 
 let mockOrdersRepository: MockMongoRepository;
 let mockConsolidationsRepository: MockMongoRepository;
@@ -396,18 +393,6 @@ const getTrusteeNotesMetricsSyncStateRepo = (
     trusteeNotesMetricsSyncStateRepo = getRuntimeStateRepository<TrusteeNotesMetricsState>(context);
   }
   return trusteeNotesMetricsSyncStateRepo;
-};
-
-const getUsersRepository = (context: ApplicationContext): UsersRepository => {
-  if (context.config.get('dbMock')) {
-    return MockMongoRepository.getInstance(context);
-  }
-
-  if (!usersRepository) {
-    usersRepository = new UsersMongoRepository(context);
-    deferRelease(usersRepository, context);
-  }
-  return usersRepository;
 };
 
 const getAuthorizationGateway = (context: ApplicationContext): OpenIdConnectGateway => {
@@ -775,7 +760,6 @@ const factory = {
   getFailureQueueGateway,
   getFailureNoticeGateway,
   getUserGroupGateway,
-  getUsersRepository,
   getTrusteesRepository,
   getTrusteeCaseAppointmentsRepository,
   getTrusteeAppointmentsRepository,

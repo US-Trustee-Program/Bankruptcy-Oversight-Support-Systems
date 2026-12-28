@@ -34,8 +34,8 @@ async function applicationContextCreator<B = unknown>(
   const { invocationContext, logger, request } = args;
 
   // getApplicationContext evaluates feature flags with the anonymous context so
-  // session resolution can read them (PIM role elevation is gated on the
-  // 'privileged-identity-management' flag). finalizeApplicationContext then
+  // session resolution can read them (sign-in reads
+  // 'cams-role-assignments'). finalizeApplicationContext then
   // resolves the session and re-evaluates flags for the authenticated user.
   const context = await getApplicationContext<B>({
     invocationContext,

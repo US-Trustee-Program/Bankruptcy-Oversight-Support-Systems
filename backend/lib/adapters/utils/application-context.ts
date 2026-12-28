@@ -49,9 +49,8 @@ export async function getApplicationContextSession(
  * the session, then reconciles feature flags to the authenticated user.
  *
  * The context passed in MUST already carry the anonymous feature-flag evaluation.
- * Session resolution reads feature flags — PIM role elevation is gated on the
- * 'privileged-identity-management' flag — so an empty flag set at this point
- * silently drops a user's elevated roles. Feature flags are re-evaluated against
+ * Session resolution reads feature flags — where roles come from depends on
+ * 'cams-role-assignments' — so an empty flag set at this point silently resolves them the wrong way. Feature flags are re-evaluated against
  * the resolved user afterward so request handlers see user-targeted values.
  */
 export async function finalizeApplicationContext<B = unknown>(

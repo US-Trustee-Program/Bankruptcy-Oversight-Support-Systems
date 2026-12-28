@@ -199,12 +199,12 @@ async function removeFromRow(
 }
 
 /**
- * Goes back to the CAMS Users tab and removes the permissions a test granted, so later tests and
- * retries still find users without permissions (the e2e Okta group is small).
+ * Reloads the CAMS Users tab and removes the permissions a test granted, so later tests and retries
+ * still find users without permissions (the e2e Okta group is small). The reload drops any filter a
+ * failed test left on, which could hide the permissions to remove.
  */
 async function removeGranted(page: Page, user: CamsUserWithPermissions, permissionIds: string[]) {
-  await page.locator('#permissions-tabs').getByRole('link', { name: 'CAMS Users' }).click();
-  await expect(page.locator('#cams-users-table')).toBeVisible(timeoutOption);
+  await openPermissions(page);
   for (const permissionId of permissionIds) await removeFromRow(page, user, permissionId);
 }
 
@@ -231,6 +231,31 @@ async function removingGrants(
     if (failure === undefined) throw cleanupError;
   }
   if (failure !== undefined) throw failure;
+}
+
+/** Picks an option in a multi-select filter, then closes its list, which can cover the pills. */
+async function chooseFilterOption(page: Page, filterId: string, value: string) {
+  await page.locator(`#${filterId}-combo-box-input`).click();
+  await page.locator(`#${filterId}-item-list li[data-value="${value}"]`).click();
+  await page.keyboard.press('Escape');
+}
+
+/** The users returned once `change` makes the list reload with exactly these filters (null: none). */
+async function usersFilteredBy(
+  page: Page,
+  filters: { scopes: string | null; roles: string | null },
+  change: () => Promise<void>,
+): Promise<CamsUserWithPermissions[]> {
+  const filtered = page.waitForResponse((response) => {
+    const { searchParams } = new URL(response.url());
+    return (
+      isUsersListResponse(response) &&
+      searchParams.get('scopes') === filters.scopes &&
+      searchParams.get('roles') === filters.roles
+    );
+  }, timeoutOption);
+  await change();
+  return (await (await filtered).json()).data as CamsUserWithPermissions[];
 }
 
 /** Opens the Change History tab and returns the changes it loaded, newest first. */
@@ -659,6 +684,104 @@ test.describe('Administration > Permissions', () => {
     const userCells = await rows.locator('.col-user').allInnerTexts();
     expect(userCells).toHaveLength(changes.length);
     for (const text of userCells) expect(text).toContain(user.name);
+  });
+
+  // CAMS-942 Slice 1: "Choosing an office matches only permissions for exactly that office" and
+  // "Clearing the region and office filter". The No Region permission is the one that must hide.
+  test('filters CAMS Users by office, showing only matching permissions', async ({ page }) => {
+    const user = userWithoutPermissions(users);
+    await removingGrants(page, user, async (granted) => {
+      const { permission, regionId, officeName } = await grantTrialAttorneyInAnOffice(page, user);
+      granted.push(permission.id);
+      const { permission: noRegion } = await grantNoRegion(page, user, CamsRole.Paralegal);
+      granted.push(noRegion.id);
+
+      const scopes = `${permission.regionId}:${permission.officeCode}`;
+      const filtered = page.waitForResponse(
+        (response) =>
+          isUsersListResponse(response) &&
+          new URL(response.url()).searchParams.get('scopes') === scopes,
+        timeoutOption,
+      );
+      await page.locator('#cams-users-region-office-filter-combo-box-input').click();
+      await page
+        .locator(
+          `#cams-users-region-office-filter-item-list li[data-value="${permission.officeCode}"]`,
+        )
+        .click();
+      const matching = (await (await filtered).json()).data as CamsUserWithPermissions[];
+
+      expect(matching.map((match) => match.id)).toContain(user.id);
+      for (const match of matching) {
+        for (const held of match.permissions) {
+          expect(held.officeCode, `permission ${held.id}`).toBe(permission.officeCode);
+        }
+      }
+      const pills = page.locator('#cams-users-scope-pills');
+      await expect(pills).toContainText(`Region ${regionId} - ${officeName}`);
+      await expect(page.locator(`#remove-permission-${permission.id}`)).toBeVisible(timeoutOption);
+      await expect(page.locator(`#remove-permission-${noRegion.id}`)).toBeHidden();
+
+      const cleared = page.waitForResponse(
+        (response) =>
+          isUsersListResponse(response) && !new URL(response.url()).searchParams.has('scopes'),
+        timeoutOption,
+      );
+      // The multi-select list stays open after a choice and can cover the pill.
+      await page.keyboard.press('Escape');
+      await pills.getByRole('button').click();
+      await cleared;
+      await expect(pills).toBeHidden();
+      await expect(page.locator(`#remove-permission-${noRegion.id}`)).toBeVisible(timeoutOption);
+    });
+  });
+
+  // CAMS-942 Slice 2: "Role and region filters must match on the same permission". The user holds
+  // Trial Attorney in an office and Paralegal with No Region, so Paralegal in that office must not
+  // list them. No total counts: other users' permissions can vary.
+  test('filters CAMS Users by role and office on the same permission', async ({ page }) => {
+    const user = userWithoutPermissions(users);
+    await removingGrants(page, user, async (granted) => {
+      const { permission } = await grantTrialAttorneyInAnOffice(page, user);
+      granted.push(permission.id);
+      const { permission: noRegion } = await grantNoRegion(page, user, CamsRole.Paralegal);
+      granted.push(noRegion.id);
+      const scopes = `${permission.regionId}:${permission.officeCode}`;
+      const inOffice = page.locator(`#remove-permission-${permission.id}`);
+      const withNoRegion = page.locator(`#remove-permission-${noRegion.id}`);
+
+      await usersFilteredBy(page, { scopes, roles: null }, () =>
+        chooseFilterOption(page, 'cams-users-region-office-filter', permission.officeCode!),
+      );
+      const trialAttorneys = await usersFilteredBy(
+        page,
+        { scopes, roles: CamsRole.TrialAttorney },
+        () => chooseFilterOption(page, 'cams-users-role-filter', CamsRole.TrialAttorney),
+      );
+      expect(
+        trialAttorneys.find((match) => match.id === user.id)?.permissions.map((held) => held.id),
+      ).toEqual([permission.id]);
+      await expect(inOffice).toBeVisible(timeoutOption);
+      await expect(withNoRegion).toBeHidden();
+
+      const rolePills = page.locator('#cams-users-role-pills');
+      await usersFilteredBy(page, { scopes, roles: null }, () =>
+        rolePills.getByRole('button').click(),
+      );
+      const paralegals = await usersFilteredBy(page, { scopes, roles: CamsRole.Paralegal }, () =>
+        chooseFilterOption(page, 'cams-users-role-filter', CamsRole.Paralegal),
+      );
+      expect(paralegals.map((match) => match.id)).not.toContain(user.id);
+      await expect(rolePills).toContainText('Paralegal');
+      await expect(page.getByTestId(`cams-user-row-${user.id}`)).toBeHidden();
+
+      // Without the office, the role alone finds the No Region permission.
+      await usersFilteredBy(page, { scopes: null, roles: CamsRole.Paralegal }, () =>
+        page.locator('#cams-users-scope-pills').getByRole('button').click(),
+      );
+      await expect(withNoRegion).toBeVisible(timeoutOption);
+      await expect(inOffice).toBeHidden();
+    });
   });
 
   // CAMS-941 Slice 5: "Filter by Region and Offices" and "Removing a pill or choosing Clear removes

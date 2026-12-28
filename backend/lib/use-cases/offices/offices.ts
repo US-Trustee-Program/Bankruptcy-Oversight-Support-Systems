@@ -5,7 +5,6 @@ import factory from '../../factory';
 import { OfficeStaffSyncState } from '../gateways.types';
 import { USTP_OFFICE_NAME_MAP } from '../../adapters/gateways/dxtr/dxtr.constants';
 import { getCamsErrorWithStack } from '../../common-errors/error-utilities';
-import UsersGroupManagement from '../users/usersGroupManagement';
 import { sanitizeDeep } from '../validations';
 import { DocumentCountSummary } from '../dataflow.types';
 import { CamsRole } from '@common/cams/roles';
@@ -105,16 +104,12 @@ export class OfficesUseCase {
       let successCount = 0;
       let failureCount = 0;
       for (const user of users) {
-        // TODO: check if user can be elevated and whether they have a PIM record
         if (!userMap.has(user.id)) {
           userMap.set(user.id, user);
         }
         const userWithRoles = userMap.get(user.id);
-        const maybeElevatedUser = await UsersGroupManagement.getPrivilegedIdentityUser(
-          context,
-          user.id,
-        );
-        userWithRoles.roles = maybeElevatedUser.roles;
+        // Members of no role group have no roles yet.
+        userWithRoles.roles ??= [];
         office.staff.push(userWithRoles);
         try {
           await repository.putOfficeStaff(office.officeCode, userWithRoles);

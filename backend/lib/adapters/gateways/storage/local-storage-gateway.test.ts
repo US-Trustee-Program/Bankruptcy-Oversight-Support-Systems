@@ -1,5 +1,5 @@
 import LocalStorageGateway, { ROLE_MAPPING_PATH } from './local-storage-gateway';
-import { CamsRole } from '@common/cams/roles';
+import { CamsRole, CamsRoles } from '@common/cams/roles';
 
 describe('map get', () => {
   test('should return null for invalid path', () => {
@@ -21,9 +21,11 @@ describe('map get', () => {
     expect(roleMap).toContain(CamsRole.DataVerifier);
   });
 
-  test('should return a key (user group name) calling getPrivilegedIdentityUserRoleKey', () => {
-    const key = LocalStorageGateway.getPrivilegedIdentityUserRoleGroupName();
-    expect(key).toEqual('USTP CAMS Privileged Identity Management');
+  test('should give no role to the retired Privileged Identity AD group', () => {
+    const roleMapping = LocalStorageGateway.getRoleMapping();
+
+    expect(roleMapping.has('USTP CAMS Privileged Identity Management')).toBe(false);
+    expect([...roleMapping.values()].every((role) => CamsRoles.includes(role))).toBe(true);
   });
 
   test('should return the name of the Okta group that lists every CAMS user', () => {

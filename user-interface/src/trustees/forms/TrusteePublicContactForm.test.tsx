@@ -745,6 +745,59 @@ describe('TrusteePublicContactForm Tests', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
+    test('should move focus to the first Phone Type and mark each one invalid when a type repeats', async () => {
+      // jsdom has no scrollIntoView, and scrollToFirstError does nothing without it.
+      Element.prototype.scrollIntoView = vi.fn();
+      onTestFinished(() => {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      });
+      renderEdit([office, fax]);
+
+      await userEvent.selectOptions(typeSelect(1), 'fax');
+      await save();
+
+      await waitFor(() => expect(typeSelect(1)).toHaveFocus());
+      for (const select of [typeSelect(1), typeSelect(2)]) {
+        expect(select).toBeInvalid();
+        expect(select).toHaveAccessibleDescription(/Only one Fax number is allowed/);
+      }
+
+      await userEvent.selectOptions(typeSelect(1), 'office');
+
+      expect(typeSelect(1)).toBeValid();
+      expect(typeSelect(1)).not.toHaveAccessibleDescription();
+    });
+
+    test('should not save two Office numbers', async () => {
+      const { patchSpy } = renderEdit([office, fax]);
+
+      await userEvent.selectOptions(typeSelect(2), 'office');
+      await save();
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Only one Office number is allowed');
+      expect(patchSpy).not.toHaveBeenCalled();
+    });
+
+    test('should save after a stored extension that is too long is corrected', async () => {
+      const { patchSpy } = renderEdit([{ ...office, extension: '12345678' }]);
+
+      await userEvent.clear(extensionInput(1));
+      await userEvent.type(extensionInput(1), '7');
+      await save();
+
+      await expectSavedPhones(patchSpy, [{ ...office, extension: '7' }]);
+    });
+
+    test('should save a change to only the extension with the flag off', async () => {
+      vi.spyOn(featureFlagsHook, 'default').mockReturnValue({ [TRUSTEE_PUBLIC_OFFICE_FAX]: false });
+      const { patchSpy } = renderEdit([office]);
+
+      await userEvent.type(screen.getByTestId('trustee-extension'), '7');
+      await save();
+
+      await expectSavedPhones(patchSpy, [{ ...office, extension: '7' }]);
+    });
+
     test('should not save after the Office number is removed', async () => {
       const { patchSpy } = renderEdit([office, fax]);
 
