@@ -5,7 +5,6 @@ import { BadRequestError } from '../../../common-errors/bad-request';
 import {
   CamsPaginationResponse,
   CaseAppointmentDeleteFilter,
-  CaseAppointmentUpsertOptions,
   SurrogateAppointment,
   TrusteeCaseAppointmentsRepository,
 } from '../../../use-cases/gateways.types';
@@ -383,7 +382,6 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
   async upsert(
     appointment: CaseAppointmentInput,
     documentType: CaseAppointmentDocumentType = 'CASE_APPOINTMENT',
-    options: CaseAppointmentUpsertOptions = {},
   ): Promise<CaseAppointment> {
     assertValidChapter(appointment.chapter);
 
@@ -420,11 +418,6 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
           appointmentWithStatus[field] = stored[field];
         }
       }
-    }
-    // A caller-derived close date applies only when the source and the stored row give none, so it
-    // never replaces a court disposition.
-    if (!appointmentWithStatus.unassignedOn && options.fallbackUnassignedOn) {
-      appointmentWithStatus.unassignedOn = options.fallbackUnassignedOn;
     }
 
     // caseStatus follows the merged dates, whenever dateFiled is present (an enriched doc).

@@ -783,14 +783,12 @@ export interface TrusteeCaseAppointmentsRepository extends Releasable {
    * Writes the appointment by its natural key (documentType, caseId, trusteeId, assignedOn);
    * documentType defaults to CASE_APPOINTMENT. Dates already recorded on the stored row --
    * unassignedOn, closedDate, reopenedDate -- are never cleared: an input without one keeps the
-   * stored value, and caseStatus is derived from the merged dates. options.fallbackUnassignedOn
-   * applies only when neither the input nor the stored row has an unassignedOn. To change a
-   * recorded disposition, use updateCaseAppointment.
+   * stored value, and caseStatus is derived from the merged dates. To change a recorded
+   * disposition or court date, use updateCaseAppointment.
    */
   upsert(
     appointment: CaseAppointmentInput,
     documentType?: CaseAppointmentDocumentType,
-    options?: CaseAppointmentUpsertOptions,
   ): Promise<CaseAppointment>;
   updateCaseAppointment(appointment: CaseAppointment): Promise<CaseAppointment>;
   /**
@@ -1020,11 +1018,6 @@ export function toRegionId(regionId: string): string {
 export function regionBookmarkPath(regionId: string): string {
   return `region.${regionId}.lastSyncDate`;
 }
-
-export type CaseAppointmentUpsertOptions = {
-  /** A derived close date, used only when neither the input nor the stored row has one. */
-  fallbackUnassignedOn?: string;
-};
 
 export type CaseAppointmentDeleteFilter = {
   /** Only cases in these divisions (a caseId's leading code). An empty list deletes nothing. */

@@ -401,40 +401,6 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       },
     );
 
-    test.each([
-      ['keeps a stored court date over the fallback', '2024-06-30', '2024-06-30'],
-      ['uses the fallback when no date is stored', undefined, '2024-02-29'],
-    ])('fallbackUnassignedOn %s', async (_label, storedUnassignedOn, expected) => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue(
-        storedUnassignedOn
-          ? [
-              {
-                ...baseAppointment,
-                documentType: 'CASE_APPOINTMENT',
-                unassignedOn: storedUnassignedOn,
-              },
-            ]
-          : [],
-      );
-      const replaceOneSpy = vi
-        .spyOn(MongoCollectionAdapter.prototype, 'replaceOne')
-        .mockResolvedValue({ id: 'appt-001', modifiedCount: 1, upsertedCount: 0 });
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
-
-      await repo.upsert(
-        { caseId: CASE_ID, trusteeId: TRUSTEE_ID, assignedOn: '2024-01-15' },
-        'CASE_APPOINTMENT',
-        { fallbackUnassignedOn: '2024-02-29' },
-      );
-
-      for (const [, document] of replaceOneSpy.mock.calls) {
-        expect(document).toEqual(expect.objectContaining({ unassignedOn: expected }));
-      }
-
-      repo.release();
-    });
-
     test('skips the read when the row carries unassignedOn, closedDate and reopenedDate', async () => {
       const findSpy = vi.spyOn(MongoCollectionAdapter.prototype, 'find');
       vi.spyOn(MongoCollectionAdapter.prototype, 'replaceOne').mockResolvedValue({

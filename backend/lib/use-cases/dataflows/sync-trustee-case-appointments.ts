@@ -36,6 +36,7 @@ import DateHelper from '@common/date-helper';
 import { isNotFoundError } from '../../common-errors/not-found-error';
 import { openOrJoinAppointmentTask } from '../trustee-appointment-verification/trustee-appointment-verification.use-case';
 
+import { CourtFieldUpdate, reconcileCaseAppointments } from './reconcile-case-appointments';
 const MODULE_NAME = 'SYNC-TRUSTEE-CASE-APPOINTMENTS-USE-CASE';
 
 type ScenarioDistribution = {
@@ -200,10 +201,6 @@ export async function createNewAppointment(
   checks: CaseAppointmentChecks,
   // The source's own disposition (DISP_DATE), recorded as given.
   unassignedOn?: string,
-  // Set only for an out-of-order older row with no source disposition: a derived close so it
-  // never displaces the case's currently-active appointment. Used only when no disposition is
-  // already stored, so it never replaces a court date.
-  fallbackUnassignedOn?: string,
 ): Promise<void> {
   const appointment = {
     caseId: event.caseId,
@@ -214,11 +211,7 @@ export async function createNewAppointment(
     ...courtFieldsFromEvent(event),
     checks,
   };
-  if (fallbackUnassignedOn) {
-    await appointmentsRepo.upsert(appointment, 'CASE_APPOINTMENT', { fallbackUnassignedOn });
-  } else {
-    await appointmentsRepo.upsert(appointment);
-  }
+  await appointmentsRepo.upsert(appointment);
   context.logger.info(
     MODULE_NAME,
     `Created case appointment for case ${event.caseId}, trustee ${trusteeId}`,
@@ -456,6 +449,34 @@ async function applyResolvedTrustee(
   checks: CaseAppointmentChecks,
 ): Promise<AppliedTrustee> {
   assertAppointedDate(context, event, `trustee ${trusteeId} — event.appointedDate`, 'assignedOn');
+  const assignedOnDate = event.appointedDate.slice(0, 10);
+  const applied = await writeResolvedTrustee(context, event, trusteeId, appointmentsRepo, checks);
+  const reconciled = await reconcileCaseAppointments(
+    appointmentsRepo,
+    event.caseId,
+    courtFieldUpdateFrom(event),
+  );
+  const written = reconciled.find(
+    (row) => row.trusteeId === trusteeId && row.assignedOn.slice(0, 10) === assignedOnDate,
+  );
+  return {
+    dlqFailure: applied.dlqFailure,
+    unassignedOn: written?.unassignedOn ?? applied.unassignedOn,
+  };
+}
+
+/**
+ * Writes the resolved trustee's appointment under the active-trustee rule (see
+ * applyResolvedTrustee, which then reconciles the whole case).
+ */
+async function writeResolvedTrustee(
+  context: ApplicationContext,
+  event: TrusteeAppointmentSyncEvent,
+  trusteeId: string,
+  appointmentsRepo: TrusteeCaseAppointmentsRepository,
+  checks: CaseAppointmentChecks,
+): Promise<AppliedTrustee> {
+  assertAppointedDate(context, event, `trustee ${trusteeId} — event.appointedDate`, 'assignedOn');
   const assignedOn = event.appointedDate;
   // createNewAppointment validates again when it writes; checking here first means an invalid
   // chapter is dead-lettered before a reassignment soft-closes the case's current appointment.
@@ -513,13 +534,10 @@ async function applyResolvedTrustee(
   if (existingAppointment) {
     if (assignedOn < existingAppointment.assignedOn.slice(0, 10)) {
       // Out-of-order: this row is older than the case's currently-active appointment. The active
-      // appointment is still current and must not be displaced. The court's own disposition for this row is recorded as given; only
-      // when the source gives none, and none is stored, is the row closed one day before the
-      // active appointment starts.
+      // appointment is still current and must not be displaced. The court's own disposition for
+      // this row is recorded as given; without one, the reconcile that follows closes the row the
+      // day before the next appointment starts.
       const disposition = sourceDisposition(context, event, assignedOn);
-      const fallbackUnassignedOn = disposition
-        ? undefined
-        : deriveUnassignedOn(existingAppointment.assignedOn, assignedOn);
       await createNewAppointment(
         context,
         appointmentsRepo,
@@ -528,10 +546,8 @@ async function applyResolvedTrustee(
         assignedOn,
         checks,
         disposition,
-        fallbackUnassignedOn,
       );
-      // Closed either way; the repository keeps an already-stored disposition over the fallback.
-      return { dlqFailure: null, unassignedOn: disposition ?? fallbackUnassignedOn };
+      return { dlqFailure: null, unassignedOn: disposition };
     }
 
     const { closed, dlqFailure } = await softCloseExistingAppointment(
@@ -849,6 +865,23 @@ function courtFieldsFromEvent(
 }
 
 /**
+ * The case-level court fields an event gives every row of its case. ACMS court dates are
+ * authoritative (a court date of 0 clears the stored one); DXTR sync events carry no closedDate
+ * or reopenedDate, so the stored ones are kept.
+ */
+function courtFieldUpdateFrom(event: TrusteeAppointmentSyncEvent): CourtFieldUpdate {
+  const { closedDate, reopenedDate, ...fields } = courtFieldsFromEvent(event);
+  return {
+    fields: {
+      ...fields,
+      ...(closedDate ? { closedDate } : {}),
+      ...(reopenedDate ? { reopenedDate } : {}),
+    },
+    courtDatesAuthoritative: event.source === 'ACMS',
+  };
+}
+
+/**
  * Writes a surrogate CaseAppointment (trusteeId = fingerprint, isSurrogate: true) so that
  * "which cases are affected by this pending mismatch" is a native single-partition query.
  * A surrogate is a membership marker for a pending mismatch, NOT the case's appointment — a
@@ -893,6 +926,11 @@ async function writeSurrogateAppointment(ctx: MatchContext): Promise<void> {
     scenarioDistribution.parkedCount++;
   } else {
     await deps.caseAppointmentsRepo.upsert(placeholder);
+    await reconcileCaseAppointments(
+      deps.caseAppointmentsRepo,
+      event.caseId,
+      courtFieldUpdateFrom(event),
+    );
   }
 }
 
