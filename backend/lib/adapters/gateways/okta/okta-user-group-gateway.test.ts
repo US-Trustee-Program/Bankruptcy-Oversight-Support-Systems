@@ -180,7 +180,7 @@ describe('OktaGroupGateway', () => {
       vi.spyOn(OktaHumble.prototype, 'listGroups').mockResolvedValue([group]);
       vi.spyOn(OktaHumble.prototype, 'listGroupUsers').mockResolvedValue(users);
 
-      const result = await gateway.getUserGroupWithUsers(context, group.id);
+      const result = await gateway.getUserGroupWithUsers(context, group.name);
       expect(result).toEqual({
         id: group.id,
         name: group.name,
@@ -216,6 +216,23 @@ describe('OktaGroupGateway', () => {
           status: 500,
           module: 'OKTA-USER-GROUP-GATEWAY',
           originalError: expect.stringContaining('some unknown error'),
+        }),
+      );
+    });
+
+    test('should throw when the sole group returned has a different name than requested', async () => {
+      const group = {
+        id: randomUUID(),
+        name: 'USTP Cams Users (renamed)',
+      };
+      vi.spyOn(OktaHumble.prototype, 'listGroups').mockResolvedValue([group]);
+      const groupName = 'USTP Cams Users';
+
+      await expect(gateway.getUserGroupWithUsers(context, groupName)).rejects.toThrow(
+        expect.objectContaining({
+          message: `Found group "${group.name}" searching for "${groupName}"; refusing to trust a differently-named group.`,
+          status: 500,
+          module: 'OKTA-USER-GROUP-GATEWAY',
         }),
       );
     });

@@ -95,72 +95,43 @@ export const TRUSTEE_CHANGE_TEMPLATE = `<!DOCTYPE html>
 </html>`;
 
 /**
- * HTML template for the daily Zoom digest (CAMS-989): the trustee's whole current
- * Zoom and public contact entry, with the previous value of each item that changed.
+ * HTML skeleton for the daily trustee change summary (CAMS-989, CAMS-990). Email-safe:
+ * presentation tables and inline styles only. Every placeholder is filled with HTML that the
+ * compiler has already escaped:
  *
- *   {{trustee_name}}          — escaped trustee display name
- *   {{day}}                   — MM/DD/YYYY, the Eastern day the changes were made
- *   {{zoom_rows}}             — pre-rendered <tr> rows, one per Zoom item
- *   {{public_contact_rows}}   — pre-rendered <tr> rows, one per public contact item
- *   {{profile_link_section}}  — pre-rendered profile link row, or empty string
+ *   {{opening}}               — the opening and time-window paragraphs
+ *   {{where}}                 — the chapters and the offices and districts
+ *   {{change_summary}}        — the boxed count of changes and the changed items by section
+ *   {{legend}}                — how changed information is marked
+ *   {{sections}}              — one block per section, each a table row
+ *   {{profile_link_section}}  — the profile link row, or empty string
  */
-export const TRUSTEE_ZOOM_DIGEST_TEMPLATE = `<!DOCTYPE html>
+export const TRUSTEE_DAILY_DIGEST_TEMPLATE = `<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Daily Zoom Change Summary</title>
+    <title>Daily Trustee Change Summary</title>
 </head>
-<body style="margin: 0; padding: 0; font-family: Arial, sans-serif; font-size: 14px; line-height: 1.4; color: #000000;">
+<body style="margin: 0; padding: 0; background-color: #ffffff;">
     <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="margin: 0; padding: 0;">
         <tr>
             <td style="padding: 20px;">
-                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="max-width: 800px; margin: 0 auto;">
-
-                    <!-- Header Text -->
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="max-width: 800px; margin: 0 auto; font-family: 'Source Sans Pro', 'Source Sans 3', Arial, sans-serif; font-size: 16px; line-height: 22px; color: #1b1b1b;">
                     <tr>
-                        <td style="padding-bottom: 20px;">
-                            <p style="margin: 0; font-size: 14px; color: #000000;">Trustee {{trustee_name}}'s Zoom information has changed.</p>
-                            <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Zoom information changes made on {{day}} (Eastern time).</p>
-                            <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Offices: {{offices}}</p>
-                            <p style="margin: 4px 0 0 0; font-size: 14px; color: #000000;">Chapters: {{chapters}}</p>
+                        <td style="padding-bottom: 28px;">{{opening}}{{where}}
                         </td>
                     </tr>
-
-                    <!-- 341 Meeting Information Section -->
                     <tr>
-                        <td style="padding-bottom: 15px;">
-                            <h2 style="margin: 0 0 15px 0; font-size: 16px; font-weight: bold; color: #000000;">341 Meeting Information</h2>
-
-                            <table role="presentation" cellspacing="0" cellpadding="8" border="0" width="100%" style="border-collapse: collapse;">
-                                <tr>
-                                    <th width="200" style="border-bottom: 1px solid #000000; background-color: #ffffff; text-align: left; font-weight: normal; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">&nbsp;</th>
-                                    <th width="50%" style="border-bottom: 1px solid #000000; background-color: #ffffff; text-align: left; font-weight: bold; padding: 8px;">Current</th>
-                                    <th width="50%" style="border-bottom: 1px solid #000000; background-color: #ffffff; text-align: left; font-weight: bold; padding: 8px;">Previous</th>
-                                </tr>
-                                {{zoom_rows}}
-                            </table>
+                        <td style="padding-bottom: 28px;">{{change_summary}}
                         </td>
                     </tr>
-
-                    <!-- Public Contact Information Section -->
                     <tr>
-                        <td style="padding-top: 20px;">
-                            <h2 style="margin: 0 0 15px 0; font-size: 16px; font-weight: bold; color: #000000;">Public Contact Information</h2>
-
-                            <table role="presentation" cellspacing="0" cellpadding="8" border="0" width="100%" style="border-collapse: collapse;">
-                                <tr>
-                                    <th width="200" style="border-bottom: 1px solid #000000; background-color: #ffffff; text-align: left; font-weight: normal; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">&nbsp;</th>
-                                    <th width="50%" style="border-bottom: 1px solid #000000; background-color: #ffffff; text-align: left; font-weight: bold; padding: 8px;">Current</th>
-                                    <th width="50%" style="border-bottom: 1px solid #000000; background-color: #ffffff; text-align: left; font-weight: bold; padding: 8px;">Previous</th>
-                                </tr>
-                                {{public_contact_rows}}
-                            </table>
+                        <td style="padding-bottom: 28px;">{{legend}}
                         </td>
                     </tr>
-
+                    {{sections}}
                     {{profile_link_section}}
-
                 </table>
             </td>
         </tr>

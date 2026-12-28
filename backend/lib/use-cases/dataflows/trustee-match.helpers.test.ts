@@ -1,6 +1,5 @@
 import { vi } from 'vitest';
 import {
-  escapeRegex,
   matchTrusteeByName,
   calculateAddressScore,
   calculateNameScore,
@@ -94,18 +93,6 @@ const MATCHING_SHARED_PARTICLE_SURNAME_PAIR = {
   firstName: 'John',
   lastName: 'Van Roeburn',
 } as const;
-
-describe('escapeRegex', () => {
-  test('should escape all special regex characters', () => {
-    expect(escapeRegex('a.b*c+d?e^f$g{h}i(j)k[l]m\\n|o')).toBe(
-      'a\\.b\\*c\\+d\\?e\\^f\\$g\\{h\\}i\\(j\\)k\\[l\\]m\\\\n\\|o',
-    );
-  });
-
-  test('should return unchanged string when no special characters', () => {
-    expect(escapeRegex('John Doe')).toBe('John Doe');
-  });
-});
 
 describe('matchTrusteeByName', () => {
   let context: ApplicationContext;

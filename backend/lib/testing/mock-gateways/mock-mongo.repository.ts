@@ -31,6 +31,7 @@ import {
   OfficeAssigneesRepository,
   OfficesRepository,
   OrdersRepository,
+  PermissionFilter,
   RuntimeState,
   RuntimeStateRepository,
   TrusteeAppointmentsRepository,
@@ -57,7 +58,7 @@ import {
   AppointmentStatus,
   Trustee,
   TrusteeHistory,
-  TrusteeZoomInfoHistory,
+  TrusteeDigestHistory,
   TrusteeSummary,
   ZoomInfo,
 } from '@common/cams/trustees';
@@ -392,6 +393,14 @@ export class MockMongoRepository
     return Promise.resolve({ metadata: { total: sorted.length }, data });
   }
 
+  findDistinctUserIdsByName(name: string): Promise<string[]> {
+    const lowered = name.toLowerCase();
+    const matches = MockMongoRepository.roleAssignmentAudits.filter((entry) =>
+      entry.userName.toLowerCase().includes(lowered),
+    );
+    return Promise.resolve([...new Set(matches.map((entry) => entry.userId))]);
+  }
+
   searchPaginated(..._ignore): Promise<CamsPaginationResponse<any>> {
     throw new Error('Method not implemented.');
   }
@@ -407,6 +416,18 @@ export class MockMongoRepository
   findActiveByUserIds(userIds: string[]): Promise<UserRoleAssignment[]> {
     return Promise.resolve(
       MockMongoRepository.roleAssignments.filter((a) => a.active && userIds.includes(a.userId)),
+    );
+  }
+
+  findActiveByFilter({ scopes = [], roles = [] }: PermissionFilter): Promise<UserRoleAssignment[]> {
+    if (scopes.length === 0 && roles.length === 0) return Promise.resolve([]);
+    return Promise.resolve(
+      MockMongoRepository.roleAssignments.filter(
+        (a) =>
+          a.active &&
+          (scopes.length === 0 || scopes.some((scope) => scopesEqual(a, scope))) &&
+          (roles.length === 0 || roles.includes(a.role)),
+      ),
     );
   }
 
@@ -765,7 +786,7 @@ export class MockMongoRepository
     return Promise.resolve([]);
   }
 
-  listZoomHistoryBetween(_start: string, _end: string): Promise<TrusteeZoomInfoHistory[]> {
+  listDigestHistoryBetween(_start: string, _end: string): Promise<TrusteeDigestHistory[]> {
     return Promise.resolve([]);
   }
 

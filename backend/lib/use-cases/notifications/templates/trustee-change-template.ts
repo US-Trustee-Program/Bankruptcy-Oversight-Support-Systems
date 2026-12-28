@@ -3,9 +3,10 @@ import {
   TrusteeChangeField,
   TrusteeChangeSet,
   TrusteeDigestItem,
+  TrusteeDigestOfficeDistrict,
 } from '@common/cams/notifications';
 import { formatChapterType } from '@common/cams/trustees';
-import { TRUSTEE_CHANGE_TEMPLATE, TRUSTEE_ZOOM_DIGEST_TEMPLATE } from './trustee-change.template';
+import { TRUSTEE_CHANGE_TEMPLATE, TRUSTEE_DAILY_DIGEST_TEMPLATE } from './trustee-change.template';
 
 export type CompiledTemplate = {
   subject: string;
@@ -244,89 +245,323 @@ function buildSubjectContextSuffix(changeSet: TrusteeChangeSet): string {
   return parts.length > 0 ? ` (${parts.join(', ')})` : '';
 }
 
+// Daily trustee change summary (CAMS-989, CAMS-990), laid out per the UX design in Figma file
+// OubYAz6uvkjIRjG9ClKj9w, section "Web authors email updates".
+
+const DIGEST_WINDOW =
+  'This summary covers changes made from 12:00 AM through 11:59 PM Eastern time. Each item is shown as it stood at the end of the day.';
+const DIGEST_LEGEND =
+  'Changed information is shown in bold and marked with a pencil icon (✎). Everything else is shown for reference.';
+const DIGEST_TEXT_LEGEND =
+  'Changed information is marked (changed). Everything else is shown for reference.';
+
+const INK = '#1b1b1b';
+const GRAY = '#565c65';
+const META_STYLE = 'margin: 0; font-size: 15px; line-height: 22px; color: #757575;';
+const PARAGRAPH_STYLE = 'margin: 0 0 4px 0;';
+const LINK_STYLE = 'color: #005ea2; text-decoration: underline;';
+const CELL_STYLE = `border-bottom: 1px solid ${INK}; padding: 10px 6px; text-align: left; vertical-align: top;`;
+const PENCIL = `<span role="img" aria-label="Changed" style="color: #005ea2; font-weight: normal;">&#9998;</span>`;
+const LEGEND_PENCIL = `<span aria-hidden="true" style="color: #005ea2;">&#9998;</span>`;
+
+type DigestSection = {
+  title: string;
+  /** The title of the section's line in the change summary. */
+  summaryTitle: string;
+  items: TrusteeDigestItem[];
+  changedBy: string[];
+  added?: boolean;
+};
+
 function formatDigestDay(day: string): string {
   const [year, month, date] = day.split('-');
   return `${month}/${date}/${year}`;
 }
 
+function formatDigestLongDay(day: string): string {
+  const [year, month, date] = day.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, date)).toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** "A", "A and B", "A, B and C". */
+function joinNames(names: string[]): string {
+  return names.length > 1
+    ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+    : (names[0] ?? '');
+}
+
+/** The line under a section heading: who changed it and when, or that it did not change. */
+function sectionMeta(section: DigestSection, day: string): string | undefined {
+  if (!section.items.some(isChanged)) return `No changes on ${day}.`;
+  if (section.added && section.changedBy.length) {
+    return `Added by ${joinNames(section.changedBy)} on ${day}.`;
+  }
+  if (section.changedBy.length) return `Changes made by ${joinNames(section.changedBy)} on ${day}.`;
+  return undefined;
+}
+
+function formatOfficeDistrict({ office, district }: TrusteeDigestOfficeDistrict): string {
+  return `${office ?? 'Office unknown'}: ${district}`;
+}
+
+function isChanged(item: TrusteeDigestItem): boolean {
+  return item.previous !== undefined;
+}
+
 function wasRemoved(item: TrusteeDigestItem): boolean {
-  return !item.current && item.previous !== undefined;
+  return !item.current && isChanged(item);
 }
 
-function wasAdded(item: TrusteeDigestItem): boolean {
-  return item.previous === '' && !!item.current;
-}
-
-function digestCellHtml(value: string): string {
+function digestValueHtml(value: string): string {
+  if (!value) return '<em>None</em>';
+  // An email address with ?, & or , could add recipients or text to a mailto link, so it is not linked.
+  if (/^https?:\/\/\S+$/i.test(value) || /^[^\s@?&,]+@[^\s@?&,]+\.[^\s@?&,]+$/.test(value)) {
+    const href = value.includes('@') && !/^https?:/i.test(value) ? `mailto:${value}` : value;
+    return `<a href="${escapeHtml(href)}" style="${LINK_STYLE}">${escapeHtml(value)}</a>`;
+  }
   return escapeHtml(value).replace(/\n/g, '<br>');
 }
 
-function digestRow(item: TrusteeDigestItem): string {
-  const current = wasRemoved(item) ? '<em>Removed</em>' : digestCellHtml(item.current);
-  const previous =
-    item.previous === undefined
-      ? ''
-      : wasAdded(item)
-        ? '<em>None</em>'
-        : digestCellHtml(item.previous);
+function digestCurrentHtml(item: TrusteeDigestItem): string {
+  return wasRemoved(item) ? '<strong><em>Removed</em></strong>' : digestValueHtml(item.current);
+}
+
+function digestCell(content: string, style: string, width?: string): string {
+  const widthAttribute = width ? ` width="${width}"` : '';
+  return `<td${widthAttribute} style="${CELL_STYLE} ${style}">${content}</td>`;
+}
+
+/** The label cell of a comparison row, so screen readers read each value with its item. */
+function digestRowHeader(content: string, style: string, width: string): string {
+  return `<th scope="row" width="${width}" style="${CELL_STYLE} ${style}">${content}</th>`;
+}
+
+function comparisonRow(item: TrusteeDigestItem): string {
+  const changed = isChanged(item);
+  const style = changed ? `color: ${INK}; font-weight: bold;` : `color: ${GRAY};`;
+  const labelStyle = changed ? style : `${style} font-weight: bold;`;
+  const previous = changed ? digestValueHtml(item.previous!) : '';
   return `
-                                <tr class="digest-row">
-                                    <td width="200" style="border-bottom: 1px solid #000000; font-weight: bold; padding: 8px; width: 200px; min-width: 200px; max-width: 200px;">${escapeHtml(item.label)}</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">${current}</td>
-                                    <td width="50%" style="border-bottom: 1px solid #000000; padding: 8px;">${previous}</td>
+                                <tr>
+                                    ${digestCell(changed ? PENCIL : '', style, '4%')}
+                                    ${digestRowHeader(escapeHtml(item.label), labelStyle, '24%')}
+                                    ${digestCell(digestCurrentHtml(item), style, '36%')}
+                                    ${digestCell(previous, style, '36%')}
                                 </tr>`;
 }
 
-function digestTextLine(item: TrusteeDigestItem): string {
-  const current = wasRemoved(item) ? '(removed)' : item.current;
-  const previous =
-    item.previous === undefined ? '' : ` (previous: ${wasAdded(item) ? 'none' : item.previous})`;
-  return `${item.label}: ${current}${previous}`;
+function referenceRow(item: TrusteeDigestItem): string {
+  const style = `color: ${GRAY};`;
+  return `
+                                <tr>
+                                    ${digestCell(escapeHtml(item.label), `${style} font-weight: bold;`, '28%')}
+                                    ${digestCell(digestValueHtml(item.current), style, '72%')}
+                                </tr>`;
+}
+
+const HEADING_STYLES = {
+  h2: `margin: 0 0 4px 0; font-size: 18px; line-height: 24px; font-weight: bold; color: ${INK};`,
+  h3: `margin: 0 0 4px 0; font-size: 16px; line-height: 22px; font-weight: 600; color: ${INK};`,
+};
+
+/** A section or appointment: heading, the line under it, and its table. */
+function digestBlockHtml(section: DigestSection, day: string, level: 'h2' | 'h3'): string {
+  const changed = section.items.some(isChanged);
+  const header = changed
+    ? `
+                                <tr>
+                                    <td width="4%" style="${CELL_STYLE} padding: 8px 6px;">&nbsp;</td>
+                                    <td width="24%" style="${CELL_STYLE} padding: 8px 6px;">&nbsp;</td>
+                                    <th scope="col" width="36%" style="${CELL_STYLE} padding: 8px 6px; font-weight: bold;">Current</th>
+                                    <th scope="col" width="36%" style="${CELL_STYLE} padding: 8px 6px; font-weight: bold;">Previous</th>
+                                </tr>`
+    : '';
+  const metaText = sectionMeta(section, day);
+  const meta = metaText ? `<p style="${META_STYLE}">${escapeHtml(metaText)}</p>` : '';
+  const rows = section.items.map(changed ? comparisonRow : referenceRow).join('');
+  const tableBorder = changed ? '' : ` border-top: 1px solid ${INK};`;
+  // A changed section is a data table, so screen readers announce its headers.
+  const tableRole = changed ? '' : ' role="presentation"';
+  return `
+                            <${level} style="${HEADING_STYLES[level]}">${escapeHtml(section.title)}</${level}>
+                            ${meta}
+                            <table${tableRole} cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse: collapse; margin-top: 8px;${tableBorder}">${header}${rows}
+                            </table>`;
+}
+
+function digestSectionHtml(section: DigestSection, day: string): string {
+  return `<tr>
+                        <td style="padding-bottom: 28px;">${digestBlockHtml(section, day, 'h2')}
+                        </td>
+                    </tr>`;
+}
+
+function appointmentSections(digest: TrusteeChangeDigest): DigestSection[] {
+  return digest.appointments.map((appointment) => ({
+    title: `${appointment.district}, ${appointment.divisions}: Chapter ${appointment.chapter}`,
+    summaryTitle: `Appointments, ${appointment.district}, ${appointment.divisions}: Chapter ${appointment.chapter}`,
+    items: appointment.items,
+    changedBy: appointment.changedBy,
+    added: appointment.added,
+  }));
+}
+
+function appointmentsHtml(appointments: DigestSection[], day: string): string {
+  const blocks = appointments.length
+    ? appointments
+        .map(
+          (appointment) =>
+            `<div style="margin-top: 12px;">${digestBlockHtml(appointment, day, 'h3')}
+                            </div>`,
+        )
+        .join('')
+    : `<p style="${META_STYLE}">No active appointments.</p>`;
+  return `<tr>
+                        <td style="padding-bottom: 28px;">
+                            <h2 style="${HEADING_STYLES.h2}">Appointments</h2>
+                            ${blocks}
+                        </td>
+                    </tr>`;
+}
+
+function appointmentsText(appointments: DigestSection[], day: string): string[] {
+  if (!appointments.length) return ['', 'APPOINTMENTS', 'No active appointments.'];
+  return [
+    '',
+    'APPOINTMENTS',
+    ...appointments.flatMap((appointment) => {
+      return ['', appointment.title, ...digestItemLines(appointment, day)];
+    }),
+  ];
+}
+
+function digestSectionText(section: DigestSection, day: string): string[] {
+  return ['', section.title.toUpperCase(), ...digestItemLines(section, day)];
+}
+
+/** A section's line under its heading, then one line per item. */
+function digestItemLines(section: DigestSection, day: string): string[] {
+  const lines: string[] = [];
+  const meta = sectionMeta(section, day);
+  if (meta) lines.push(meta);
+  for (const item of section.items) {
+    const current = wasRemoved(item) ? 'Removed' : item.current || 'None';
+    lines.push(
+      isChanged(item)
+        ? `${item.label} (changed): ${current} (previous: ${item.previous || 'None'})`
+        : `${item.label}: ${current}`,
+    );
+  }
+  return lines;
 }
 
 function compileDigest(changeSet: TrusteeChangeSet, digest: TrusteeChangeDigest): CompiledTemplate {
   const day = formatDigestDay(digest.day);
-  const offices = digest.offices.length ? digest.offices.join(', ') : 'Office unknown';
-  const chapters = digest.chapters.length
-    ? digest.chapters.map(formatChapterType).join(', ')
-    : 'None';
+  const safeName = changeSet.trusteeName.replace(/[\r\n]/g, ' ');
+  const opening = `Changes to trustee ${safeName}'s information on ${formatDigestLongDay(digest.day)}.`;
+  const chapters = `Chapters: ${
+    digest.chapters.length ? digest.chapters.map(formatChapterType).join(', ') : 'None'
+  }`;
+  const offices = digest.offices.length ? digest.offices.map(formatOfficeDistrict) : ['None'];
+  const sections: DigestSection[] = [
+    {
+      title: '341 Meeting Information',
+      summaryTitle: '341 Meeting Information',
+      items: digest.zoom,
+      changedBy: digest.zoomChangedBy,
+    },
+    {
+      title: 'Public Contact Information',
+      summaryTitle: 'Public Contact Information',
+      items: digest.publicContact,
+      changedBy: digest.publicContactChangedBy,
+    },
+  ];
+  const appointments = appointmentSections(digest);
+  // An added appointment counts as one change, listed as "Added".
+  const summaryLines = [...appointments, ...sections]
+    .filter((section) => section.items.some(isChanged))
+    .map((section) => {
+      const labels = section.added
+        ? ['Added']
+        : section.items.filter(isChanged).map((item) => item.label);
+      return { title: section.summaryTitle, labels: labels.join(', '), count: labels.length };
+    });
+  const changeCount = summaryLines.reduce((total, line) => total + line.count, 0);
+  const count = `${changeCount} change${changeCount === 1 ? '' : 's'} on ${day}`;
+
+  const paragraph = (text: string, style = PARAGRAPH_STYLE) =>
+    `\n                            <p style="${style}">${escapeHtml(text)}</p>`;
+  const where =
+    paragraph(chapters, 'margin: 16px 0 4px 0;') +
+    paragraph('Offices and districts', 'margin: 16px 0 4px 0; font-weight: bold;') +
+    offices.map((line) => paragraph(line)).join('');
+  const changeSummary = `
+                            <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border: 1px solid ${INK};">
+                                <tr>
+                                    <td style="padding: 16px 20px;">
+                                        <p style="margin: 0 0 6px 0; font-size: 18px; line-height: 24px; font-weight: bold;">${escapeHtml(count)}</p>${summaryLines
+                                          .map(
+                                            ({ title, labels }) =>
+                                              `\n                                        <p style="margin: 0 0 6px 0;"><strong>${escapeHtml(title)}:</strong> ${escapeHtml(labels)}</p>`,
+                                          )
+                                          .join('')}
+                                    </td>
+                                </tr>
+                            </table>`;
+  const legend = `
+                            <p style="margin: 0; font-size: 15px;">${LEGEND_PENCIL} ${escapeHtml(DIGEST_LEGEND)}</p>`;
   const profileLinkSection = changeSet.profileLink
     ? `<tr>
-                        <td style="padding-top: 10px;">
-                            <p style="margin: 0; font-size: 13px;"><a href="${escapeHtml(changeSet.profileLink)}" style="color: #005ea2;">View Trustee Profile in CAMS</a></p>
+                        <td>
+                            <p style="margin: 0;"><a href="${escapeHtml(changeSet.profileLink)}" style="${LINK_STYLE}">View Trustee Profile in CAMS</a></p>
                         </td>
                     </tr>`
     : '';
 
-  const html = TRUSTEE_ZOOM_DIGEST_TEMPLATE.replace('{{trustee_name}}', () =>
-    escapeHtml(changeSet.trusteeName),
+  const html = TRUSTEE_DAILY_DIGEST_TEMPLATE.replace(
+    '{{opening}}',
+    () => paragraph(opening) + paragraph(DIGEST_WINDOW),
   )
-    .replace('{{day}}', () => escapeHtml(day))
-    .replace('{{offices}}', () => escapeHtml(offices))
-    .replace('{{chapters}}', () => escapeHtml(chapters))
-    .replace('{{zoom_rows}}', () => digest.zoom.map(digestRow).join(''))
-    .replace('{{public_contact_rows}}', () => digest.publicContact.map(digestRow).join(''))
+    .replace('{{where}}', () => where)
+    .replace('{{change_summary}}', () => changeSummary)
+    .replace('{{legend}}', () => legend)
+    .replace('{{sections}}', () =>
+      [
+        appointmentsHtml(appointments, day),
+        ...sections.map((section) => digestSectionHtml(section, day)),
+      ].join('\n                    '),
+    )
     .replace('{{profile_link_section}}', () => profileLinkSection);
 
-  const safeName = changeSet.trusteeName.replace(/[\r\n]/g, ' ');
   const lines = [
-    `Trustee ${safeName}'s Zoom information has changed.`,
-    `Zoom information changes made on ${day} (Eastern time).`,
-    `Offices: ${offices}`,
-    `Chapters: ${chapters}`,
+    opening,
+    DIGEST_WINDOW,
     '',
-    '341 Meeting Information',
-    ...digest.zoom.map(digestTextLine),
+    chapters,
     '',
-    'Public Contact Information',
-    ...digest.publicContact.map(digestTextLine),
+    'Offices and districts',
+    ...offices,
+    '',
+    count,
+    ...summaryLines.map(({ title, labels }) => `${title}: ${labels}`),
+    '',
+    DIGEST_TEXT_LEGEND,
+    ...appointmentsText(appointments, day),
+    ...sections.flatMap((section) => digestSectionText(section, day)),
   ];
   if (changeSet.profileLink) {
-    lines.push('', `View profile: ${changeSet.profileLink}`);
+    lines.push('', `View Trustee Profile in CAMS: ${changeSet.profileLink}`);
   }
 
   return {
-    subject: `Daily Zoom Change Summary: ${safeName}`,
+    subject: `Daily Trustee Change Summary: ${safeName}`,
     html: stripTrailingWhitespace(html),
     text: lines.join('\n'),
   };

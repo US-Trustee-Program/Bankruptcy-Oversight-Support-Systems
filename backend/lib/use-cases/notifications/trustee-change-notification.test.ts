@@ -545,6 +545,9 @@ describe('TrusteeChangeNotificationUseCase', () => {
       publicContact: [{ label: 'Name', current: 'Henry Green' }],
       offices: [],
       chapters: [],
+      zoomChangedBy: ['Natarajan, Priya'],
+      publicContactChangedBy: [],
+      appointments: [],
     };
 
     test('sends a digest with no fields to the 341 Meeting Oversight list', async () => {

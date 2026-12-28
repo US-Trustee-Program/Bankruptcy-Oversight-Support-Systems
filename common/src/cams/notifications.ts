@@ -111,28 +111,56 @@ export type TrusteeChangeField = {
   stackValues?: boolean;
 };
 
-/** One line of the daily Zoom digest. */
+/** One line of the daily digest (name, public contact or Zoom). */
 export type TrusteeDigestItem = {
   label: string;
   /**
-   * Zoom items: value at the end of the digest day. Public contact items: value when sent.
-   * Empty string when the item was removed.
+   * Value at the end of the digest day, even if the item was edited again before the digest
+   * ran. Empty string when the item was removed.
    */
   current: string;
   /** Value before the day's first change. Present only when the item changed that day. */
   previous?: string;
 };
 
-/** The trustee's whole Zoom entry as of the end of the day, and current public contact entry, for the daily Zoom digest (CAMS-989). */
+/** A district the trustee serves and the USTP office that covers it, for the daily digest. */
+export type TrusteeDigestOfficeDistrict = {
+  /** "Name (Region N)". Absent when the division maps to no USTP office. */
+  office?: string;
+  district: string;
+};
+
+/** One of the trustee's appointments, for the daily digest. */
+export type TrusteeDigestAppointment = {
+  district: string;
+  /** Division names, comma-separated. */
+  divisions: string;
+  /** Display chapter, such as "11 Subchapter V". */
+  chapter: string;
+  /** District, Division(s), Chapter, Type, Appt. Date, Status and Status Effective Date. */
+  items: TrusteeDigestItem[];
+  /** Names of the people who changed or added the appointment that day, in order of first edit. */
+  changedBy: string[];
+  /** Added that day: every item carries an empty previous value. */
+  added: boolean;
+};
+
+/** The trustee's whole name, public contact and Zoom entry, for the daily digest (CAMS-989, CAMS-990). */
 export type TrusteeChangeDigest = {
   /** YYYY-MM-DD: the Eastern calendar day the changes were made. */
   day: string;
   zoom: TrusteeDigestItem[];
   publicContact: TrusteeDigestItem[];
-  /** USTP office labels ("Name (Region N)") from active appointments. Empty means office unknown. */
-  offices: string[];
+  /** Office and district pairs from active appointments, known offices first. */
+  offices: TrusteeDigestOfficeDistrict[];
   /** Distinct chapters of active appointments. Display only; routing reads TrusteeChangeSet.chapters. */
   chapters: AppointmentChapterType[];
+  /** Active appointments, ordered by region, office, district, then chapter. */
+  appointments: TrusteeDigestAppointment[];
+  /** Names of the people who edited the Zoom entry that day, in order of first edit. Empty when it did not change. */
+  zoomChangedBy: string[];
+  /** Names of the people who edited the name or public contact that day, in order of first edit. Empty when they did not change. */
+  publicContactChangedBy: string[];
 };
 
 export type TrusteeChangeSet = {
