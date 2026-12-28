@@ -42,6 +42,7 @@
     "trustee-verification-remap": "npx tsx --tsconfig ../../backend/tsconfig.json trustee-verification-remap/scripts/trustee-verification-remap-harness.ts",
     "trustee-verification-remap:local": "INTEGRATION_ENV=local npx tsx --tsconfig ../../backend/tsconfig.json trustee-verification-remap/scripts/trustee-verification-remap-harness.ts",
     "trustee-verification-remap:azure": "INTEGRATION_ENV=azure npx tsx --tsconfig ../../backend/tsconfig.json trustee-verification-remap/scripts/trustee-verification-remap-harness.ts",
-    "trustee-data-report": "npx tsx --tsconfig ../../backend/tsconfig.json trustee-data-report/scripts/trustee-data-report-harness.ts"
+    "trustee-data-report": "npx tsx --tsconfig ../../backend/tsconfig.json trustee-data-report/scripts/trustee-data-report-harness.ts",
+    "case-sync-appointments": "npx tsx --tsconfig ../../backend/tsconfig.json case-sync-appointments/scripts/harness.ts"
   }
 }
