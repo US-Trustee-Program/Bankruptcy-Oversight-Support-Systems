@@ -202,4 +202,25 @@ describe('trustee appointment sync run lock', () => {
       expect(del).not.toHaveBeenCalled();
     });
   });
+
+  describe('deleteLock', () => {
+    test('removes the lock whatever run holds it and returns what it removed', async () => {
+      const deps = await createDeps(runState('run-orphaned', 2));
+
+      const removed = await TrusteeAppointmentSyncRun.deleteLock(deps);
+
+      expect(removed).toEqual(runState('run-orphaned', 2));
+      expect(del).toHaveBeenCalledWith('TRUSTEE_APPOINTMENT_SYNC_RUN');
+      expect(store).toBeUndefined();
+    });
+
+    test('returns undefined and deletes nothing when no run holds the lock', async () => {
+      const deps = await createDeps();
+
+      const removed = await TrusteeAppointmentSyncRun.deleteLock(deps);
+
+      expect(removed).toBeUndefined();
+      expect(del).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -32,7 +32,7 @@ async function readRun(deps: RunDeps): Promise<TrusteeAppointmentSyncRunState | 
 /**
  * Called by every start that is not a lane of a running sync (timer kickoff, operator start, or a
  * requeue of either). The lock never expires, so a run that died keeps blocking new starts until
- * an operator deletes the TRUSTEE_APPOINTMENT_SYNC_RUN runtime-state document.
+ * an operator deletes it (deleteLock).
  *
  * The caller mints runId and keeps it on every requeue, so a start whose claim failed partway can
  * pick its own lock back up. Two starts can both see no lock and both write, with the last write
@@ -85,9 +85,24 @@ async function completeLane(deps: RunDeps, runId: string): Promise<void> {
   }
 }
 
+/**
+ * Called by an operator's deleteLock start, to clear a lock that a dead run left behind (the lock
+ * never expires). Deletes the lock whatever run holds it and returns it, or undefined when none was
+ * held. A run that is still alive when its lock is deleted stops at its lanes' next message, but an
+ * invocation already walking keeps writing until its budget ends; use it only on an orphaned lock.
+ */
+async function deleteLock(deps: RunDeps): Promise<TrusteeAppointmentSyncRunState | undefined> {
+  const existing = await readRun(deps);
+  if (existing) {
+    await deps.runStateRepo.delete(DOCUMENT_TYPE);
+  }
+  return existing;
+}
+
 const TrusteeAppointmentSyncRun = {
   createDeps,
   claimRun,
+  deleteLock,
   isCurrentRun,
   setLanesRemaining,
   completeLane,

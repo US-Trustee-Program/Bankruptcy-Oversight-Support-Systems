@@ -112,6 +112,14 @@ type SyncTrusteeCaseAppointmentsStartMessage = StartMessage & {
    * region keeps its configured source. Runs once; lanes, continuations and requeues do not carry it.
    */
   runFrom?: string;
+  /**
+   * Deletes the run lock (the TRUSTEE_APPOINTMENT_SYNC_RUN runtime-state document) whatever run
+   * holds it, to clear one a dead run left behind. Alone it only deletes the lock; with runFrom or
+   * delete it runs first, so that start can then claim the lock. Use it only on an orphaned lock: an
+   * invocation of a live run keeps writing until its budget ends. Runs once; lanes, continuations
+   * and requeues do not carry it.
+   */
+  deleteLock?: true;
   flushQueues?: boolean;
 };
 
@@ -370,6 +378,25 @@ async function fanOutAcrossLanes(
   return { lanesCreated, regionsScheduled: regions.length };
 }
 
+/**
+ * Why a start message's deleteLock cannot run as written, or undefined when it can. With regions
+ * but neither runFrom nor delete, the message reads as "clear the lock and sync these regions", yet
+ * would only clear the lock, so it is dead-lettered rather than run with a different meaning.
+ */
+function invalidDeleteLockRequest(
+  startMessage: SyncTrusteeCaseAppointmentsStartMessage,
+): string | undefined {
+  const deleteLock: unknown = startMessage.deleteLock;
+  if (deleteLock === undefined) return undefined;
+  if (deleteLock !== true) return 'deleteLock must be true';
+  if (startMessage.laneId !== undefined) return 'deleteLock cannot be sent on a lane message';
+  if (startMessage.resumeFrom) return 'deleteLock cannot be combined with resumeFrom';
+  if (startMessage.regions && !startMessage.runFrom && !startMessage.delete) {
+    return 'deleteLock with regions needs runFrom or delete; alone it only deletes the lock';
+  }
+  return undefined;
+}
+
 async function handleStart(
   startMessage: SyncTrusteeCaseAppointmentsStartMessage,
   invocationContext: InvocationContext,
@@ -385,6 +412,8 @@ async function handleStart(
   let deleteDetails: Record<string, string> = {};
   let runFromDone = false;
   let runFromDetails: Record<string, string> = {};
+  let deleteLockDone = false;
+  let deleteLockDetails: Record<string, string> = {};
   // Minted up front so a requeue after a partly finished claim carries it and can pick its own lock back up.
   let runId = startMessage.runId ?? randomUUID();
   try {
@@ -419,6 +448,10 @@ async function handleStart(
     if (invalidRunFrom) {
       throw new Error(`Invalid runFrom request: ${invalidRunFrom}`);
     }
+    const invalidDeleteLock = invalidDeleteLockRequest(startMessage);
+    if (invalidDeleteLock) {
+      throw new Error(`Invalid deleteLock request: ${invalidDeleteLock}`);
+    }
 
     // A resume point only makes sense within a fixed region list; fanning out here would ignore
     // it and reschedule every region. Dead-letter the malformed message instead.
@@ -431,8 +464,32 @@ async function handleStart(
     // Every start that is not a lane of a running sync claims the run; a lane only checks that its
     // run still holds the lock. This runs before the delete so a start that is skipped never deletes
     // appointments under an active run. The lock has no expiry: if a run dies, starts skip until an
-    // operator deletes the TRUSTEE_APPOINTMENT_SYNC_RUN runtime-state document.
+    // operator deletes the lock with a deleteLock start, which runs here, before the claim.
     const runDeps = TrusteeAppointmentSyncRun.createDeps(context);
+
+    if (startMessage.deleteLock) {
+      const removed = await TrusteeAppointmentSyncRun.deleteLock(runDeps);
+      deleteLockDone = true;
+      deleteLockDetails = removed
+        ? { deletedLock: removed.runId, deletedLockStartedAt: removed.startedAt }
+        : { deletedLock: 'none' };
+      logger.warn(
+        MODULE_NAME,
+        removed
+          ? `deleteLock: deleted the lock of run ${removed.runId}, started ${removed.startedAt}.`
+          : 'deleteLock: no run held the lock.',
+      );
+      if (!startMessage.runFrom && !startMessage.delete) {
+        completeDataflowTrace(observability, trace, MODULE_NAME, 'handleStart', logger, {
+          documentsWritten: 0,
+          documentsFailed: 0,
+          success: true,
+          details: deleteLockDetails,
+        });
+        return;
+      }
+    }
+
     if (startMessage.runId && startMessage.laneId !== undefined) {
       if (!(await TrusteeAppointmentSyncRun.isCurrentRun(runDeps, startMessage.runId))) {
         logger.info(
@@ -450,7 +507,7 @@ async function handleStart(
     } else {
       const claim = await TrusteeAppointmentSyncRun.claimRun(runDeps, runId);
       if ('activeRunId' in claim) {
-        const skipReason = `Run ${claim.activeRunId} holds the lock (run-active); this start is skipped. If that run died, delete the TRUSTEE_APPOINTMENT_SYNC_RUN runtime-state document after finding the cause.`;
+        const skipReason = `Run ${claim.activeRunId} holds the lock (run-active); this start is skipped. If that run died, find the cause, then send a start with deleteLock: true to delete its lock.`;
         logger.warn(MODULE_NAME, skipReason);
         // A runFrom or delete is an operator's one-time request that only this start carries, so
         // a skip would drop it while looking like a success. Dead-lettering it with its message
@@ -543,6 +600,7 @@ async function handleStart(
           regionsScheduled: String(fanOutResult.regionsScheduled),
           ...deleteDetails,
           ...runFromDetails,
+          ...deleteLockDetails,
         },
       });
       return;
@@ -642,6 +700,7 @@ async function handleStart(
         parkedCount: String(result.parkedCount),
         ...deleteDetails,
         ...runFromDetails,
+        ...deleteLockDetails,
       },
       additionalMetrics: [{ name: 'TrusteeParkedCount', value: result.parkedCount }],
     });
@@ -667,6 +726,7 @@ async function handleStart(
       transientRetryCount: (startMessage.transientRetryCount ?? 0) + 1,
       delete: deleteDone ? undefined : startMessage.delete,
       runFrom: runFromDone ? undefined : startMessage.runFrom,
+      deleteLock: deleteLockDone ? undefined : startMessage.deleteLock,
     });
   }
 }

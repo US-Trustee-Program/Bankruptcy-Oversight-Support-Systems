@@ -1,4 +1,4 @@
-import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { describe, test, expect, vi, beforeEach, MockInstance } from 'vitest';
 import { InvocationContext } from '@azure/functions';
 import * as SyncTrusteeCaseAppointmentsModule from '../../../lib/use-cases/dataflows/sync-trustee-case-appointments';
 import * as RegionDriverModule from '../../../lib/use-cases/dataflows/trustee-appointment-region-driver';
@@ -1904,6 +1904,215 @@ describe('sync-trustee-case-appointments run lock', () => {
       expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
       expect.anything(),
     );
+  });
+});
+
+describe('sync-trustee-case-appointments deleteLock', () => {
+  const orphanedLock = {
+    documentType: 'TRUSTEE_APPOINTMENT_SYNC_RUN' as const,
+    runId: 'run-orphaned',
+    startedAt: '2026-12-01T12:30:00.000Z',
+    lanesRemaining: 2,
+  };
+  const emptyDriverResult = {
+    dlqMessages: [],
+    processedRegions: [],
+    scenarioDistribution: {} as never,
+    retryableEvents: [],
+    parkedCount: 0,
+  };
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    process.env.AzureWebJobsDataflowsStorage = 'DefaultEndpointsProtocol=https://test';
+  });
+
+  async function setupDeleteLockMocks(options: { lockHeld?: boolean } = {}) {
+    const removed = options.lockHeld === false ? undefined : orphanedLock;
+    const mockContext = await createMockApplicationContext();
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(mockContext);
+    const deleteLockSpy = vi
+      .spyOn(TrusteeAppointmentSyncRun, 'deleteLock')
+      .mockResolvedValue(removed);
+    const claimRunSpy = vi
+      .spyOn(TrusteeAppointmentSyncRun, 'claimRun')
+      .mockResolvedValue({ claimed: true, runId: 'run-new' });
+    vi.spyOn(TrusteeAppointmentSyncRun, 'completeLane').mockResolvedValue(undefined);
+    const runRegionDriverSpy = vi
+      .spyOn(RegionDriverModule.default, 'runRegionDriver')
+      .mockResolvedValue(emptyDriverResult);
+    const rewindSpy = vi
+      .spyOn(RegionDriverModule.default, 'rewindBookmarks')
+      .mockResolvedValue(['02']);
+    const deleteAppointmentsSpy = vi
+      .spyOn(SyncTrusteeCaseAppointmentsModule.default, 'deleteAppointments')
+      .mockResolvedValue({ data: { deleted: 0 } });
+    const mockSendMessage = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(StorageQueueHumbleObject, 'fromConnectionString').mockReturnValue({
+      sendMessage: mockSendMessage,
+    } as unknown as StorageQueueHumbleObject);
+    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+    return {
+      deleteLockSpy,
+      claimRunSpy,
+      runRegionDriverSpy,
+      rewindSpy,
+      deleteAppointmentsSpy,
+      mockSendMessage,
+      telemetrySpy,
+    };
+  }
+
+  function expectTraceDetails(telemetrySpy: MockInstance, details: Record<string, string>) {
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'SYNC-TRUSTEE-CASE-APPOINTMENTS',
+      'handleStart',
+      expect.anything(),
+      expect.objectContaining({ success: true, details: expect.objectContaining(details) }),
+    );
+  }
+
+  test('alone, deletes the lock and stops without claiming or syncing', async () => {
+    const { deleteLockSpy, claimRunSpy, runRegionDriverSpy, mockSendMessage, telemetrySpy } =
+      await setupDeleteLockMocks();
+
+    await handleStart({ deleteLock: true }, makeInvocationContext());
+
+    expect(deleteLockSpy).toHaveBeenCalledTimes(1);
+    expect(claimRunSpy).not.toHaveBeenCalled();
+    expect(runRegionDriverSpy).not.toHaveBeenCalled();
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    // The trace names the lock removed, so an operator can check afterwards which run it belonged to.
+    expectTraceDetails(telemetrySpy, {
+      deletedLock: 'run-orphaned',
+      deletedLockStartedAt: '2026-12-01T12:30:00.000Z',
+    });
+  });
+
+  test('alone, succeeds and says so when no run held the lock', async () => {
+    const { telemetrySpy, claimRunSpy } = await setupDeleteLockMocks({ lockHeld: false });
+
+    await handleStart({ deleteLock: true }, makeInvocationContext());
+
+    expect(claimRunSpy).not.toHaveBeenCalled();
+    expectTraceDetails(telemetrySpy, { deletedLock: 'none' });
+  });
+
+  test('with runFrom, deletes the lock before claiming, then rewinds and syncs', async () => {
+    const { deleteLockSpy, claimRunSpy, rewindSpy, runRegionDriverSpy, telemetrySpy } =
+      await setupDeleteLockMocks();
+
+    await handleStart(
+      { deleteLock: true, regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
+      makeInvocationContext(),
+    );
+
+    expect(deleteLockSpy.mock.invocationCallOrder[0]).toBeLessThan(
+      claimRunSpy.mock.invocationCallOrder[0],
+    );
+    expect(rewindSpy).toHaveBeenCalledTimes(1);
+    expect(runRegionDriverSpy).toHaveBeenCalledTimes(1);
+    expectTraceDetails(telemetrySpy, { deletedLock: 'run-orphaned', runFrom: '2026-07-01' });
+  });
+
+  test('with delete, deletes the lock before claiming, then deletes the appointments', async () => {
+    const { deleteLockSpy, claimRunSpy, deleteAppointmentsSpy } = await setupDeleteLockMocks();
+
+    await handleStart({ deleteLock: true, regions: ['02'], delete: {} }, makeInvocationContext());
+
+    expect(deleteLockSpy.mock.invocationCallOrder[0]).toBeLessThan(
+      claimRunSpy.mock.invocationCallOrder[0],
+    );
+    expect(deleteAppointmentsSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['a value other than true', { deleteLock: 'yes' }, 'deleteLock must be true'],
+    [
+      'a lane message',
+      { deleteLock: true, regions: ['02'], laneId: 0, runId: 'run-1', runFrom: '2026-07-01' },
+      'lane',
+    ],
+    [
+      'a resume point',
+      {
+        deleteLock: true,
+        regions: ['02'],
+        runFrom: '2026-07-01',
+        resumeFrom: { regionId: '02', date: '2026-11-01' },
+      },
+      'resumeFrom',
+    ],
+    ['regions but neither runFrom nor delete', { deleteLock: true, regions: ['02'] }, 'regions'],
+  ])('dead-letters deleteLock with %s, deleting nothing', async (_label, startMessage, reason) => {
+    const { deleteLockSpy, claimRunSpy } = await setupDeleteLockMocks();
+    const invocationContext = makeInvocationContext();
+    const extraOutputsSetSpy = vi.spyOn(invocationContext.extraOutputs, 'set');
+
+    await handleStart(startMessage as never, invocationContext);
+
+    expect(deleteLockSpy).not.toHaveBeenCalled();
+    expect(claimRunSpy).not.toHaveBeenCalled();
+    expect(extraOutputsSetSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
+      expect.objectContaining({
+        startMessage,
+        error: expect.objectContaining({ message: expect.stringContaining(reason) }),
+      }),
+    );
+  });
+
+  // Carried on a requeue, deleteLock would delete the lock this start has since claimed.
+  test('clears deleteLock on the re-enqueued message once the lock was deleted', async () => {
+    const { runRegionDriverSpy, mockSendMessage } = await setupDeleteLockMocks();
+    runRegionDriverSpy.mockRejectedValue(new TooManyRequestsError('TEST'));
+
+    await handleStart(
+      { deleteLock: true, regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
+      makeInvocationContext(),
+    );
+
+    const body = JSON.parse(mockSendMessage.mock.calls[0][0]);
+    expect(body).not.toHaveProperty('deleteLock');
+    expect(body.runId).toBe('run-new');
+  });
+
+  test('keeps deleteLock on the re-enqueued message when deleting the lock failed transiently', async () => {
+    const { deleteLockSpy, claimRunSpy, mockSendMessage } = await setupDeleteLockMocks();
+    deleteLockSpy.mockRejectedValue(new TooManyRequestsError('TEST'));
+
+    await handleStart(
+      { deleteLock: true, regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
+      makeInvocationContext(),
+    );
+
+    expect(claimRunSpy).not.toHaveBeenCalled();
+    expect(JSON.parse(mockSendMessage.mock.calls[0][0])).toMatchObject({
+      deleteLock: true,
+      runFrom: '2026-07-01',
+    });
+  });
+
+  test('sends a budget continuation that does not carry deleteLock', async () => {
+    const { runRegionDriverSpy, mockSendMessage } = await setupDeleteLockMocks();
+    runRegionDriverSpy.mockResolvedValue({
+      ...emptyDriverResult,
+      continuation: {
+        regions: ['02'],
+        runDate: '2026-12-21',
+        resumeFrom: { regionId: '02', date: '2026-08-01' },
+        cause: 'invocation-budget',
+      },
+    });
+
+    await handleStart(
+      { deleteLock: true, regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
+      makeInvocationContext(),
+    );
+
+    expect(JSON.parse(mockSendMessage.mock.calls[0][0])).not.toHaveProperty('deleteLock');
   });
 });
 
