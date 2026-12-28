@@ -171,6 +171,7 @@ describe('BondKeyDatesForm', () => {
     );
     expect(screen.getByTestId('bond-issued-date')).toHaveValue('');
     expect(screen.getByTestId('bond-renewal-date')).toHaveValue('');
+    expect(screen.getByTestId('button-save-bond-key-dates')).toBeDisabled();
   });
 
   test('shows error alert when save fails and re-enables save button', async () => {

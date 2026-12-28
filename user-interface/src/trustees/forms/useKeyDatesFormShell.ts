@@ -77,7 +77,8 @@ export function useKeyDatesFormShell<TForm>(
     // The app unmounts the form on a route change, so this reset protects a
     // caller that keeps the form mounted. A late response for the previous
     // appointment is ignored here. extraLoad's own callbacks run before that
-    // check, so they are not covered (PastKeyDatesForm's setVariant).
+    // check, so any state they set must be keyed by appointment id, as
+    // PastKeyDatesForm does for its variant.
     let isStale = false;
     setIsLoading(true);
     setLoadFailed(false);
