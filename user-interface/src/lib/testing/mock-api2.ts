@@ -13,7 +13,7 @@ import {
   CaseSummary,
   SyncedCase,
 } from '@common/cams/cases';
-import { AttorneyUser, CamsUserReference, PrivilegedIdentityUser, Staff } from '@common/cams/users';
+import { AttorneyUser, Staff } from '@common/cams/users';
 import { CaseAssignment, StaffAssignmentAction } from '@common/cams/assignments';
 import { CaseHistory } from '@common/cams/history';
 import { CamsSession } from '@common/cams/session';
@@ -37,10 +37,6 @@ import {
 import { CasesSearchPredicate } from '@common/api/search';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { MOCKED_USTP_OFFICES_ARRAY } from '@common/cams/test-utilities/offices.mock';
-import {
-  ElevatePrivilegedUserAction,
-  RoleAndOfficeGroupNames,
-} from '@common/cams/privileged-identity';
 import {
   Trustee,
   TrusteeHistory,
@@ -2089,13 +2085,6 @@ async function get<T = unknown>(path: string): Promise<ResponseBody<T>> {
     response = {
       data: caseDetails,
     };
-  } else if (path.match(/\/dev-tools\/privileged-identity\/groups/)) {
-    response = {
-      data: {
-        roles: [],
-        offices: [],
-      },
-    };
   } else if (path.match(/\/dev-tools\/case-appointment-source/)) {
     response = {
       data: mockedCaseAppointmentSources(),
@@ -2354,7 +2343,6 @@ async function get<T = unknown>(path: string): Promise<ResponseBody<T>> {
           id: '==MOCKUSER=user@fake.com==',
           name: "Martha's Son",
           roles: [
-            'PrivilegedIdentityUser',
             'SuperUser',
             'CaseAssignmentManager',
             'TrialAttorney',
@@ -2946,14 +2934,6 @@ async function postStaffAssignments(action: StaffAssignmentAction): Promise<Resp
   return post('/case-assignments', action, {});
 }
 
-async function getRoleAndOfficeGroupNames() {
-  return get<RoleAndOfficeGroupNames>('/dev-tools/privileged-identity/groups');
-}
-
-async function getPrivilegedIdentityUsers() {
-  return get<CamsUserReference[]>('/dev-tools/privileged-identity');
-}
-
 /** Every distinct region in the mocked office data: region 03 on DXTR, every other region on ACMS. */
 function mockedCaseAppointmentSources(): RegionCaseAppointmentSource[] {
   const regionNamesById = new Map<string, string>();
@@ -2986,18 +2966,6 @@ async function patchCaseAppointmentSource(regionId: string) {
     source: 'DXTR',
   };
   return { data };
-}
-
-async function getPrivilegedIdentityUser(userId: string) {
-  return get<PrivilegedIdentityUser>(`/dev-tools/privileged-identity/${userId}`);
-}
-
-async function putPrivilegedIdentityUser(userId: string, action: ElevatePrivilegedUserAction) {
-  await put(`/dev-tools/privileged-identity/${userId}`, action);
-}
-
-async function deletePrivilegedIdentityUser(userId: string) {
-  await _delete(`/dev-tools/privileged-identity/${userId}`);
 }
 
 async function postTrustee(trustee: TrusteePatchBody) {
@@ -3523,10 +3491,22 @@ for (const [userId, role, regionId, officeCode] of SEEDED_PERMISSIONS) {
 // An exact match on purpose, unlike the name filter: a real search such as 'Fail' still searches.
 const LOAD_FAILURE_NAME = 'fail';
 
-// The backend's matching (the shared includesIgnoringCase), on name and email, combined with AND.
+// The backend's matching (the shared includesIgnoringCase and matchesScopeFilter), combined with AND.
 async function getCamsUsers(predicate: CamsUsersPredicate) {
   if (predicate.name === LOAD_FAILURE_NAME) throw new Error('Unable to load CAMS users.');
-  const matching = MOCK_CAMS_USERS.filter(
+  const { scopes, roles } = predicate;
+  const listed =
+    scopes?.length || roles?.length
+      ? MOCK_CAMS_USERS.map((user) => ({
+          ...user,
+          permissions: user.permissions.filter(
+            (permission) =>
+              (!scopes?.length || scopes.some((scope) => matchesScopeFilter(permission, scope))) &&
+              (!roles?.length || roles.includes(permission.role)),
+          ),
+        })).filter((user) => user.permissions.length > 0)
+      : MOCK_CAMS_USERS;
+  const matching = listed.filter(
     (user) =>
       includesIgnoringCase(user.name, predicate.name) &&
       includesIgnoringCase(user.email, predicate.email),
@@ -4291,7 +4271,6 @@ const MockApi2 = {
   deleteStaffMember,
   postTrustee,
   patchTrustee,
-  deletePrivilegedIdentityUser,
   getCaseDetail,
   getCaseDocket,
   getCaseSummary,
@@ -4323,9 +4302,6 @@ const MockApi2 = {
   patchTrusteeVerificationOrderApproval,
   patchTrusteeMatchManualCandidate,
   getOrderSuggestions,
-  getPrivilegedIdentityUsers,
-  getPrivilegedIdentityUser,
-  getRoleAndOfficeGroupNames,
   getCaseAppointmentSources,
   patchCaseAppointmentSource,
   patchTransferOrderApproval,
@@ -4333,7 +4309,6 @@ const MockApi2 = {
   postStaffAssignments,
   putConsolidationOrderApproval,
   putConsolidationOrderRejection,
-  putPrivilegedIdentityUser,
   searchCases,
   createBank,
   getBanks,

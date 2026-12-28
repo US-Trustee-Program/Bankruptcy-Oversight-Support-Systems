@@ -94,6 +94,40 @@ test.describe('Administration > Permissions', () => {
 
     await expectNoViolations(page);
   });
+
+  test('Region and Offices selection and its pill should not have accessibility issues', async ({
+    page,
+  }) => {
+    const filterId = 'cams-users-region-office-filter';
+    await pickComboOption(page, filterId, 'all');
+    await page.keyboard.press('Escape');
+    await expect(page.locator(`#${filterId}-item-list`)).toBeHidden();
+
+    await expect(page.locator('#cams-users-scope-pills')).toContainText('All Regions');
+    await expect(page.locator(`#${filterId}-clear`)).toBeVisible();
+    // The fake API's users with a national permission (mock-api2.ts): Devon and Emery Adams.
+    await expect(page.getByTestId('cams-users-status')).toHaveText('2 CAMS Users');
+
+    await expectNoViolations(page);
+  });
+
+  test('Roles selection and its pill beside a region pill should not have accessibility issues', async ({
+    page,
+  }) => {
+    await pickComboOption(page, 'cams-users-region-office-filter', 'all');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#cams-users-region-office-filter-item-list')).toBeHidden();
+    await pickComboOption(page, 'cams-users-role-filter', 'SuperUser');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#cams-users-role-filter-item-list')).toBeHidden();
+
+    await expect(page.locator('#cams-users-scope-pills')).toContainText('All Regions');
+    await expect(page.locator('#cams-users-role-pills')).toContainText('Super User');
+    // The fake API's one Super User (mock-api2.ts): Emery Adams.
+    await expect(page.getByTestId('cams-users-status')).toHaveText('1 CAMS User');
+
+    await expectNoViolations(page);
+  });
 });
 
 // CAMS-941 Slice 3.

@@ -45,14 +45,7 @@ import { CaseAssignment } from '../assignments';
 import { activeKeyFor, UserRoleAssignment } from '../user-access';
 import { ResponseBody } from '../../api/response';
 import { Action, ResourceActions } from '../actions';
-import {
-  AttorneyUser,
-  PrivilegedIdentityUser,
-  CamsUser,
-  CamsUserReference,
-  CamsUserGroup,
-  Staff,
-} from '../users';
+import { AttorneyUser, CamsUser, CamsUserReference, CamsUserGroup, Staff } from '../users';
 import { CamsSession } from '../session';
 import { CamsJwtClaims } from '../jwt';
 import { Pagination } from '../../api/pagination';
@@ -60,7 +53,6 @@ import DateHelper from '../../date-helper';
 import { CamsRole, CamsRoleType } from '../roles';
 import { MOCKED_USTP_OFFICES_ARRAY } from './offices.mock';
 import { REGION_02_GROUP_NY, SUPERUSER } from './mock-user';
-import { RoleAndOfficeGroupNames } from '../privileged-identity';
 import { SYSTEM_USER_REFERENCE } from '../auditable';
 import { CaseSyncEvent } from '../dataflow-events';
 import {
@@ -1047,32 +1039,6 @@ function getParalegalUser(override: Partial<AttorneyUser> = {}): AttorneyUser {
   };
 }
 
-function getPrivilegedIdentityUser(
-  override: Partial<PrivilegedIdentityUser> = {},
-): PrivilegedIdentityUser {
-  return {
-    claims: {
-      groups: [],
-    },
-    ...getCamsUserReference(),
-    ...override,
-    documentType: 'PRIVILEGED_IDENTITY_USER',
-    expires: override.expires ?? getDateAfterToday().toISOString(),
-  };
-}
-
-function getRole(): string {
-  return 'USTP CAMS ' + faker.lorem.words(2);
-}
-
-function getRoleAndOfficeGroupNames(): RoleAndOfficeGroupNames {
-  const offices = MockData.getOffices().map((office) => office.idpGroupName);
-  return {
-    roles: buildArray(getRole, 5),
-    offices,
-  };
-}
-
 function getCamsSession(override: Partial<CamsSession> = {}): CamsSession {
   let offices = [REGION_02_GROUP_NY];
   let roles: CamsRoleType[] = [];
@@ -1345,9 +1311,6 @@ const MockData = {
   getAttorneyUser,
   getAuditorUser,
   getParalegalUser,
-  getPrivilegedIdentityUser,
-  getRole,
-  getRoleAndOfficeGroupNames,
   getCamsSession,
   getManhattanAssignmentManagerSession,
   getManhattanTrialAttorneySession,

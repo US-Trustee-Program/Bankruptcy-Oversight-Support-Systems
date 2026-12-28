@@ -99,6 +99,11 @@ class OktaUserGroupGateway implements UserGroupGateway, Initializer<UserGroupGat
           message: `Found ${oktaGroups.length} groups matching ${groupName}, expected 1.`,
         });
       }
+      if (oktaGroups[0].name !== groupName) {
+        throw new UnknownError(MODULE_NAME, {
+          message: `Found group "${oktaGroups[0].name}" searching for "${groupName}"; refusing to trust a differently-named group.`,
+        });
+      }
 
       const camsUserGroup: CamsUserGroup = {
         id: oktaGroups[0].id,

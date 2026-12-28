@@ -8,7 +8,6 @@ const cache = new Map<string, CamsSession>();
 
 export class MockUserSessionUseCase {
   async lookup(context: ApplicationContext, accessToken: string): Promise<CamsSession> {
-    // TODO: MAYBE we overlay the PIM record using the user helper function.
     const { provider } = context.config.authConfig;
     const { user } = await getUser(context, accessToken);
 

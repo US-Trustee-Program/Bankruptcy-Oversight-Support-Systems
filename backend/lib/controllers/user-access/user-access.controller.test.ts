@@ -177,6 +177,83 @@ describe('UserAccessController', () => {
     });
   });
 
+  describe('GET users filtered by region and office', () => {
+    function spyOnUsers() {
+      return vi
+        .spyOn(UserAccessUseCase.prototype, 'getCamsUsers')
+        .mockResolvedValue({ data: [], totalCount: 0 });
+    }
+
+    test('should pass the Region and Offices filter to the use case', async () => {
+      context.request.query = { scopes: 'all:all,2:USTP_CAMS_Region_2_Office_Manhattan' };
+      const spy = spyOnUsers();
+
+      await handle();
+
+      expect(spy).toHaveBeenCalledWith(
+        context,
+        expect.objectContaining({
+          scopes: [
+            { regionId: 'all', officeCode: 'all' },
+            { regionId: '2', officeCode: 'USTP_CAMS_Region_2_Office_Manhattan' },
+          ],
+        }),
+      );
+    });
+
+    test('should return 400 for malformed scopes', async () => {
+      context.request.query = { scopes: '2' };
+      const spy = spyOnUsers();
+
+      const error = await getTheThrownError(handle);
+
+      expect(error).toEqual(
+        expect.objectContaining({
+          status: 400,
+          message: 'Scopes must be comma-separated regionId:officeCode pairs.',
+        }),
+      );
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('GET users filtered by role', () => {
+    test.each([
+      { roles: 'SuperUser,Auditor', expected: [CamsRole.SuperUser, CamsRole.Auditor] },
+      { roles: 'Auditor,Auditor', expected: [CamsRole.Auditor] },
+      { roles: '  ', expected: undefined },
+      { roles: undefined, expected: undefined },
+    ])('should pass roles $roles to the use case as $expected', async ({ roles, expected }) => {
+      context.request.query = { roles } as typeof context.request.query;
+      const spy = vi
+        .spyOn(UserAccessUseCase.prototype, 'getCamsUsers')
+        .mockResolvedValue({ data: [], totalCount: 0 });
+
+      await handle();
+
+      expect(spy.mock.calls[0][1].roles).toEqual(expected);
+    });
+
+    // The UI joins roles with no spaces; anything else is malformed, not tidied up.
+    test.each(['Janitor', 'SuperUser,Janitor', 'SuperUser,', 'SuperUser, Auditor', 'superuser'])(
+      'should return 400 for roles %j',
+      async (roles) => {
+        context.request.query = { roles };
+        const spy = vi.spyOn(UserAccessUseCase.prototype, 'getCamsUsers');
+
+        const error = await getTheThrownError(handle);
+
+        expect(error).toEqual(
+          expect.objectContaining({
+            status: 400,
+            message: 'Roles must be comma-separated CAMS roles.',
+          }),
+        );
+        expect(spy).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe('GET changes', () => {
     const change: PermissionChange = {
       auditId: 'audit-1',

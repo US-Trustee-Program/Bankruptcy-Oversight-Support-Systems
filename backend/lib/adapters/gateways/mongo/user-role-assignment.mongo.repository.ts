@@ -5,11 +5,11 @@ import {
   activeKeyFor,
   inactiveKeyFor,
 } from '@common/cams/user-access';
-import { CamsRoleType } from '@common/cams/roles';
+import { CamsRoles, CamsRoleType } from '@common/cams/roles';
 import { CamsError } from '../../../common-errors/cams-error';
 import { getCamsError } from '../../../common-errors/error-utilities';
 import QueryBuilder from '../../../query/query-builder';
-import { UserRoleAssignmentRepository } from '../../../use-cases/gateways.types';
+import { PermissionFilter, UserRoleAssignmentRepository } from '../../../use-cases/gateways.types';
 import { ApplicationContext } from '../../types/basic';
 import { BaseMongoRepository } from './utils/base-mongo-repository';
 import { isDuplicateKeyError } from './utils/duplicate-key-error';
@@ -19,7 +19,7 @@ const COLLECTION_NAME = 'user-role-assignments';
 
 const UNIQUE_INDEX_FIELDS = ['userId', 'activeKey'];
 
-const { and, using } = QueryBuilder;
+const { and, or, using } = QueryBuilder;
 const doc = using<UserRoleAssignment>();
 
 export class UserRoleAssignmentMongoRepository
@@ -190,6 +190,41 @@ export class UserRoleAssignmentMongoRepository
       doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
       doc('active').equals(true),
       doc('userId').contains(userIds),
+      // Stored permissions can name a retired role; they grant nothing.
+      doc('role').contains(CamsRoles),
+    );
+    try {
+      return await this.getAdapter<UserRoleAssignment>().find(query);
+    } catch (originalError) {
+      throw getCamsError(originalError, MODULE_NAME, 'Unable to retrieve role assignments.');
+    }
+  }
+
+  /** Reads across every user's partition. */
+  async findActiveByFilter({
+    scopes = [],
+    roles = [],
+  }: PermissionFilter): Promise<UserRoleAssignment[]> {
+    if (scopes.length === 0 && roles.length === 0) {
+      return [];
+    }
+    const query = and(
+      doc('documentType').equals('USER_ROLE_ASSIGNMENT'),
+      doc('active').equals(true),
+      doc('role').contains(CamsRoles),
+      ...(scopes.length > 0
+        ? [
+            or(
+              ...scopes.map((scope) =>
+                and(
+                  doc('regionId').equals(scope.regionId),
+                  doc('officeCode').equals(scope.officeCode),
+                ),
+              ),
+            ),
+          ]
+        : []),
+      ...(roles.length > 0 ? [doc('role').contains(roles)] : []),
     );
     try {
       return await this.getAdapter<UserRoleAssignment>().find(query);

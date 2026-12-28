@@ -28,7 +28,6 @@ We implemented a new "dev" authentication mode with the following characteristic
    - **MongoDB database** (`dev-users` database, `users` collection): Automatic fallback when JSON file is unavailable
 1. **Secure password storage**: Passwords are hashed using scrypt (memory-hard key derivation function) with unique salts per user
 1. **Flexible role assignment**: Users can be assigned any combination of CamsRole values and office locations
-1. **PrivilegedIdentity mapping**: All users are automatically granted PrivilegedIdentityUser role in JWT groups for testing flexibility
 1. **E2E test support**: Playwright tests can authenticate using dev mode with credentials from environment variables
 
 ### Security Implementation
@@ -83,7 +82,7 @@ DEV_TEST_PASSWORD=plaintext_password
     "username": "alice",
     "passwordHash": "--redacted--.",
     "name": "Alice Attorney",
-    "roles": ["TrialAttorney", "PrivilegedIdentityUser"],
+    "roles": ["TrialAttorney"],
     "offices": ["USTP_CAMS_Region_2_Office_Manhattan"]
   }
 ]
