@@ -63,7 +63,7 @@
     "@tiptap/react": "3.35.2",
     "@types/jsdom": "30.0.0",
     "@types/node": "26.6.12",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@uswds/uswds": "3.14.0",
     "dompurify": "3.5.1",
