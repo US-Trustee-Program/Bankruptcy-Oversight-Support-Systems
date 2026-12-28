@@ -68,7 +68,7 @@ describe('search screen', () => {
   async function waitForFailedSearchToEnd() {
     await waitFor(() => {
       expect(document.querySelector('#search-error-alert')).toBeInTheDocument();
-      expect(getCaseNumberInput()).toBeEnabled();
+      expect(document.querySelector('.loading-spinner')).not.toBeInTheDocument();
     });
   }
 
@@ -604,7 +604,7 @@ describe('search screen', () => {
     });
   });
 
-  test('should show only the error alert when a search without a case number fails', async () => {
+  test('should not show a no-results alert when a search without a case number fails', async () => {
     searchCasesSpy.mockRejectedValue(new Error('some error'));
 
     renderWithoutProps();
