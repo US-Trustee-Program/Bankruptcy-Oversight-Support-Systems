@@ -711,6 +711,23 @@ describe('ACMS gateway tests', () => {
     test('should compare bare columns, not an expression over them', () => {
       expect(CMMAP_CHANGE_DATE_EQUALS).not.toMatch(/CASE|ISNULL|COALESCE|NULLIF|IIF/i);
     });
+
+    // CLOSED_BY_UST_DATE is the trustee program's file closure, not the court's (CAMS-1007).
+    test('should never read the trustee program closure date', async () => {
+      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
+        success: true,
+        results: { recordset: [] },
+        message: '',
+      });
+
+      const context = await createMockApplicationContext();
+      const gateway = new AcmsGatewayImpl(context);
+      await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2026-07-02');
+
+      const query = spy.mock.calls[0][1] as string;
+      expect(query).toContain('CLOSED_BY_COURT_DATE');
+      expect(query).not.toContain('CLOSED_BY_UST_DATE');
+    });
   });
 
   describe('getLatestCmmapChangeDateForRegion', () => {
@@ -825,9 +842,9 @@ describe('ACMS gateway tests', () => {
 
     // These are the rows the sync treats as appointments: not deleted (appointment, case or
     // professional), a real professional code (not 0 or a 98000+ sentinel), a trustee
-    // appointment, and a case still open or closed after 2018. The test above proves both queries
-    // use this one fragment.
-    test('should select live trustee appointments with real professional codes on cases open or closed after 2018', async () => {
+    // appointment, and a case the court has not closed or closed on or after 2018-01-01. The test
+    // above proves both queries use this one fragment.
+    test('should select live trustee appointments with real professional codes on cases the court has not closed or closed on or after 2018-01-01', async () => {
       const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
         success: true,
         results: { recordset: [{ CHANGE_DATE: null }] },
@@ -845,10 +862,8 @@ describe('ACMS gateway tests', () => {
       expect(query).toContain("m.APPT_TYPE = 'TR'");
       expect(query).toContain("c.DELETE_CODE != 'D'");
       expect(query).toContain("p.DELETE_CODE != 'D'");
-      expect(query).toContain(
-        'c.CLOSED_BY_COURT_DATE > 20180101 OR c.CLOSED_BY_UST_DATE > 20180101',
-      );
-      expect(query).toContain('c.CLOSED_BY_COURT_DATE = 0 AND c.CLOSED_BY_UST_DATE = 0');
+      expect(query).toContain('(c.CLOSED_BY_COURT_DATE = 0 OR c.CLOSED_BY_COURT_DATE >= 20180101)');
+      expect(query).not.toContain('CLOSED_BY_UST_DATE');
     });
   });
 

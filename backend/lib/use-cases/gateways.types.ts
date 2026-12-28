@@ -278,7 +278,6 @@ export type AcmsCaseAppointmentRawRecord = {
   CASE_FILED_DATE: number | null;
   CURR_CASE_CHAPT: string | null;
   CLOSED_BY_COURT_DATE: number | null;
-  CLOSED_BY_UST_DATE: number | null;
   REOPENED_DATE: number | null;
   // Region/change-date columns from CMMAP, used for the per-region ACMS source
   REGION_CODE: string;

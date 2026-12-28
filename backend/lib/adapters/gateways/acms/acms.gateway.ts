@@ -37,18 +37,23 @@ export function parseAcmsTimeoutMs(raw: string | undefined): number {
 
 const ACMS_REQUEST_TIMEOUT_MS = parseAcmsTimeoutMs(process.env.ACMS_REQUEST_TIMEOUT_MS);
 
+// CAMS's earliest cutover from the legacy systems, as an ACMS YYYYMMDD date. An appointment on a
+// case the court closed before this date is out of scope.
+const ACMS_EARLIEST_COURT_CLOSURE = 20180101;
+
 // Row-inclusion filters shared by getCmmapAppointmentsRaw and getLatestCmmapChangeDateForRegion.
 // Both queries must select the same rows: a date reported by the latest-change query has to
 // match at least one row in the page query, or the region bookmark stalls. The fragment uses the
 // aliases m (CMMAP), c (CMMDB), and p (CMMPR) and binds no parameters; each query adds its own.
+// Only the court's closure decides scope. CLOSED_BY_UST_DATE is the trustee program's own file
+// closure, which on a no-asset chapter 7 case comes while the court case is still open.
 export const CMMAP_ROW_INCLUSION_FILTERS = `m.DELETE_CODE != 'D'
           AND m.PROF_CODE > 0
           AND m.PROF_CODE < ${ACMS_RESERVED_PROF_CODE_FLOOR}
           AND m.APPT_TYPE = 'TR'
           AND c.DELETE_CODE != 'D'
           AND p.DELETE_CODE != 'D'
-          AND (c.CLOSED_BY_COURT_DATE > 20180101 OR c.CLOSED_BY_UST_DATE > 20180101
-            OR (c.CLOSED_BY_COURT_DATE = 0 AND c.CLOSED_BY_UST_DATE = 0))`;
+          AND (c.CLOSED_BY_COURT_DATE = 0 OR c.CLOSED_BY_COURT_DATE >= ${ACMS_EARLIEST_COURT_CLOSURE})`;
 
 // Selects the CMMAP rows that changed on @changeDate. ACMS leaves CDB_UPDATE_DATE at 0 on a row it
 // created and never updated, which is how most rows, including every new appointment, are stored;
@@ -483,7 +488,6 @@ export class AcmsGatewayImpl extends AbstractMssqlClient implements AcmsGateway 
         CASE WHEN x.CASE_FILED_DATE = 0 THEN NULL ELSE x.CASE_FILED_DATE END AS CASE_FILED_DATE,
         x.CURR_CASE_CHAPT,
         CASE WHEN x.CLOSED_BY_COURT_DATE = 0 THEN NULL ELSE x.CLOSED_BY_COURT_DATE END AS CLOSED_BY_COURT_DATE,
-        CASE WHEN x.CLOSED_BY_UST_DATE = 0 THEN NULL ELSE x.CLOSED_BY_UST_DATE END AS CLOSED_BY_UST_DATE,
         x.REGION_CODE,
         x.CDB_UPDATE_DATE,
         x.PROF_FIRST_NAME,
@@ -504,7 +508,7 @@ export class AcmsGatewayImpl extends AbstractMssqlClient implements AcmsGateway 
           m.APPT_DATE, m.DISP_DATE,
           m.REGION_CODE, m.CDB_UPDATE_DATE,
           c.CASE_FILED_DATE, c.CURR_CASE_CHAPT,
-          c.CLOSED_BY_COURT_DATE, c.CLOSED_BY_UST_DATE,
+          c.CLOSED_BY_COURT_DATE,
           p.PROF_FIRST_NAME, p.PROF_LAST_NAME, p.PROF_MI,
           p.PROF_ADDRESS1, p.PROF_ADDRESS2, p.PROF_CITY, p.PROF_STATE,
           p.PROF_ZIP, p.PROF_COMMERCIAL_PHONE_NBR
@@ -533,7 +537,7 @@ export class AcmsGatewayImpl extends AbstractMssqlClient implements AcmsGateway 
         x.id, x.CASE_DIV, x.CASE_YEAR, x.CASE_NUMBER,
         x.GROUP_DESIGNATOR, x.PROF_CODE, x.APPT_DATE, x.DISP_DATE,
         x.CASE_FILED_DATE, x.CURR_CASE_CHAPT,
-        x.CLOSED_BY_COURT_DATE, x.CLOSED_BY_UST_DATE,
+        x.CLOSED_BY_COURT_DATE,
         x.REGION_CODE, x.CDB_UPDATE_DATE,
         x.PROF_FIRST_NAME, x.PROF_LAST_NAME, x.PROF_MI,
         x.PROF_ADDRESS1, x.PROF_ADDRESS2, x.PROF_CITY, x.PROF_STATE,

@@ -126,7 +126,7 @@ export type TrusteeAppointmentSyncEvent = {
    */
   dateFiled?: string;
   /**
-   * ISO date the case was closed (ACMS CLOSED_BY_COURT_DATE, else CLOSED_BY_UST_DATE) and reopened
+   * ISO date the case was closed (ACMS CLOSED_BY_COURT_DATE) and reopened
    * (ACMS CMMKE reopen key event); absent when the case was never closed or reopened. The
    * appointment's caseStatus is derived from them.
    */

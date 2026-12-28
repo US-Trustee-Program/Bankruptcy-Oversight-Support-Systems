@@ -27,7 +27,6 @@ function makeRawRecord(
     CASE_FILED_DATE: 20190110,
     CURR_CASE_CHAPT: '7',
     CLOSED_BY_COURT_DATE: null,
-    CLOSED_BY_UST_DATE: null,
     REOPENED_DATE: null,
     REGION_CODE: '02',
     CDB_UPDATE_DATE: 20200101,

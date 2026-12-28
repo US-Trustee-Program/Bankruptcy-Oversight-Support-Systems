@@ -60,7 +60,6 @@ function makeRawRow(id: number, changeDate: string, regionId = '02'): AcmsCaseAp
     CASE_FILED_DATE: 20260601,
     CURR_CASE_CHAPT: '7',
     CLOSED_BY_COURT_DATE: null,
-    CLOSED_BY_UST_DATE: null,
     REOPENED_DATE: null,
     REGION_CODE: regionId,
     CDB_UPDATE_DATE: Number(changeDate.replace(/-/g, '')),
