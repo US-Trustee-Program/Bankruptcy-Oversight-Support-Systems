@@ -211,9 +211,7 @@ describe('Feature: LaunchDarkly Mock Infrastructure', () => {
     expect(flags['beta-ui']).toBe(false);
     expect(flags['new-api']).toBe(true);
     // The overrides sit on top of the backend defaults
-    expect(flags['privileged-identity-management']).toBe(
-      testFeatureFlags['privileged-identity-management'],
-    );
+    expect(flags['cams-role-assignments']).toBe(testFeatureFlags['cams-role-assignments']);
 
     console.log('[TEST] ✓ Multiple mixed flags work correctly');
   });

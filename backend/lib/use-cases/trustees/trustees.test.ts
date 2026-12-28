@@ -663,7 +663,17 @@ describe('TrusteesUseCase tests', () => {
       const patchesWithoutPublic: [string, Partial<TrusteeInput>][] = [
         ['no changes', {}],
         ['only a name', { name: 'New Name' }],
-        ['Zoom information', { zoomInfo: MockData.getTrustee().zoomInfo }],
+        [
+          'Zoom information',
+          {
+            zoomInfo: {
+              link: 'https://zoom.us/j/1234567890',
+              phone: '555-555-0000',
+              meetingId: '123456789',
+              passcode: '1111111111',
+            },
+          },
+        ],
         ['internal contact', { internal: { email: 'internal@example.com' } }],
       ];
       test.each(
@@ -677,7 +687,7 @@ describe('TrusteesUseCase tests', () => {
 
         expect(updateSpy).toHaveBeenCalledWith(
           trusteeId,
-          expect.objectContaining({ public: stored }),
+          expect.objectContaining({ ...patch, public: stored }),
           expect.anything(),
         );
       });
@@ -1949,6 +1959,35 @@ describe('TrusteesUseCase tests', () => {
         ]);
       },
     );
+
+    test('changing only the extension of the Office number is recorded in the history', async () => {
+      const contact = MockData.getPublicContact();
+      const withExtension = (extension: string): PublicContactInformation => ({
+        ...contact,
+        phones: [{ number: '555-111-0000', extension, type: 'office' }],
+      });
+      const before = MockData.getTrustee({ public: withExtension('12') });
+      const after = { ...before, public: withExtension('13') };
+      const historySpy = vi.spyOn(MockMongoRepository.prototype, 'createTrusteeHistory');
+
+      const changeSet = await captureChangeSet(before, after, { public: after.public });
+
+      expect(historySpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          documentType: 'AUDIT_PUBLIC_CONTACT',
+          before: before.public,
+          after: after.public,
+        }),
+      );
+      expect(changeSet.fields).toEqual([
+        expect.objectContaining({
+          label: 'Public Contact',
+          comparisons: [
+            { propertyName: 'Phone', before: '555-111-0000 x12', after: '555-111-0000 x13' },
+          ],
+        }),
+      ]);
+    });
 
     test('public contact change emits no Address field when before has no address', async () => {
       const publicWithoutAddress = {

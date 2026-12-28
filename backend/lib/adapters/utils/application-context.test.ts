@@ -61,7 +61,7 @@ describe('application-context helpers', () => {
   describe('finalizeApplicationContext', () => {
     test('should resolve the session with feature flags available to it', async () => {
       // Regression guard (CAMS-810): session resolution reads feature flags for
-      // PIM role elevation, so the flags present on the incoming context must
+      // where roles come from, so the flags present on the incoming context must
       // still be visible when the session is resolved — never an empty set.
       const context = await createMockApplicationContext();
       const incomingFlags = { ...testFeatureFlags, 'evaluated-for': 'incoming' };

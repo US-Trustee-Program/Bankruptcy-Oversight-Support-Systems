@@ -186,13 +186,18 @@ export type RoleAssignmentGrantResult = {
 };
 
 /**
- * One page of CAMS users. `name` and `email` filter by case-insensitive contains, combined with AND.
+ * One page of CAMS users. `name` and `email` filter by case-insensitive contains. `scopes` and
+ * `roles` keep users holding a permission that matches any selected scope (see matchesScopeFilter)
+ * and any selected role, and only those permissions; with both, the same permission must match
+ * both. All combine with AND.
  */
 export type CamsUsersPredicate = {
   limit: number;
   offset: number;
   name?: string;
   email?: string;
+  scopes?: ScopeFilter[];
+  roles?: CamsRoleType[];
 };
 
 /**
@@ -235,11 +240,10 @@ export function inactiveKeyFor(assignmentId: string): string {
 
 /**
  * Whether a role is granted without a region or office. Such a permission is always unscoped, and
- * gives a session the role but no offices. Privileged Identity User is unscoped because the offices
- * of a scoped one would combine with every role its elevation gives.
+ * gives a session the role but no offices.
  */
 export function isUnscopedRole(role: CamsRoleType | null | undefined): boolean {
-  return role === CamsRole.SuperUser || role === CamsRole.PrivilegedIdentityUser;
+  return role === CamsRole.SuperUser;
 }
 
 /**

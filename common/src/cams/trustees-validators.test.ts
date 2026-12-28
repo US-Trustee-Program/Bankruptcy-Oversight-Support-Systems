@@ -700,6 +700,11 @@ describe('trustees-validators', () => {
         [{ ...office, number: 'bad-number' }],
         `Element at index 0: ${FIELD_VALIDATION_MESSAGES.PHONE_NUMBER}`,
       ],
+      [
+        'an invalid extension',
+        [{ ...office, extension: 'abc' }],
+        `Element at index 0: ${FIELD_VALIDATION_MESSAGES.PHONE_EXTENSION}`,
+      ],
     ])('should reject public contact with %s', (_description, phones, reason) => {
       const result = validateObject(TV.publicContactSpec, { address: baseAddress, phones });
       expect(result.reasonMap?.phones?.reasons).toContain(reason);

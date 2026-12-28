@@ -2007,7 +2007,7 @@ describe('ComboBox', () => {
       let selectionsFromCallback: ComboOption[] = [];
 
       const onUpdateSelection = vi.fn(() => {
-        // Simulate reading from ref in callback (like PrivilegedIdentity does)
+        // Simulate reading from ref in callback
         selectionsFromCallback = ref.current?.getSelections() ?? [];
       });
 

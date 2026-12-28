@@ -2,6 +2,7 @@ import {
   PermissionHolding,
   RoleAssignmentAuditEntry,
   UserRoleAssignment,
+  PermissionScope,
 } from '@common/cams/user-access';
 import { CamsRoleType } from '@common/cams/roles';
 import {
@@ -38,14 +39,7 @@ import {
   RoleAssignmentAuditSearchPredicate,
   TrusteeCasesSearchPredicate,
 } from '@common/api/search';
-import {
-  AttorneyUser,
-  PrivilegedIdentityUser,
-  CamsUserGroup,
-  CamsUserReference,
-  Staff,
-  UserGroup,
-} from '@common/cams/users';
+import { AttorneyUser, CamsUserGroup, CamsUserReference, UserGroup } from '@common/cams/users';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { CaseAssignment } from '@common/cams/assignments';
 import {
@@ -534,7 +528,6 @@ export interface CasesRepository extends Releasable {
 
 export interface OfficesRepository
   extends Searches<OfficeUserRolesPredicate, OfficeStaff>, Releasable {
-  putOrExtendOfficeStaff(officeCode: string, staff: Staff, expires: string): Promise<void>;
   getOfficeAttorneys(officeCode: string): Promise<AttorneyUser[]>;
   putOfficeStaff(officeCode: string, user: CamsUserReference, ttl?: number): Promise<ReplaceResult>;
   findAndDeleteStaff(officeCode: string, id: string): Promise<void>;
@@ -676,17 +669,6 @@ export interface BankruptcySoftwareRepository extends Releasable {
   updateSoftware(id: string, update: BankruptcySoftwareProfile): Promise<BankruptcySoftwareProfile>;
   createSoftwareAuditRecord(history: Creatable<BankruptcySoftwareAuditHistory>): Promise<void>;
   getSoftwareHistory(softwareId: string): Promise<BankruptcySoftwareAuditHistory[]>;
-}
-
-export interface UsersRepository extends Releasable {
-  getPrivilegedIdentityUser(id: string, includeExpired?: boolean): Promise<PrivilegedIdentityUser>;
-  /** Every elevation that expires after `asOf` (an ISO date-time), across all users. */
-  findActivePrivilegedIdentityUsers(asOf: string): Promise<PrivilegedIdentityUser[]>;
-  putPrivilegedIdentityUser(
-    privilegedIdentityUser: PrivilegedIdentityUser,
-    updatedBy: CamsUserReference,
-  ): Promise<ReplaceResult>;
-  deletePrivilegedIdentityUser(id: string): Promise<void>;
 }
 
 export interface OfficeAssigneesRepository
@@ -1293,6 +1275,12 @@ export interface TrusteeVariationRepository extends Releasable {
   createVariation(doc: Creatable<TrusteeVariation>): Promise<TrusteeVariation>;
 }
 
+/**
+ * A permission matches when its scope is exactly one of the scopes and its role is one of the roles.
+ * An absent or empty list is ignored; with neither list, nothing matches.
+ */
+export type PermissionFilter = { scopes?: PermissionScope[]; roles?: CamsRoleType[] };
+
 export interface UserRoleAssignmentRepository extends Releasable {
   /** Returns null when the user already holds that exact active permission. */
   create(assignment: UserRoleAssignment): Promise<UserRoleAssignment | null>;
@@ -1316,6 +1304,11 @@ export interface UserRoleAssignmentRepository extends Releasable {
   /** How many active assignments for the role exist across all users. */
   countActiveByRole(role: CamsRoleType): Promise<number>;
   findActiveByUserIds(userIds: string[]): Promise<UserRoleAssignment[]>;
+  /**
+   * Active permissions, across all users, that match the filter. An absent or empty list does not
+   * filter; with nothing to filter by, returns [] without querying.
+   */
+  findActiveByFilter(filter: PermissionFilter): Promise<UserRoleAssignment[]>;
   /** Who holds any of the roles, and where, across all users: active permissions, holding fields only. */
   findActiveByRoles(roles: CamsRoleType[]): Promise<PermissionHolding[]>;
   /**
@@ -1340,6 +1333,8 @@ export interface RoleAssignmentAuditRepository extends Releasable {
   search(
     predicate: RoleAssignmentAuditSearchPredicate,
   ): Promise<CamsPaginationResponse<RoleAssignmentAuditEntry>>;
+  /** Distinct userIds of every ROLE_ASSIGNMENT_AUDIT row whose stored userName contains `name`, ignoring case. Used to find a former CAMS user by a name recorded on their own history, since they no longer have a live, current name to match against. */
+  findDistinctUserIdsByName(name: string): Promise<string[]>;
 }
 
 export type ObjectStorageGateway = {

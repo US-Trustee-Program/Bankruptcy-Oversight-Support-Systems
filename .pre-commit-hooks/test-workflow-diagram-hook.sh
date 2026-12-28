@@ -113,7 +113,7 @@ git add .github/workflows/reusable-deploy.yml
 echo "Running pre-commit hook..."
 if python3 .pre-commit-hooks/update-workflow-diagrams.py; then
     # Check if diagram was actually modified
-    if git diff docs/operations/workflow-diagram.md | grep -q "test-new-job"; then
+    if grep -q "test-new-job" < <(git diff docs/operations/workflow-diagram.md); then
         echo -e "${RED}✗ Test 4 FAILED: Hook should have blocked (diagram changed but not staged)${NC}"
         exit 1
     else
@@ -121,7 +121,7 @@ if python3 .pre-commit-hooks/update-workflow-diagrams.py; then
     fi
 else
     # Hook blocked - check if it was because diagram changed
-    if git diff docs/operations/workflow-diagram.md | grep -q .; then
+    if grep -q . < <(git diff docs/operations/workflow-diagram.md); then
         echo -e "${GREEN}✓ Test 4 PASSED: Hook blocked commit (diagram needs review)${NC}"
     else
         echo -e "${YELLOW}⚠ Test 4 AMBIGUOUS: Hook blocked but no diagram changes detected${NC}"

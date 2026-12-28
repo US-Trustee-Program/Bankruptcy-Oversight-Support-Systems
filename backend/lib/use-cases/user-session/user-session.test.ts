@@ -17,11 +17,10 @@ import { TooManyRequestsError } from '../../common-errors/too-many-requests-erro
 import { GatewayTimeoutError } from '../../common-errors/gateway-timeout';
 import * as delayModule from '@common/delay';
 import { MockOfficesGateway } from '../../testing/mock-gateways/mock.offices.gateway';
-import { CamsRole, CamsRoleType } from '@common/cams/roles';
-import { UsersRepository } from '../gateways.types';
+import { CamsRole } from '@common/cams/roles';
 import { MOCKED_USTP_OFFICES_ARRAY } from '@common/cams/test-utilities/offices.mock';
-import { NO_REGION, UserRoleAssignment } from '@common/cams/user-access';
-import { CamsUserReference, PrivilegedIdentityUser } from '@common/cams/users';
+import { UserRoleAssignment } from '@common/cams/user-access';
+import { CamsUserReference } from '@common/cams/users';
 
 describe('user-session.gateway test', () => {
   const jwtString = MockData.getJwt();
@@ -70,7 +69,6 @@ describe('user-session.gateway test', () => {
     context = await createMockApplicationContext({
       env: { CAMS_LOGIN_PROVIDER: provider, CAMS_LOGIN_PROVIDER_CONFIG: 'something' },
     });
-    context.featureFlags['privileged-identity-management'] = true;
     // These tests cover sessions built from AD groups; the flag-on path is tested below.
     context.featureFlags['cams-role-assignments'] = false;
     gateway = new UserSessionUseCase(context);
@@ -81,12 +79,6 @@ describe('user-session.gateway test', () => {
 
     // Mock gateway layer - offices gateway returns mock offices
     vi.spyOn(factory, 'getOfficesGateway').mockReturnValue(new MockOfficesGateway());
-
-    // Mock PIM repository to return NotFoundError (no privileged identity)
-    const mockUsersRepository: Partial<UsersRepository> = {
-      getPrivilegedIdentityUser: vi.fn().mockRejectedValue(new NotFoundError('No PIM record')),
-    };
-    vi.spyOn(factory, 'getUsersRepository').mockReturnValue(mockUsersRepository as UsersRepository);
   });
 
   test('should return valid session and add to cache when cache miss is encountered', async () => {
@@ -322,60 +314,6 @@ describe('user-session.gateway test', () => {
 
       expect(session.user.roles).toEqual([]);
       expect(session.user.offices).toEqual([]);
-    });
-
-    // usersGroupManagement.test.ts covers the elevation rules; this proves sign-in applies them.
-    describe('a Privileged Identity elevation', () => {
-      const PHILADELPHIA = MOCKED_USTP_OFFICES_ARRAY.find(
-        (office) => office.officeName === 'Philadelphia',
-      )!;
-      const holds = (role: CamsRoleType, scope: { regionId: string; officeCode: string }) =>
-        MockData.getUserRoleAssignment({
-          userId: mockUser.id,
-          userName: mockUser.name,
-          role,
-          ...scope,
-        });
-      const auditorPhiladelphia = holds(CamsRole.Auditor, PHILADELPHIA);
-      const privilegedIdentityUser = holds(CamsRole.PrivilegedIdentityUser, {
-        regionId: NO_REGION,
-        officeCode: NO_REGION,
-      });
-      const elevationWith = (claims: PrivilegedIdentityUser['claims']): PrivilegedIdentityUser => ({
-        documentType: 'PRIVILEGED_IDENTITY_USER',
-        id: mockUser.id,
-        name: mockUser.name,
-        claims,
-        expires: '2999-01-01T00:00:00.000Z',
-      });
-      const trialAttorneyManhattan = elevationWith({
-        groups: [],
-        roles: [CamsRole.TrialAttorney],
-        officeCodes: [MANHATTAN.officeCode],
-      });
-      function givenSignIn(permissions: UserRoleAssignment[], elevation: PrivilegedIdentityUser) {
-        vi.spyOn(MockMongoRepository.prototype, 'findActiveByUserIds').mockResolvedValue(
-          permissions,
-        );
-        vi.spyOn(MockMongoRepository.prototype, 'upsert').mockResolvedValue(mockCamsSession);
-        const usersRepository: Partial<UsersRepository> = {
-          getPrivilegedIdentityUser: vi.fn().mockResolvedValue(elevation),
-        };
-        vi.spyOn(factory, 'getUsersRepository').mockReturnValue(usersRepository as UsersRepository);
-      }
-
-      test("should add its CAMS roles and offices to a holder's own permissions", async () => {
-        givenSignIn([auditorPhiladelphia, privilegedIdentityUser], trialAttorneyManhattan);
-
-        const session = await gateway.lookup(context, jwtString);
-
-        expect(session.user.roles.sort()).toEqual(
-          [CamsRole.Auditor, CamsRole.PrivilegedIdentityUser, CamsRole.TrialAttorney].sort(),
-        );
-        expect(session.user.offices.map((office) => office.officeCode).sort()).toEqual(
-          [PHILADELPHIA.officeCode, MANHATTAN.officeCode].sort(),
-        );
-      });
     });
 
     test('should deny the session, cache nothing and log a non-transient read failure once', async () => {
@@ -706,34 +644,6 @@ describe('user-session.gateway test', () => {
       await expect(gateway.lookup(context, jwtString)).rejects.toThrow();
 
       expect(signInEventCalls(completeTraceSpy)).toHaveLength(0);
-    });
-
-    test('should record roles and offices granted through privileged identity elevation', async () => {
-      givenNewSessionWithGroups(['USTP CAMS Trial Attorney']);
-      const pimRecord: Partial<PrivilegedIdentityUser> = {
-        expires: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-        claims: { groups: ['USTP CAMS Super User', 'USTP CAMS Region 2 Office Manhattan'] },
-      };
-      const mockUsersRepository: Partial<UsersRepository> = {
-        getPrivilegedIdentityUser: vi.fn().mockResolvedValue(pimRecord),
-      };
-      vi.spyOn(factory, 'getUsersRepository').mockReturnValue(
-        mockUsersRepository as UsersRepository,
-      );
-      const completeTraceSpy = vi.spyOn(context.observability, 'completeTrace');
-
-      await gateway.lookup(context, jwtString);
-
-      expectSignInEvent(
-        completeTraceSpy,
-        expect.objectContaining({
-          properties: expect.objectContaining({
-            roles: JSON.stringify([CamsRole.SuperUser, CamsRole.TrialAttorney]),
-            officeCodes: JSON.stringify(['USTP_CAMS_Region_2_Office_Manhattan']),
-            regionIds: JSON.stringify(['2']),
-          }),
-        }),
-      );
     });
 
     test('should still return the session and log an error when emitting the event fails', async () => {

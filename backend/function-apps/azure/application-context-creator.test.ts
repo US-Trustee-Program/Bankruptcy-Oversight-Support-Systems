@@ -46,9 +46,8 @@ describe('Application Context Creator', () => {
     });
 
     test('should resolve the session with feature flags available to it', async () => {
-      // Regression guard (CAMS-810): PIM role elevation during session resolution
-      // is gated on a feature flag, so the session must be resolved with flags
-      // populated rather than an empty set.
+      // Regression guard (CAMS-810): session resolution reads feature flags, so the
+      // session must be resolved with flags populated rather than an empty set.
       spyOnFeatureFlags();
       const invocationContext = createMockAzureFunctionContext();
       const request = createMockAzureFunctionRequest();

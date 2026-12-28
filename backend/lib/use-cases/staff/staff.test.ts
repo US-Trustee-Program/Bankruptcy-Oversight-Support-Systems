@@ -5,12 +5,9 @@ import { UserGroupsRepository } from '../gateways.types';
 import { UserGroup } from '@common/cams/users';
 import factory from '../../factory';
 import { createMockApplicationContext } from '../../testing/testing-utilities';
-import { CamsRole, CamsRoleType, OversightRoles } from '@common/cams/roles';
+import { CamsRole, OversightRoles } from '@common/cams/roles';
 import MockData from '@common/cams/test-utilities/mock-data';
-import { NO_REGION } from '@common/cams/user-access';
 import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
-import { MockOfficesGateway } from '../../testing/mock-gateways/mock.offices.gateway';
-import { MOCKED_USTP_OFFICES_ARRAY } from '@common/cams/test-utilities/offices.mock';
 import { StorageGateway } from '../../adapters/types/storage';
 
 describe('StaffUseCase', () => {
@@ -41,7 +38,6 @@ describe('StaffUseCase', () => {
         ]),
       ),
       get: vi.fn(),
-      getPrivilegedIdentityUserRoleGroupName: vi.fn(),
       getCamsUsersGroupName: vi.fn(),
     };
 
@@ -337,101 +333,6 @@ describe('StaffUseCase', () => {
 
       expect(permissionsSpy).toHaveBeenCalledWith([...OversightRoles]);
       expect(mockUserGroupsRepository.getUserGroupsByNames).not.toHaveBeenCalled();
-    });
-
-    test('should list a tester under their elevated oversight role when privileged-identity-management is on', async () => {
-      mockApplicationContext.featureFlags['privileged-identity-management'] = true;
-      permissionsSpy.mockImplementation((roles: CamsRoleType[]) =>
-        Promise.resolve(
-          roles.includes(CamsRole.PrivilegedIdentityUser)
-            ? [
-                MockData.getUserRoleAssignment({
-                  userId: 'user-tester',
-                  role: CamsRole.PrivilegedIdentityUser,
-                  regionId: NO_REGION,
-                  officeCode: NO_REGION,
-                }),
-              ]
-            : [],
-        ),
-      );
-      vi.spyOn(
-        MockMongoRepository.prototype,
-        'findActivePrivilegedIdentityUsers',
-      ).mockResolvedValue([
-        MockData.getPrivilegedIdentityUser({
-          id: 'user-tester',
-          name: 'Pat Tester',
-          claims: {
-            groups: [],
-            roles: [CamsRole.Auditor],
-            officeCodes: ['USTP_CAMS_Region_2_Office_Manhattan'],
-          },
-        }),
-      ]);
-      vi.spyOn(MockOfficesGateway.prototype, 'getOffices').mockResolvedValue(
-        MOCKED_USTP_OFFICES_ARRAY,
-      );
-
-      const result = await staffUseCase.getOversightStaff(mockApplicationContext);
-
-      expect(result[CamsRole.OversightAuditor]).toEqual([
-        expect.objectContaining({ id: 'user-tester', name: 'Pat Tester' }),
-      ]);
-    });
-
-    test.each([
-      { read: 'elevations', elevationsFail: true, officesFail: false },
-      { read: 'offices', elevationsFail: false, officesFail: true },
-    ])(
-      'should not hide a failed $read read as a shorter staff list',
-      async ({ elevationsFail, officesFail }) => {
-        mockApplicationContext.featureFlags['privileged-identity-management'] = true;
-        permissionsSpy.mockResolvedValue([]);
-        const readFailure = new Error('read failed');
-        vi.spyOn(
-          MockMongoRepository.prototype,
-          'findActivePrivilegedIdentityUsers',
-        ).mockImplementation(async () => {
-          if (elevationsFail) throw readFailure;
-          return [];
-        });
-        vi.spyOn(MockOfficesGateway.prototype, 'getOffices').mockImplementation(async () => {
-          if (officesFail) throw readFailure;
-          return MOCKED_USTP_OFFICES_ARRAY;
-        });
-
-        await expect(staffUseCase.getOversightStaff(mockApplicationContext)).rejects.toThrow(
-          'read failed',
-        );
-      },
-    );
-
-    test('should neither load offices nor read elevations when privileged-identity-management is off', async () => {
-      mockApplicationContext.featureFlags['privileged-identity-management'] = false;
-      permissionsSpy.mockResolvedValue([]);
-      const elevationsSpy = vi
-        .spyOn(MockMongoRepository.prototype, 'findActivePrivilegedIdentityUsers')
-        .mockResolvedValue([
-          MockData.getPrivilegedIdentityUser({
-            id: 'user-tester',
-            name: 'Pat Tester',
-            claims: {
-              groups: [],
-              roles: [CamsRole.Auditor],
-              officeCodes: ['USTP_CAMS_Region_2_Office_Manhattan'],
-            },
-          }),
-        ]);
-      const officesSpy = vi
-        .spyOn(MockOfficesGateway.prototype, 'getOffices')
-        .mockResolvedValue(MOCKED_USTP_OFFICES_ARRAY);
-
-      const result = await staffUseCase.getOversightStaff(mockApplicationContext);
-
-      expect(result[CamsRole.OversightAuditor]).toEqual([]);
-      expect(elevationsSpy).not.toHaveBeenCalled();
-      expect(officesSpy).not.toHaveBeenCalled();
     });
 
     test('should not hide a failed permission read as an empty staff list', async () => {

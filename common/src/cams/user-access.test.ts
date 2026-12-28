@@ -137,12 +137,6 @@ describe('user-access', () => {
       expect(validateObject(roleAssignmentGrantRequestSpec, validRequest)).toEqual(VALID);
     });
 
-    // Grantable since CAMS-943 S1.2; it was excluded from CamsRoles before.
-    test('should accept the PrivilegedIdentityUser role', () => {
-      const request = { ...validRequest, role: CamsRole.PrivilegedIdentityUser };
-      expect(validateObject(roleAssignmentGrantRequestSpec, request)).toEqual(VALID);
-    });
-
     test.each(CamsRoles)('should accept the role %s', (role) => {
       const request = { ...validRequest, role };
       expect(validateObject(roleAssignmentGrantRequestSpec, request)).toEqual(VALID);
@@ -478,9 +472,9 @@ describe('user-access', () => {
   });
 
   describe('isUnscopedRole', () => {
-    test('should treat only Super User and Privileged Identity User as granted without a region or office', () => {
+    test('should treat only Super User as granted without a region or office', () => {
       const unscoped = CamsRoles.filter((role) => isUnscopedRole(role));
-      expect(unscoped.sort()).toEqual([CamsRole.PrivilegedIdentityUser, CamsRole.SuperUser].sort());
+      expect(unscoped).toEqual([CamsRole.SuperUser]);
     });
 
     test('should treat no role selected as scoped', () => {

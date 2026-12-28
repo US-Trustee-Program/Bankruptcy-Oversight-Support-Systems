@@ -390,7 +390,7 @@ fi
 
 new_orphans=()
 for name in "${orphans[@]+"${orphans[@]}"}"; do
-  if [[ ${SHOW_ALL} -eq 0 ]] && printf '%s\n' "${baselined[@]+"${baselined[@]}"}" | grep -qx "${name}"; then
+  if [[ ${SHOW_ALL} -eq 0 ]] && grep -qx "${name}" < <(printf '%s\n' "${baselined[@]+"${baselined[@]}"}"); then
     continue
   fi
   new_orphans+=("${name}")
@@ -406,7 +406,7 @@ fi
 echo "Orphaned GitHub Actions objects at repository scope in ${REPO}:"
 echo
 for name in "${new_orphans[@]}"; do
-  if printf '%s\n' "${stale_hits[@]+"${stale_hits[@]}"}" | grep -qx "${name}"; then
+  if grep -qx "${name}" < <(printf '%s\n' "${stale_hits[@]+"${stale_hits[@]}"}"); then
     echo "  ${name}  [referenced on a branch older than ${ACTIVE_DAYS}d]"
   else
     echo "  ${name}"

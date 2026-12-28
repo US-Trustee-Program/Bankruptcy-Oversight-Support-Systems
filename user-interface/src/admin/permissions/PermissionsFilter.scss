@@ -1,4 +1,4 @@
-// The Permissions tabs' filters (PermissionsTextFilter, RegionOfficeFilter): a label with Clear at
+// The Permissions tabs' filters (PermissionsTextFilter, MultiSelectFilter): a label with Clear at
 // the right of it, above the input. The screen lays the filters out side by side (for example
 // .cams-users__filters).
 .permissions-filter {
@@ -19,7 +19,7 @@
   }
 }
 
-// A multi-select filter (RegionOfficeFilter) shows its label in the header; the combobox hides its
+// A multi-select filter (MultiSelectFilter) shows its label in the header; the combobox hides its
 // own (hideInternalLabel), so the combobox only needs to fill the filter.
 .permissions-filter--multi-select {
   .combo-box-form-group {

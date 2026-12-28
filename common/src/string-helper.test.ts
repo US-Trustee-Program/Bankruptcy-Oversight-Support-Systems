@@ -1,4 +1,4 @@
-import { includesIgnoringCase, parseYesNo } from './string-helper';
+import { escapeRegex, includesIgnoringCase, parseYesNo } from './string-helper';
 
 describe('parseYesNo', () => {
   test('should normalize y/n values case-insensitively', () => {
@@ -13,6 +13,18 @@ describe('parseYesNo', () => {
 
   test('should return undefined for a non-y/n value', () => {
     expect(parseYesNo('x')).toBeUndefined();
+  });
+});
+
+describe('escapeRegex', () => {
+  test('should escape all special regex characters', () => {
+    expect(escapeRegex('a.b*c+d?e^f$g{h}i(j)k[l]m\\n|o')).toBe(
+      'a\\.b\\*c\\+d\\?e\\^f\\$g\\{h\\}i\\(j\\)k\\[l\\]m\\\\n\\|o',
+    );
+  });
+
+  test('should return unchanged string when no special characters', () => {
+    expect(escapeRegex('John Doe')).toBe('John Doe');
   });
 });
 

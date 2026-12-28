@@ -1,5 +1,4 @@
 export const CamsRole = {
-  PrivilegedIdentityUser: 'PrivilegedIdentityUser',
   SuperUser: 'SuperUser',
   CaseAssignmentManager: 'CaseAssignmentManager',
   TrialAttorney: 'TrialAttorney',
@@ -23,7 +22,6 @@ export type CamsRoleType = (typeof CamsRole)[keyof typeof CamsRole];
 export const CamsRoles: CamsRoleType[] = [...new Set(Object.values(CamsRole))];
 
 export const CamsRoleLabels: Record<CamsRoleType, string> = {
-  PrivilegedIdentityUser: 'Privileged Identity User',
   SuperUser: 'Super User',
   CaseAssignmentManager: 'Case Assignment Manager',
   TrialAttorney: 'Trial Attorney',
