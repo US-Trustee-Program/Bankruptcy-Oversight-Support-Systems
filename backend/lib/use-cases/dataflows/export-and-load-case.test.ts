@@ -298,7 +298,9 @@ describe('Export and Load Case Tests', () => {
       ).rejects.toBeInstanceOf(TooManyRequestsError);
     });
 
-    test('exportAndLoad records any other attach failure as an appointment patch failure', async () => {
+    test('exportAndLoad records any other attach failure as an error, not as a failed appointment patch', async () => {
+      // appointmentPatchFailed marks a field update a retry cannot detect. Attach runs again on
+      // every load, so it needs no such marker.
       givenCaseLoads();
       vi.spyOn(attachModule, 'attachParkedCaseAppointments').mockRejectedValue(
         new Error('attach failed'),
@@ -309,13 +311,36 @@ describe('Export and Load Case Tests', () => {
         mockCaseSyncEvent({ caseId: CASE_ID }),
       ]);
 
-      expect(result.appointmentPatchFailed).toBe(true);
+      expect(result.appointmentPatchFailed).toBeUndefined();
+      expect(result.error).toEqual(
+        expect.objectContaining({
+          message: expect.stringMatching(/parked appointments were not attached/),
+        }),
+      );
       expect(result.error).toBeInstanceOf(UnknownError);
       expect(errorSpy).toHaveBeenCalledWith(
         'EXPORT-AND-LOAD',
         expect.stringMatching(new RegExp(`attach .*${CASE_ID}`)),
         expect.objectContaining({ error: expect.any(Error) }),
       );
+    });
+
+    test('exportAndLoad reports no error when a retry attaches what the first attempt could not', async () => {
+      givenCaseLoads();
+      vi.spyOn(attachModule, 'attachParkedCaseAppointments')
+        .mockRejectedValueOnce(new Error('attach failed'))
+        .mockResolvedValueOnce(1);
+
+      const [firstAttempt] = await ExportAndLoadCase.exportAndLoad(context, [
+        mockCaseSyncEvent({ caseId: CASE_ID }),
+      ]);
+      // The queue carries the event as JSON between attempts.
+      const requeued = JSON.parse(JSON.stringify(firstAttempt));
+      const [retry] = await ExportAndLoadCase.exportAndLoad(context, [requeued]);
+
+      expect(firstAttempt.error).toBeDefined();
+      expect(retry.error).toBeUndefined();
+      expect(retry.appointmentPatchFailed).toBeUndefined();
     });
 
     test("loadCase attaches the case's parked appointments", async () => {

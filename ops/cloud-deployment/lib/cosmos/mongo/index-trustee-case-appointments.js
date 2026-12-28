@@ -81,11 +81,11 @@ const TARGET_INDEXES = [
     name: 'caseId_1',
     key: { caseId: 1 },
   },
-  // Supports the trustee-appointment sync's daily heal (CAMS-955): findParkedFiledOnOrAfter
-  // (documentType CASE_APPOINTMENT_UNATTACHED, dateFiled >= window start, _id cursor) and
-  // countParkedFiledOn (documentType + dateFiled equality) in
-  // trustee-case-appointments.mongo.repository.ts. Without it both fan an unindexed scan out
-  // across every physical partition of this trusteeId-sharded collection.
+  // Added for the trustee-appointment sync's daily heal (CAMS-955), whose parked-row queries
+  // filtered on documentType and dateFiled. CAMS-1007 removed the heal and those queries. The
+  // index stays until the query plan of getCasesForTrustee (documentType CASE_APPOINTMENT plus
+  // dateFiled range filters) shows whether it uses this index; see bead cams-arrf4. This script
+  // only creates indexes, so dropping it needs an ops action in each environment.
   {
     name: 'documentType_1_dateFiled_1',
     key: { documentType: 1, dateFiled: 1 },

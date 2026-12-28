@@ -1,6 +1,7 @@
 import { ApplicationContext } from '../../types/basic';
 import { getCamsErrorWithStack } from '../../../common-errors/error-utilities';
 import { isNotFoundError } from '../../../common-errors/not-found-error';
+import { CamsError } from '../../../common-errors/cams-error';
 import { BadRequestError } from '../../../common-errors/bad-request';
 import {
   CamsPaginationResponse,
@@ -552,8 +553,15 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
   /**
    * The replaceOne filters in both partitions carry caseId (case-partition shard key) and
    * trusteeId (trustee-partition shard key) alongside id. A filter on id alone is a
-   * cross-partition operation on Cosmos; when it times out on the trustee-partition write after
-   * the case-partition write has committed, the old row is left stranded active there.
+   * cross-partition operation on Cosmos and can time out.
+   *
+   * The trustee partition is written first and the case partition last. Retries (reconcile, the
+   * sync) compare against the case partition alone, so it must change only after the trustee
+   * write succeeds: if the trustee write fails, the case partition still shows the old row and
+   * a retry redoes both. The exception is NotFound: a missing trustee copy has already diverged
+   * and no retry can repair it, so the case partition is still written and the NotFound is
+   * rethrown. A case-partition failure after the trustee write leaves the two copies different
+   * until a retry redoes both.
    */
   async updateCaseAppointment(appointment: CaseAppointment): Promise<CaseAppointment> {
     assertValidChapter(appointment.chapter);
@@ -584,14 +592,33 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
       updatedOn: new Date().toISOString(),
     };
 
+    const doc = using<CaseAppointmentDocument>();
+    const query = and(
+      doc('documentType').equals('CASE_APPOINTMENT'),
+      doc('id').equals(appointment.id),
+      doc('caseId').equals(appointment.caseId),
+      doc('trusteeId').equals(appointment.trusteeId),
+    );
+
+    let trusteeCopyMissing: CamsError | undefined;
     try {
-      const doc = using<CaseAppointmentDocument>();
-      const query = and(
-        doc('documentType').equals('CASE_APPOINTMENT'),
-        doc('id').equals(appointment.id),
-        doc('caseId').equals(appointment.caseId),
-        doc('trusteeId').equals(appointment.trusteeId),
+      await this.trusteePartition
+        .adapter<CaseAppointmentDocument>()
+        .replaceOne(query, updatedDocument);
+    } catch (trusteeError) {
+      this.context.logger.error(
+        MODULE_NAME,
+        `Dual-write update to trustee partition failed for appointment ${appointment.id}:`,
+        trusteeError,
       );
+      const error = getCamsErrorWithStack(trusteeError, MODULE_NAME, {
+        message: `Dual-write update to trustee partition failed for appointment ${appointment.id}.`,
+      });
+      if (!isNotFoundError(error)) throw error;
+      trusteeCopyMissing = error;
+    }
+
+    try {
       await this.casePartition
         .adapter<CaseAppointmentDocument>()
         .replaceOne(query, updatedDocument);
@@ -601,28 +628,7 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
       });
     }
 
-    try {
-      const doc = using<CaseAppointmentDocument>();
-      const query = and(
-        doc('documentType').equals('CASE_APPOINTMENT'),
-        doc('id').equals(appointment.id),
-        doc('caseId').equals(appointment.caseId),
-        doc('trusteeId').equals(appointment.trusteeId),
-      );
-      await this.trusteePartition
-        .adapter<CaseAppointmentDocument>()
-        .replaceOne(query, updatedDocument);
-    } catch (secondaryError) {
-      this.context.logger.error(
-        MODULE_NAME,
-        `Dual-write update to trustee partition failed for appointment ${appointment.id}:`,
-        secondaryError,
-      );
-      throw getCamsErrorWithStack(secondaryError, MODULE_NAME, {
-        message: `Dual-write update to trustee partition failed for appointment ${appointment.id}.`,
-      });
-    }
-
+    if (trusteeCopyMissing) throw trusteeCopyMissing;
     return updatedDocument;
   }
 

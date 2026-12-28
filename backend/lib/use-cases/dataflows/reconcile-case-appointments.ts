@@ -55,8 +55,8 @@ function withCourtFields(row: CaseAppointment, update: CourtFieldUpdate): CaseAp
 /**
  * The active-trustee rule: an appointment with an unassignedOn is inactive, and of the real
  * appointments without one, the youngest by assignedOn is active. Every other open appointment is
- * closed the day before the next appointment (in assignedOn order) starts. A recorded unassignedOn
- * is never changed. Placeholders and sentinel rows take no part.
+ * closed the day before the next appointment (in assignedOn order) starts, but never before its
+ * own start: a same-day pair closes on that day. A recorded unassignedOn is never changed. Placeholders and sentinel rows take no part.
  */
 function withActiveTrusteeRule(rows: CaseAppointment[]): CaseAppointment[] {
   const real = rows
@@ -67,7 +67,9 @@ function withActiveTrusteeRule(rows: CaseAppointment[]): CaseAppointment[] {
   // An open row other than the youngest open one sorts before it, so a next row always exists.
   real.forEach((row, index) => {
     if (row.unassignedOn || row === youngestOpen) return;
-    closedOn.set(row, DateHelper.subtractDays(real[index + 1].assignedOn, 1));
+    const dayBefore = DateHelper.subtractDays(real[index + 1].assignedOn, 1);
+    const start = row.assignedOn.slice(0, 10);
+    closedOn.set(row, dayBefore < start ? start : dayBefore);
   });
   return rows.map((row) => (closedOn.has(row) ? { ...row, unassignedOn: closedOn.get(row) } : row));
 }

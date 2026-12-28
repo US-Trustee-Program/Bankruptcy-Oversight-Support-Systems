@@ -35,8 +35,8 @@ import { BadRequestError } from '../../common-errors/bad-request';
 import DateHelper from '@common/date-helper';
 import { isNotFoundError } from '../../common-errors/not-found-error';
 import { openOrJoinAppointmentTask } from '../trustee-appointment-verification/trustee-appointment-verification.use-case';
-
 import { CourtFieldUpdate, reconcileCaseAppointments } from './reconcile-case-appointments';
+
 const MODULE_NAME = 'SYNC-TRUSTEE-CASE-APPOINTMENTS-USE-CASE';
 
 type ScenarioDistribution = {
@@ -490,15 +490,16 @@ async function writeResolvedTrustee(
     existingAppointment?.trusteeId === trusteeId &&
     existingAppointment.assignedOn.slice(0, 10) === assignedOn.slice(0, 10)
   ) {
-    // getActiveByCaseId only reads casePartition. upsert()/updateCaseAppointment() write
-    // casePartition then trusteePartition sequentially and non-transactionally — a transient
-    // failure on the trusteePartition write after casePartition already succeeded gets this
-    // event requeued as retryable, and without this check the retry would land here and
-    // silently treat the case as already handled, permanently diverging trusteePartition (which
-    // backs a trustee's case list) with no telemetry or DLQ trace. Repair it directly via the
-    // idempotent replaceOneInTrusteePartition primitive, rather
-    // than re-running the full soft-close/create sequence, which casePartition already proves
-    // is unnecessary here.
+    // getActiveByCaseId only reads casePartition. upsert() writes casePartition then
+    // trusteePartition sequentially and non-transactionally — a transient failure on the
+    // trusteePartition write after casePartition already succeeded gets this event requeued as
+    // retryable, and without this check the retry would land here and silently treat the case
+    // as already handled, permanently diverging trusteePartition (which backs a trustee's case
+    // list) with no telemetry or DLQ trace. (updateCaseAppointment() writes trusteePartition
+    // first, so its failures leave casePartition unchanged for the retry; rows it diverged
+    // before that order changed are still repaired here.) Repair it directly via the idempotent
+    // replaceOneInTrusteePartition primitive, rather than re-running the full soft-close/create
+    // sequence, which casePartition already proves is unnecessary here.
     const inSync = await appointmentsRepo.existsInTrusteePartition(
       event.caseId,
       trusteeId,
@@ -570,7 +571,9 @@ async function writeResolvedTrustee(
   // A prior attempt for this case may have soft-closed a row in casePartition (so
   // getActiveByCaseId above now sees nothing active, existingAppointment is null) but then failed
   // transiently on that same row's trusteePartition write — leaving a stranded active
-  // trusteePartition row behind. The row can belong to the old trustee of a reassignment or to
+  // trusteePartition row behind. updateCaseAppointment now writes trusteePartition first, so a
+  // new close cannot strand a row this way; rows stranded under the earlier case-first order,
+  // and rows left by upsert's case-first writes, still are. The row can belong to the old trustee of a reassignment or to
   // the incoming trustee (a same-trustee event on a different assignedOn, or A→B→A). Checked
   // unconditionally here (not just inside the reassignment branch above) since that is exactly
   // the retry state this repairs: this event's own attempt already ran once and casePartition no
@@ -623,8 +626,7 @@ const PARKED: CaseAppointmentDocumentType = 'CASE_APPOINTMENT_UNATTACHED';
 
 /**
  * Every parked row records its case's filed date. ACMS rows without one are already source row
- * failures
- * (rawToTrusteeAppointmentSyncEvent); this guards any other source. Throws so processOneEvent
+ * failures (rawToTrusteeAppointmentSyncEvent); this guards any other source. Throws so processOneEvent
  * routes the event to the DLQ, the same rule as assertAppointedDate.
  */
 function assertDateFiledForParking(
@@ -640,8 +642,9 @@ function assertDateFiledForParking(
 /**
  * Writes the resolved trustee's appointment for a case not yet in CAMS as a parked row
  * (CASE_APPOINTMENT_UNATTACHED). No active-trustee rule here: there is no CAMS case to settle
- * against. The daily heal applies it (applyResolvedTrustee) once the case loads. A later row for
- * the same court appointment (e.g. one carrying DISP_DATE) upserts the same natural key in place.
+ * against. Case sync attaches it once the case loads (attachParkedCaseAppointments). A later row
+ * for the same court appointment (e.g. one carrying DISP_DATE) upserts the same natural key in
+ * place.
  */
 async function parkAppointment(
   ctx: MatchContext,
@@ -870,13 +873,8 @@ function courtFieldsFromEvent(
  * or reopenedDate, so the stored ones are kept.
  */
 function courtFieldUpdateFrom(event: TrusteeAppointmentSyncEvent): CourtFieldUpdate {
-  const { closedDate, reopenedDate, ...fields } = courtFieldsFromEvent(event);
   return {
-    fields: {
-      ...fields,
-      ...(closedDate ? { closedDate } : {}),
-      ...(reopenedDate ? { reopenedDate } : {}),
-    },
+    fields: courtFieldsFromEvent(event),
     courtDatesAuthoritative: event.source === 'ACMS',
   };
 }

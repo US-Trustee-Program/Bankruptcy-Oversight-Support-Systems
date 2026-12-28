@@ -68,6 +68,21 @@ describe('reconcileCaseAppointments', () => {
     expect(writtenFor('tr-c')).toBeUndefined();
   });
 
+  test('never closes a same-day appointment before it starts', async () => {
+    // Two trustees appointed the same day: the day before the next start would be the day before
+    // this one's own start, so the close is held at its start date. Which one stays active is
+    // arbitrary (the source gives no tie-breaker).
+    rows = [
+      appointment({ trusteeId: 'tr-a', assignedOn: '2019-01-01' }),
+      appointment({ trusteeId: 'tr-b', assignedOn: '2019-01-01' }),
+    ];
+
+    await reconcile();
+
+    expect(written()).toHaveLength(1);
+    expect(written()[0].unassignedOn).toBe('2019-01-01');
+  });
+
   test('closes an older open appointment against the next appointment even when that one is unassigned', async () => {
     rows = [
       appointment({ trusteeId: 'tr-a', assignedOn: '2019-01-01' }),

@@ -163,7 +163,7 @@ The K-lane bound above holds within one run. A lock document in runtime state
   start that read no lock before this claim's write and wrote after its read-back. Lanes of the
   losing start stop at `isCurrentRun` before any write, but that start's `delete`, if set, has
   already run.
-- The lock gates starts only. Page retries (`handlePage`) and the 18:30 UTC heal do not check it.
+- The lock gates starts only. Page retries (`handlePage`) do not check it.
 - `claimRun` returns claimed without rewriting the lock when it already carries this `runId`, which
   is how a requeued start resumes. A new claim writes `lanesRemaining: 1`, which is what lets an
   operator-named single chain release the lock; a fan-out overwrites it with the lane count. The

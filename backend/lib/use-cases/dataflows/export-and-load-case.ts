@@ -132,8 +132,9 @@ function recordAppointmentPatchFailure(event: CaseSyncEvent, originalError?: Err
 /**
  * Attaches the case's parked appointments now that the case is in CAMS (see
  * attachParkedCaseAppointments). A transient failure is rethrown so the event is retried; any
- * other failure is recorded on the event as a failed appointment patch, and the rows stay parked
- * until the case loads again.
+ * other failure is recorded as the event's error, and the rows stay parked until the case loads
+ * again. It does not set appointmentPatchFailed: that flag marks a field update a retry cannot
+ * detect, while attach runs again on every load, so a successful retry leaves no error.
  */
 async function attachParkedAppointments(
   context: ApplicationContext,
@@ -158,7 +159,11 @@ async function attachParkedAppointments(
       `Failed to attach parked appointments to case ${event.caseId}.`,
       { error: attachError },
     );
-    recordAppointmentPatchFailure(event, attachError);
+    // Not getCamsError: it returns a CamsError input unchanged, which would drop this message.
+    event.error ??= new UnknownError(MODULE_NAME, {
+      message: `Case ${event.caseId} was synced, but its parked appointments were not attached.`,
+      originalError: attachError,
+    });
   }
 }
 

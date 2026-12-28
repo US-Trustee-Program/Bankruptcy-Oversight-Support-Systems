@@ -5,7 +5,7 @@ import { MongoCollectionAdapter } from './utils/mongo-adapter';
 import { CollectionHumble } from '../../../humble-objects/mongo-humble';
 import { createMockApplicationContext } from '../../../testing/testing-utilities';
 import { TooManyRequestsError } from '../../../common-errors/too-many-requests-error';
-import { NotFoundError } from '../../../common-errors/not-found-error';
+import { isNotFoundError, NotFoundError } from '../../../common-errors/not-found-error';
 import {
   CaseAppointment,
   CaseAppointmentInput,
@@ -955,29 +955,66 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       repo.release();
     });
 
-    test('should throw when the trustee-partition update fails', async () => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'replaceOne')
-        .mockResolvedValueOnce(undefined)
-        .mockRejectedValueOnce(new Error('trustee partition update failed'));
+    // Which partition a replaceOne call wrote to. Both partitions share the adapter prototype, so
+    // the collection is the only way to tell them apart; it is the behavior under test here,
+    // because retries compare against the case partition alone.
+    const collectionOf = (adapter: unknown): string =>
+      (adapter as { collectionHumble: { collection: { collectionName: string } } }).collectionHumble
+        .collection.collectionName;
+
+    function failingWritesTo(collection: string, error: Error) {
+      const written: string[] = [];
+      vi.spyOn(MongoCollectionAdapter.prototype, 'replaceOne').mockImplementation(async function (
+        this: unknown,
+      ) {
+        const target = collectionOf(this);
+        if (target === collection) throw error;
+        written.push(target);
+        return undefined;
+      });
+      return written;
+    }
+
+    test('leaves the case partition unwritten when the trustee-partition write fails transiently, so a retry repairs both', async () => {
+      // Reconcile and the sync read only the case partition. Had the case partition been
+      // written first, a retry would see no difference and leave the trustee partition stale.
+      const written = failingWritesTo(
+        'trustee-case-appointments',
+        new TooManyRequestsError('TEST', { message: 'throttled' }),
+      );
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
-      await expect(repo.updateCaseAppointment(baseAppointment)).rejects.toThrow(
-        'Dual-write update to trustee partition failed',
-      );
+      await expect(repo.updateCaseAppointment(baseAppointment)).rejects.toThrow();
+      expect(written).not.toContain('case-trustee-appointments');
       repo.release();
     });
 
-    test('should throw when the case-partition (primary) update fails', async () => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'replaceOne').mockRejectedValue(
-        new Error('primary update failed'),
+    test('still writes the case partition when the trustee copy is missing, then rethrows NotFound', async () => {
+      // A missing trustee copy has already diverged; a retry cannot repair it, so the case
+      // partition is still brought up to date and the caller sees the NotFound.
+      const written = failingWritesTo(
+        'trustee-case-appointments',
+        new NotFoundError('TEST', { message: 'No matching item found.' }),
       );
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      const error = await repo.updateCaseAppointment(baseAppointment).catch((e) => e);
+      expect(isNotFoundError(error)).toBe(true);
+      expect(written).toEqual(['case-trustee-appointments']);
+      repo.release();
+    });
+
+    test('should throw when the case-partition update fails after the trustee partition is written', async () => {
+      const written = failingWritesTo('case-trustee-appointments', new Error('case write failed'));
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
       await expect(repo.updateCaseAppointment(baseAppointment)).rejects.toThrow(
         `Failed to update case appointment ${baseAppointment.id}.`,
       );
+      expect(written).toEqual(['trustee-case-appointments']);
       repo.release();
     });
 
