@@ -771,9 +771,6 @@ export type TrusteeDueDateMetricsAggregation = {
 /** A placeholder row (isSurrogate) with its storage type: placed, or parked (case not in CAMS). */
 export type SurrogateAppointment = CaseAppointment & { documentType: CaseAppointmentDocumentType };
 
-/** A parked row (CASE_APPOINTMENT_UNATTACHED) with the trustee partition's _id, for cursor paging. */
-export type ParkedAppointment = CaseAppointment & { _id: string };
-
 export interface TrusteeCaseAppointmentsRepository extends Releasable {
   getByCaseId(caseId: string): Promise<CaseAppointment[]>;
   getActiveByCaseId(caseId: string): Promise<CaseAppointment | null>;
@@ -834,14 +831,6 @@ export interface TrusteeCaseAppointmentsRepository extends Releasable {
   /** Placeholders of both document types (placed and parked) for the fingerprint. */
   getSurrogatesByFingerprint(fingerprint: string): Promise<Array<SurrogateAppointment>>;
   getSurrogatesByFingerprints(fingerprints: string[]): Promise<Array<SurrogateAppointment>>;
-  /** Parked rows with dateFiled >= dateFiledFrom, _id > lastId, sorted by _id (trustee partition). */
-  findParkedFiledOnOrAfter(
-    dateFiledFrom: string,
-    lastId: string | null,
-    limit: number,
-  ): Promise<Array<ParkedAppointment>>;
-  /** Count of parked rows with dateFiled equal to the given date (trustee partition). */
-  countParkedFiledOn(dateFiled: string): Promise<number>;
   existsInTrusteePartition(caseId: string, trusteeId: string, assignedOn: string): Promise<boolean>;
   findStrandedActiveInTrusteePartition(caseId: string): Promise<CaseAppointment[]>;
   replaceOneInTrusteePartition(

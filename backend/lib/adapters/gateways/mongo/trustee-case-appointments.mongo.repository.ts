@@ -6,7 +6,6 @@ import {
   CamsPaginationResponse,
   CaseAppointmentDeleteFilter,
   CaseAppointmentUpsertOptions,
-  ParkedAppointment,
   SurrogateAppointment,
   TrusteeCaseAppointmentsRepository,
 } from '../../../use-cases/gateways.types';
@@ -70,8 +69,6 @@ function stripMongoId(document: CaseAppointmentDocument): CaseAppointmentDocumen
   const { _id: _mongoId, ...rest } = document as CaseAppointmentDocument & { _id?: unknown };
   return rest;
 }
-
-const PARKED: CaseAppointmentDocumentType = 'CASE_APPOINTMENT_UNATTACHED';
 
 // Every appointment row, placed or parked (case not yet in CAMS). Placeholder lookups need both
 // (identity-task members are either), and deleteCaseAppointments must clear both.
@@ -680,7 +677,7 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
     if (filter.divisionCodes?.length === 0) return 0;
     try {
       const doc = using<CaseAppointmentDocument>();
-      // Parked rows too: a delete must not leave rows for the heal to re-attach.
+      // Parked rows too: a delete must not leave rows to be attached when their case loads.
       const conditions: ConditionOrConjunction<CaseAppointmentDocument>[] = [
         doc('documentType').contains(PLACED_AND_PARKED_DOCUMENT_TYPES),
       ];
@@ -914,56 +911,6 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
     );
     const results = await this.trusteePartition.adapter<CaseAppointmentDocument>().find(query);
     return results.map(stripMongoId);
-  }
-
-  /**
-   * Heal's page of parked rows: CASE_APPOINTMENT_UNATTACHED filed on or after dateFiledFrom,
-   * cursor-paginated on _id. Reads the trustee partition, where the out-of-band
-   * documentType_1_dateFiled_1 index (index-trustee-case-appointments.js) supports it. A cursor,
-   * not a shrinking set: rows whose case is still missing stay parked and would otherwise be
-   * re-read forever.
-   */
-  async findParkedFiledOnOrAfter(
-    dateFiledFrom: string,
-    lastId: string | null,
-    limit: number,
-  ): Promise<Array<ParkedAppointment>> {
-    type ParkedQueryable = CaseAppointmentDocument & { _id: string };
-    const doc = using<ParkedQueryable>();
-    const conditions = [
-      doc('documentType').equals(PARKED),
-      doc('dateFiled').greaterThanOrEqual(dateFiledFrom),
-    ];
-    if (lastId) conditions.push(doc('_id').greaterThan(lastId));
-    try {
-      const sortSpec = QueryBuilder.orderBy<ParkedQueryable>(['_id', 'ASCENDING']);
-      return await this.trusteePartition
-        .adapter<ParkedQueryable>()
-        .find(and(...conditions), sortSpec, limit);
-    } catch (originalError) {
-      throw getCamsErrorWithStack(originalError, MODULE_NAME, {
-        message: 'Failed to retrieve parked case appointments.',
-      });
-    }
-  }
-
-  /**
-   * Parked rows filed on exactly dateFiled. Heal counts the rows that aged out of its window on
-   * this run (dateFiled one day before the window start) as abandoned.
-   */
-  async countParkedFiledOn(dateFiled: string): Promise<number> {
-    const doc = using<CaseAppointmentDocument>();
-    try {
-      return await this.trusteePartition
-        .adapter<CaseAppointmentDocument>()
-        .countDocuments(
-          and(doc('documentType').equals(PARKED), doc('dateFiled').equals(dateFiled)),
-        );
-    } catch (originalError) {
-      throw getCamsErrorWithStack(originalError, MODULE_NAME, {
-        message: 'Failed to count parked case appointments.',
-      });
-    }
   }
 
   /**

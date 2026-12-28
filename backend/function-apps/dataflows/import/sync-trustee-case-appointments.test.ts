@@ -3,7 +3,6 @@ import { InvocationContext } from '@azure/functions';
 import * as SyncTrusteeCaseAppointmentsModule from '../../../lib/use-cases/dataflows/sync-trustee-case-appointments';
 import * as RegionDriverModule from '../../../lib/use-cases/dataflows/trustee-appointment-region-driver';
 import TrusteeAppointmentSyncRun from '../../../lib/use-cases/dataflows/trustee-appointment-sync-run';
-import HealParkedCaseAppointments from '../../../lib/use-cases/dataflows/heal-parked-case-appointments';
 import * as DataflowTelemetry from '../../../lib/use-cases/dataflows/dataflow-telemetry';
 import { TooManyRequestsError } from '../../../lib/common-errors/too-many-requests-error';
 import { CamsError } from '../../../lib/common-errors/cams-error';
@@ -13,13 +12,7 @@ import { createMockApplicationContext } from '../../../lib/testing/testing-utili
 import { TrusteeAppointmentSyncEvent } from '@common/cams/dataflow-events';
 import DateHelper from '@common/date-helper';
 import { computeBackoffSeconds, RATE_LIMIT_RETRY_LIMIT } from '../dataflows-rate-limit';
-import {
-  handleHeal,
-  handlePage,
-  handleStart,
-  healTimerTrigger,
-  timerTrigger,
-} from './sync-trustee-case-appointments';
+import { handlePage, handleStart, timerTrigger } from './sync-trustee-case-appointments';
 
 const makeInvocationContext = (): InvocationContext =>
   ({
@@ -1848,50 +1841,10 @@ describe('sync-trustee-case-appointments run lock', () => {
   });
 });
 
-describe('sync-trustee-case-appointments heal', () => {
+describe('sync-trustee-case-appointments timer', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    process.env.AzureWebJobsDataflowsStorage = 'DefaultEndpointsProtocol=https://test';
   });
-
-  async function setupHealMocks(
-    page = { healed: 2, stillParked: 1, failed: 0, nextLastId: 'mongo-9' as string | null },
-  ) {
-    const mockContext = await createMockApplicationContext();
-    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(mockContext);
-    const healPageSpy = vi
-      .spyOn(HealParkedCaseAppointments, 'healParkedPage')
-      .mockResolvedValue(page);
-    const countAbandonedSpy = vi
-      .spyOn(HealParkedCaseAppointments, 'countAbandoned')
-      .mockResolvedValue(3);
-    const mockSendMessage = vi.fn().mockResolvedValue(undefined);
-    const fromConnectionStringSpy = vi
-      .spyOn(StorageQueueHumbleObject, 'fromConnectionString')
-      .mockReturnValue({ sendMessage: mockSendMessage } as unknown as StorageQueueHumbleObject);
-    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
-    return {
-      mockContext,
-      healPageSpy,
-      countAbandonedSpy,
-      mockSendMessage,
-      fromConnectionStringSpy,
-      telemetrySpy,
-    };
-  }
-
-  const expectHealTrace = (
-    telemetrySpy: ReturnType<typeof vi.spyOn>,
-    result: Record<string, unknown>,
-  ) =>
-    expect(telemetrySpy).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'SYNC-TRUSTEE-CASE-APPOINTMENTS',
-      'handleHeal',
-      expect.anything(),
-      expect.objectContaining(result),
-    );
 
   test('the sync timer sends a start message with no region list so the sync fans out across lanes', async () => {
     const invocationContext = makeInvocationContext();
@@ -1901,177 +1854,5 @@ describe('sync-trustee-case-appointments heal', () => {
 
     expect(extraOutputsSetSpy).toHaveBeenCalledTimes(1);
     expect(extraOutputsSetSpy).toHaveBeenCalledWith(expect.anything(), {});
-  });
-
-  test('the heal timer sends a heal start carrying the UTC date it fired', async () => {
-    vi.spyOn(DateHelper, 'getTodaysIsoDate').mockReturnValue('2026-11-09');
-    const invocationContext = makeInvocationContext();
-    const extraOutputsSetSpy = vi.spyOn(invocationContext.extraOutputs, 'set');
-
-    await healTimerTrigger({} as never, invocationContext);
-
-    expect(extraOutputsSetSpy).toHaveBeenCalledTimes(1);
-    expect(extraOutputsSetSpy).toHaveBeenCalledWith(expect.anything(), {
-      healRunDate: '2026-11-09',
-    });
-  });
-
-  test('the heal timer records the heal run date in its trace, to correlate with handleHeal traces', async () => {
-    vi.spyOn(DateHelper, 'getTodaysIsoDate').mockReturnValue('2026-11-09');
-    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
-
-    await healTimerTrigger({} as never, makeInvocationContext());
-
-    expect(telemetrySpy).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'SYNC-TRUSTEE-CASE-APPOINTMENTS',
-      'healTimerTrigger',
-      expect.anything(),
-      expect.objectContaining({ details: { healRunDate: '2026-11-09' } }),
-    );
-  });
-
-  test('the first page counts abandoned rows once and reports the counts', async () => {
-    const { healPageSpy, countAbandonedSpy, telemetrySpy } = await setupHealMocks({
-      healed: 2,
-      stillParked: 1,
-      failed: 1,
-      nextLastId: 'mongo-9',
-    });
-
-    await handleHeal({ healRunDate: '2026-11-09' }, makeInvocationContext());
-
-    expect(countAbandonedSpy).toHaveBeenCalledTimes(1);
-    expect(countAbandonedSpy).toHaveBeenCalledWith(expect.anything(), '2026-11-09');
-    expect(healPageSpy).toHaveBeenCalledWith(expect.anything(), {
-      healRunDate: '2026-11-09',
-      lastId: null,
-      pageSize: 25,
-    });
-    expectHealTrace(telemetrySpy, {
-      documentsWritten: 2,
-      documentsFailed: 1,
-      success: true,
-      details: expect.objectContaining({
-        healedCount: '2',
-        stillParkedCount: '1',
-        failedCount: '1',
-        abandonedCount: '3',
-        continuationQueued: 'true',
-      }),
-      additionalMetrics: expect.arrayContaining([
-        { name: 'TrusteeHealedCount', value: 2 },
-        { name: 'TrusteeStillParkedCount', value: 1 },
-        { name: 'TrusteeAbandonedCount', value: 3 },
-      ]),
-    });
-  });
-
-  test('a continuation page does not count abandoned rows again', async () => {
-    const { countAbandonedSpy, healPageSpy, telemetrySpy } = await setupHealMocks();
-
-    await handleHeal({ healRunDate: '2026-11-09', lastId: 'mongo-4' }, makeInvocationContext());
-
-    expect(countAbandonedSpy).not.toHaveBeenCalled();
-    expect(healPageSpy).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ lastId: 'mongo-4' }),
-    );
-    expectHealTrace(telemetrySpy, {
-      details: expect.not.objectContaining({ abandonedCount: expect.anything() }),
-      additionalMetrics: expect.not.arrayContaining([
-        expect.objectContaining({ name: 'TrusteeAbandonedCount' }),
-      ]),
-    });
-  });
-
-  test('a non-empty page sends a continuation to the heal queue carrying only the run date and cursor', async () => {
-    const { mockSendMessage, fromConnectionStringSpy } = await setupHealMocks();
-
-    await handleHeal(
-      {
-        healRunDate: '2026-11-09',
-        lastId: 'mongo-4',
-        retryCount: 2,
-        firstAttemptAt: '2026-11-09T18:30:00Z',
-      },
-      makeInvocationContext(),
-    );
-
-    expect(fromConnectionStringSpy).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.stringContaining('-heal'),
-    );
-    expect(mockSendMessage).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(mockSendMessage.mock.calls[0][0])).toEqual({
-      healRunDate: '2026-11-09',
-      lastId: 'mongo-9',
-    });
-  });
-
-  test('an empty page ends the run with no continuation', async () => {
-    const { mockSendMessage } = await setupHealMocks({
-      healed: 0,
-      stillParked: 0,
-      failed: 0,
-      nextLastId: null,
-    });
-
-    await handleHeal({ healRunDate: '2026-11-09', lastId: 'mongo-9' }, makeInvocationContext());
-
-    expect(mockSendMessage).not.toHaveBeenCalled();
-  });
-
-  test('a transient error requeues the page on the heal queue through the rate-limit retry', async () => {
-    const { healPageSpy, mockSendMessage, fromConnectionStringSpy, telemetrySpy } =
-      await setupHealMocks();
-    healPageSpy.mockRejectedValue(new TooManyRequestsError('TEST'));
-
-    await handleHeal({ healRunDate: '2026-11-09' }, makeInvocationContext());
-
-    expect(fromConnectionStringSpy).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.stringContaining('-heal'),
-    );
-    expect(JSON.parse(mockSendMessage.mock.calls[0][0])).toEqual(
-      expect.objectContaining({ healRunDate: '2026-11-09', retryCount: 1 }),
-    );
-    expectHealTrace(telemetrySpy, { success: false, error: 'rate-limited-requeued' });
-  });
-
-  test('routes the page to the DLQ once the rate-limit retry limit is exhausted', async () => {
-    const { mockContext, healPageSpy, telemetrySpy } = await setupHealMocks();
-    healPageSpy.mockRejectedValue(new TooManyRequestsError('TEST'));
-    const extraOutputsSetSpy = vi.spyOn(mockContext.extraOutputs, 'set');
-
-    await handleHeal({ healRunDate: '2026-11-09', retryCount: 10 }, makeInvocationContext());
-
-    expect(extraOutputsSetSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
-      expect.anything(),
-    );
-    expectHealTrace(telemetrySpy, {
-      success: false,
-      documentsFailed: 1,
-      error: 'rate-limit-retry-exhausted',
-    });
-  });
-
-  test('rethrows a non-transient error', async () => {
-    const { healPageSpy } = await setupHealMocks();
-    healPageSpy.mockRejectedValue(new CamsError('TEST', { message: 'boom' }));
-
-    await expect(
-      handleHeal({ healRunDate: '2026-11-09' }, makeInvocationContext()),
-    ).rejects.toThrow('boom');
-  });
-
-  test('throws when AzureWebJobsDataflowsStorage is not configured', async () => {
-    delete process.env.AzureWebJobsDataflowsStorage;
-
-    await expect(
-      handleHeal({ healRunDate: '2026-11-09' }, makeInvocationContext()),
-    ).rejects.toThrow('Missing required environment variable: AzureWebJobsDataflowsStorage');
   });
 });

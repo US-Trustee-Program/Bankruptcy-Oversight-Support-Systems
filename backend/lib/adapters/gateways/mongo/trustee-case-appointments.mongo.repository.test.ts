@@ -2,7 +2,6 @@ import { vi } from 'vitest';
 import { AggregationCursor } from 'mongodb';
 import { TrusteeCaseAppointmentsMongoRepository } from './trustee-case-appointments.mongo.repository';
 import { MongoCollectionAdapter } from './utils/mongo-adapter';
-import QueryBuilder from '../../../query/query-builder';
 import { CollectionHumble } from '../../../humble-objects/mongo-humble';
 import { createMockApplicationContext } from '../../../testing/testing-utilities';
 import { TooManyRequestsError } from '../../../common-errors/too-many-requests-error';
@@ -2754,108 +2753,6 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
 
       await expect(repo.replaceOneInTrusteePartition(query, document)).rejects.toThrow(
         `Failed to write to trustee partition for case ${CASE_ID}`,
-      );
-      repo.release();
-    });
-  });
-
-  describe('findParkedFiledOnOrAfter', () => {
-    test('pages parked rows filed on or after a date by _id cursor from the trustee partition', async () => {
-      const findSpy = vi
-        .spyOn(MongoCollectionAdapter.prototype, 'find')
-        .mockResolvedValue([{ ...baseAppointment, _id: 'mongo-2' }]);
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
-      // Partition choice is part of the contract: documentType_1_dateFiled_1 exists only on the
-      // trustee partition (index-trustee-case-appointments.js).
-      const trusteeAdapterSpy = vi.spyOn(repo['trusteePartition'], 'adapter');
-      const caseAdapterSpy = vi.spyOn(repo['casePartition'], 'adapter');
-
-      const result = await repo.findParkedFiledOnOrAfter('2026-10-26', 'mongo-1', 25);
-
-      expect(result).toEqual([expect.objectContaining({ _id: 'mongo-2' })]);
-      const [query, sort, limit] = findSpy.mock.calls[0];
-      expect(conditionOn(query, 'documentType')).toEqual(
-        expect.objectContaining({
-          condition: 'EQUALS',
-          rightOperand: 'CASE_APPOINTMENT_UNATTACHED',
-        }),
-      );
-      expect(conditionOn(query, 'dateFiled')).toEqual(
-        expect.objectContaining({ condition: 'GREATER_THAN_OR_EQUAL', rightOperand: '2026-10-26' }),
-      );
-      expect(conditionOn(query, '_id')).toEqual(
-        expect.objectContaining({ condition: 'GREATER_THAN', rightOperand: 'mongo-1' }),
-      );
-      // Ascending: the cursor condition is _id > lastId, so a descending sort would skip pages.
-      expect(sort).toEqual(QueryBuilder.orderBy(['_id', 'ASCENDING']));
-      expect(limit).toBe(25);
-      expect(trusteeAdapterSpy).toHaveBeenCalled();
-      expect(caseAdapterSpy).not.toHaveBeenCalled();
-      repo.release();
-    });
-
-    test('omits the _id condition on the first page', async () => {
-      const findSpy = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
-
-      await repo.findParkedFiledOnOrAfter('2026-10-26', null, 25);
-
-      expect(conditionOn(findSpy.mock.calls[0][0], '_id')).toBeUndefined();
-      repo.release();
-    });
-
-    test('wraps and rethrows when find rejects', async () => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(new Error('boom'));
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
-
-      await expect(repo.findParkedFiledOnOrAfter('2026-10-26', null, 25)).rejects.toThrow(
-        'Failed to retrieve parked case appointments.',
-      );
-      repo.release();
-    });
-  });
-
-  describe('countParkedFiledOn', () => {
-    test('counts parked rows filed on exactly the given date in the trustee partition', async () => {
-      const countSpy = vi
-        .spyOn(MongoCollectionAdapter.prototype, 'countDocuments')
-        .mockResolvedValue(3);
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
-      // Trustee partition only: that is where documentType_1_dateFiled_1 exists.
-      const trusteeAdapterSpy = vi.spyOn(repo['trusteePartition'], 'adapter');
-      const caseAdapterSpy = vi.spyOn(repo['casePartition'], 'adapter');
-
-      const result = await repo.countParkedFiledOn('2026-10-25');
-
-      expect(result).toBe(3);
-      const query = countSpy.mock.calls[0][0];
-      expect(conditionOn(query, 'documentType')).toEqual(
-        expect.objectContaining({
-          condition: 'EQUALS',
-          rightOperand: 'CASE_APPOINTMENT_UNATTACHED',
-        }),
-      );
-      expect(conditionOn(query, 'dateFiled')).toEqual(
-        expect.objectContaining({ condition: 'EQUALS', rightOperand: '2026-10-25' }),
-      );
-      expect(trusteeAdapterSpy).toHaveBeenCalled();
-      expect(caseAdapterSpy).not.toHaveBeenCalled();
-      repo.release();
-    });
-
-    test('wraps and rethrows when the count rejects', async () => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'countDocuments').mockRejectedValue(
-        new Error('boom'),
-      );
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
-
-      await expect(repo.countParkedFiledOn('2026-10-25')).rejects.toThrow(
-        'Failed to count parked case appointments.',
       );
       repo.release();
     });

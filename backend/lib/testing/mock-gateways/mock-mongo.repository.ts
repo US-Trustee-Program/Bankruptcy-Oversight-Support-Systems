@@ -636,13 +636,6 @@ export class MockMongoRepository
     return Promise.resolve([]);
   }
 
-  findParkedFiledOnOrAfter(..._ignore: any[]): Promise<any[]> {
-    return Promise.resolve([]);
-  }
-
-  countParkedFiledOn(..._ignore: any[]): Promise<number> {
-    return Promise.resolve(0);
-  }
   findAppointmentIdPairsByChapter(
     ..._ignore: any[]
   ): Promise<Array<{ trusteeApptId: string; caseApptId: string | null }>> {

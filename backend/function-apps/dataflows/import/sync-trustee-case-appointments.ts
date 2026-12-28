@@ -5,7 +5,6 @@ import ContextCreator from '../../azure/application-context-creator';
 import { buildFunctionName, buildQueueName, StartMessage } from '../dataflows-common';
 import SyncTrusteeCaseAppointmentsUseCase from '../../../lib/use-cases/dataflows/sync-trustee-case-appointments';
 import TrusteeAppointmentSyncRun from '../../../lib/use-cases/dataflows/trustee-appointment-sync-run';
-import HealParkedCaseAppointments from '../../../lib/use-cases/dataflows/heal-parked-case-appointments';
 import RegionDriver, {
   EARLIEST_SYNC_DATE,
   isTransientError,
@@ -77,8 +76,7 @@ function hasProgressed(
 
 // Triggered by an operator naming regions to sync (cams-fd8qd.1.10), or with no region list to
 // fan out across every CAMS region in LANE_COUNT lanes (cams-fd8qd.5.3). The sync is on
-// DEFAULT_DATAFLOWS: a 12:30 UTC timer sends the regionless start, and a separate 18:30 UTC timer
-// starts the heal. Both timers are registered in setup().
+// DEFAULT_DATAFLOWS: a 12:30 UTC timer, registered in setup(), sends the regionless start.
 type SyncTrusteeCaseAppointmentsStartMessage = StartMessage & {
   /** Absent only on a top-level kickoff with no operator-named regions -- see the fan-out branch
    *  in handleStart. Every message past that point (operator-named, or one lane's chain) carries
@@ -147,34 +145,10 @@ const DLQ = output.storageQueue({
   connection: STORAGE_QUEUE_CONNECTION,
 });
 
-const HEAL = output.storageQueue({
-  queueName: buildQueueName(MODULE_NAME, 'heal'),
-  connection: STORAGE_QUEUE_CONNECTION,
-});
-
-/**
- * One page of the daily heal of parked rows (CASE_APPOINTMENT_UNATTACHED). healRunDate is the UTC
- * date the heal timer fired and fixes the 14-day window for the whole run. lastId is absent on the
- * first page, which is also when abandoned rows are counted.
- */
-type HealMessage = {
-  healRunDate: string;
-  lastId?: string;
-  // Set by handleRateLimitRetry on a retried page only; never carried into a continuation.
-  retryCount?: number;
-  firstAttemptAt?: string;
-};
-
-// Rows healed serially per invocation (each is a few repository calls), as in
-// heal-sentinel-case-appointments.
-const HEAL_PAGE_SIZE = 25;
-
 // Registered function names
 const HANDLE_START = buildFunctionName(MODULE_NAME, 'handleStart');
 const HANDLE_PAGE = buildFunctionName(MODULE_NAME, 'handlePage');
-const HANDLE_HEAL = buildFunctionName(MODULE_NAME, 'handleHeal');
 const TIMER_TRIGGER = buildFunctionName(MODULE_NAME, 'timerTrigger');
-const HEAL_TIMER_TRIGGER = buildFunctionName(MODULE_NAME, 'healTimerTrigger');
 
 function summarizeRejectedEvent(event: TrusteeAppointmentSyncEvent): CamsError {
   const byteSize = Buffer.byteLength(JSON.stringify(event));
@@ -859,121 +833,6 @@ async function timerTrigger(_timer: Timer, invocationContext: InvocationContext)
   });
 }
 
-/**
- * Daily at 18:30 UTC: starts the heal of parked rows, which attaches records whose case has loaded
- * into CAMS since they were parked.
- */
-async function healTimerTrigger(
-  _timer: Timer,
-  invocationContext: InvocationContext,
-): Promise<void> {
-  const logger = ContextCreator.getLogger(invocationContext);
-  const observability = factory.getObservability(logger);
-  const trace = observability.startTrace(invocationContext.invocationId);
-  const healStart: HealMessage = { healRunDate: DateHelper.getTodaysIsoDate() };
-  invocationContext.extraOutputs.set(HEAL, healStart);
-  completeDataflowTrace(observability, trace, MODULE_NAME, 'healTimerTrigger', logger, {
-    documentsWritten: 0,
-    documentsFailed: 0,
-    success: true,
-    details: { healRunDate: healStart.healRunDate },
-  });
-}
-
-/**
- * handleHeal
- *
- * Queue mechanics for one heal page (cursor continuation, rate-limit retry, telemetry); the
- * healing rules live in heal-parked-case-appointments.ts. Abandoned rows (aged out of the window
- * on this run) are counted once, on the first page.
- */
-async function handleHeal(message: HealMessage, invocationContext: InvocationContext) {
-  const connectionString = process.env.AzureWebJobsDataflowsStorage;
-  if (!connectionString) {
-    throw new Error('Missing required environment variable: AzureWebJobsDataflowsStorage');
-  }
-
-  const context = await ContextCreator.getApplicationContext({ invocationContext });
-  const trace = context.observability.startTrace(invocationContext.invocationId);
-
-  try {
-    const deps = SyncTrusteeCaseAppointmentsUseCase.createDeps(context);
-    const isFirstPage = !message.lastId;
-    const abandonedCount = isFirstPage
-      ? await HealParkedCaseAppointments.countAbandoned(deps, message.healRunDate)
-      : undefined;
-    const page = await HealParkedCaseAppointments.healParkedPage(deps, {
-      healRunDate: message.healRunDate,
-      lastId: message.lastId ?? null,
-      pageSize: HEAL_PAGE_SIZE,
-    });
-
-    if (page.nextLastId !== null) {
-      const queueClient = StorageQueueHumbleObject.fromConnectionString(
-        connectionString,
-        HEAL.queueName,
-      );
-      const continuation: HealMessage = {
-        healRunDate: message.healRunDate,
-        lastId: page.nextLastId,
-      };
-      await queueClient.sendMessage(JSON.stringify(continuation));
-    }
-
-    completeDataflowTrace(context.observability, trace, MODULE_NAME, 'handleHeal', context.logger, {
-      documentsWritten: page.healed,
-      documentsFailed: page.failed,
-      success: true,
-      details: {
-        healRunDate: message.healRunDate,
-        healedCount: String(page.healed),
-        stillParkedCount: String(page.stillParked),
-        failedCount: String(page.failed),
-        continuationQueued: String(page.nextLastId !== null),
-        ...(abandonedCount !== undefined ? { abandonedCount: String(abandonedCount) } : {}),
-      },
-      additionalMetrics: [
-        { name: 'TrusteeHealedCount', value: page.healed },
-        { name: 'TrusteeStillParkedCount', value: page.stillParked },
-        ...(abandonedCount !== undefined
-          ? [{ name: 'TrusteeAbandonedCount', value: abandonedCount }]
-          : []),
-      ],
-    });
-  } catch (error) {
-    const rateLimitRetryStatus = await handleRateLimitRetry({
-      error,
-      message,
-      checkQueueName: HEAL.queueName,
-      dlqOutput: DLQ,
-      context,
-      moduleName: MODULE_NAME,
-      activityName: 'handleHeal',
-      connectionString,
-    });
-
-    if (rateLimitRetryStatus === 'retried' || rateLimitRetryStatus === 'exhausted') {
-      const retried = rateLimitRetryStatus === 'retried';
-      completeDataflowTrace(
-        context.observability,
-        trace,
-        MODULE_NAME,
-        'handleHeal',
-        context.logger,
-        {
-          documentsWritten: 0,
-          documentsFailed: retried ? 0 : 1,
-          success: false,
-          error: retried ? 'rate-limited-requeued' : 'rate-limit-retry-exhausted',
-        },
-      );
-      return;
-    }
-
-    throw error;
-  }
-}
-
 function setup() {
   app.storageQueue(HANDLE_START, {
     connection: START.connection,
@@ -989,29 +848,15 @@ function setup() {
     handler: handlePage,
   });
 
-  app.storageQueue(HANDLE_HEAL, {
-    connection: HEAL.connection,
-    queueName: HEAL.queueName,
-    extraOutputs: [DLQ],
-    handler: handleHeal,
-  });
-
   app.timer(TIMER_TRIGGER, {
     // Daily at 12:30 UTC (CAMS-955 Slice 3): regionless start that fans out across every region.
     schedule: '0 30 12 * * *',
     extraOutputs: [START],
     handler: timerTrigger,
   });
-
-  app.timer(HEAL_TIMER_TRIGGER, {
-    // Daily at 18:30 UTC (CAMS-955 Slice 3 decision 16): heals parked rows filed in the last 14 days.
-    schedule: '0 30 18 * * *',
-    extraOutputs: [HEAL],
-    handler: healTimerTrigger,
-  });
 }
 
-export { handleStart, handlePage, handleHeal, timerTrigger, healTimerTrigger };
+export { handleStart, handlePage, timerTrigger };
 export default {
   MODULE_NAME,
   setup,

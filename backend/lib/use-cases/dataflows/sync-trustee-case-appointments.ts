@@ -98,8 +98,8 @@ type ScenarioDistribution = {
   unattributableBogusNameSkippedCount: number;
   /**
    * Rows written as CASE_APPOINTMENT_UNATTACHED because their case is not in CAMS yet: parked
-   * appointments (resolved trustee) and parked placeholders (unresolved). The daily heal attaches
-   * them once the case loads. Also counted in the identification counter that applied.
+   * appointments (resolved trustee) and parked placeholders (unresolved). They stay parked until
+   * their case loads into CAMS. Also counted in the identification counter that applied.
    */
   parkedCount: number;
 };
@@ -424,7 +424,7 @@ function assertAppointedDate(
  * behind the case's later active appointment. Callers use it to skip opening an appointment task
  * for a historical appointment.
  */
-export type AppliedTrustee = {
+type AppliedTrustee = {
   dlqFailure: TrusteeAppointmentSyncError | null;
   unassignedOn?: string;
 };
@@ -445,13 +445,10 @@ export type AppliedTrustee = {
  * not something to silently paper over — this throws instead, loudly and unambiguously, so it
  * surfaces rather than risk a duplicate active appointment.
  *
- * Also used by the daily heal (heal-parked-case-appointments.ts) to attach a parked appointment
- * once its case loads, so parked and synced appointments follow the same active-trustee rule.
- *
  * Returns the soft-close DLQ failure (if any) and the resolved trustee's appointment close date as
  * written (see AppliedTrustee).
  */
-export async function applyResolvedTrustee(
+async function applyResolvedTrustee(
   context: ApplicationContext,
   event: TrusteeAppointmentSyncEvent,
   trusteeId: string,
@@ -609,8 +606,8 @@ export async function applyResolvedTrustee(
 const PARKED: CaseAppointmentDocumentType = 'CASE_APPOINTMENT_UNATTACHED';
 
 /**
- * A parked row is healed only while its dateFiled is inside the heal window, so it can never be
- * written without one. ACMS rows without a filed date are already source row failures
+ * Every parked row records its case's filed date. ACMS rows without one are already source row
+ * failures
  * (rawToTrusteeAppointmentSyncEvent); this guards any other source. Throws so processOneEvent
  * routes the event to the DLQ, the same rule as assertAppointedDate.
  */
@@ -761,7 +758,7 @@ function createDeps(context: ApplicationContext) {
   };
 }
 
-export type SyncTrusteeCaseAppointmentsDeps = ReturnType<typeof createDeps>;
+type SyncTrusteeCaseAppointmentsDeps = ReturnType<typeof createDeps>;
 
 /**
  * Looks up a fingerprint's TRUSTEE_VARIATION bucket and verifies by variant (see
@@ -1735,7 +1732,7 @@ async function processOneEventOrDlq(
  * write; an uncovered attached write then opens or joins a trustee appointment task.
  *
  * Case not in CAMS yet (no SYNCED_CASE document): identification runs as usual and the write
- * parks the row as CASE_APPOINTMENT_UNATTACHED (parkedCount); the daily heal attaches it later.
+ * parks the row as CASE_APPOINTMENT_UNATTACHED (parkedCount) until its case loads.
  *
  * Pre-matching short-circuits (processOneEvent / resolveCaseInCams):
  * - The case was moved to a different caseId (movedToCaseId set): skipped entirely, no match
