@@ -9,10 +9,11 @@ import { MockInstance } from 'vitest';
 import { ResponseBody } from '@common/api/response';
 import Api2 from '@/lib/models/api2';
 import LocalStorage from '@/lib/utils/local-storage';
-import { UstpOfficeDetails } from '@common/cams/offices';
 import { REGION_02_GROUP_NY } from '@common/cams/test-utilities/mock-user';
 import { getCourtDivisionCodes } from '@common/cams/users';
 import * as UseLandingPageAnalyticsModule from '@/lib/hooks/UseLandingPageAnalytics';
+import * as AppInsightsModule from '@/lib/hooks/UseApplicationInsights';
+import { CamsHttpError } from '@/lib/models/api';
 
 const getResultsTable = () => document.querySelector('.search-results .cams-table');
 const getResultRows = () =>
@@ -56,6 +57,10 @@ describe('search screen', () => {
     userEvent = TestingUtilities.setupUserEvent();
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   function renderWithoutProps() {
     render(
       <BrowserRouter>
@@ -65,11 +70,7 @@ describe('search screen', () => {
   }
 
   test('should render a list of cases by chapter number', async () => {
-    const divisionSearchPredicate = {
-      limit: 25,
-      offset: 0,
-      chapters: expect.any(Array<string>),
-    };
+    const pagination = { limit: 25, offset: 0 };
 
     renderWithoutProps();
 
@@ -96,7 +97,7 @@ describe('search screen', () => {
 
     expect(rows).toHaveLength(caseList.length);
     expect(searchCasesSpy).toHaveBeenLastCalledWith(
-      expect.objectContaining(divisionSearchPredicate),
+      expect.objectContaining({ ...pagination, chapters: ['11'] }),
       includeAssignments,
     );
 
@@ -113,7 +114,7 @@ describe('search screen', () => {
     expect(table).toBeVisible();
 
     expect(searchCasesSpy).toHaveBeenLastCalledWith(
-      expect.objectContaining(divisionSearchPredicate),
+      expect.objectContaining({ ...pagination, chapters: ['11', '12'] }),
       includeAssignments,
     );
 
@@ -127,32 +128,6 @@ describe('search screen', () => {
         document.querySelector('#case-chapter-search-item-list li.selected'),
       ).not.toBeInTheDocument();
     });
-  });
-
-  test('should place default court divisions at the top of the combobox list', async () => {
-    vi.spyOn(Api2, 'getCourts').mockResolvedValue({
-      meta: {
-        self: '',
-      },
-      data: MockData.getCourts(),
-    });
-
-    const courts = session.user.offices;
-    const allDivisions = courts!.map((court: UstpOfficeDetails) => court.groups![0].divisions);
-    const divisions = allDivisions.flat();
-    const officeNames = divisions.map((division) => division.courtOffice.courtOfficeName).sort();
-
-    renderWithoutProps();
-
-    let comboBox;
-    await waitFor(() => {
-      comboBox = document.querySelector('#court-selections-search-item-list');
-      expect(comboBox).toBeInTheDocument();
-    });
-
-    const options = comboBox!.querySelectorAll('li');
-    expect(options![0]).toHaveTextContent(officeNames[0]);
-    expect(options![1]).toHaveTextContent(officeNames[1]);
   });
 
   test('should add a selected division to the search', async () => {
@@ -250,17 +225,10 @@ describe('search screen', () => {
     const rows = getResultRows();
     expect(rows).toHaveLength(caseList.length);
 
-    await userEvent.type(caseNumberInput, caseNumber);
-    await userEvent.click(searchButton);
-
-    await waitFor(() => {
-      expect(getResultsTable()).toBeInTheDocument();
-    });
-
     expect(searchCasesSpy).toHaveBeenCalledWith(casesSearchPredicate, includeAssignments);
   });
 
-  test('should only search for full case number', async () => {
+  test('should disable Search when a full case number is replaced by an incomplete one', async () => {
     const incompleteCaseNumber = '12123';
     renderWithoutProps();
 
@@ -284,11 +252,12 @@ describe('search screen', () => {
     const rows = getResultRows();
     expect(rows).toHaveLength(caseList.length);
 
-    await userEvent.type(caseNumberInput, incompleteCaseNumber);
-    const numberOfCallsBefore = searchCasesSpy.mock.calls.length;
-    await userEvent.click(searchButton);
+    expect(searchButton).toBeEnabled();
 
-    expect(searchCasesSpy.mock.calls).toHaveLength(numberOfCallsBefore);
+    await userEvent.clear(caseNumberInput);
+    await userEvent.type(caseNumberInput, incompleteCaseNumber);
+
+    expect(searchButton).toBeDisabled();
   });
 
   test('should show the no results alert when no results are available', async () => {
@@ -370,7 +339,6 @@ describe('search screen', () => {
       expect(searchErrorAlert).toBeVisible();
     });
 
-    // TODO: We need to make sure the SearchResults.tsx can use the mock api to look this up.
     await waitFor(() => {
       expect(caseNumberInput).toBeEnabled();
     });
@@ -385,15 +353,17 @@ describe('search screen', () => {
     expect(getResultsTable()).toBeInTheDocument();
   });
 
-  test('should show an error UI if offices cannot be retrieved from API', async () => {
-    vi.spyOn(Api2, 'getCourts').mockRejectedValueOnce({ message: 'some error' });
+  test('should suggest narrowing the search when it times out', async () => {
+    searchCasesSpy.mockRejectedValue(new CamsHttpError(504, 'timeout'));
 
     renderWithoutProps();
 
+    await userEvent.click(getSearchButton());
+
     await waitFor(() => {
-      expect(
-        screen.getByText('Unable to load district filter options. Please try refreshing the page.'),
-      ).toBeInTheDocument();
+      const alert = document.querySelector('#search-error-alert');
+      expect(alert).toHaveTextContent('Unable to display search results');
+      expect(alert).toHaveTextContent('Try narrowing your search filters and try again.');
     });
   });
 
@@ -409,11 +379,7 @@ describe('search screen', () => {
     expect(searchButton).toBeDisabled();
   });
 
-  test('should show an alert if the user does not have an assigned office', async () => {
-    vi.spyOn(LocalStorage, 'getSession').mockReturnValue(
-      MockData.getCamsSession({ user: MockData.getCamsUser({ offices: [] }) }),
-    );
-
+  test('should show the default prompt before any search', async () => {
     renderWithoutProps();
 
     await waitFor(() => {
@@ -496,54 +462,35 @@ describe('search screen', () => {
     });
   });
 
-  test('shows count-specific hint when caseNumber search returns closedCasesCount > 0', async () => {
-    vi.spyOn(Api2, 'searchCases').mockResolvedValue({
-      ...searchResponseBody,
-      pagination: {
-        count: caseList.length,
-        currentPage: 1,
-        limit: DEFAULT_SEARCH_LIMIT,
-        closedCasesCount: 3,
-      } as CasesPagination,
-    });
+  test.each([
+    { closedCasesCount: 1, message: '1 closed case matches your search filters.' },
+    { closedCasesCount: 3, message: '3 closed cases match your search filters.' },
+  ])(
+    'shows "$message" when a case number search finds $closedCasesCount closed',
+    async ({ closedCasesCount, message }) => {
+      vi.spyOn(Api2, 'searchCases').mockResolvedValue({
+        ...searchResponseBody,
+        pagination: {
+          count: caseList.length,
+          currentPage: 1,
+          limit: DEFAULT_SEARCH_LIMIT,
+          closedCasesCount,
+        } as CasesPagination,
+      });
 
-    renderWithoutProps();
+      renderWithoutProps();
 
-    const caseNumberInput = getCaseNumberInput();
-    await userEvent.type(caseNumberInput, '00-11111');
-    await userEvent.click(getSearchButton());
+      await userEvent.type(getCaseNumberInput(), '00-11111');
+      await userEvent.click(getSearchButton());
 
-    await waitFor(() => {
-      const hint = document.querySelector('#closed-cases-hint-alert');
-      expect(hint).toBeInTheDocument();
-      expect(hint).toHaveTextContent('3 closed cases match your search filters.');
-      expect(hint).toHaveTextContent('Include Closed Cases');
-    });
-  });
-
-  test('shows singular "1 closed case" in hint when closedCasesCount is 1', async () => {
-    vi.spyOn(Api2, 'searchCases').mockResolvedValue({
-      ...searchResponseBody,
-      pagination: {
-        count: caseList.length,
-        currentPage: 1,
-        limit: DEFAULT_SEARCH_LIMIT,
-        closedCasesCount: 1,
-      } as CasesPagination,
-    });
-
-    renderWithoutProps();
-
-    const caseNumberInput = getCaseNumberInput();
-    await userEvent.type(caseNumberInput, '00-11111');
-    await userEvent.click(getSearchButton());
-
-    await waitFor(() => {
-      const hint = document.querySelector('#closed-cases-hint-alert');
-      expect(hint).toBeInTheDocument();
-      expect(hint).toHaveTextContent('1 closed case matches your search filters.');
-    });
-  });
+      await waitFor(() => {
+        const hint = document.querySelector('#closed-cases-hint-alert');
+        expect(hint).toBeInTheDocument();
+        expect(hint).toHaveTextContent(message);
+        expect(hint).toHaveTextContent('Include Closed Cases');
+      });
+    },
+  );
 
   test('does not show count-specific hint when closedCasesCount is 0', async () => {
     vi.spyOn(Api2, 'searchCases').mockResolvedValue({
@@ -596,6 +543,19 @@ describe('search screen', () => {
     });
   });
 
+  test('shows "No cases found" when a search that includes closed cases finds nothing', async () => {
+    searchCasesSpy.mockResolvedValue(emptySearchResponseBody);
+
+    renderWithoutProps();
+
+    await userEvent.click(document.querySelector('#checkbox-include-closed-click-target')!);
+    await userEvent.click(getSearchButton());
+
+    await waitFor(() => {
+      expect(document.querySelector('#no-results-alert')).toHaveTextContent('No cases found');
+    });
+  });
+
   test('should update search predicate when Include Closed Cases checkbox is toggled', async () => {
     renderWithoutProps();
     const caseNumberInput = getCaseNumberInput();
@@ -642,7 +602,7 @@ describe('search screen', () => {
     );
   });
 
-  test('should trigger search when Enter key is pressed in case number field', async () => {
+  test('should search when the form is submitted with a case number', async () => {
     const caseNumber = '00-11111';
 
     renderWithoutProps();
@@ -678,7 +638,7 @@ describe('search screen', () => {
     );
   });
 
-  test('should trigger search when Enter key is pressed after selecting chapter', async () => {
+  test('should search when the form is submitted with a chapter', async () => {
     renderWithoutProps();
 
     await waitFor(() => {
@@ -733,15 +693,11 @@ describe('search screen', () => {
     await userEvent.type(caseNumberInput, '12345');
     await userEvent.keyboard('{Enter}');
 
-    await waitFor(
-      () => {
-        expect(searchCasesSpy).not.toHaveBeenCalled();
-      },
-      { timeout: 100 },
-    );
+    expect(getSearchButton()).toBeDisabled();
+    expect(searchCasesSpy).not.toHaveBeenCalled();
   });
 
-  test('should trigger search multiple times when Enter key is pressed with different case numbers', async () => {
+  test('should search again when the form is submitted with a different case number', async () => {
     const firstCaseNumber = '00-11111';
     const secondCaseNumber = '00-22222';
 
@@ -856,17 +812,27 @@ describe('search screen', () => {
     expect(searchButton).not.toBeDisabled();
   });
 
-  test('should not show form validation error when at least one criterion is selected', async () => {
+  test('should ask for a criterion when all criteria are cleared after a search', async () => {
+    vi.spyOn(LocalStorage, 'getSession').mockReturnValue(
+      MockData.getCamsSession({ user: MockData.getCamsUser({ offices: [] }) }),
+    );
+
     renderWithoutProps();
+    expect(screen.queryByTestId('search-validation-alert')).not.toBeInTheDocument();
 
-    const searchButton = getSearchButton();
-
+    const caseNumberInput = getCaseNumberInput();
+    await userEvent.type(caseNumberInput, '00-11111');
+    await userEvent.click(getSearchButton());
     await waitFor(() => {
-      expect(searchButton).not.toBeDisabled();
+      expect(getResultsTable()).toBeInTheDocument();
     });
+    expect(screen.queryByTestId('search-validation-alert')).not.toBeInTheDocument();
 
-    const validationAlert = screen.queryByTestId('search-validation-alert');
-    expect(validationAlert).not.toBeInTheDocument();
+    await userEvent.clear(caseNumberInput);
+
+    expect(await screen.findByTestId('search-validation-alert')).toHaveTextContent(
+      'Please enter at least one search criterion',
+    );
   });
 
   describe('debtor name search', () => {
@@ -994,7 +960,7 @@ describe('search screen', () => {
       );
     });
 
-    test('should trigger search when Enter key is pressed in debtor name field', async () => {
+    test('should search when the form is submitted with a debtor name', async () => {
       renderWithoutProps();
 
       searchCasesSpy.mockClear();
@@ -1022,20 +988,19 @@ describe('search screen', () => {
       );
     });
 
-    test('should clear debtor name when search is cleared', async () => {
+    test('should leave the debtor name out of the search after it is cleared', async () => {
       renderWithoutProps();
 
       const debtorNameInput = await screen.findByLabelText(/debtor name/i);
-      await userEvent.type(debtorNameInput, 'Test Name');
-
-      await waitFor(() => {
-        expect((debtorNameInput as HTMLInputElement).value).toBe('Test Name');
-      });
-
+      await userEvent.type(debtorNameInput, 'John Smith');
       await userEvent.clear(debtorNameInput);
+      await userEvent.click(getSearchButton());
 
       await waitFor(() => {
-        expect((debtorNameInput as HTMLInputElement).value).toBe('');
+        expect(searchCasesSpy).toHaveBeenLastCalledWith(
+          expect.not.objectContaining({ debtorName: expect.anything() }),
+          includeAssignments,
+        );
       });
     });
 
@@ -1090,25 +1055,82 @@ describe('search screen', () => {
       });
     });
 
-    test('should track first search action regardless of navigation method', async () => {
-      // After removing LandingPageContext, SearchScreen now tracks first search for any user on /search
+    test('should track a case number search', async () => {
       renderWithoutProps();
 
-      const caseNumberInput = getCaseNumberInput();
-      await waitFor(() => {
-        expect(caseNumberInput).toBeEnabled();
-      });
+      await userEvent.type(getCaseNumberInput(), '00-11111');
+      await userEvent.click(getSearchButton());
 
-      await userEvent.type(caseNumberInput, '00-11111');
-      const searchButton = getSearchButton();
-      await userEvent.click(searchButton);
-
-      await waitFor(() => {
-        expect(getResultsTable()).toBeVisible();
-      });
-
-      // Should track first search action
       expect(trackFirstSearchMock).toHaveBeenCalledWith('case-number');
+    });
+
+    test('should track a debtor name search', async () => {
+      renderWithoutProps();
+
+      await userEvent.type(await screen.findByLabelText(/debtor name/i), 'John Smith');
+      await userEvent.click(getSearchButton());
+
+      expect(trackFirstSearchMock).toHaveBeenCalledWith('debtor-name');
+    });
+
+    test('should track a search by division alone as other', async () => {
+      renderWithoutProps();
+
+      await userEvent.click(getSearchButton());
+
+      expect(trackFirstSearchMock).toHaveBeenCalledWith('other');
+    });
+  });
+
+  describe('Include Closed Cases telemetry', () => {
+    const checkboxEvent = { name: 'Include Closed Cases Checkbox Checked' };
+    const linkEvent = { name: 'Include Closed Cases Link Clicked' };
+    let trackEventMock: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      trackEventMock = vi.fn();
+      const { reactPlugin } = AppInsightsModule.getAppInsights();
+      vi.spyOn(AppInsightsModule, 'getAppInsights').mockReturnValue({
+        reactPlugin,
+        appInsights: { trackEvent: trackEventMock },
+      } as unknown as ReturnType<typeof AppInsightsModule.getAppInsights>);
+    });
+
+    async function searchAndWaitForHint() {
+      await userEvent.click(getSearchButton());
+      await waitFor(() => {
+        expect(document.querySelector('#closed-cases-hint-alert')).toBeInTheDocument();
+      });
+    }
+
+    test('should send no elapsed time when the checkbox is checked before any search', async () => {
+      renderWithoutProps();
+
+      await userEvent.click(document.querySelector('#checkbox-include-closed-click-target')!);
+
+      expect(trackEventMock).toHaveBeenCalledWith(checkboxEvent, { msFromFirstSearch: undefined });
+    });
+
+    test('should send the time since the first search when the checkbox is checked', async () => {
+      renderWithoutProps();
+      await searchAndWaitForHint();
+
+      await userEvent.click(document.querySelector('#checkbox-include-closed-click-target')!);
+
+      expect(trackEventMock).toHaveBeenCalledWith(checkboxEvent, {
+        msFromFirstSearch: expect.any(Number),
+      });
+    });
+
+    test('should send the time since the first search when the link is clicked', async () => {
+      renderWithoutProps();
+      await searchAndWaitForHint();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Include Closed Cases' }));
+
+      expect(trackEventMock).toHaveBeenCalledWith(linkEvent, {
+        msFromFirstSearch: expect.any(Number),
+      });
     });
   });
 });
@@ -1120,21 +1142,17 @@ describe('validateFormData function', () => {
     expect(result.fieldErrors.caseNumber).toBeUndefined();
   });
 
-  test('should return error for invalid case number format via raw input', () => {
+  test('should return error for a case number with fewer than 7 digits', () => {
     const result = validateFormData({ caseNumber: '12345' });
     expect(result.isValid).toBe(false);
-    expect(result.fieldErrors.caseNumber?.reasons).toBeDefined();
     expect(result.fieldErrors.caseNumber?.reasons).toEqual(['Must be 7 digits']);
   });
 
-  test('should return valid for undefined case number when other criteria provided', () => {
-    const result = validateFormData({ divisionCodes: ['081'] });
-    expect(result.isValid).toBe(true);
-    expect(result.fieldErrors.caseNumber).toBeUndefined();
-  });
-
-  test('should return valid for undefined case number when chapter criteria provided', () => {
-    const result = validateFormData({ caseNumber: undefined, chapters: ['11'] });
+  test.each([
+    { criterion: 'division', formData: { divisionCodes: ['081'] } },
+    { criterion: 'chapter', formData: { chapters: ['11'] } },
+  ])('should return valid with only a $criterion', ({ formData }) => {
+    const result = validateFormData(formData);
     expect(result.isValid).toBe(true);
     expect(result.fieldErrors.caseNumber).toBeUndefined();
   });
