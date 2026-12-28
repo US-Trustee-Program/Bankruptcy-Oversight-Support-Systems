@@ -1214,7 +1214,12 @@ describe('sync-trustee-case-appointments handleStart', () => {
       ['a date not in YYYY-MM-DD form', '2026-07-01x', {}, 'must be a YYYY-MM-DD date'],
       ['an impossible date', '2026-09-31', {}, 'must be a YYYY-MM-DD date'],
       ['a date that is not a string', 20260901, {}, 'must be a YYYY-MM-DD date'],
-      ['a date before the cutover date', '2026-06-30', {}, 'before the cutover date'],
+      [
+        'a date before the earliest sync date',
+        '2017-12-31',
+        {},
+        'before the earliest sync date 2018-01-01',
+      ],
       ['a date after the run date', '2026-12-22', {}, 'after the run date'],
       [
         'a delete as well',
@@ -1461,10 +1466,10 @@ describe('sync-trustee-case-appointments handleStart fan-out', () => {
       .spyOn(RegionDriverModule.default, 'rewindBookmarks')
       .mockResolvedValue(['01', '02']);
 
-    await handleStart({ runDate: '2026-12-21', runFrom: '2026-07-01' }, makeInvocationContext());
+    await handleStart({ runDate: '2026-12-21', runFrom: '2018-01-01' }, makeInvocationContext());
 
     expect(rewindSpy).toHaveBeenCalledTimes(1);
-    expect(rewindSpy).toHaveBeenCalledWith(mockContext, { runFrom: '2026-07-01' });
+    expect(rewindSpy).toHaveBeenCalledWith(mockContext, { runFrom: '2018-01-01' });
     const sentMessages = mockSendMessage.mock.calls.map(([body]) => JSON.parse(body));
     expect(sentMessages.flatMap((m) => m.regions).sort()).toEqual(['01', '02']);
     for (const message of sentMessages) {

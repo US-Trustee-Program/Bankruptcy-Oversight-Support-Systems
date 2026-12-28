@@ -2112,6 +2112,22 @@ describe('region-scoped trustee appointment transactions', () => {
       expect(paramValue(0, 'limit')).toBe(2500);
     });
 
+    // CAMS-1007: the walk's first date reads every older transaction too, so an open case's
+    // appointment is read however long ago it was recorded.
+    test('reads every transaction on or before the date when asked for an on-or-before match', async () => {
+      querySpy.mockResolvedValue(queryResult([]));
+
+      await gateway.getTrusteeAppointmentEventsForRegionDate(applicationContext, {
+        ...page,
+        match: 'ON_OR_BEFORE',
+      });
+
+      const sql = querySpy.mock.calls[0][1] as string;
+      expect(sql).not.toContain('TX.TX_DATE >= @txDate');
+      expect(sql).toContain('TX.TX_DATE < DATEADD(day, 1, @txDate)');
+      expect(sql).toContain('TX.TX_ID > @afterTxId');
+    });
+
     test("pages one calendar day by TX_ID, never splitting one transaction's rows across pages", async () => {
       querySpy.mockResolvedValue(queryResult([]));
 

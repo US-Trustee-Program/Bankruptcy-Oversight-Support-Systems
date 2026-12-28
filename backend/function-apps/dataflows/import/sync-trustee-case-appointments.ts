@@ -7,7 +7,7 @@ import SyncTrusteeCaseAppointmentsUseCase from '../../../lib/use-cases/dataflows
 import TrusteeAppointmentSyncRun from '../../../lib/use-cases/dataflows/trustee-appointment-sync-run';
 import HealParkedCaseAppointments from '../../../lib/use-cases/dataflows/heal-parked-case-appointments';
 import RegionDriver, {
-  CUTOVER_DATE,
+  EARLIEST_SYNC_DATE,
   isTransientError,
   RegionDriverResumePoint,
 } from '../../../lib/use-cases/dataflows/trustee-appointment-region-driver';
@@ -271,7 +271,9 @@ function invalidRunFromRequest(
   if (typeof runFrom !== 'string' || !Validators.isValidDate(runFrom).valid) {
     return 'runFrom must be a YYYY-MM-DD date';
   }
-  if (runFrom < CUTOVER_DATE) return `runFrom is before the cutover date ${CUTOVER_DATE}`;
+  if (runFrom < EARLIEST_SYNC_DATE) {
+    return `runFrom is before the earliest sync date ${EARLIEST_SYNC_DATE}`;
+  }
   const runDate = startMessage.runDate ?? DateHelper.getTodaysIsoDate();
   if (runFrom > runDate) return `runFrom is after the run date ${runDate}`;
   if (startMessage.delete)

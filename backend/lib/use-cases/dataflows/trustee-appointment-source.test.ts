@@ -139,6 +139,23 @@ describe('AcmsTrusteeAppointmentSource', () => {
         DEFAULT_FETCH_SIZE,
         '02',
         '2026-07-01',
+        'ON',
+      );
+    });
+
+    test('forwards an on-or-before change date match to the gateway', async () => {
+      const { getCmmapAppointmentsRaw } = setupGateways([]);
+
+      const source = new AcmsTrusteeAppointmentSource();
+      await source.getEventsForDate(context, '02', '2018-01-01', undefined, 'ON_OR_BEFORE');
+
+      expect(getCmmapAppointmentsRaw).toHaveBeenCalledWith(
+        context,
+        0,
+        DEFAULT_FETCH_SIZE,
+        '02',
+        '2018-01-01',
+        'ON_OR_BEFORE',
       );
     });
 
@@ -154,6 +171,7 @@ describe('AcmsTrusteeAppointmentSource', () => {
         DEFAULT_FETCH_SIZE,
         '02',
         '2026-07-01',
+        'ON',
       );
     });
 
@@ -257,9 +275,28 @@ describe('DxtrTrusteeAppointmentSource', () => {
       expect(getTrusteeAppointmentEventsForRegionDate).toHaveBeenCalledWith(context, {
         regionId: '02',
         txDate: '2026-09-15',
+        match: 'ON',
         afterTxId: '0',
         limit: DEFAULT_FETCH_SIZE,
       });
+    });
+
+    test('forwards an on-or-before change date match to the gateway', async () => {
+      const getTrusteeAppointmentEventsForRegionDate = vi.fn().mockResolvedValue({ events: [] });
+      setupCasesGateway({ getTrusteeAppointmentEventsForRegionDate });
+
+      await new DxtrTrusteeAppointmentSource().getEventsForDate(
+        context,
+        '02',
+        '2018-01-01',
+        undefined,
+        'ON_OR_BEFORE',
+      );
+
+      expect(getTrusteeAppointmentEventsForRegionDate).toHaveBeenCalledWith(
+        context,
+        expect.objectContaining({ txDate: '2018-01-01', match: 'ON_OR_BEFORE' }),
+      );
     });
 
     test("returns the gateway's events with no failures and its lastTxId as lastId", async () => {

@@ -8,6 +8,7 @@ import {
   AcmsGateway,
   AcmsActiveAppointment,
   AcmsCaseAppointmentRawRecord,
+  ChangeDateMatch,
   AcmsTrusteeProfessionalRecord,
   AcmsTrusteeProfessionalDetailRecord,
   ACMS_RESERVED_PROF_CODE_FLOOR,
@@ -62,6 +63,12 @@ export const CMMAP_ROW_INCLUSION_FILTERS = `m.DELETE_CODE != 'D'
 // latest date with the same split, for the same reason as the inclusion filters above.
 export const CMMAP_CHANGE_DATE_EQUALS =
   '(m.CDB_UPDATE_DATE = @changeDate OR (m.CDB_UPDATE_DATE = 0 AND m.CDB_CREATE_DATE = @changeDate))';
+
+// Selects the CMMAP rows that changed on or before @changeDate, by the same split as
+// CMMAP_CHANGE_DATE_EQUALS. A never-updated row whose CDB_CREATE_DATE is also 0 has no change date
+// at all, and is read here.
+export const CMMAP_CHANGE_DATE_ON_OR_BEFORE =
+  '((m.CDB_UPDATE_DATE <> 0 AND m.CDB_UPDATE_DATE <= @changeDate) OR (m.CDB_UPDATE_DATE = 0 AND m.CDB_CREATE_DATE <= @changeDate))';
 
 function throwCamsError(originalError: unknown): never {
   const normalizedError =
@@ -459,6 +466,7 @@ export class AcmsGatewayImpl extends AbstractMssqlClient implements AcmsGateway 
     pageSize: number,
     regionId: string,
     changeDate: string,
+    match: ChangeDateMatch = 'ON',
   ): Promise<AcmsCaseAppointmentRawRecord[]> {
     const input: DbTableFieldSpec[] = [
       { name: 'lastId', type: mssql.BigInt, value: lastId },
@@ -523,7 +531,7 @@ export class AcmsGatewayImpl extends AbstractMssqlClient implements AcmsGateway 
         WHERE m.id > @lastId
           AND ${CMMAP_ROW_INCLUSION_FILTERS}
           AND m.REGION_CODE = @regionId
-          AND ${CMMAP_CHANGE_DATE_EQUALS}
+          AND ${match === 'ON_OR_BEFORE' ? CMMAP_CHANGE_DATE_ON_OR_BEFORE : CMMAP_CHANGE_DATE_EQUALS}
         ORDER BY m.id
         OFFSET 0 ROWS FETCH NEXT @pageSize ROWS ONLY
       ) AS x

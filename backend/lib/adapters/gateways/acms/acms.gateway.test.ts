@@ -3,6 +3,7 @@ import { AbstractMssqlClient } from '../abstract-mssql-client';
 import {
   AcmsGatewayImpl,
   CMMAP_CHANGE_DATE_EQUALS,
+  CMMAP_CHANGE_DATE_ON_OR_BEFORE,
   CMMAP_ROW_INCLUSION_FILTERS,
   parseAcmsTimeoutMs,
 } from './acms.gateway';
@@ -710,6 +711,37 @@ describe('ACMS gateway tests', () => {
     // stop SQL Server seeking an index on them.
     test('should compare bare columns, not an expression over them', () => {
       expect(CMMAP_CHANGE_DATE_EQUALS).not.toMatch(/CASE|ISNULL|COALESCE|NULLIF|IIF/i);
+    });
+
+    test('should read the rows that changed on or before the date when asked for an on-or-before match', async () => {
+      const spy = vi.spyOn(AbstractMssqlClient.prototype, 'executeQuery').mockResolvedValue({
+        success: true,
+        results: { recordset: [] },
+        message: '',
+      });
+
+      const context = await createMockApplicationContext();
+      const gateway = new AcmsGatewayImpl(context);
+      await gateway.getCmmapAppointmentsRaw(context, 0, 10, '02', '2018-01-01', 'ON_OR_BEFORE');
+
+      const query = spy.mock.calls[0][1] as string;
+      expect(query).toContain(CMMAP_CHANGE_DATE_ON_OR_BEFORE);
+      expect(query).not.toContain(CMMAP_CHANGE_DATE_EQUALS);
+      expect(spy.mock.calls[0][2]).toEqual(
+        expect.arrayContaining([expect.objectContaining({ name: 'changeDate', value: 20180101 })]),
+      );
+    });
+
+    // An updated row changed on its update date; a never-updated row (CDB_UPDATE_DATE 0) on its
+    // create date, which can itself be 0. Both are read when that date is on or before the bound.
+    test('should read an updated row by its update date and a never-updated row by its create date, including 0', () => {
+      expect(CMMAP_CHANGE_DATE_ON_OR_BEFORE).toContain(
+        'm.CDB_UPDATE_DATE <> 0 AND m.CDB_UPDATE_DATE <= @changeDate',
+      );
+      expect(CMMAP_CHANGE_DATE_ON_OR_BEFORE).toContain(
+        'm.CDB_UPDATE_DATE = 0 AND m.CDB_CREATE_DATE <= @changeDate',
+      );
+      expect(CMMAP_CHANGE_DATE_ON_OR_BEFORE).not.toMatch(/CASE|ISNULL|COALESCE|NULLIF|IIF/i);
     });
 
     // CLOSED_BY_UST_DATE is the trustee program's file closure, not the court's (CAMS-1007).

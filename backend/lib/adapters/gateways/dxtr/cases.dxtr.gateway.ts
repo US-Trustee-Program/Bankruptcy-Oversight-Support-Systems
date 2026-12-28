@@ -1339,7 +1339,8 @@ class CasesDxtrGateway extends AbstractMssqlClient implements CasesInterface {
 
   /**
    * One page of a region's trustee appointment (TX_TYPE='A'/TX_CODE='TR') and petition
-   * (TX_TYPE='1'/TX_CODE='1') transactions whose TX_DATE falls on txDate, in TX_ID order after
+   * (TX_TYPE='1'/TX_CODE='1') transactions whose TX_DATE falls on txDate (or on or before it, for
+   * an ON_OR_BEFORE match), in TX_ID order after
    * afterTxId. Both kinds share one TX_ID sequence, so a single id pages them together.
    * A transaction yields one row per trustee party, so WITH TIES extends the page past limit to
    * finish the last TX_ID; otherwise the next page's TX_ID > afterTxId would skip its other rows.
@@ -1360,8 +1361,7 @@ class CasesDxtrGateway extends AbstractMssqlClient implements CasesInterface {
         ${TRUSTEE_APPOINTMENT_EVENT_COLUMNS},
         ${TRUSTEE_APPOINTMENT_REC_COLUMNS}
       ${TRUSTEE_APPOINTMENT_EVENT_JOINS}
-      ${REGION_TRUSTEE_APPOINTMENT_FILTER}
-        AND TX.TX_DATE >= @txDate
+      ${REGION_TRUSTEE_APPOINTMENT_FILTER}${request.match === 'ON_OR_BEFORE' ? '' : '\n        AND TX.TX_DATE >= @txDate'}
         AND TX.TX_DATE < DATEADD(day, 1, @txDate)
         AND TX.TX_ID > @afterTxId
       ORDER BY TX.TX_ID ASC

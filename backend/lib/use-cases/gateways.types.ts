@@ -110,6 +110,13 @@ import {
   TrusteeChangeSet,
 } from '@common/cams/notifications';
 
+/**
+ * How a legacy-source read matches its change date: rows that changed ON that date, or rows that
+ * changed ON_OR_BEFORE it, including rows with no change date at all. The trustee appointment
+ * walk reads its first date ON_OR_BEFORE so rows last changed before the walk began are read.
+ */
+export type ChangeDateMatch = 'ON' | 'ON_OR_BEFORE';
+
 export type ReplaceResult = {
   id: string;
   modifiedCount: number;
@@ -407,9 +414,9 @@ export interface AcmsGateway {
     ustProfCode: number,
   ): Promise<AcmsActiveAppointment[]>;
   /**
-   * One page, after lastId, of the region's CMMAP rows that changed on changeDate (ISO). A row's
-   * change date is CDB_UPDATE_DATE, or CDB_CREATE_DATE for a row never updated, whose
-   * CDB_UPDATE_DATE is 0.
+   * One page, after lastId, of the region's CMMAP rows that changed on changeDate (ISO), or on or
+   * before it when match is ON_OR_BEFORE. A row's change date is CDB_UPDATE_DATE, or
+   * CDB_CREATE_DATE for a row never updated, whose CDB_UPDATE_DATE is 0.
    */
   getCmmapAppointmentsRaw(
     context: ApplicationContext,
@@ -417,6 +424,7 @@ export interface AcmsGateway {
     pageSize: number,
     regionId: string,
     changeDate: string,
+    match?: ChangeDateMatch,
   ): Promise<AcmsCaseAppointmentRawRecord[]>;
   /**
    * Most recent CMMAP change date (ISO; CDB_UPDATE_DATE, or CDB_CREATE_DATE for a row never
