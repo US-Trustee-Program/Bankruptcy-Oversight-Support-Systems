@@ -63,6 +63,60 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
     expect(TrusteeCaseAppointmentsMongoRepository['instance']).toBeNull();
   });
 
+  describe('getParkedByCaseId', () => {
+    const collectionOf = (adapter: unknown): string =>
+      (adapter as { collectionHumble: { collection: { collectionName: string } } }).collectionHumble
+        .collection.collectionName;
+
+    test("should read the case's parked rows from the case partition by caseId", async () => {
+      const findSpy = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'find')
+        .mockResolvedValue([baseAppointment]);
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      const result = await repo.getParkedByCaseId(CASE_ID);
+
+      expect(result).toHaveLength(1);
+      expect(collectionOf(findSpy.mock.contexts[0])).toBe('case-trustee-appointments');
+      const [query] = findSpy.mock.calls[0];
+      expect(conditionOn(query, 'documentType')).toEqual(
+        expect.objectContaining({
+          condition: 'EQUALS',
+          rightOperand: 'CASE_APPOINTMENT_UNATTACHED',
+        }),
+      );
+      expect(conditionOn(query, 'caseId')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: CASE_ID }),
+      );
+      repo.release();
+    });
+
+    test('should strip Mongo _id from returned documents', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([
+        { ...baseAppointment, _id: 'mongo-object-id-abc123' },
+      ]);
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      const [row] = await repo.getParkedByCaseId(CASE_ID);
+
+      expect(row).not.toHaveProperty('_id');
+      repo.release();
+    });
+
+    test('should wrap a read failure', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(new Error('boom'));
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      await expect(repo.getParkedByCaseId(CASE_ID)).rejects.toThrow(
+        `Failed to retrieve parked case appointments for case ${CASE_ID}.`,
+      );
+      repo.release();
+    });
+  });
+
   describe('getByCaseId', () => {
     test('should return appointments for the given caseId from the case partition', async () => {
       vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([baseAppointment]);
@@ -2160,6 +2214,88 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       expect(capturedUpdateDoc).toBeDefined();
       expect(capturedUpdateDoc).not.toHaveProperty('source');
       repo.release();
+    });
+
+    describe('update document', () => {
+      async function captureUpdates(fields: CaseDenormalizedFields) {
+        const updates: Record<string, unknown>[] = [];
+        vi.spyOn(MongoCollectionAdapter.prototype, 'updateMany').mockImplementation(
+          async (_query, update) => {
+            updates.push(update as Record<string, unknown>);
+            return { modifiedCount: 1, matchedCount: 1 };
+          },
+        );
+        vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValueOnce([
+          { ...baseAppointment, id: 'appt-001', trusteeId: 'TRUSTEE-001', caseId: CASE_ID },
+        ]);
+        const context = await createMockApplicationContext();
+        const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+        await repo.updateCaseFields(CASE_ID, fields);
+        repo.release();
+        return updates;
+      }
+
+      const openFields: CaseDenormalizedFields = {
+        dateFiled: '2024-01-01',
+        caseStatus: 'OPEN',
+        chapter: '7',
+        courtDivisionCode: 'DIV001',
+      };
+
+      test('should $set the court fields and caseStatus in both partitions', async () => {
+        const updates = await captureUpdates(openFields);
+
+        expect(updates).toHaveLength(2);
+        for (const update of updates) {
+          expect(update.$set).toEqual({
+            dateFiled: '2024-01-01',
+            caseStatus: 'OPEN',
+            chapter: '7',
+            courtDivisionCode: 'DIV001',
+          });
+        }
+      });
+
+      test('should $set closedDate and reopenedDate together with caseStatus', async () => {
+        const updates = await captureUpdates({
+          ...openFields,
+          caseStatus: 'OPEN',
+          closedDate: '2024-03-01',
+          reopenedDate: '2024-06-01',
+        });
+
+        for (const update of updates) {
+          expect(update.$set).toEqual(
+            expect.objectContaining({
+              caseStatus: 'OPEN',
+              closedDate: '2024-03-01',
+              reopenedDate: '2024-06-01',
+            }),
+          );
+          expect(update).not.toHaveProperty('$unset');
+        }
+      });
+
+      test('should $unset a court date the case no longer has', async () => {
+        const updates = await captureUpdates({
+          ...openFields,
+          caseStatus: 'CLOSED',
+          closedDate: '2024-03-01',
+        });
+
+        for (const update of updates) {
+          expect(update.$set).toEqual(expect.objectContaining({ closedDate: '2024-03-01' }));
+          expect(update.$unset).toEqual({ reopenedDate: '' });
+        }
+      });
+
+      test('should $unset both court dates when the case has neither', async () => {
+        const updates = await captureUpdates(openFields);
+
+        for (const update of updates) {
+          expect(update.$unset).toEqual({ closedDate: '', reopenedDate: '' });
+        }
+      });
     });
 
     test('should deduplicate trusteeIds when multiple appointments share same trustee', async () => {

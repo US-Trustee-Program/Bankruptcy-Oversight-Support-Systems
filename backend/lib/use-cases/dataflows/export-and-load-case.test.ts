@@ -12,6 +12,7 @@ import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repo
 import { createMockApplicationContext } from '../../testing/testing-utilities';
 import { CaseSyncEvent } from '@common/cams/dataflow-events';
 import ExportAndLoadCase from './export-and-load-case';
+import * as attachModule from './attach-parked-case-appointments';
 import { CaseDetail, DxtrCase, SyncedCase } from '@common/cams/cases';
 import HttpStatusCodes from '@common/api/http-status-codes';
 
@@ -226,6 +227,118 @@ describe('Export and Load Case Tests', () => {
 
       const syncedCase = syncSpy.mock.calls[0][0];
       expect(syncedCase.debtor.phoneticTokens).toBeUndefined();
+    });
+  });
+
+  describe('attaching parked appointments when a case loads', () => {
+    const CASE_ID = '081-24-12345';
+
+    function givenCaseLoads() {
+      const bCase = MockData.getDxtrCase({ override: { caseId: CASE_ID } });
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockResolvedValue(
+        bCase as unknown as CaseDetail,
+      );
+      vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockRejectedValue(
+        new NotFoundError('TEST'),
+      );
+      const syncSpy = vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
+      return { bCase, syncSpy };
+    }
+
+    test("exportAndLoad attaches the case's parked appointments after the case is synced", async () => {
+      const { bCase, syncSpy } = givenCaseLoads();
+      const attachSpy = vi.spyOn(attachModule, 'attachParkedCaseAppointments').mockResolvedValue(2);
+      const infoSpy = vi.spyOn(context.logger, 'info');
+
+      const [result] = await ExportAndLoadCase.exportAndLoad(context, [
+        mockCaseSyncEvent({ caseId: CASE_ID }),
+      ]);
+
+      expect(attachSpy).toHaveBeenCalledWith(expect.anything(), bCase);
+      expect(attachSpy.mock.invocationCallOrder[0]).toBeGreaterThan(
+        syncSpy.mock.invocationCallOrder[0],
+      );
+      expect(infoSpy).toHaveBeenCalledWith(
+        'EXPORT-AND-LOAD',
+        `Attached 2 parked appointments to case ${CASE_ID}.`,
+      );
+      expect(result.error).toBeUndefined();
+      expect(result.appointmentPatchFailed).toBeUndefined();
+    });
+
+    test('exportAndLoad does not attach when the case sync fails', async () => {
+      const { syncSpy } = givenCaseLoads();
+      syncSpy.mockRejectedValue(new UnknownError('TEST'));
+      const attachSpy = vi.spyOn(attachModule, 'attachParkedCaseAppointments');
+
+      await ExportAndLoadCase.exportAndLoad(context, [mockCaseSyncEvent({ caseId: CASE_ID })]);
+
+      expect(attachSpy).not.toHaveBeenCalled();
+    });
+
+    test('exportAndLoad rethrows a transient attach failure so the event is retried', async () => {
+      givenCaseLoads();
+      vi.spyOn(attachModule, 'attachParkedCaseAppointments').mockRejectedValue(
+        new TooManyRequestsError('TEST'),
+      );
+
+      await expect(
+        ExportAndLoadCase.exportAndLoad(context, [mockCaseSyncEvent({ caseId: CASE_ID })]),
+      ).rejects.toBeInstanceOf(TooManyRequestsError);
+    });
+
+    test('exportAndLoad records any other attach failure as an appointment patch failure', async () => {
+      givenCaseLoads();
+      vi.spyOn(attachModule, 'attachParkedCaseAppointments').mockRejectedValue(
+        new Error('attach failed'),
+      );
+      const errorSpy = vi.spyOn(context.logger, 'error');
+
+      const [result] = await ExportAndLoadCase.exportAndLoad(context, [
+        mockCaseSyncEvent({ caseId: CASE_ID }),
+      ]);
+
+      expect(result.appointmentPatchFailed).toBe(true);
+      expect(result.error).toBeInstanceOf(UnknownError);
+      expect(errorSpy).toHaveBeenCalledWith(
+        'EXPORT-AND-LOAD',
+        `Failed to attach parked appointments to case ${CASE_ID}.`,
+        expect.objectContaining({ error: expect.any(Error) }),
+      );
+    });
+
+    test("loadCase attaches the case's parked appointments after the case is synced", async () => {
+      const bCase = MockData.getDxtrCase({ override: { caseId: CASE_ID } });
+      const syncSpy = vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
+      const attachSpy = vi.spyOn(attachModule, 'attachParkedCaseAppointments').mockResolvedValue(0);
+
+      const result = await ExportAndLoadCase.loadCase(
+        context,
+        mockCaseSyncEvent({ caseId: CASE_ID }),
+        bCase,
+      );
+
+      expect(result.error).toBeUndefined();
+      expect(attachSpy).toHaveBeenCalledWith(expect.anything(), bCase);
+      expect(attachSpy.mock.invocationCallOrder[0]).toBeGreaterThan(
+        syncSpy.mock.invocationCallOrder[0],
+      );
+    });
+
+    test('loadCase returns an attach failure as its error', async () => {
+      const bCase = MockData.getDxtrCase({ override: { caseId: CASE_ID } });
+      vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
+      vi.spyOn(attachModule, 'attachParkedCaseAppointments').mockRejectedValue(
+        new Error('attach failed'),
+      );
+
+      const result = await ExportAndLoadCase.loadCase(
+        context,
+        mockCaseSyncEvent({ caseId: CASE_ID }),
+        bCase,
+      );
+
+      expect(result.error).toBeInstanceOf(CamsError);
     });
   });
 
@@ -683,7 +796,35 @@ describe('Export and Load Case Tests', () => {
         chapter: '11',
         courtDivisionCode: 'DIV002',
         caseStatus: 'CLOSED',
+        closedDate: '2024-06-01',
       });
+    });
+
+    test('should send closedDate and reopenedDate with caseStatus when the case is reopened', async () => {
+      const { originalCase } = buildFieldChangeCases();
+      const closedCase = { ...originalCase, closedDate: '2024-06-01' };
+      const reopenedCase = { ...closedCase, reopenedDate: '2024-09-01' };
+      const event = mockCaseSyncEvent({ caseId: '081-24-12345' });
+
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockResolvedValue(
+        reopenedCase as unknown as CaseDetail,
+      );
+      vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(closedCase);
+      vi.spyOn(MockMongoRepository.prototype, 'syncDxtrCase').mockResolvedValue();
+      const updateCaseFieldsSpy = vi
+        .spyOn(MockMongoRepository.prototype, 'updateCaseFields')
+        .mockResolvedValue();
+
+      await ExportAndLoadCase.exportAndLoad(context, [event]);
+
+      expect(updateCaseFieldsSpy).toHaveBeenCalledWith(
+        '081-24-12345',
+        expect.objectContaining({
+          caseStatus: 'OPEN',
+          closedDate: '2024-06-01',
+          reopenedDate: '2024-09-01',
+        }),
+      );
     });
 
     test('should record an event error and skip updateCaseFields when DXTR chapter is not a recognized value', async () => {

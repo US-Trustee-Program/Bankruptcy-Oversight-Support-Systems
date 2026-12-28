@@ -773,6 +773,8 @@ export type SurrogateAppointment = CaseAppointment & { documentType: CaseAppoint
 
 export interface TrusteeCaseAppointmentsRepository extends Releasable {
   getByCaseId(caseId: string): Promise<CaseAppointment[]>;
+  /** The case's parked rows (CASE_APPOINTMENT_UNATTACHED), read from the case partition. */
+  getParkedByCaseId(caseId: string): Promise<CaseAppointment[]>;
   getActiveByCaseId(caseId: string): Promise<CaseAppointment | null>;
   getCasesForTrustee(
     trusteeId: string,

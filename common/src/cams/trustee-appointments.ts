@@ -594,11 +594,18 @@ export type TrusteeCaseListItem = {
   caseStatus: 'OPEN' | 'CLOSED';
 };
 
+/**
+ * The case fields case sync copies onto every placed appointment row of a case. closedDate and
+ * reopenedDate travel with the caseStatus they decide; a date the case does not have is removed
+ * from the rows.
+ */
 export type CaseDenormalizedFields = {
   dateFiled: string;
   caseStatus: 'OPEN' | 'CLOSED';
   chapter: CaseChapter;
   courtDivisionCode: string;
+  closedDate?: string;
+  reopenedDate?: string;
 };
 
 /** One region's case-appointment source, for the Case Appointments admin page (CAMS-955 Slice 4). */

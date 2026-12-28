@@ -163,6 +163,22 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
     }
   }
 
+  async getParkedByCaseId(caseId: string): Promise<CaseAppointment[]> {
+    try {
+      const doc = using<CaseAppointmentDocument>();
+      const query = and(
+        doc('documentType').equals('CASE_APPOINTMENT_UNATTACHED'),
+        doc('caseId').equals(caseId),
+      );
+      const results = await this.casePartition.adapter<CaseAppointmentDocument>().find(query);
+      return results.map(stripMongoId);
+    } catch (originalError) {
+      throw getCamsErrorWithStack(originalError, MODULE_NAME, {
+        message: `Failed to retrieve parked case appointments for case ${caseId}.`,
+      });
+    }
+  }
+
   /**
    * Returns the case's active REAL appointment, if any — excludes placeholder rows (surrogate
    * fingerprint markers and ACMS SENTINEL_TRUSTEE_ID rows), both of which may coexist with a
@@ -792,19 +808,27 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
     const doc = using<CaseAppointmentDocument>();
     const query = and(doc('documentType').equals('CASE_APPOINTMENT'), doc('caseId').equals(caseId));
 
-    // Update fields: do NOT include source (being removed in follow-up)
-    const updateFields = {
+    // closedDate and reopenedDate are written with the caseStatus they decide, and a date the case
+    // no longer has is removed, so a row never keeps a date that contradicts its status.
+    const $set: Record<string, string> = {
       dateFiled: fields.dateFiled,
       caseStatus: fields.caseStatus,
       chapter: fields.chapter,
       courtDivisionCode: fields.courtDivisionCode,
     };
+    const $unset: Record<string, ''> = {};
+    for (const field of ['closedDate', 'reopenedDate'] as const) {
+      if (fields[field]) {
+        $set[field] = fields[field];
+      } else {
+        $unset[field] = '';
+      }
+    }
+    const updateFields = Object.keys($unset).length ? { $set, $unset } : { $set };
 
     // Update case partition with updateMany to hit ALL appointments for this case
     try {
-      await this.casePartition
-        .adapter<CaseAppointmentDocument>()
-        .updateMany(query, updateFields as unknown as Partial<CaseAppointmentDocument>);
+      await this.casePartition.adapter<CaseAppointmentDocument>().updateMany(query, updateFields);
     } catch (originalError) {
       throw getCamsErrorWithStack(originalError, MODULE_NAME, {
         message: `Failed to update case fields for case ${caseId} in case partition.`,
@@ -834,7 +858,7 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
         );
         await this.trusteePartition
           .adapter<CaseAppointmentDocument>()
-          .updateMany(trusteeQuery, updateFields as unknown as Partial<CaseAppointmentDocument>);
+          .updateMany(trusteeQuery, updateFields);
       } catch (secondaryError) {
         this.context.logger.error(
           MODULE_NAME,

@@ -847,6 +847,10 @@ export class MockMongoRepository
   }
 
   // TrusteeCaseAppointmentsRepository methods
+  getParkedByCaseId(..._ignore: any[]): Promise<CaseAppointment[]> {
+    return Promise.resolve([]);
+  }
+
   getByCaseId(..._ignore: any[]): Promise<CaseAppointment[]> {
     return Promise.resolve([]);
   }
