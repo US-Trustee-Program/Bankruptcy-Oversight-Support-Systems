@@ -25,6 +25,7 @@ import useDateFieldErrors from '@/lib/hooks/UseDateFieldErrors';
 import PairFieldGroup from './PairFieldGroup';
 import useCanManageTrustees from '@/lib/hooks/UseCanManageTrustees';
 import { Stop } from '@/lib/components/Stop';
+import KeyDatesLoadErrorAlert from './KeyDatesLoadErrorAlert';
 
 type TrusteePerformanceReportFormVariant =
   'chapter7-panel' | 'chapter12-standing' | 'chapter12-13-case-by-case' | 'chapter13-standing';
@@ -106,8 +107,19 @@ export default function TrusteePerformanceReportForm(
   const { registerFieldError, hasErrorAmong } = useDateFieldErrors();
 
   useEffect(() => {
+    // The app unmounts this form on a route change, so this reset protects a
+    // caller that keeps the form mounted. A late response for the previous
+    // appointment is ignored by the isStale checks below.
+    let isStale = false;
+    setIsLoading(true);
+    setLoadFailed(false);
+    setOriginal(null);
+    setForm(EMPTY_FORM);
+    setErrors({ tprReviewPeriodStart: '', tprReviewPeriodEnd: '' });
+
     Api2.getUpcomingKeyDates(trusteeId!, appointmentId!)
       .then((response) => {
+        if (isStale) return;
         const data = response.data;
         if (data) {
           setOriginal(data);
@@ -124,6 +136,7 @@ export default function TrusteePerformanceReportForm(
         }
       })
       .catch((err) => {
+        if (isStale) return;
         // A failed GET must block Save: `original` stays null here, same as the
         // legitimate "no document yet" case, but saving would wipe every
         // unrelated key-date field on the shared document via mergeKeyDatesInput.
@@ -133,8 +146,13 @@ export default function TrusteePerformanceReportForm(
         );
       })
       .finally(() => {
+        if (isStale) return;
         setIsLoading(false);
       });
+
+    return () => {
+      isStale = true;
+    };
   }, [trusteeId, appointmentId]);
 
   async function handleSave() {
@@ -222,6 +240,7 @@ export default function TrusteePerformanceReportForm(
   return (
     <div className="edit-upcoming-key-dates" data-testid={`edit-${variant}-tpr`}>
       <h3>Edit Trustee Performance Report (TPR) Key Dates</h3>
+      {loadFailed && <KeyDatesLoadErrorAlert id={`${variant}-tpr-load-error`} />}
 
       {tprDisplayUpdates ? (
         <div

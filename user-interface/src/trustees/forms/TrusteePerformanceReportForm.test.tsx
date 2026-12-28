@@ -1,6 +1,7 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { BrowserRouter } from 'react-router-dom';
+import { ReactElement } from 'react';
 import TrusteePerformanceReportForm, {
   buildTrusteePerformanceReportKeyDatesInput,
 } from './TrusteePerformanceReportForm';
@@ -1017,5 +1018,121 @@ describe('buildTrusteePerformanceReportKeyDatesInput', () => {
 
     expect(result.tprReviewPeriodStart).toBe('1900-04-01');
     expect(result.tprReviewPeriodEnd).toBe('1900-03-31');
+  });
+});
+
+describe('TrusteePerformanceReportForm after a failed load or an appointment change', () => {
+  beforeEach(() => {
+    mockUseParams.mockReturnValue({ trusteeId: 'trustee-001', appointmentId: 'appointment-001' });
+  });
+
+  function formTree() {
+    return (
+      <BrowserRouter>
+        <GlobalAlertContext.Provider value={mockGlobalAlertRef}>
+          <TrusteePerformanceReportForm variant="chapter7-panel" />
+        </GlobalAlertContext.Provider>
+      </BrowserRouter>
+    );
+  }
+
+  function switchAppointment(rerender: (ui: ReactElement) => void) {
+    mockUseParams.mockReturnValue({ trusteeId: 'trustee-001', appointmentId: 'appointment-002' });
+    rerender(formTree());
+  }
+
+  test('shows a lasting error alert with a reload hint when key dates fail to load', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockRejectedValue(new Error('Network error'));
+
+    renderComponent();
+
+    expect(
+      await screen.findByText(/Unable to load key dates for this appointment/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Reload the page to try again/)).toBeInTheDocument();
+    expect(screen.getByTestId('button-save-chapter7-panel-tpr')).toBeDisabled();
+  });
+
+  test('shows no load error alert when key dates load', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({ data: populatedDocument });
+
+    renderComponent();
+
+    await screen.findByTestId('tpr-review-period-start');
+    expect(screen.queryByText(/Unable to load key dates/)).not.toBeInTheDocument();
+  });
+
+  test('does not show the previous appointment dates when the new appointment has none stored', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockImplementation(async (_trusteeId, appointmentId) => ({
+      data: appointmentId === 'appointment-001' ? populatedDocument : null,
+    }));
+
+    const { rerender } = renderComponent();
+    expect(await screen.findByTestId('tpr-review-period-start')).toHaveValue('2026-04-01');
+
+    switchAppointment(rerender);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('tpr-review-period-start')).toHaveValue('');
+    });
+    expect(screen.getByTestId('tpr-frequency')).toHaveValue('');
+    expect(screen.getByTestId('button-save-chapter7-panel-tpr')).toBeEnabled();
+  });
+
+  test('ignores a late successful response for the previous appointment', async () => {
+    let resolvePrevious!: (value: { data: TrusteeUpcomingKeyDates }) => void;
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockImplementation((_trusteeId, appointmentId) =>
+      appointmentId === 'appointment-001'
+        ? new Promise((resolve) => {
+            resolvePrevious = resolve;
+          })
+        : Promise.resolve({ data: null }),
+    );
+
+    const { rerender } = renderComponent();
+    await waitFor(() => expect(resolvePrevious).toBeDefined());
+    switchAppointment(rerender);
+    expect(await screen.findByTestId('edit-chapter7-panel-tpr')).toBeInTheDocument();
+
+    await act(async () => {
+      resolvePrevious({ data: populatedDocument });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByTestId('tpr-review-period-start')).toHaveValue('');
+    expect(screen.getByTestId('tpr-frequency')).toHaveValue('');
+  });
+
+  test('ignores a late failed response for the previous appointment', async () => {
+    let rejectPrevious!: (reason: Error) => void;
+    let resolveSelected!: (value: { data: null }) => void;
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockImplementation((_trusteeId, appointmentId) =>
+      appointmentId === 'appointment-001'
+        ? new Promise((_resolve, reject) => {
+            rejectPrevious = reject;
+          })
+        : new Promise((resolve) => {
+            resolveSelected = resolve;
+          }),
+    );
+
+    const { rerender } = renderComponent();
+    await waitFor(() => expect(rejectPrevious).toBeDefined());
+    switchAppointment(rerender);
+
+    await act(async () => {
+      rejectPrevious(new Error('Network error'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // The selected appointment is still loading, so the spinner stays up.
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    await act(async () => {
+      resolveSelected({ data: null });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByTestId('button-save-chapter7-panel-tpr')).toBeEnabled();
+    expect(screen.queryByText(/Unable to load key dates/)).not.toBeInTheDocument();
+    expect(mockGlobalAlertRef.current.error).not.toHaveBeenCalled();
   });
 });

@@ -2,7 +2,7 @@ import { ReactNode } from 'react';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import { Stop } from '@/lib/components/Stop';
-import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
+import KeyDatesLoadErrorAlert from './KeyDatesLoadErrorAlert';
 
 export interface KeyDatesFormShellProps {
   isLoading: boolean;
@@ -65,18 +65,7 @@ export function KeyDatesFormShell(props: Readonly<KeyDatesFormShellProps>) {
   return (
     <div className={containerClassName ?? 'edit-upcoming-key-dates'} data-testid={containerTestId}>
       <h3>{title}</h3>
-      {loadFailed && (
-        <Alert
-          id={`${idBase}-load-error`}
-          type={UswdsAlertStyle.Error}
-          inline={true}
-          show={true}
-          slim
-        >
-          Unable to load key dates for this appointment. Save is turned off so existing dates are
-          not overwritten. Reload the page to try again.
-        </Alert>
-      )}
+      {loadFailed && <KeyDatesLoadErrorAlert id={`${idBase}-load-error`} />}
       {children}
       <div className="usa-button-group">
         <Button
