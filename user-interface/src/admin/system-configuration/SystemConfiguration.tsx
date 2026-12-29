@@ -8,9 +8,9 @@ import { useGlobalAlert } from '@/lib/hooks/UseGlobalAlert';
 import { formatDateTime } from '@/lib/utils/datetime';
 import {
   DATAFLOW_FAILURE_NOTICE_ENVIRONMENT_LABELS,
-  DataflowFailureNoticeEnvironmentLabel,
   DataflowFailureNoticeLastFailure,
   DataflowFailureNoticeWebhookStatus,
+  isDataflowFailureNoticeEnvironmentLabel,
   SystemConfigStatus,
 } from '@common/cams/system-config';
 
@@ -93,8 +93,11 @@ export function SystemConfiguration() {
       const response = await Api2.updateSystemConfig({
         dataflowFailureNoticeEnabled: failureNoticeEnabled && webhookUrl.trim() !== '',
         dataflowFailureNoticeWebhookUrl: webhookUrl.trim(),
-        dataflowFailureNoticeEnvironmentLabel: (environmentLabel ||
-          null) as DataflowFailureNoticeEnvironmentLabel | null,
+        dataflowFailureNoticeEnvironmentLabel: isDataflowFailureNoticeEnvironmentLabel(
+          environmentLabel,
+        )
+          ? environmentLabel
+          : null,
       });
       applyConfig(response.data as SystemConfigStatus);
       globalAlert?.success('System configuration saved.');

@@ -1,3 +1,4 @@
+import { DataflowFailureNoticeEnvironmentLabel } from '@common/cams/system-config';
 import { FailureQueueScan } from '../../gateways.types';
 
 export type QueueScan = FailureQueueScan & { queue: string };
@@ -48,7 +49,7 @@ export function formatFailureNotice(
   groups: FailureGroup[],
   recordLocation: string,
   siteName?: string,
-  environmentLabel?: string,
+  environmentLabel?: DataflowFailureNoticeEnvironmentLabel,
 ): string {
   const lines = groups.map((group) => {
     const shown = group.messageIds.slice(0, MAX_IDS_PER_QUEUE).join(', ');

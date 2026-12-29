@@ -95,7 +95,7 @@ describe('SystemConfigController', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  test.each(['Production', 'prod', 'local host', ''])(
+  test.each(['Production', 'prod', 'local host', ' staging'])(
     'PUT rejects the environment label %j, which is not on the fixed list',
     async (label) => {
       const update = vi.spyOn(systemConfig, 'updateSystemConfig');
@@ -115,17 +115,32 @@ describe('SystemConfigController', () => {
     },
   );
 
-  test('PUT rejects a missing environment label', async () => {
-    const update = vi.spyOn(systemConfig, 'updateSystemConfig');
+  test.each([
+    ['missing', undefined],
+    ['empty', ''],
+  ])('PUT saves a %s environment label as null', async (_case, label) => {
+    const update = vi.spyOn(systemConfig, 'updateSystemConfig').mockResolvedValue({
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: '',
+      dataflowFailureNoticeEnvironmentLabel: null,
+      dataflowFailureNoticeWebhookStatus: 'not-configured',
+    });
     context.request = {
       method: 'PUT',
-      body: { dataflowFailureNoticeEnabled: false, dataflowFailureNoticeWebhookUrl: '' },
+      body: {
+        dataflowFailureNoticeEnabled: false,
+        dataflowFailureNoticeWebhookUrl: '',
+        dataflowFailureNoticeEnvironmentLabel: label,
+      },
     } as never;
 
-    await expect(new SystemConfigController().handleRequest(context)).rejects.toBeInstanceOf(
-      BadRequestError,
-    );
-    expect(update).not.toHaveBeenCalled();
+    await new SystemConfigController().handleRequest(context);
+
+    expect(update).toHaveBeenCalledWith(context, {
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: '',
+      dataflowFailureNoticeEnvironmentLabel: null,
+    });
   });
 
   test('GET offers localhost as the unset label when the request is on localhost', async () => {

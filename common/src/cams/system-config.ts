@@ -8,6 +8,12 @@ export const DATAFLOW_FAILURE_NOTICE_ENVIRONMENT_LABELS = [
 export type DataflowFailureNoticeEnvironmentLabel =
   (typeof DATAFLOW_FAILURE_NOTICE_ENVIRONMENT_LABELS)[number];
 
+export function isDataflowFailureNoticeEnvironmentLabel(
+  value: unknown,
+): value is DataflowFailureNoticeEnvironmentLabel {
+  return DATAFLOW_FAILURE_NOTICE_ENVIRONMENT_LABELS.some((label) => label === value);
+}
+
 export type SystemConfig = {
   dataflowFailureNoticeEnabled: boolean;
   /** Slack incoming-webhook URL. Empty when no webhook is set. */

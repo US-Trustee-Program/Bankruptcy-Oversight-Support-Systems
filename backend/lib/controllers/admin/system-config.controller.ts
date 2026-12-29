@@ -9,6 +9,7 @@ import HttpStatusCodes from '@common/api/http-status-codes';
 import {
   DATAFLOW_FAILURE_NOTICE_ENVIRONMENT_LABELS,
   DataflowFailureNoticeEnvironmentLabel,
+  isDataflowFailureNoticeEnvironmentLabel,
   SystemConfig,
   SystemConfigStatus,
 } from '@common/cams/system-config';
@@ -70,14 +71,13 @@ function parseUpdate(body: unknown): SystemConfig {
 }
 
 function parseEnvironmentLabel(value: unknown): DataflowFailureNoticeEnvironmentLabel | null {
-  if (value === null) {
+  if (value === undefined || value === null || value === '') {
     return null;
   }
-  const label = DATAFLOW_FAILURE_NOTICE_ENVIRONMENT_LABELS.find((known) => known === value);
-  if (!label) {
+  if (!isDataflowFailureNoticeEnvironmentLabel(value)) {
     throw new BadRequestError(MODULE_NAME, { message: INVALID_ENVIRONMENT_LABEL });
   }
-  return label;
+  return value;
 }
 
 function isLocalhostRequest(host: string | undefined): boolean {
