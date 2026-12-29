@@ -121,6 +121,26 @@ describe('SystemConfiguration', () => {
     expect(save.disabled).toBe(true);
   });
 
+  test('does not enable Save for a change to the environment label alone', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+        dataflowFailureNoticeEnvironmentLabel: null,
+      },
+    } as never);
+
+    mountScreen();
+
+    const save = (await screen.findByRole('button', { name: 'Save' })) as HTMLButtonElement;
+    fireEvent.change(await screen.findByLabelText('Environment label'), {
+      target: { value: 'staging' },
+    });
+
+    expect(save.disabled).toBe(true);
+  });
+
   test('disables Save while the save is in progress', async () => {
     vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
       data: {
@@ -261,12 +281,15 @@ describe('SystemConfiguration', () => {
     fireEvent.change(await screen.findByLabelText('Environment label'), {
       target: { value: 'staging' },
     });
+    fireEvent.change(screen.getByLabelText('Slack webhook URL'), {
+      target: { value: `${WEBHOOK_URL}/v2` },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
       expect(update).toHaveBeenCalledWith({
         dataflowFailureNoticeEnabled: false,
-        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookUrl: `${WEBHOOK_URL}/v2`,
         dataflowFailureNoticeEnvironmentLabel: 'staging',
       }),
     );

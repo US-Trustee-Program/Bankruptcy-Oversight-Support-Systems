@@ -128,8 +128,7 @@ export function SystemConfiguration() {
   const hasWebhookUrl = webhookUrl.trim() !== '';
   const isDirty =
     saved?.dataflowFailureNoticeEnabled !== failureNoticeEnabled ||
-    saved?.dataflowFailureNoticeWebhookUrl !== webhookUrl.trim() ||
-    (saved?.dataflowFailureNoticeEnvironmentLabel ?? '') !== environmentLabel;
+    saved?.dataflowFailureNoticeWebhookUrl !== webhookUrl.trim();
 
   return (
     <div className="system-configuration">
