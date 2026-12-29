@@ -301,7 +301,8 @@ describe('AzureFailureQueueGateway', () => {
     ).rejects.toBe(error);
   });
 
-  test('deletes a message by its id and pop receipt', async () => {
+  test('deletes a message by its id and pop receipt from the named queue', async () => {
+    const getQueueClient = vi.spyOn(QueueServiceClient.prototype, 'getQueueClient');
     deleteMessage.mockResolvedValue({} as never);
 
     await new AzureFailureQueueGateway(CONNECTION_STRING).deleteMessage(
@@ -309,6 +310,7 @@ describe('AzureFailureQueueGateway', () => {
       message('m1', '2026-12-08T00:00:00Z'),
     );
 
+    expect(getQueueClient).toHaveBeenCalledWith(QUEUE);
     expect(deleteMessage).toHaveBeenCalledWith('m1', 'pop-m1');
     expect(updateMessage).not.toHaveBeenCalled();
     expect(clearMessages).not.toHaveBeenCalled();

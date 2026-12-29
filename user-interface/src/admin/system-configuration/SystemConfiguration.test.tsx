@@ -410,6 +410,28 @@ describe('SystemConfiguration', () => {
     expect(alert).not.toHaveTextContent('delivered to Slack');
   });
 
+  test('says failed messages could not be saved when the record cannot be written', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+        dataflowFailureNoticeLastFailure: {
+          failedAt: '2026-12-10T12:00:00.000Z',
+          kind: 'capture',
+          reason: 'HTTP 403',
+        },
+      },
+    } as never);
+
+    mountScreen();
+
+    const alert = await screen.findByTestId('alert-system-configuration-last-failure');
+    expect(alert).toHaveTextContent('could not save failed messages to storage');
+    expect(alert).toHaveTextContent('No notice was sent and the messages stay in their queues');
+    expect(alert).not.toHaveTextContent('delivered to Slack');
+  });
+
   test('shows no last-failure alert when no failure is recorded', async () => {
     vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
       data: {
