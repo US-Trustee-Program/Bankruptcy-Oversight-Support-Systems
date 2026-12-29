@@ -33,7 +33,8 @@ production-only, though: the toggle can be turned on in other environments to te
 notice from a non-production environment is for testing, not a production failure. Each
 environment's timer reads only the failure queues in its own dataflows storage account, so a
 non-production environment never reads or reports production's queues. Each notice names the
-Function App it came from in its header.
+Function App it came from in its header. An optional **Environment label** on the same screen names
+the environment as well, so a test post can be told apart from a production failure.
 
 The toggle is off by default. When it is off, the timer runs silently: it writes no log and no
 trace, and sends nothing. Turning it off does not discard failures: they stay in the queues and are
@@ -69,8 +70,21 @@ No Key Vault secret is needed for the webhook.
    Flexion-owned workspace.
 3. Sign in as a superuser, open Administration > System Configuration, and paste the webhook URL
    into **Slack webhook URL**. Save. The warning clears once the URL is accepted.
-4. Turn on the **Dataflow failure notices** toggle if this environment should post. It is off by
+4. Set the **Environment label** to `production`, `staging`, `development` or `localhost`. It is
+   optional, and notices post without it. Set it in every environment that posts, so each notice
+   says where it came from.
+5. Turn on the **Dataflow failure notices** toggle if this environment should post. It is off by
    default, so each environment needs it turned on once after deployment.
+
+The label is one of the four fixed values; the screen rejects anything else. When the admin page is
+opened on localhost, the label shows `localhost` until someone saves a different value. A saved
+label prints first in the header, for example:
+
+```
+Failed dataflow work from staging on func-ustp-cams-staging-dataflows (times UTC):
+```
+
+With no label, the header is the same as before.
 
 Until a URL is saved, the timer sends nothing and writes no log or trace.
 
