@@ -127,7 +127,8 @@ in that run's blob.
 ## Working with a failure
 
 1. Find the blob named in the notice, `dataflow-failures/<run time>.jsonl`, in the dataflows storage
-   account. Reach it from GFE only.
+   account. In production, reach it from GFE only. Non-production environments hold test data and
+   are not restricted this way.
 2. For each queue in the notice, search the blob for the listed message ids, and read the `body` of
    each matching line to see what failed. If the notice says `N more`, the other ids are in the same
    blob under the same queue name. A count that ends in `+` means the run did not read the whole
@@ -169,7 +170,8 @@ move a message toward the poison threshold sooner. Removing those consumers is l
 - The dataflows storage account is deployed with HTTPS only, TLS 1.2 or later, and anonymous blob
   access disabled. The `dataflow-failures` container is private. The account has no network rules,
   so its public endpoint is reachable. Access is through the account keys or Azure RBAC. Reading
-  records from GFE is a team practice that the deployment does not enforce.
+  records from GFE is a team practice that the deployment does not enforce. Production is GFE only,
+  as a team practice. Non-production environments are not restricted this way.
 - Each run reads at most 2,000 messages per queue. A queue with more is shown as `2000+` in the
   notice, and the rest are read on a later run. See "Working with a failure" for what the `+` means.
 - A failed send or a failed record write is recorded on the System Configuration screen. The next
