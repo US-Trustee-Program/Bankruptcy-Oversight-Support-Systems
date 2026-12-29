@@ -11,8 +11,8 @@ describe('failure queue rule', () => {
     expect(isReportedFailureQueue(queue)).toBe(reported);
   });
 
-  test('every MIGRATE-TRUSTEES queue is not reported, including ones added later', () => {
-    expect(isReportedFailureQueue('migrate-trustees-dlq')).toBe(false);
-    expect(isReportedFailureQueue('migrate-trustees-new-step-poison')).toBe(false);
+  test('MIGRATE-TRUSTEES failure queues are reported like any other', () => {
+    expect(isReportedFailureQueue('migrate-trustees-dlq')).toBe(true);
+    expect(isReportedFailureQueue('migrate-trustees-new-step-poison')).toBe(true);
   });
 });
