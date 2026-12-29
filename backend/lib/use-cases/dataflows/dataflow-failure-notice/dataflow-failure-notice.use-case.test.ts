@@ -401,7 +401,7 @@ describe('DataflowFailureNoticeUseCase', () => {
     );
   });
 
-  test('scans only failure queues that are not excluded', async () => {
+  test('scans only queues with a failure suffix', async () => {
     queues.seed(SYNC_CASES_DLQ, [at('a')]);
     queues.seed('migrate-trustees-dlq', [at('c')]);
     queues.seed('some-queue-without-a-failure-suffix', [at('d')]);
@@ -409,7 +409,9 @@ describe('DataflowFailureNoticeUseCase', () => {
 
     await new DataflowFailureNoticeUseCase().run(context);
 
-    expect(scan.mock.calls.map(([queue]) => queue)).toEqual([SYNC_CASES_DLQ]);
+    expect(scan.mock.calls.map(([queue]) => queue).sort()).toEqual(
+      [SYNC_CASES_DLQ, 'migrate-trustees-dlq'].sort(),
+    );
   });
 
   test('logs the network error detail when the post timed out', async () => {

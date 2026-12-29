@@ -5,9 +5,8 @@ Function App reads the queues that hold failed messages, keeps each one in a blo
 a summary of what it kept, and then removes it from its queue.
 
 The timer finds the failure queues at run time. A failure queue is any queue in the dataflows
-storage account whose name ends in `-dlq`, `-poison` or `-hard-stop`, except `migrate-trustees-`
-queues, which are excluded by decision (Q2). A new dataflow's failure queues are picked up without a
-code change.
+storage account whose name ends in `-dlq`, `-poison` or `-hard-stop`. A new dataflow's failure
+queues are picked up without a code change.
 
 ## Webhook URL
 
