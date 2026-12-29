@@ -129,6 +129,35 @@ describe('DataflowFailureNoticeUseCase', () => {
     );
   });
 
+  test('names the saved environment label at the start of the notice', async () => {
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: 'https://hooks.slack.com/services/T000/B000/notice-test', // pragma: allowlist secret
+      dataflowFailureNoticeEnvironmentLabel: 'staging',
+    });
+    vi.spyOn(notices, 'configStatus').mockReturnValue('configured');
+    queues.seed(SYNC_CASES_DLQ, [at('a')]);
+
+    await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(notices.sent[0].split('\n')[0]).toBe('Failed dataflow work from staging (times UTC):');
+  });
+
+  test('sends the notice without a label when none is saved', async () => {
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeEnabled: true,
+      dataflowFailureNoticeWebhookUrl: 'https://hooks.slack.com/services/T000/B000/notice-test', // pragma: allowlist secret
+    });
+    vi.spyOn(notices, 'configStatus').mockReturnValue('configured');
+    queues.seed(SYNC_CASES_DLQ, [at('a')]);
+
+    await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(notices.sent[0].split('\n')[0]).not.toContain(' from ');
+  });
+
   test('keeps every failed message in a blob named for the run before the notice is sent', async () => {
     queues.seed(SYNC_CASES_DLQ, [at('a'), at('b')]);
     const send = vi.spyOn(notices, 'send');

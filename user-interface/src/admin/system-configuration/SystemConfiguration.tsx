@@ -7,6 +7,8 @@ import Alert, { UswdsAlertStyle } from '@/lib/components/uswds/Alert';
 import { useGlobalAlert } from '@/lib/hooks/UseGlobalAlert';
 import { formatDateTime } from '@/lib/utils/datetime';
 import {
+  DATAFLOW_FAILURE_NOTICE_ENVIRONMENT_LABELS,
+  DataflowFailureNoticeEnvironmentLabel,
   DataflowFailureNoticeLastFailure,
   DataflowFailureNoticeWebhookStatus,
   SystemConfigStatus,
@@ -45,6 +47,7 @@ export function SystemConfiguration() {
   const [saved, setSaved] = useState<SystemConfigStatus | null>(null);
   const [failureNoticeEnabled, setFailureNoticeEnabled] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState('');
+  const [environmentLabel, setEnvironmentLabel] = useState('');
   const [webhookStatus, setWebhookStatus] = useState<DataflowFailureNoticeWebhookStatus | null>(
     null,
   );
@@ -54,6 +57,7 @@ export function SystemConfiguration() {
     setSaved(config);
     setFailureNoticeEnabled(config.dataflowFailureNoticeEnabled);
     setWebhookUrl(config.dataflowFailureNoticeWebhookUrl);
+    setEnvironmentLabel(config.dataflowFailureNoticeEnvironmentLabel ?? '');
     setWebhookStatus(config.dataflowFailureNoticeWebhookStatus);
     setLastFailure(config.dataflowFailureNoticeLastFailure ?? null);
   }
@@ -89,6 +93,8 @@ export function SystemConfiguration() {
       const response = await Api2.updateSystemConfig({
         dataflowFailureNoticeEnabled: failureNoticeEnabled && webhookUrl.trim() !== '',
         dataflowFailureNoticeWebhookUrl: webhookUrl.trim(),
+        dataflowFailureNoticeEnvironmentLabel: (environmentLabel ||
+          null) as DataflowFailureNoticeEnvironmentLabel | null,
       });
       applyConfig(response.data as SystemConfigStatus);
       globalAlert?.success('System configuration saved.');
@@ -119,7 +125,8 @@ export function SystemConfiguration() {
   const hasWebhookUrl = webhookUrl.trim() !== '';
   const isDirty =
     saved?.dataflowFailureNoticeEnabled !== failureNoticeEnabled ||
-    saved?.dataflowFailureNoticeWebhookUrl !== webhookUrl.trim();
+    saved?.dataflowFailureNoticeWebhookUrl !== webhookUrl.trim() ||
+    (saved?.dataflowFailureNoticeEnvironmentLabel ?? '') !== environmentLabel;
 
   return (
     <div className="system-configuration">
@@ -195,6 +202,35 @@ export function SystemConfiguration() {
                 setWebhookUrl(event.target.value);
               }}
             />
+          </div>
+          <div className="usa-form-group margin-top-3">
+            <label className="usa-label" htmlFor="dataflow-failure-notice-environment-label">
+              Environment label
+            </label>
+            <div
+              className="usa-hint margin-top-1"
+              id="dataflow-failure-notice-environment-label-hint"
+            >
+              Optional. Names this environment at the start of each failure notice, so a test post
+              is not mistaken for a production failure. Set it in every environment that posts.
+            </div>
+            <select
+              className="usa-select margin-top-1"
+              id="dataflow-failure-notice-environment-label"
+              name="dataflow-failure-notice-environment-label"
+              aria-describedby="dataflow-failure-notice-environment-label-hint"
+              value={environmentLabel}
+              onChange={(event) => {
+                setEnvironmentLabel(event.target.value);
+              }}
+            >
+              <option value="">Not set</option>
+              {DATAFLOW_FAILURE_NOTICE_ENVIRONMENT_LABELS.map((label) => (
+                <option key={label} value={label}>
+                  {label}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="usa-checkbox margin-top-4">
             <input

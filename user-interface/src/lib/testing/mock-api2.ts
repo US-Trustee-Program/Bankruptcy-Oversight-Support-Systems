@@ -4175,6 +4175,7 @@ async function getSystemConfig(): Promise<ResponseBody<SystemConfigStatus>> {
     data: {
       dataflowFailureNoticeEnabled: true,
       dataflowFailureNoticeWebhookUrl: '',
+      dataflowFailureNoticeEnvironmentLabel: null,
       dataflowFailureNoticeWebhookStatus: 'not-configured',
     },
   };

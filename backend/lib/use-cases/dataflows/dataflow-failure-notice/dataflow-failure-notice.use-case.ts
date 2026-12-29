@@ -129,6 +129,7 @@ export class DataflowFailureNoticeUseCase {
         groups,
         recordLocation,
         context.config.get('siteName') as string | undefined,
+        config.dataflowFailureNoticeEnvironmentLabel ?? undefined,
       ),
     );
     if (result.sent === false) {

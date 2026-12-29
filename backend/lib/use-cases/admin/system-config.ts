@@ -12,6 +12,7 @@ import {
   slackWebhookStatus,
 } from '../dataflows/dataflow-failure-notice/slack-webhook-url';
 import {
+  DataflowFailureNoticeEnvironmentLabel,
   DataflowFailureNoticeLastFailureKind,
   SystemConfig,
   SystemConfigStatus,
@@ -92,11 +93,14 @@ export async function getSystemConfig(context: ApplicationContext): Promise<Syst
   return {
     dataflowFailureNoticeEnabled: state?.dataflowFailureNoticeEnabled ?? false,
     dataflowFailureNoticeWebhookUrl: state?.dataflowFailureNoticeWebhookUrl ?? '',
+    dataflowFailureNoticeEnvironmentLabel: state?.dataflowFailureNoticeEnvironmentLabel ?? null,
   };
 }
 
+/** Returns the saved configuration. A label that is not saved yet shows as `unsetLabel`. */
 export async function getSystemConfigStatus(
   context: ApplicationContext,
+  unsetLabel: DataflowFailureNoticeEnvironmentLabel | null = null,
 ): Promise<SystemConfigStatus> {
   const [config, lastFailure] = await Promise.all([
     getSystemConfig(context),
@@ -104,6 +108,8 @@ export async function getSystemConfigStatus(
   ]);
   return {
     ...config,
+    dataflowFailureNoticeEnvironmentLabel:
+      config.dataflowFailureNoticeEnvironmentLabel ?? unsetLabel,
     dataflowFailureNoticeWebhookStatus: slackWebhookStatus(config.dataflowFailureNoticeWebhookUrl),
     ...(lastFailure
       ? {
@@ -134,6 +140,8 @@ export async function updateSystemConfig(
     documentType: STATE_TYPE,
     dataflowFailureNoticeEnabled: update.dataflowFailureNoticeEnabled,
     dataflowFailureNoticeWebhookUrl: webhookUrl,
+    dataflowFailureNoticeEnvironmentLabel:
+      update.dataflowFailureNoticeEnvironmentLabel ?? undefined,
     updatedBy: { id: context.session.user.id, name: context.session.user.name },
     updatedOn: new Date().toISOString(),
   });

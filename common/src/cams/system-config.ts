@@ -1,7 +1,19 @@
+export const DATAFLOW_FAILURE_NOTICE_ENVIRONMENT_LABELS = [
+  'production',
+  'staging',
+  'development',
+  'localhost',
+] as const;
+
+export type DataflowFailureNoticeEnvironmentLabel =
+  (typeof DATAFLOW_FAILURE_NOTICE_ENVIRONMENT_LABELS)[number];
+
 export type SystemConfig = {
   dataflowFailureNoticeEnabled: boolean;
   /** Slack incoming-webhook URL. Empty when no webhook is set. */
   dataflowFailureNoticeWebhookUrl: string;
+  /** Names the environment in each notice. Null when not set. */
+  dataflowFailureNoticeEnvironmentLabel: DataflowFailureNoticeEnvironmentLabel | null;
 };
 
 export type DataflowFailureNoticeWebhookStatus = 'configured' | 'not-configured' | 'invalid-url';

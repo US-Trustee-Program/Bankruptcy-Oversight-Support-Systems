@@ -44,6 +44,7 @@ describe('SystemConfigController', () => {
     vi.spyOn(systemConfig, 'getSystemConfigStatus').mockResolvedValue({
       dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: '',
+      dataflowFailureNoticeEnvironmentLabel: null,
       dataflowFailureNoticeWebhookStatus: 'not-configured',
     });
     context.request = { method: 'GET', body: undefined } as never;
@@ -54,6 +55,7 @@ describe('SystemConfigController', () => {
       data: {
         dataflowFailureNoticeEnabled: false,
         dataflowFailureNoticeWebhookUrl: '',
+        dataflowFailureNoticeEnvironmentLabel: null,
         dataflowFailureNoticeWebhookStatus: 'not-configured',
       },
     });
@@ -93,16 +95,80 @@ describe('SystemConfigController', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  test.each(['Production', 'prod', 'local host', ''])(
+    'PUT rejects the environment label %j, which is not on the fixed list',
+    async (label) => {
+      const update = vi.spyOn(systemConfig, 'updateSystemConfig');
+      context.request = {
+        method: 'PUT',
+        body: {
+          dataflowFailureNoticeEnabled: false,
+          dataflowFailureNoticeWebhookUrl: '',
+          dataflowFailureNoticeEnvironmentLabel: label,
+        },
+      } as never;
+
+      await expect(new SystemConfigController().handleRequest(context)).rejects.toBeInstanceOf(
+        BadRequestError,
+      );
+      expect(update).not.toHaveBeenCalled();
+    },
+  );
+
+  test('PUT rejects a missing environment label', async () => {
+    const update = vi.spyOn(systemConfig, 'updateSystemConfig');
+    context.request = {
+      method: 'PUT',
+      body: { dataflowFailureNoticeEnabled: false, dataflowFailureNoticeWebhookUrl: '' },
+    } as never;
+
+    await expect(new SystemConfigController().handleRequest(context)).rejects.toBeInstanceOf(
+      BadRequestError,
+    );
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  test('GET offers localhost as the unset label when the request is on localhost', async () => {
+    const status = vi.spyOn(systemConfig, 'getSystemConfigStatus').mockResolvedValue({} as never);
+    context.request = {
+      method: 'GET',
+      body: undefined,
+      headers: { host: 'localhost:7071' },
+    } as never;
+
+    await new SystemConfigController().handleRequest(context);
+
+    expect(status).toHaveBeenCalledWith(context, 'localhost');
+  });
+
+  test('GET offers no default label when the request is not on localhost', async () => {
+    const status = vi.spyOn(systemConfig, 'getSystemConfigStatus').mockResolvedValue({} as never);
+    context.request = {
+      method: 'GET',
+      body: undefined,
+      headers: { host: 'func-ustp-cams-staging-dataflows.azurewebsites.net' },
+    } as never;
+
+    await new SystemConfigController().handleRequest(context);
+
+    expect(status).toHaveBeenCalledWith(context, null);
+  });
+
   test('PUT saves the whole configuration and returns the status', async () => {
     const webhookUrl = 'https://hooks.slack.com/services/T000/B000/controller-test'; // pragma: allowlist secret
     const update = vi.spyOn(systemConfig, 'updateSystemConfig').mockResolvedValue({
       dataflowFailureNoticeEnabled: true,
       dataflowFailureNoticeWebhookUrl: webhookUrl,
+      dataflowFailureNoticeEnvironmentLabel: null,
       dataflowFailureNoticeWebhookStatus: 'configured',
     });
     context.request = {
       method: 'PUT',
-      body: { dataflowFailureNoticeEnabled: true, dataflowFailureNoticeWebhookUrl: webhookUrl },
+      body: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: webhookUrl,
+        dataflowFailureNoticeEnvironmentLabel: null,
+      },
     } as never;
 
     const response = await new SystemConfigController().handleRequest(context);
@@ -110,11 +176,13 @@ describe('SystemConfigController', () => {
     expect(update).toHaveBeenCalledWith(context, {
       dataflowFailureNoticeEnabled: true,
       dataflowFailureNoticeWebhookUrl: webhookUrl,
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
     expect(response.body).toEqual({
       data: {
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: webhookUrl,
+        dataflowFailureNoticeEnvironmentLabel: null,
         dataflowFailureNoticeWebhookStatus: 'configured',
       },
     });

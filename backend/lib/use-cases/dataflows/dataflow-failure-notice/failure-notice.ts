@@ -48,6 +48,7 @@ export function formatFailureNotice(
   groups: FailureGroup[],
   recordLocation: string,
   siteName?: string,
+  environmentLabel?: string,
 ): string {
   const lines = groups.map((group) => {
     const shown = group.messageIds.slice(0, MAX_IDS_PER_QUEUE).join(', ');
@@ -58,8 +59,9 @@ export function formatFailureNotice(
     return `${group.queue}: ${group.count}${group.complete ? '' : '+'} failed messages, earliest ${group.earliest.toISOString()}, latest ${group.latest.toISOString()}, message ids ${shown}${more}`;
   });
 
-  const header = siteName
-    ? `Failed dataflow work on ${siteName} (times UTC):`
-    : 'Failed dataflow work (times UTC):';
+  const subject = environmentLabel
+    ? `Failed dataflow work from ${environmentLabel}`
+    : 'Failed dataflow work';
+  const header = siteName ? `${subject} on ${siteName} (times UTC):` : `${subject} (times UTC):`;
   return [header, ...lines, `Saved to ${recordLocation}`].join('\n');
 }

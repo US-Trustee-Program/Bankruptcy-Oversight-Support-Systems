@@ -61,6 +61,7 @@ describe('system config use case', () => {
     const status = await updateSystemConfig(context, {
       dataflowFailureNoticeEnabled: true,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
 
     expect(status).not.toHaveProperty('dataflowFailureNoticeLastFailure');
@@ -72,6 +73,7 @@ describe('system config use case', () => {
       documentType: 'SYSTEM_CONFIG',
       dataflowFailureNoticeEnabled: true,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
     store.set(LAST_FAILURE_KEY, {
       documentType: LAST_FAILURE_KEY,
@@ -82,6 +84,7 @@ describe('system config use case', () => {
     const status = await updateSystemConfig(context, {
       dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
 
     expect(status).toHaveProperty(
@@ -95,6 +98,7 @@ describe('system config use case', () => {
     await expect(getSystemConfig(context)).resolves.toEqual({
       dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: '',
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
   });
 
@@ -102,6 +106,7 @@ describe('system config use case', () => {
     await expect(getSystemConfigStatus(context)).resolves.toEqual({
       dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: '',
+      dataflowFailureNoticeEnvironmentLabel: null,
       dataflowFailureNoticeWebhookStatus: 'not-configured',
     });
   });
@@ -111,6 +116,7 @@ describe('system config use case', () => {
       documentType: 'SYSTEM_CONFIG',
       dataflowFailureNoticeEnabled: true,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
 
     await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
@@ -122,6 +128,7 @@ describe('system config use case', () => {
     store.set('SYSTEM_CONFIG', {
       documentType: 'SYSTEM_CONFIG',
       dataflowFailureNoticeWebhookUrl: 'https://example.com/hook',
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
 
     await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
@@ -133,6 +140,7 @@ describe('system config use case', () => {
     await updateSystemConfig(context, {
       dataflowFailureNoticeEnabled: true,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
 
     expect(store.get('SYSTEM_CONFIG')).toMatchObject({
@@ -147,6 +155,7 @@ describe('system config use case', () => {
     await updateSystemConfig(context, {
       dataflowFailureNoticeEnabled: true,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
 
     const message = info.mock.calls.map((call) => String(call[1])).join('\n');
@@ -158,11 +167,13 @@ describe('system config use case', () => {
     store.set('SYSTEM_CONFIG', {
       documentType: 'SYSTEM_CONFIG',
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
 
     await expect(getSystemConfigStatus(context)).resolves.toEqual({
       dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: null,
       dataflowFailureNoticeWebhookStatus: 'configured',
     });
   });
@@ -171,11 +182,13 @@ describe('system config use case', () => {
     const saved = await updateSystemConfig(context, {
       dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
 
     expect(saved).toEqual({
       dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: null,
       dataflowFailureNoticeWebhookStatus: 'configured',
     });
     expect(store.get('SYSTEM_CONFIG')).toEqual({
@@ -187,10 +200,22 @@ describe('system config use case', () => {
     });
   });
 
+  test('saves the environment label and returns it', async () => {
+    const saved = await updateSystemConfig(context, {
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: 'staging',
+    });
+
+    expect(saved.dataflowFailureNoticeEnvironmentLabel).toBe('staging');
+    expect(store.get('SYSTEM_CONFIG')?.dataflowFailureNoticeEnvironmentLabel).toBe('staging');
+  });
+
   test('trims the webhook URL before storing it', async () => {
     await updateSystemConfig(context, {
       dataflowFailureNoticeEnabled: true,
       dataflowFailureNoticeWebhookUrl: `  ${WEBHOOK_URL}  `,
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
 
     expect(store.get('SYSTEM_CONFIG')?.dataflowFailureNoticeWebhookUrl).toBe(WEBHOOK_URL);
@@ -200,11 +225,13 @@ describe('system config use case', () => {
     store.set('SYSTEM_CONFIG', {
       documentType: 'SYSTEM_CONFIG',
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
 
     const saved = await updateSystemConfig(context, {
       dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: '',
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
 
     expect(saved.dataflowFailureNoticeWebhookStatus).toBe('not-configured');
@@ -216,12 +243,14 @@ describe('system config use case', () => {
       documentType: 'SYSTEM_CONFIG',
       dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
 
     await expect(
       updateSystemConfig(context, {
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: '  ',
+        dataflowFailureNoticeEnvironmentLabel: null,
       }),
     ).rejects.toThrow(BadRequestError);
 
@@ -229,6 +258,7 @@ describe('system config use case', () => {
       documentType: 'SYSTEM_CONFIG',
       dataflowFailureNoticeEnabled: false,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
   });
 
@@ -241,6 +271,7 @@ describe('system config use case', () => {
       updateSystemConfig(context, {
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: badUrl,
+        dataflowFailureNoticeEnvironmentLabel: null,
       }),
     ).rejects.toThrow(BadRequestError);
 
@@ -253,6 +284,7 @@ describe('system config use case', () => {
     await updateSystemConfig(context, {
       dataflowFailureNoticeEnabled: true,
       dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: null,
     });
 
     expect(JSON.stringify(info.mock.calls)).not.toContain(WEBHOOK_URL);

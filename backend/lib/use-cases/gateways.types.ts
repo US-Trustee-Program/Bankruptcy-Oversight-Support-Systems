@@ -6,6 +6,7 @@ import {
 } from '@common/cams/user-access';
 import { CamsRoleType } from '@common/cams/roles';
 import {
+  DataflowFailureNoticeEnvironmentLabel,
   DataflowFailureNoticeLastFailureKind,
   DataflowFailureNoticeWebhookStatus,
 } from '@common/cams/system-config';
@@ -1388,6 +1389,8 @@ export type SystemConfigState = RuntimeState & {
   dataflowFailureNoticeEnabled?: boolean;
   /** Slack incoming-webhook URL. Absent or empty until an administrator sets it. */
   dataflowFailureNoticeWebhookUrl?: string;
+  /** Names the environment in each notice. Absent until an administrator sets it. */
+  dataflowFailureNoticeEnvironmentLabel?: DataflowFailureNoticeEnvironmentLabel;
   /** Who last saved the configuration, and when. */
   updatedBy?: CamsUserReference;
   updatedOn?: string;

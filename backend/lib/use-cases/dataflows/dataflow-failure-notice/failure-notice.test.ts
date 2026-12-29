@@ -96,6 +96,30 @@ describe('formatFailureNotice', () => {
     );
   });
 
+  test('names the environment label first in the header, before the site', () => {
+    const text = formatFailureNotice(
+      groupFailures([scan(SYNC_CASES_DLQ, [at('a', '2026-12-08T09:30:00Z')])]),
+      RECORD,
+      'func-ustp-cams-staging-dataflows',
+      'staging',
+    );
+
+    expect(text.split('\n')[0]).toBe(
+      'Failed dataflow work from staging on func-ustp-cams-staging-dataflows (times UTC):',
+    );
+  });
+
+  test('names the environment label without a site when no site is given', () => {
+    const text = formatFailureNotice(
+      groupFailures([scan(SYNC_CASES_DLQ, [at('a', '2026-12-08T09:30:00Z')])]),
+      RECORD,
+      undefined,
+      'localhost',
+    );
+
+    expect(text.split('\n')[0]).toBe('Failed dataflow work from localhost (times UTC):');
+  });
+
   test('lists up to 20 message ids for a queue and says how many more there are', () => {
     const messages = Array.from({ length: 21 }, (_, index) =>
       at(`m${index}`, '2026-12-10T00:00:00Z'),

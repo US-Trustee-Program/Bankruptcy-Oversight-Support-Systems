@@ -51,6 +51,7 @@ describe('SystemConfiguration', () => {
       expect(update).toHaveBeenCalledWith({
         dataflowFailureNoticeEnabled: false,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeEnvironmentLabel: null,
       }),
     );
     await waitFor(() => expect(alerts.success).toHaveBeenCalledWith('System configuration saved.'));
@@ -183,6 +184,7 @@ describe('SystemConfiguration', () => {
       expect(update).toHaveBeenCalledWith({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeEnvironmentLabel: null,
       }),
     );
     await waitFor(() => expect(checkbox.checked).toBe(false));
@@ -215,9 +217,59 @@ describe('SystemConfiguration', () => {
       expect(update).toHaveBeenCalledWith({
         dataflowFailureNoticeEnabled: false,
         dataflowFailureNoticeWebhookUrl: '',
+        dataflowFailureNoticeEnvironmentLabel: null,
       }),
     );
     expect(await screen.findByText(/The Slack webhook is not set/)).toBeTruthy();
+  });
+
+  test('shows the saved environment label', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: false,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+        dataflowFailureNoticeEnvironmentLabel: 'localhost',
+      },
+    } as never);
+
+    mountScreen();
+
+    expect(await screen.findByLabelText('Environment label')).toHaveValue('localhost');
+  });
+
+  test('saves the chosen environment label', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: false,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+        dataflowFailureNoticeEnvironmentLabel: null,
+      },
+    } as never);
+    const update = vi.spyOn(Api2, 'updateSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: false,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+        dataflowFailureNoticeEnvironmentLabel: 'staging',
+      },
+    } as never);
+
+    mountScreen();
+
+    fireEvent.change(await screen.findByLabelText('Environment label'), {
+      target: { value: 'staging' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith({
+        dataflowFailureNoticeEnabled: false,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeEnvironmentLabel: 'staging',
+      }),
+    );
   });
 
   test('links the save error to the webhook field and keeps it until the user saves again or cancels', async () => {
