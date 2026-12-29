@@ -233,3 +233,81 @@ ignore:
           use schemas bundled in their own packages, never user input.
           Re-check for a fixed protobufjs release.
         expires: 2027-01-07T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872701:
+    - '*':
+        reason: >-
+          node-forge advisories fixed only in 1.4.6 or 1.5.0, both published
+          2026-12-27 and inside CAMS's 14-day release-age window (.npmrc
+          min-release-age=14). Not reachable in CAMS: the only call path is
+          @okta/okta-sdk-nodejs > node-jose, which signs DPoP proofs with our
+          own RSA key (jose.JWS.createSign). CAMS never verifies signatures or
+          certificates through node-forge. Remove this ignore and the other
+          SNYK-JS-NODEFORGE-24872xxx entries by bumping the node-forge override
+          to 1.5.0 or later on 2027-01-11. Fixed in 1.4.6.
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872702:
+    - '*':
+        reason: >-
+          Fixed in 1.4.6. Same batch and reachability analysis as
+          SNYK-JS-NODEFORGE-24872701.
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872703:
+    - '*':
+        reason: >-
+          Fixed in 1.4.6. Same batch and reachability analysis as
+          SNYK-JS-NODEFORGE-24872701.
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872718:
+    - '*':
+        reason: >-
+          Fixed in 1.4.6. Same batch and reachability analysis as
+          SNYK-JS-NODEFORGE-24872701.
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872734:
+    - '*':
+        reason: >-
+          Fixed in 1.4.6. Same batch and reachability analysis as
+          SNYK-JS-NODEFORGE-24872701.
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872749:
+    - '*':
+        reason: >-
+          Fixed in 1.4.6. Same batch and reachability analysis as
+          SNYK-JS-NODEFORGE-24872701.
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872784:
+    - '*':
+        reason: >-
+          Fixed in 1.4.6. Same batch and reachability analysis as
+          SNYK-JS-NODEFORGE-24872701.
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872705:
+    - '*':
+        reason: >-
+          Fixed in 1.5.0. Same batch and reachability analysis as
+          SNYK-JS-NODEFORGE-24872701.
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872707:
+    - '*':
+        reason: >-
+          Fixed in 1.5.0. Same batch and reachability analysis as
+          SNYK-JS-NODEFORGE-24872701.
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872710:
+    - '*':
+        reason: >-
+          Fixed in 1.5.0. Same batch and reachability analysis as
+          SNYK-JS-NODEFORGE-24872701.
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872713:
+    - '*':
+        reason: >-
+          Fixed in 1.5.0. Same batch and reachability analysis as
+          SNYK-JS-NODEFORGE-24872701.
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872715:
+    - '*':
+        reason: >-
+          Fixed in 1.5.0. Same batch and reachability analysis as
+          SNYK-JS-NODEFORGE-24872701.
+        expires: 2027-01-11T00:00:00.000Z
