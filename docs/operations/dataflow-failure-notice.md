@@ -38,7 +38,9 @@ Function App it came from in its header.
 
 The toggle is off by default. When it is off, the timer runs silently: it writes no log and no
 trace, and sends nothing. Turning it off does not discard failures: they stay in the queues and are
-reported once the toggle is back on.
+reported once the toggle is back on, but queue messages expire 7 days after they were written. A
+failure is kept in a 60-day record only when a run saves it, so while the toggle is off or no
+webhook is set, a failure is lost if it is not reported within 7 days.
 
 If the toggle is on but no webhook is stored, the timer also runs silently. A stored webhook that is
 not a valid Slack URL is traced as unsuccessful and logged.
@@ -109,8 +111,9 @@ the next deploy.
 A message is removed from its queue only after its blob is saved and its notice is sent. If the blob
 cannot be saved, nothing is sent or removed and the messages stay in their queues. If the notice
 cannot be sent, the messages stay in their queues and the next run tries again, writing its own
-blob. If a message cannot be removed after its notice is sent, it is read and reported again on the
-next run, and it is written to that run's blob.
+blob. In either case, a message that is not saved and reported within 7 days of being written
+expires from its queue and is lost. If a message cannot be removed after its notice is sent, it is
+read and reported again on the next run, and it is written to that run's blob.
 
 A notice lists only the messages that run kept. A message is reported once, unless its removal fails
 or its notice is not sent.

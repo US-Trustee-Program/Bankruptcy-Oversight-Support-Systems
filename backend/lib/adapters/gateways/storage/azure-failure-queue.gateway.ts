@@ -6,7 +6,7 @@ import {
 } from '../../../use-cases/gateways.types';
 
 const RECEIVE_BATCH_SIZE = 32;
-/** Long enough that pop receipts stay valid while a notice is sent and the messages are deleted. */
+/** Hides messages from other readers while a run reads them, sends its notice and removes them. */
 const VISIBILITY_TIMEOUT_SECONDS = 900;
 
 export class AzureFailureQueueGateway implements FailureQueueGateway {
@@ -62,7 +62,7 @@ export class AzureFailureQueueGateway implements FailureQueueGateway {
           seen.set(item.messageId, {
             messageId: item.messageId,
             popReceipt: item.popReceipt,
-            insertedOn: item.insertedOn ?? new Date(0),
+            insertedOn: item.insertedOn,
             dequeueCount: item.dequeueCount,
             body: Buffer.from(item.messageText, 'base64').toString('utf-8'),
           });
