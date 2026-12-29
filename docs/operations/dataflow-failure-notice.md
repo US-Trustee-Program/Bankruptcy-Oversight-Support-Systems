@@ -79,7 +79,10 @@ Until a URL is saved, the timer sends nothing and writes no log or trace.
 Each run keeps every failed message it reads before it sends the notice. The records are in the
 dataflows storage account (the one the Function App uses for its queues), in the container
 `dataflow-failures`. Each run writes one new blob, named for the run time in UTC, such as
-`dataflow-failures/2026-12-23T15-04-05Z.jsonl`. It holds one JSON line per message the run read:
+`dataflow-failures/2026-12-23T15-04-05Z.jsonl`. The container is created in every environment's
+primary dataflows storage account. The deployment slot's storage account does not get it, so a run
+from the slot cannot save its records. Such a run reports a capture failure, sends no notice, and
+leaves the messages in their queues. It holds one JSON line per message the run read:
 
 - `queue`: the failure queue the message came from
 - `messageId`: the queue message id
@@ -91,9 +94,10 @@ The notice names the run's blob in its last line, and lists up to 20 message ids
 find a failure, search the blob for its `messageId`. A record holds nothing that the queue message
 did not hold.
 
-Each blob is deleted by a lifecycle rule named `expire-dataflow-failures` in the storage account, 60
-days after it is created. The deploy script `ops/scripts/pipeline/azure-deploy.sh` sets the rule
-after each deploy. It reads the account's current lifecycle policy, replaces only that rule, and
+Each blob is deleted by a lifecycle rule named `expire-dataflow-failures` in the environment's
+primary dataflows storage account, 60 days after it is created. The deploy script
+`ops/scripts/pipeline/azure-deploy.sh` sets the rule after each deploy. The slot's storage account
+gets no rule. The script reads the account's current lifecycle policy, replaces only that rule, and
 keeps every other rule on the account. The retention is `FAILURE_RECORD_RETENTION_DAYS` in that
 script (minimum 8, which must exceed the 7-day queue message expiry). Changing it takes effect on
 the next deploy.
