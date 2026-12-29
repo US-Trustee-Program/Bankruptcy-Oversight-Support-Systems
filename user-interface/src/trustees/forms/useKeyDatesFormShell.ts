@@ -73,11 +73,21 @@ export function useKeyDatesFormShell<TForm>(
   const [original, setOriginal] = useState<TrusteeUpcomingKeyDates | null>(null);
 
   useEffect(() => {
+    // The form stays mounted when the route changes to another appointment, so
+    // clear what the previous appointment left behind before loading the new one.
+    // A response for the previous appointment that arrives later is ignored.
+    let isStale = false;
+    setIsLoading(true);
+    setLoadFailed(false);
+    setOriginal(null);
+    setForm(args.emptyForm);
+
     Promise.all([
       Api2.getUpcomingKeyDates(trusteeId!, appointmentId!),
       args.extraLoad?.() ?? Promise.resolve(),
     ])
       .then(([response]) => {
+        if (isStale) return;
         const data = response.data;
         setOriginal(data);
         if (data) {
@@ -85,12 +95,18 @@ export function useKeyDatesFormShell<TForm>(
         }
       })
       .catch((err) => {
+        if (isStale) return;
         setLoadFailed(true);
         globalAlert?.error(`Failed to load ${args.errorLabel}: ${(err as Error).message}`);
       })
       .finally(() => {
+        if (isStale) return;
         setIsLoading(false);
       });
+
+    return () => {
+      isStale = true;
+    };
     // Intentionally refetches only when the route params change, not on every
     // render of a new `args` object or `globalAlert` reference.
     // eslint-disable-next-line react-hooks/exhaustive-deps, @eslint-react/exhaustive-deps

@@ -39,14 +39,7 @@ import {
   RoleAssignmentAuditSearchPredicate,
   TrusteeCasesSearchPredicate,
 } from '@common/api/search';
-import {
-  AttorneyUser,
-  PrivilegedIdentityUser,
-  CamsUserGroup,
-  CamsUserReference,
-  Staff,
-  UserGroup,
-} from '@common/cams/users';
+import { AttorneyUser, CamsUserGroup, CamsUserReference, UserGroup } from '@common/cams/users';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { CaseAssignment } from '@common/cams/assignments';
 import {
@@ -535,7 +528,6 @@ export interface CasesRepository extends Releasable {
 
 export interface OfficesRepository
   extends Searches<OfficeUserRolesPredicate, OfficeStaff>, Releasable {
-  putOrExtendOfficeStaff(officeCode: string, staff: Staff, expires: string): Promise<void>;
   getOfficeAttorneys(officeCode: string): Promise<AttorneyUser[]>;
   putOfficeStaff(officeCode: string, user: CamsUserReference, ttl?: number): Promise<ReplaceResult>;
   findAndDeleteStaff(officeCode: string, id: string): Promise<void>;
@@ -677,17 +669,6 @@ export interface BankruptcySoftwareRepository extends Releasable {
   updateSoftware(id: string, update: BankruptcySoftwareProfile): Promise<BankruptcySoftwareProfile>;
   createSoftwareAuditRecord(history: Creatable<BankruptcySoftwareAuditHistory>): Promise<void>;
   getSoftwareHistory(softwareId: string): Promise<BankruptcySoftwareAuditHistory[]>;
-}
-
-export interface UsersRepository extends Releasable {
-  getPrivilegedIdentityUser(id: string, includeExpired?: boolean): Promise<PrivilegedIdentityUser>;
-  /** Every elevation that expires after `asOf` (an ISO date-time), across all users. */
-  findActivePrivilegedIdentityUsers(asOf: string): Promise<PrivilegedIdentityUser[]>;
-  putPrivilegedIdentityUser(
-    privilegedIdentityUser: PrivilegedIdentityUser,
-    updatedBy: CamsUserReference,
-  ): Promise<ReplaceResult>;
-  deletePrivilegedIdentityUser(id: string): Promise<void>;
 }
 
 export interface OfficeAssigneesRepository

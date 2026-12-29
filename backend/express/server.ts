@@ -32,7 +32,6 @@ import { OfficesController } from '../lib/controllers/offices/offices.controller
 import { CourtsController } from '../lib/controllers/courts/courts.controller';
 import { StaffController } from '../lib/controllers/staff/staff.controller';
 import { ListsController } from '../lib/controllers/lists/lists.controller';
-import { PrivilegedIdentityAdminController } from '../lib/controllers/admin/privileged-identity-admin.controller';
 import { UserAccessController } from '../lib/controllers/user-access/user-access.controller';
 import { NotificationRoutingController } from '../lib/controllers/admin/notification-routing.controller';
 import { SystemConfigController } from '../lib/controllers/admin/system-config.controller';
@@ -559,25 +558,6 @@ export function createApp(): Application {
   app.post('/api/lists/:listName/:id', handleLists);
   app.delete('/api/lists/:listName', handleLists);
   app.delete('/api/lists/:listName/:id', handleLists);
-
-  const handlePrivilegedIdentityAdmin = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const context = await ContextCreator.applicationContextCreator(req);
-      const controller = new PrivilegedIdentityAdminController();
-      const camsResponse = await controller.handleRequest(context);
-      sendCamsResponse(res, camsResponse);
-      await finalizeDeferrable(context);
-    } catch (error) {
-      next(error);
-    }
-  };
-
-  app.get('/api/dev-tools/privileged-identity', handlePrivilegedIdentityAdmin);
-  app.get('/api/dev-tools/privileged-identity/:resourceId', handlePrivilegedIdentityAdmin);
-  app.put('/api/dev-tools/privileged-identity', handlePrivilegedIdentityAdmin);
-  app.put('/api/dev-tools/privileged-identity/:resourceId', handlePrivilegedIdentityAdmin);
-  app.delete('/api/dev-tools/privileged-identity', handlePrivilegedIdentityAdmin);
-  app.delete('/api/dev-tools/privileged-identity/:resourceId', handlePrivilegedIdentityAdmin);
 
   const handleUserAccess = async (req: Request, res: Response, next: NextFunction) => {
     try {

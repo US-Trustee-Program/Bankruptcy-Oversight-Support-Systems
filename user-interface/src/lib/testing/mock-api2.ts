@@ -13,7 +13,7 @@ import {
   CaseSummary,
   SyncedCase,
 } from '@common/cams/cases';
-import { AttorneyUser, CamsUserReference, PrivilegedIdentityUser, Staff } from '@common/cams/users';
+import { AttorneyUser, Staff } from '@common/cams/users';
 import { CaseAssignment, StaffAssignmentAction } from '@common/cams/assignments';
 import { CaseHistory } from '@common/cams/history';
 import { CamsSession } from '@common/cams/session';
@@ -37,10 +37,6 @@ import {
 import { CasesSearchPredicate } from '@common/api/search';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import { MOCKED_USTP_OFFICES_ARRAY } from '@common/cams/test-utilities/offices.mock';
-import {
-  ElevatePrivilegedUserAction,
-  RoleAndOfficeGroupNames,
-} from '@common/cams/privileged-identity';
 import {
   Trustee,
   TrusteeHistory,
@@ -2088,13 +2084,6 @@ async function get<T = unknown>(path: string): Promise<ResponseBody<T>> {
     response = {
       data: caseDetails,
     };
-  } else if (path.match(/\/dev-tools\/privileged-identity\/groups/)) {
-    response = {
-      data: {
-        roles: [],
-        offices: [],
-      },
-    };
   } else if (path.match(/\/dev-tools\/case-appointment-source/)) {
     response = {
       data: mockedCaseAppointmentSources(),
@@ -2353,7 +2342,6 @@ async function get<T = unknown>(path: string): Promise<ResponseBody<T>> {
           id: '==MOCKUSER=user@fake.com==',
           name: "Martha's Son",
           roles: [
-            'PrivilegedIdentityUser',
             'SuperUser',
             'CaseAssignmentManager',
             'TrialAttorney',
@@ -2945,14 +2933,6 @@ async function postStaffAssignments(action: StaffAssignmentAction): Promise<Resp
   return post('/case-assignments', action, {});
 }
 
-async function getRoleAndOfficeGroupNames() {
-  return get<RoleAndOfficeGroupNames>('/dev-tools/privileged-identity/groups');
-}
-
-async function getPrivilegedIdentityUsers() {
-  return get<CamsUserReference[]>('/dev-tools/privileged-identity');
-}
-
 /** Every distinct region in the mocked office data: region 03 on DXTR, every other region on ACMS. */
 function mockedCaseAppointmentSources(): RegionCaseAppointmentSource[] {
   const regionNamesById = new Map<string, string>();
@@ -2985,18 +2965,6 @@ async function patchCaseAppointmentSource(regionId: string) {
     source: 'DXTR',
   };
   return { data };
-}
-
-async function getPrivilegedIdentityUser(userId: string) {
-  return get<PrivilegedIdentityUser>(`/dev-tools/privileged-identity/${userId}`);
-}
-
-async function putPrivilegedIdentityUser(userId: string, action: ElevatePrivilegedUserAction) {
-  await put(`/dev-tools/privileged-identity/${userId}`, action);
-}
-
-async function deletePrivilegedIdentityUser(userId: string) {
-  await _delete(`/dev-tools/privileged-identity/${userId}`);
 }
 
 async function postTrustee(trustee: TrusteePatchBody) {
@@ -4302,7 +4270,6 @@ const MockApi2 = {
   deleteStaffMember,
   postTrustee,
   patchTrustee,
-  deletePrivilegedIdentityUser,
   getCaseDetail,
   getCaseDocket,
   getCaseSummary,
@@ -4334,9 +4301,6 @@ const MockApi2 = {
   patchTrusteeVerificationOrderApproval,
   patchTrusteeMatchManualCandidate,
   getOrderSuggestions,
-  getPrivilegedIdentityUsers,
-  getPrivilegedIdentityUser,
-  getRoleAndOfficeGroupNames,
   getCaseAppointmentSources,
   patchCaseAppointmentSource,
   patchTransferOrderApproval,
@@ -4344,7 +4308,6 @@ const MockApi2 = {
   postStaffAssignments,
   putConsolidationOrderApproval,
   putConsolidationOrderRejection,
-  putPrivilegedIdentityUser,
   searchCases,
   createBank,
   getBanks,

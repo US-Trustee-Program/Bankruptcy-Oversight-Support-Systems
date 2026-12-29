@@ -381,7 +381,7 @@ describe('UserAccessUseCase', () => {
       spyOnMembers();
       await hold(
         scopedAssignmentFor('user-a', null, CamsRole.SuperUser),
-        scopedAssignmentFor('user-b', null, CamsRole.PrivilegedIdentityUser),
+        scopedAssignmentFor('user-b', null, CamsRole.SuperUser),
         scopedAssignmentFor('user-c', null),
         scopedAssignmentFor('user-a', MANHATTAN.regionId),
       );
@@ -747,6 +747,15 @@ describe('UserAccessUseCase', () => {
         message: /^The region does not exist\.$/,
       },
       {
+        case: 'a grant of the retired Privileged Identity User role',
+        change: {
+          role: 'PrivilegedIdentityUser' as CamsRoleType,
+          regionId: 'all',
+          officeCode: 'all',
+        },
+        message: /A valid role is required/,
+      },
+      {
         case: 'a Super User grant for one office',
         change: { role: CamsRole.SuperUser },
         message: /^Super User has no region or office\.$/,
@@ -765,21 +774,6 @@ describe('UserAccessUseCase', () => {
         case: 'a Super User grant for No Region',
         change: { role: CamsRole.SuperUser, regionId: 'none', officeCode: 'none' },
         message: /^Super User has no region or office\.$/,
-      },
-      {
-        case: 'a Privileged Identity User grant for one office',
-        change: { role: CamsRole.PrivilegedIdentityUser },
-        message: /^Privileged Identity User has no region or office\.$/,
-      },
-      {
-        case: 'a Privileged Identity User grant for a region',
-        change: { role: CamsRole.PrivilegedIdentityUser, officeCode: 'all' },
-        message: /^Privileged Identity User has no region or office\.$/,
-      },
-      {
-        case: 'a Privileged Identity User grant for No Region',
-        change: { role: CamsRole.PrivilegedIdentityUser, regionId: 'none', officeCode: 'none' },
-        message: /^Privileged Identity User has no region or office\.$/,
       },
       {
         case: 'No Region with an office',
@@ -975,31 +969,6 @@ describe('UserAccessUseCase', () => {
         );
         expect(createSpy).not.toHaveBeenCalled();
       });
-    });
-
-    // Unscoped, as Super User: a region or office would add offices to the session that its
-    // elevations then combine with, beyond what the staff lists show.
-    test('should grant Privileged Identity User from the Permissions screen with no region or office', async () => {
-      spyOnMembers();
-      spyOnHeld();
-      spyOnWrites();
-
-      const { result, created } = await useCase.grantPermission(context, {
-        ...request,
-        role: CamsRole.PrivilegedIdentityUser,
-        regionId: 'all',
-        officeCode: 'all',
-      });
-
-      expect(created).toBe(true);
-      expect(result.permission).toEqual(
-        expect.objectContaining({
-          role: CamsRole.PrivilegedIdentityUser,
-          regionId: null,
-          officeCode: null,
-          assignedBy: context.session.user.id,
-        }),
-      );
     });
 
     describe('scopes', () => {
@@ -2559,28 +2528,6 @@ describe('UserAccessUseCase', () => {
       expect(auditSpy).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'DEACTIVATED', role: CamsRole.Auditor }),
       );
-    });
-
-    test('should let a Super User grant Privileged Identity User and remove it', async () => {
-      spyOnMembers();
-      const { result } = await useCase.grantPermission(context, {
-        userId: 'user-b',
-        role: CamsRole.PrivilegedIdentityUser,
-        regionId: 'all',
-        officeCode: 'all',
-      });
-      const held = async () =>
-        (await useCase.getCamsUsers(context, { name: 'Bob', limit: 20, offset: 0 })).data[0]
-          .permissions;
-
-      expect(await held()).toEqual([result.permission]);
-
-      await useCase.removePermission(context, {
-        userId: 'user-b',
-        permissionId: result.permission.id,
-      });
-
-      expect(await held()).toEqual([]);
     });
 
     // One test per kind of change a Super User can make to a user, read back as Change History rows.

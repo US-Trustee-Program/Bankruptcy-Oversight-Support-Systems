@@ -20,9 +20,14 @@ first if you need current membership. For each user it reads:
 | Role groups and office groups                     | Each role in each office, e.g. Trial Attorney for Region 2 - Manhattan. Never collapsed into Region N - All Offices |
 | `USTP CAMS Super User`                            | Super User (no office), plus each of the user's other roles in each of their offices                                |
 | Role groups and no office group                   | Each role with No Region: the role, with no offices                                                                 |
-| `USTP CAMS Privileged Identity Management`        | Privileged Identity User (no office, like Super User), whatever the user's office groups                            |
+| `USTP CAMS Privileged Identity Management`        | Nothing for this group (see below). The user's other role groups are migrated as usual                              |
 | Office groups and no role group                   | Nothing. Listed as skipped: `office group without a role group`                                                     |
 | Any groups, but not a member of `USTP Cams Users` | Nothing. Listed as skipped: `not in USTP Cams Users` (such users cannot sign in to CAMS)                            |
+
+**Privileged Identity is not migrated.** CAMS-1002 retires it, so Privileged Identity User can no
+longer be granted. A user whose only role group is `USTP CAMS Privileged Identity Management` is
+listed as skipped, `office group without a role group`, or is not listed at all if they have no
+office group either. This is expected and is not a failure.
 
 Every permission is granted the same way as on the Permissions screen, with an audit record and the
 user's cached sessions cleared. The permission and its audit record name the performer **Initial

@@ -1,5 +1,6 @@
 import { PermissionScope, RoleAssignmentAuditEntry } from '@common/cams/user-access';
-import { CamsRole } from '@common/cams/roles';
+import { CamsRole, CamsRoleType } from '@common/cams/roles';
+import MockData from '@common/cams/test-utilities/mock-data';
 import { TrusteeDataDifference } from '@common/cams/trustee-data-report';
 import { MockMongoRepository } from './mock-mongo.repository';
 
@@ -208,5 +209,32 @@ describe('MockMongoRepository trustee data report', () => {
 
     expect(rows.map((r) => r.camsTrusteeId)).toEqual(['m', 'z-stored-first', 'a-stored-second']);
     await repo.deleteRun(runId);
+  });
+});
+
+// Stands in for UserRoleAssignmentMongoRepository, which filters out roles CAMS no longer has.
+describe('MockMongoRepository permission reads', () => {
+  const repo = new MockMongoRepository();
+  const scope = { regionId: null, officeCode: null };
+
+  beforeEach(async () => {
+    MockMongoRepository.clearRoleAssignments();
+    for (const role of ['PrivilegedIdentityUser' as CamsRoleType, CamsRole.Auditor]) {
+      await repo.create(
+        MockData.getUserRoleAssignment({ userId: 'user-a', userName: 'A', role, ...scope }),
+      );
+    }
+  });
+
+  test('should not return a retired role when finding by user', async () => {
+    const found = await repo.findActiveByUserIds(['user-a']);
+
+    expect(found.map(({ role }) => role)).toEqual([CamsRole.Auditor]);
+  });
+
+  test('should not return a retired role when finding by filter', async () => {
+    const found = await repo.findActiveByFilter({ scopes: [scope] });
+
+    expect(found.map(({ role }) => role)).toEqual([CamsRole.Auditor]);
   });
 });

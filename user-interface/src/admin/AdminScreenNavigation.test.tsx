@@ -3,16 +3,10 @@ import { userEvent } from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
 import AdminScreenNavigation, { AdminNavState } from './AdminScreenNavigation';
 import * as FeatureFlags from '@/lib/hooks/UseFeatureFlags';
-import { CAMS_ROLE_ASSIGNMENTS, PRIVILEGED_IDENTITY_MANAGEMENT } from '@/lib/hooks/UseFeatureFlags';
+import { CAMS_ROLE_ASSIGNMENTS } from '@/lib/hooks/UseFeatureFlags';
 import { testFeatureFlags } from '@common/feature-flags';
 
 const NAV_LINKS = [
-  {
-    name: 'Privileged Identity',
-    testId: 'privileged-identity-nav-link',
-    href: '/admin/privileged-identity',
-    navState: AdminNavState.PRIVILEGED_IDENTITY,
-  },
   {
     name: 'Permissions',
     testId: 'permissions-nav-link',
@@ -123,18 +117,6 @@ describe('Admin screen navigation tests', () => {
     NAV_LINKS.forEach((link) => {
       expect(screen.getByTestId(link.testId)).not.toHaveClass('usa-current');
     });
-  });
-
-  test('should not display Privileged Identity nav link when PRIVILEGED_IDENTITY_MANAGEMENT flag is false', () => {
-    vi.spyOn(FeatureFlags, 'default').mockReturnValue({
-      ...testFeatureFlags,
-      [PRIVILEGED_IDENTITY_MANAGEMENT]: false,
-    });
-
-    renderNav();
-
-    expect(screen.queryByTestId('privileged-identity-nav-link')).not.toBeInTheDocument();
-    expect(screen.getAllByRole('listitem')).toHaveLength(NAV_LINKS.length - 1);
   });
 
   test('should not display the Permissions nav link when the cams-role-assignments flag is off', () => {

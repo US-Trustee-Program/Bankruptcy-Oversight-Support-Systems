@@ -18,7 +18,6 @@ export const testFeatureFlags: FeatureFlagSet = {
   'consolidations-enabled': true,
   'daily-zoom-change-email': true,
   'trustee-appointment-accordions': true,
-  'privileged-identity-management': true,
   'restrict-adding-trustees': true,
   'show-debtor-name-column': true,
   'transfer-orders-enabled': true,

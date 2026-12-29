@@ -30,7 +30,6 @@ import type ConsolidationOrdersMongoRepositoryType from './adapters/gateways/mon
 import type { ArchivedCasesMongoRepository as ArchivedCasesMongoRepositoryType } from './adapters/gateways/mongo/archived-cases.mongo.repository';
 import type { UserSessionCacheMongoRepository as UserSessionCacheMongoRepositoryType } from './adapters/gateways/mongo/user-session-cache.mongo.repository';
 import type { RuntimeStateMongoRepository as RuntimeStateMongoRepositoryType } from './adapters/gateways/mongo/runtime-state.mongo.repository';
-import type { UsersMongoRepository as UsersMongoRepositoryType } from './adapters/gateways/mongo/user.repository';
 import type { OfficeAssigneeMongoRepository as OfficeAssigneeMongoRepositoryType } from './adapters/gateways/mongo/office-assignee.mongo.repository';
 import type { UserGroupsMongoRepository as UserGroupsMongoRepositoryType } from './adapters/gateways/mongo/user-groups.mongo.repository';
 import type { TrusteesMongoRepository as TrusteesMongoRepositoryType } from './adapters/gateways/mongo/trustees.mongo.repository';
@@ -84,7 +83,6 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
   let UserSessionCacheMongoRepository: Constructor<UserSessionCacheMongoRepositoryType>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let RuntimeStateMongoRepository: Singleton<RuntimeStateMongoRepositoryType<any>>;
-  let UsersMongoRepository: Constructor<UsersMongoRepositoryType>;
   let OfficeAssigneeMongoRepository: Singleton<OfficeAssigneeMongoRepositoryType>;
   let UserGroupsMongoRepository: Constructor<UserGroupsMongoRepositoryType>;
   let TrusteesMongoRepository: Constructor<TrusteesMongoRepositoryType>;
@@ -141,7 +139,6 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
       await import('./adapters/gateways/mongo/user-session-cache.mongo.repository'));
     ({ RuntimeStateMongoRepository } =
       await import('./adapters/gateways/mongo/runtime-state.mongo.repository'));
-    ({ UsersMongoRepository } = await import('./adapters/gateways/mongo/user.repository'));
     ({ OfficeAssigneeMongoRepository } =
       await import('./adapters/gateways/mongo/office-assignee.mongo.repository'));
     ({ UserGroupsMongoRepository } =
@@ -203,7 +200,6 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
     ['getPhoneticBackfillStateRepo', () => RuntimeStateMongoRepository],
     ['getCaseAppointmentDateBackfillStateRepo', () => RuntimeStateMongoRepository],
     ['getTrusteeNotesMetricsSyncStateRepo', () => RuntimeStateMongoRepository],
-    ['getUsersRepository', () => UsersMongoRepository],
     ['getOfficeAssigneesRepository', () => OfficeAssigneeMongoRepository],
     ['getUserGroupsRepository', () => UserGroupsMongoRepository],
     ['getTrusteesRepository', () => TrusteesMongoRepository],
@@ -407,7 +403,6 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
     ['getPhoneticBackfillStateRepo', () => MockMongoRepository],
     ['getCaseAppointmentDateBackfillStateRepo', () => MockMongoRepository],
     ['getTrusteeNotesMetricsSyncStateRepo', () => MockMongoRepository],
-    ['getUsersRepository', () => MockMongoRepository],
     ['getOfficeAssigneesRepository', () => MockMongoRepository],
     ['getUserGroupsRepository', () => MockMongoRepository],
     ['getTrusteesRepository', () => MockMongoRepository],

@@ -124,7 +124,6 @@ describe('Case Assignment Creation Tests', () => {
     'bad-role',
     CamsRole.DataVerifier,
     CamsRole.CaseAssignmentManager,
-    CamsRole.PrivilegedIdentityUser,
     CamsRole.SuperUser,
   ];
   test.each(roleTestCases)(
