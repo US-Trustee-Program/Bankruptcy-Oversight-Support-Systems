@@ -69,6 +69,14 @@ describe('search screen', () => {
     );
   }
 
+  // The error alert can render before the search ends, but the no-results alerts wait for the end.
+  async function waitForFailedSearchToEnd() {
+    await waitFor(() => {
+      expect(document.querySelector('#search-error-alert')).toBeInTheDocument();
+      expect(document.querySelector('.loading-spinner')).not.toBeInTheDocument();
+    });
+  }
+
   test('should render a list of cases by chapter number', async () => {
     const pagination = { limit: 25, offset: 0 };
 
@@ -559,6 +567,45 @@ describe('search screen', () => {
       expect(alert).toHaveTextContent('4 closed cases match your search filters.');
       expect(alert).toHaveTextContent('Include Closed Cases');
     });
+  });
+
+  test('should not show a no-results alert when a search without a case number fails', async () => {
+    searchCasesSpy.mockRejectedValue(new Error('some error'));
+
+    renderWithoutProps();
+
+    await userEvent.click(getSearchButton());
+
+    await waitForFailedSearchToEnd();
+    expect(document.querySelector('#no-results-alert')).not.toBeInTheDocument();
+  });
+
+  test('should not show the closed case count from an earlier search when a case number search fails', async () => {
+    searchCasesSpy
+      .mockResolvedValueOnce({
+        ...emptySearchResponseBody,
+        pagination: { ...emptySearchResponseBody.pagination, closedCasesCount: 4 },
+      })
+      .mockRejectedValueOnce(new Error('some error'));
+
+    renderWithoutProps();
+
+    const caseNumberInput = getCaseNumberInput();
+    await userEvent.type(caseNumberInput, '00-11111');
+    await userEvent.click(getSearchButton());
+    await waitFor(() => {
+      expect(document.querySelector('#no-results-alert')).toHaveTextContent(
+        '4 closed cases match your search filters.',
+      );
+      expect(caseNumberInput).toBeEnabled();
+    });
+
+    await userEvent.clear(caseNumberInput);
+    await userEvent.type(caseNumberInput, '00-22222');
+    await userEvent.click(getSearchButton());
+
+    await waitForFailedSearchToEnd();
+    expect(document.querySelector('#no-results-alert')).not.toBeInTheDocument();
   });
 
   test('shows "No cases found" when a search that includes closed cases finds nothing', async () => {
