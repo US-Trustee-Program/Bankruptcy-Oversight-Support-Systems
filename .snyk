@@ -560,3 +560,14 @@ ignore:
           also embargoed until 2027-01-10 (CAMS .npmrc
           min-release-age=14).
         expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24922359:
+    - '*':
+        reason: >-
+          Interpretation Conflict (Medium Severity, CVE-2026-159085) in
+          node-forge@1.4.4: pem.decode() can skip a PEM message and return
+          a later one with the same label. Not reachable in CAMS: same
+          single path as SNYK-JS-NODEFORGE-24872701 above, and CAMS's Okta
+          key is a JSON JWK parsed by JSON.parse and rasha, never
+          PEM-decoded by node-forge. Fixed by 1.5.0; also embargoed until
+          2027-01-10 (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
