@@ -15,6 +15,10 @@ on:
       deployVnet:
         required: true
         type: string
+      launchDarklyEnvironment:
+        required: false
+        default: ''
+        type: string
     secrets:
       AZ_CLIENT_ID:
         required: true
@@ -269,6 +273,7 @@ jobs:
           CREATE_ALERTS: ${{ inputs.ghaEnvironment == 'Main-Gov' }}
           CREATE_MAIN_HUB_PEERING: ${{ inputs.ghaEnvironment == 'Main-Gov' }}
           LOGIN_PROVIDER_CONFIG: ${{ vars.CAMS_LOGIN_PROVIDER_CONFIG }}
+          LAUNCH_DARKLY_ENVIRONMENT: ${{ inputs.launchDarklyEnvironment }}
           OKTA_URL: ${{ vars.OKTA_URL }}
           MAX_OBJECT_DEPTH: ${{ vars.MAX_OBJECT_DEPTH }}
           MAX_OBJECT_KEY_COUNT: ${{ vars.MAX_OBJECT_KEY_COUNT }}
@@ -308,6 +313,7 @@ jobs:
             --useSqlPrivateLink ${{ env.IS_BRANCH_DEPLOYMENT }} \
             --loginProvider ${{ env.CAMS_LOGIN_PROVIDER }} \
             --loginProviderConfig "${LOGIN_PROVIDER_CONFIG}" \
+            --launchDarklyEnvironment "${LAUNCH_DARKLY_ENVIRONMENT}" \
             --sqlServerName "${AZ_SQL_SERVER_NAME}" \
             --sqlServerResourceGroupName "${AZURE_RG}" \
             --sqlServerIdentityName "${AZ_SQL_IDENTITY_NAME}" \

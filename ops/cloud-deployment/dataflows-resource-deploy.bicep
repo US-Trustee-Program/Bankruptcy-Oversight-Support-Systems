@@ -61,6 +61,9 @@ param loginProviderConfig string
 
 param loginProvider string
 
+@description('Deployed environment name, shown in failure notices. Empty leaves the environment unnamed.')
+param launchDarklyEnvironment string = ''
+
 @description('Is ustp deployment')
 param isUstpDeployment bool
 
@@ -492,6 +495,10 @@ var baseApplicationSettings = concat(
       value: loginProvider
     }
     {
+      name: 'CAMS_LAUNCH_DARKLY_ENV'
+      value: launchDarklyEnvironment
+    }
+    {
       name: 'STARTING_MONTH'
       value: '-70'
     }
@@ -658,6 +665,7 @@ var dataflowsSlotBaseAppSettingsObject = union(
     FUNCTIONS_WORKER_RUNTIME: functionsRuntime
     CAMS_LOGIN_PROVIDER_CONFIG: loginProviderConfig
     CAMS_LOGIN_PROVIDER: loginProvider
+    CAMS_LAUNCH_DARKLY_ENV: launchDarklyEnvironment
     STARTING_MONTH: '-70'
     ADMIN_KEY: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ADMIN-KEY)'
     MONGO_CONNECTION_STRING: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=MONGO-CONNECTION-STRING)'
