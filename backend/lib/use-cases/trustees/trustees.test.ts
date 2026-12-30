@@ -1934,6 +1934,7 @@ describe('TrusteesUseCase tests', () => {
     ])(
       'changing the number of a trustee stored with %s emits a Phone field',
       async (_d, stored) => {
+        context.featureFlags['trustee-public-office-fax'] = false;
         const { phones: _phones, ...contact } = MockData.getPublicContact();
         const before = MockData.getTrustee({
           public: { ...contact, ...stored } as PublicContactInformation,
@@ -1960,7 +1961,93 @@ describe('TrusteesUseCase tests', () => {
       },
     );
 
+    describe('public Office and Fax numbers', () => {
+      const office: TypedPhoneNumber = { number: '202-555-0100', type: 'office' };
+      const newOffice: TypedPhoneNumber = { number: '202-555-0199', type: 'office' };
+      const fax: TypedPhoneNumber = { number: '202-555-0101', extension: '3', type: 'fax' };
+      const newFax: TypedPhoneNumber = { number: '202-555-0102', type: 'fax' };
+
+      function changePhones(before: TypedPhoneNumber[], after: TypedPhoneNumber[]) {
+        const trustee = MockData.getTrustee({
+          public: MockData.getPublicContact({ phones: before }),
+        });
+        const newPublic = { ...trustee.public, phones: after };
+        return captureChangeSet(trustee, { ...trustee, public: newPublic }, { public: newPublic });
+      }
+
+      const officeChange = {
+        propertyName: 'Office Phone',
+        before: '202-555-0100',
+        after: '202-555-0199',
+      };
+
+      test.each([
+        [
+          'a Fax number is added',
+          [office],
+          [office, fax],
+          [{ propertyName: 'Fax', before: '', after: '202-555-0101 x3' }],
+        ],
+        [
+          'a Fax number is changed',
+          [office, fax],
+          [office, newFax],
+          [{ propertyName: 'Fax', before: '202-555-0101 x3', after: '202-555-0102' }],
+        ],
+        [
+          'a Fax number is removed',
+          [office, fax],
+          [office],
+          [{ propertyName: 'Fax', before: '202-555-0101 x3', after: '' }],
+        ],
+        ['only the Office number is changed', [office, fax], [newOffice, fax], [officeChange]],
+        [
+          'both are changed in one save',
+          [office, fax],
+          [newOffice, newFax],
+          [officeChange, { propertyName: 'Fax', before: '202-555-0101 x3', after: '202-555-0102' }],
+        ],
+      ])('sends one labeled email line per number when %s', async (_d, before, after, lines) => {
+        context.featureFlags['trustee-public-office-fax'] = true;
+
+        const changeSet = await changePhones(before, after);
+
+        expect(changeSet.fields).toEqual([
+          expect.objectContaining({ label: 'Public Contact', comparisons: lines }),
+        ]);
+        expect(queueTrusteeChangeNotificationSpy).toHaveBeenCalledTimes(1);
+      });
+
+      test('sends no email for a Fax-only change when the flag is off', async () => {
+        context.featureFlags['trustee-public-office-fax'] = false;
+        const trustee = MockData.getTrustee({
+          public: MockData.getPublicContact({ phones: [office, fax] }),
+        });
+        const newPublic = { ...trustee.public, phones: [office, newFax] };
+        vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue(trustee);
+        updateTrusteeSpy.mockResolvedValue({ ...trustee, public: newPublic });
+
+        await trusteesUseCase.updateTrustee(context, trustee.trusteeId, { public: newPublic });
+
+        expect(updateTrusteeSpy).toHaveBeenCalledTimes(1);
+        expect(queueTrusteeChangeNotificationSpy).not.toHaveBeenCalled();
+      });
+
+      test('labels the Office number Phone and leaves out Fax when the flag is off', async () => {
+        context.featureFlags['trustee-public-office-fax'] = false;
+
+        const changeSet = await changePhones([office, fax], [newOffice, newFax]);
+
+        expect(changeSet.fields).toEqual([
+          expect.objectContaining({
+            comparisons: [{ ...officeChange, propertyName: 'Phone' }],
+          }),
+        ]);
+      });
+    });
+
     test('changing only the extension of the Office number is recorded in the history', async () => {
+      context.featureFlags['trustee-public-office-fax'] = false;
       const contact = MockData.getPublicContact();
       const withExtension = (extension: string): PublicContactInformation => ({
         ...contact,

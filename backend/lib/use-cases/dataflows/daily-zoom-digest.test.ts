@@ -135,6 +135,7 @@ describe('DailyZoomDigestUseCase', () => {
     vi.restoreAllMocks();
     context = await createMockApplicationContext();
     context.featureFlags['daily-zoom-change-email'] = true;
+    context.featureFlags['trustee-public-office-fax'] = false;
 
     state = { documentType: 'DAILY_ZOOM_DIGEST_STATE', lastProcessedDay: '2026-12-06' };
     historyByDayStart = {};
@@ -951,6 +952,57 @@ describe('DailyZoomDigestUseCase', () => {
         });
       },
     );
+
+    describe('public Office and Fax numbers', () => {
+      const fax: TypedPhoneNumber = { number: '555-555-0009', extension: '3', type: 'fax' };
+      const withFax = { ...contactA, phones: [...contactA.phones!, fax] };
+      const newFax: TypedPhoneNumber = { number: '555-555-0008', type: 'fax' };
+      const withNewFax = { ...contactA, phones: [newFax, ...contactA.phones!] };
+
+      function contactChanged(before: PublicContactSnapshot, after: PublicContactInformation) {
+        trustees = [MockData.getTrustee({ trusteeId: 't-1', public: after })];
+        historyByDayStart[DEC_7.start] = [contactRecord('t-1', at(DEC_7.start, 1), before, after)];
+      }
+
+      test.each([
+        ['added', contactA, withFax, { label: 'Fax', current: '555-555-0009 x3', previous: '' }],
+        [
+          'changed',
+          withFax,
+          withNewFax,
+          { label: 'Fax', current: '555-555-0008', previous: '555-555-0009 x3' },
+        ],
+        ['removed', withFax, contactA, { label: 'Fax', current: '', previous: '555-555-0009 x3' }],
+      ])('a Fax number %s sends a digest showing that change', async (_d, before, after, item) => {
+        context.featureFlags['trustee-public-office-fax'] = true;
+        contactChanged(before, after);
+
+        await run();
+
+        expect(sentChangeSets()).toHaveLength(1);
+        expect(changedItems(sentChangeSets()[0])).toEqual([item]);
+      });
+
+      test('are listed together, with an empty Fax when there is none', async () => {
+        context.featureFlags['trustee-public-office-fax'] = true;
+        contactChanged(contactA, { ...contactA, email: 'gray@example.test' });
+
+        await run();
+
+        expect(sentChangeSets()[0].digest!.publicContact.slice(3, 5)).toEqual([
+          { label: 'Office Phone', current: '555-555-0001' },
+          { label: 'Fax', current: '' },
+        ]);
+      });
+
+      test('a Fax change is not emailed when the flag is off', async () => {
+        contactChanged(withFax, withNewFax);
+
+        await run();
+
+        expect(sentChangeSets()).toEqual([]);
+      });
+    });
 
     test('contact items keep their order with Name first', async () => {
       trustees = [MockData.getTrustee({ trusteeId: 't-1', name: 'Henry Green', public: contactA })];

@@ -37,6 +37,16 @@ describe('projectTrustee', () => {
 
   test.each([
     ['its Office number', { ...contact, phones: [{ ...phone, type: 'office' as const }] }],
+    [
+      'a Fax number before its Office number',
+      {
+        ...contact,
+        phones: [
+          { number: '202-555-0101', type: 'fax' as const },
+          { ...phone, type: 'office' as const },
+        ],
+      },
+    ],
     ['an untyped phone', { ...contact, phone }],
   ])('projects only the matching-relevant fields off a Trustee stored with %s', (_d, stored) => {
     const trustee = makeTrustee({

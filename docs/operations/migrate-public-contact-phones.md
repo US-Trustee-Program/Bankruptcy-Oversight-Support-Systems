@@ -9,11 +9,11 @@ and at most one Fax number.
 The script `ops/migrations/CAMS-997-public-contact-phone-types.js` converts each `TRUSTEE` document
 in the `trustees` collection:
 
-| Stored before                | Stored after                                                    |
-| ---------------------------- | --------------------------------------------------------------- |
-| `public.phone` with a number | The same number and extension as one `office` entry             |
-| `public.phone`, no number    | An empty `public.phones`. The script prints how many there were |
-| `public.phones`              | No change                                                       |
+| Stored before                | Stored after                                                                                    |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- |
+| `public.phone` with a number | The same number and extension as one `office` entry                                             |
+| `public.phone`, no number    | An empty `public.phones`, even if there was an extension. The script prints how many there were |
+| `public.phones`              | No change                                                                                       |
 
 Trustee change history (`AUDIT_PUBLIC_CONTACT` documents) is not changed. CAMS reads both forms, and
 shows a phone stored without a type as the Office number.
@@ -121,16 +121,28 @@ db.trustees
 This keeps `public.phones`, so Fax numbers are not lost. Earlier code ignores that field, and
 removes it when someone saves the trustee's public contact information.
 
-When the release is deployed again, trustees that still have both fields hold the same Office number
-in each. Remove the copy from those trustees, then run the migration for the rest:
+When the release is deployed again, trustees that still have both fields should hold the same Office
+number in each. This removes the copy where they match, and lists any trustee where they don't:
 
 ```js
-db.trustees.updateMany(
-  {
+db.trustees
+  .find({
     documentType: 'TRUSTEE',
     'public.phone': { $exists: true },
     'public.phones': { $exists: true },
-  },
-  { $unset: { 'public.phone': '' } },
-);
+  })
+  .forEach(function (doc) {
+    const phone = doc.public.phone || {};
+    const office = doc.public.phones.find((entry) => entry.type === 'office') || {};
+    const matches =
+      phone.number === office.number && (phone.extension || '') === (office.extension || '');
+    if (matches) {
+      db.trustees.updateOne({ _id: doc._id }, { $unset: { 'public.phone': '' } });
+    } else {
+      print(`Not changed, the numbers differ: ${doc.trusteeId} ${doc.name}`);
+    }
+  });
 ```
+
+For each trustee listed, compare the two numbers by hand, correct `public.phones` if needed, then
+remove `public.phone`. Then run the migration for the rest.

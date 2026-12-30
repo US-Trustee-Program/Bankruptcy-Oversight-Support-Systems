@@ -1,4 +1,3 @@
-import { getOfficePhone } from '@common/cams/contact';
 import {
   TrusteeChangeDigest,
   TrusteeChangeSet,
@@ -34,7 +33,7 @@ import {
 import {
   buildTrusteeProfileLink,
   formatAddress,
-  formatPhone,
+  getPublicPhoneItems,
   ZOOM_ITEMS,
 } from '../notifications/trustee-change-formatting';
 
@@ -220,6 +219,7 @@ export class DailyZoomDigestUseCase {
         day: ofType(dayHistory, 'AUDIT_PUBLIC_CONTACT'),
         later: ofType(laterHistory, 'AUDIT_PUBLIC_CONTACT'),
       },
+      !!context.featureFlags['trustee-public-office-fax'],
     );
     const {
       offices,
@@ -348,16 +348,18 @@ function endOfDayValue<T>(laterHistory: { before?: T }[], live: T): T | undefine
 
 type GroupHistory<T> = { day: T[]; later: T[] };
 
-const PUBLIC_CONTACT_ITEMS: {
+function getPublicContactItems(officeFaxEnabled: boolean): {
   label: string;
   format: (contact: Partial<PublicContactSnapshot>) => string;
-}[] = [
-  { label: 'Company', format: (contact) => contact.companyName ?? '' },
-  { label: 'Address', format: (contact) => formatAddress(contact) },
-  { label: 'Phone', format: (contact) => formatPhone(getOfficePhone(contact)) },
-  { label: 'Email', format: (contact) => contact.email ?? '' },
-  { label: 'Website', format: (contact) => contact.website ?? '' },
-];
+}[] {
+  return [
+    { label: 'Company', format: (contact) => contact.companyName ?? '' },
+    { label: 'Address', format: (contact) => formatAddress(contact) },
+    ...getPublicPhoneItems(officeFaxEnabled),
+    { label: 'Email', format: (contact) => contact.email ?? '' },
+    { label: 'Website', format: (contact) => contact.website ?? '' },
+  ];
+}
 
 /**
  * Name first, then the public contact card. A group with history that day (oldest first) shows
@@ -368,6 +370,7 @@ function buildPublicContactItems(
   trustee: Trustee,
   name: GroupHistory<TrusteeNameHistory>,
   contact: GroupHistory<TrusteePublicContactHistory>,
+  officeFaxEnabled: boolean,
 ): TrusteeDigestItem[] {
   const nameItem = name.day.length
     ? dayItem('Name', name.day[0].before ?? '', name.day[name.day.length - 1].after ?? '')
@@ -375,7 +378,7 @@ function buildPublicContactItems(
 
   // The live card is used as is: a trustee always has one.
   const unchangedContact = contact.later.length ? (contact.later[0].before ?? {}) : trustee.public;
-  const contactItems = PUBLIC_CONTACT_ITEMS.map(({ label, format }) =>
+  const contactItems = getPublicContactItems(officeFaxEnabled).map(({ label, format }) =>
     contact.day.length
       ? dayItem(
           label,

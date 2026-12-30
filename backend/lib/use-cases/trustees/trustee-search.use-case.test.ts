@@ -135,6 +135,19 @@ describe('TrusteeSearchUseCase', () => {
   test.each([
     ['its Office number', mockTrustee1],
     [
+      'a Fax number before its Office number',
+      {
+        ...mockTrustee1,
+        public: {
+          ...contact,
+          phones: [
+            { number: '(212) 555-0101', type: 'fax' as const },
+            { number: '(212) 555-0100', type: 'office' as const },
+          ],
+        },
+      },
+    ],
+    [
       'an untyped phone',
       {
         ...mockTrustee1,

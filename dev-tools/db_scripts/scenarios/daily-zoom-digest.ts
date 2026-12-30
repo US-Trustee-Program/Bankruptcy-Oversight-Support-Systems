@@ -52,6 +52,8 @@
  *                                               previous A; C waits for the next day)
  *   - seed-daily-zoom-contact-internal-only     internal contact change only (must not be
  *                                               emailed)
+ *   - seed-daily-zoom-contact-fax-changed       only the public Fax number changed (emailed only
+ *                                               when trustee-public-office-fax is on, CAMS-997)
  *
  * End-of-day values for groups with no change that day (CAMS-990 Slice 2), same appointment:
  *
@@ -169,7 +171,7 @@ type Contact = {
     zipCode: string;
     countryCode: string;
   };
-  phones: { number: string; type: 'office' }[];
+  phones: { number: string; type: 'office' | 'fax' }[];
   email: string;
   website?: string;
 };
@@ -192,6 +194,10 @@ function contact(n: string): Contact {
 
 function withPhone(value: Contact, number: string): Contact {
   return { ...value, phones: [{ number, type: 'office' }] };
+}
+
+function withFax(value: Contact, number: string): Contact {
+  return { ...value, phones: [...value.phones, { number, type: 'fax' }] };
 }
 
 /** A CAMS-990 trustee: one active ch 7 appointment in '081' and the given live card values. */
@@ -387,6 +393,9 @@ export async function generate(
     address: { ...linkLaterAddressStart.address, address1: '601 Moved Ave' },
   };
   const linkLaterZoomEnd = { ...zoom('3'), link: 'https://us02web.zoom.us/j/3434343434' };
+  // CAMS-997: a Fax-only change.
+  const faxStart = withFax(contact('3'), '202-555-0241');
+  const faxEnd = withFax(contact('3'), '202-555-0242');
   // CAMS-990 Slice 3: two editors on one card; appointments in several districts.
   const twoEditorsStart = contact('1');
   const twoEditorsMid = { ...twoEditorsStart, email: 'contact-1-new@example.com' };
@@ -417,6 +426,7 @@ export async function generate(
     'contact-back-zoom-passcode',
     'contact-after-midnight',
     'contact-internal-only',
+    'contact-fax-changed',
     'email-after-midnight',
     'zoom-link-after-midnight',
     'two-editors',
@@ -448,6 +458,7 @@ export async function generate(
           zoomInfo: passcodeEnd,
         }),
         cardTrustee('contact-after-midnight', 'Milo', { public: midnightC }),
+        cardTrustee('contact-fax-changed', 'Faye', { public: faxEnd }),
         cardTrustee('email-after-midnight', 'Ezra', {
           public: emailLaterEnd,
           zoomInfo: emailLaterZoomEnd,
@@ -644,6 +655,14 @@ export async function generate(
           after(start, 20 * HOUR),
           midnightA,
           midnightB,
+        ),
+        cardHistory(
+          'contact-fax-changed',
+          'AUDIT_PUBLIC_CONTACT',
+          1,
+          after(start, 11 * HOUR),
+          faxStart,
+          faxEnd,
         ),
         // One hour after the day ends: belongs to the next day's email.
         cardHistory(

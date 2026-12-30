@@ -730,7 +730,7 @@ describe('TrusteePublicContactForm Tests', () => {
       expect(patchSpy.mock.calls[0][1]).not.toHaveProperty('public');
     });
 
-    test('should not save two numbers of the same type, until that is fixed', async () => {
+    test('should show an error instead of saving two Fax numbers, and clear it when one is changed', async () => {
       const { patchSpy } = renderEdit([office, fax]);
 
       await userEvent.selectOptions(typeSelect(1), 'fax');
