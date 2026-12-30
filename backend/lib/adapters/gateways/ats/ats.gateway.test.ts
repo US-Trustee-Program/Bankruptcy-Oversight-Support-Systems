@@ -319,6 +319,7 @@ describe('ATS Gateway', () => {
       );
 
       const query = mockExecuteQuery.mock.calls[0][1];
+      expect(query).toContain('T.FAX');
       // Active-only filter is always present
       expect(query).toContain('WHERE EXISTS');
       expect(query).toContain('CHAPTER_DETAILS');

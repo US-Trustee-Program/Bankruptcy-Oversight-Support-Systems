@@ -254,6 +254,7 @@ async function startRun(
     status: 'running',
     startedAt: new Date().toISOString(),
     emailRecords,
+    comparesFax: !!context.featureFlags['trustee-public-office-fax'],
   });
   return 'started';
 }
@@ -360,7 +361,7 @@ async function processPage(
   pageSize: number = PAGE_SIZE,
 ): Promise<{ nextCursor: number | null }> {
   await requireLock(context, runId);
-  const { emailRecords } = await requireRun(context, runId);
+  const { emailRecords, comparesFax } = await requireRun(context, runId);
   const ats = factory.getAtsGateway(context);
   const page = await ats.getTrusteesPage(context, cursor, pageSize, true);
   if (page.length === 0) {
@@ -398,8 +399,8 @@ async function processPage(
     if (!pageIds.has(String(lowestId))) continue;
     compared.push({ trustee, truIds });
     differences.push(
-      ...compareTrusteeProfile(trustee, linkedRecords),
-      ...findDisagreeingTodRecords(trustee, linkedRecords),
+      ...compareTrusteeProfile(trustee, linkedRecords, comparesFax),
+      ...findDisagreeingTodRecords(trustee, linkedRecords, comparesFax),
     );
   }
   differences.push(...(await compareAppointments(context, compared)));
@@ -475,9 +476,17 @@ async function finalizeRun(context: ApplicationContext, runId: string): Promise<
   );
 
   // A page recorded by an earlier release lacks the counts added since; it counts them as 0.
+  const noCounts = summarize([], 0);
   const summary = (await reportRepo.readPageSummaries(runId))
-    .map((page): TrusteeDataReportSummary => ({ ...summarize([], 0), ...page }))
-    .reduce(addSummaries, summarize([], 0));
+    .map((page): TrusteeDataReportSummary => ({
+      ...noCounts,
+      ...page,
+      fieldDifferencesByField: {
+        ...noCounts.fieldDifferencesByField,
+        ...page.fieldDifferencesByField,
+      },
+    }))
+    .reduce(addSummaries, noCounts);
   const run = await requireRun(context, runId);
   await requireLock(context, runId);
   await reportRepo.upsertRun({

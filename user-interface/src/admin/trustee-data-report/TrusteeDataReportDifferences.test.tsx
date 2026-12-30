@@ -4,9 +4,9 @@ import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom
 import Api2 from '@/lib/models/api2';
 import { formatDateTime } from '@/lib/utils/datetime';
 import {
+  StoredTrusteeDataReportSummary,
   TrusteeDataDifference,
   TrusteeDataReportRows,
-  TrusteeDataReportSummary,
 } from '@common/cams/trustee-data-report';
 import { TrusteeDataReportDifferences } from './TrusteeDataReportDifferences';
 
@@ -37,7 +37,7 @@ function mockRows(rows: TrusteeDataDifference[], totalCount = rows.length, extra
 }
 
 /** The latest completed run's counts, which the Field filter shows next to each field. */
-function mockSummary(summary: Partial<TrusteeDataReportSummary>, runId = 'run-1') {
+function mockSummary(summary: Partial<StoredTrusteeDataReportSummary>, runId = 'run-1') {
   return vi.spyOn(Api2, 'getTrusteeDataReport').mockResolvedValue({
     data: {
       latestCompletedRun: {
@@ -46,13 +46,13 @@ function mockSummary(summary: Partial<TrusteeDataReportSummary>, runId = 'run-1'
         startedBy: { id: 'user-1', name: 'Test SuperUser' },
         queuedAt: FINISHED_AT,
         finishedAt: FINISHED_AT,
-        summary: summary as TrusteeDataReportSummary,
+        summary: summary as StoredTrusteeDataReportSummary,
       },
     },
   });
 }
 
-const PROFILE_COUNTS: Partial<TrusteeDataReportSummary> = {
+const PROFILE_COUNTS: Partial<StoredTrusteeDataReportSummary> = {
   fieldDifferences: 15,
   fieldDifferencesByField: {
     name: 1,
@@ -60,6 +60,7 @@ const PROFILE_COUNTS: Partial<TrusteeDataReportSummary> = {
     publicAddress: 4,
     internalAddress: 5,
     phone: 2,
+    fax: 0,
     email: 3,
   },
   appointmentFieldDifferences: 9,
@@ -148,6 +149,50 @@ describe('TrusteeDataReportDifferences', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('2 phone differences'),
     );
+  });
+
+  test('should offer Fax, with its count, only for a run that compared fax numbers', async () => {
+    mockSummary({
+      ...PROFILE_COUNTS,
+      fieldDifferencesByField: { ...PROFILE_COUNTS.fieldDifferencesByField!, fax: 6 },
+    });
+    mockRows([{ ...PHONE_ROW, field: 'fax' }], 21, { comparesFax: true });
+
+    await renderAt('kind=field');
+
+    await waitFor(() =>
+      expect(optionLabels()).toEqual([
+        'All fields (21)',
+        'Name (1)',
+        'Company name (0)',
+        'Public address (4)',
+        'Internal address (5)',
+        'Phone (2)',
+        'Fax (6)',
+        'Email (3)',
+      ]),
+    );
+    expect(firstRowCell('Field')).toBe('Fax');
+  });
+
+  test('should still total the fields of a run stored before fax was compared', async () => {
+    const { fax: _fax, ...beforeFax } = PROFILE_COUNTS.fieldDifferencesByField!;
+    mockSummary({ ...PROFILE_COUNTS, fieldDifferencesByField: beforeFax });
+    mockRows([PHONE_ROW], 15);
+
+    await renderAt('kind=field');
+
+    await waitFor(() => expect(optionLabels()[0]).toBe('All fields (15)'));
+    expect(optionLabels().join()).not.toContain('Fax');
+  });
+
+  test('should show Fax as the chosen field when its list is opened from a link', async () => {
+    mockRows([{ ...PHONE_ROW, field: 'fax' }], 6, { comparesFax: true });
+
+    await renderAt('kind=field&field=fax');
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('6 fax differences');
+    expect(fieldFilter()).toHaveValue('fax');
   });
 
   test('should announce the new count to screen readers when the Field filter changes', async () => {

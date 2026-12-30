@@ -43,6 +43,8 @@ export function mockAtsTrusteeRecord(id: number): AtsTrusteeRecord {
     STATE: 'NY',
     ZIP: `1000${id}`,
     TELEPHONE: `555-000${id}`,
+    // Unusable, so it counts as no fax number.
+    FAX: '000-000-0000',
     EMAIL_ADDRESS: `trustee${id}@example.com`,
   };
 }

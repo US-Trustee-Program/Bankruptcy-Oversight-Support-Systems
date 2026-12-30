@@ -145,6 +145,20 @@ export function formatPhoneNumber(phone: string | undefined): string | undefined
 }
 
 /**
+ * Format a TOD fax number as CAMS stores it, 123-456-7890. A usable number has 10 digits that are
+ * not all zeros, after a leading 1 is dropped from 11 digits. Unlike formatPhoneNumber, which
+ * returns a value it cannot format unchanged, an unusable fax number counts as no number.
+ *
+ * @param fax - Raw fax number
+ * @returns Formatted fax number, or undefined if it is not usable
+ */
+export function formatTodFax(fax: string | undefined): string | undefined {
+  const digits = (fax ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  if (digits.length !== 10 || /^0+$/.test(digits)) return undefined;
+  return formatPhoneNumber(digits);
+}
+
+/**
  * Format ZIP code to standard format (ZIP+4).
  *
  * @param zip - Raw ZIP code

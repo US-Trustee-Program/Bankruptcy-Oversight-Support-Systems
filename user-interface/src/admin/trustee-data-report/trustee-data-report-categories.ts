@@ -1,4 +1,5 @@
 import {
+  StoredTrusteeDataReportSummary,
   TRUSTEE_APPOINTMENT_FIELDS,
   TRUSTEE_DATA_EMAIL_OUTCOME_VALUES,
   TRUSTEE_PROFILE_FIELDS,
@@ -6,7 +7,6 @@ import {
   TrusteeDataDifferenceCategory,
   TrusteeDataDifferenceKind,
   TrusteeDataEmailOutcome,
-  TrusteeDataReportSummary,
   TrusteeProfileField,
 } from '@common/cams/trustee-data-report';
 
@@ -16,6 +16,7 @@ export const FIELD_LABELS: Record<TrusteeProfileField, string> = {
   publicAddress: 'Public address',
   internalAddress: 'Internal address',
   phone: 'Phone',
+  fax: 'Fax',
   email: 'Email',
 };
 
@@ -45,7 +46,7 @@ export const DIFFERENCES_PATH = '/admin/trustee-data-report/differences';
 export type ReportCount = {
   key: string;
   label: string;
-  value: (summary: Partial<TrusteeDataReportSummary>) => number | undefined;
+  value: (summary: Partial<StoredTrusteeDataReportSummary>) => number | undefined;
   category?: TrusteeDataDifferenceCategory;
   noun?: { one: string; many: string };
 };
@@ -197,12 +198,16 @@ export type FieldFilterOption = { value: string; label: string };
 /**
  * The Field filter's choices for a list that has fields: "All fields", then each field, with
  * counts when the summary of the run the rows came from is known. Empty for lists without fields.
+ * Fax is a choice only for a run that compared fax numbers.
  */
 export function fieldFilterOptions(
   kind: TrusteeDataDifferenceKind,
-  summary?: Partial<TrusteeDataReportSummary>,
+  summary?: Partial<StoredTrusteeDataReportSummary>,
+  comparesFax = false,
 ): FieldFilterOption[] {
-  const fields = FIELD_FILTER_COUNTS.filter(({ category }) => category.kind === kind);
+  const fields = FIELD_FILTER_COUNTS.filter(
+    ({ category }) => category.kind === kind && (comparesFax || category.field !== 'fax'),
+  );
   if (fields.length === 0) return [];
   const values = fields.map((count) => (summary ? count.value(summary) : undefined));
   // Each difference has exactly one field, so the fields' counts add up to the list's total.
@@ -228,7 +233,7 @@ export function fieldFilterOptions(
 export const EMAIL_OUTCOME_NOT_AVAILABLE = 'Email outcome not available';
 
 /** CAMS-caused rows with no outcome, so the outcome counts add up to "Changed or created in CAMS". */
-function emailOutcomeNotAvailable(s: Partial<TrusteeDataReportSummary>): number | undefined {
+function emailOutcomeNotAvailable(s: Partial<StoredTrusteeDataReportSummary>): number | undefined {
   if (s.changedOrCreatedInCams === undefined || !s.emailOutcomes) return undefined;
   const withOutcome = Object.values(s.emailOutcomes).reduce((sum, n) => sum + n, 0);
   return s.changedOrCreatedInCams - withOutcome;

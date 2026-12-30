@@ -1,4 +1,4 @@
-import { Address, getOfficePhone } from '@common/cams/contact';
+import { Address, getFaxPhone, getOfficePhone } from '@common/cams/contact';
 import { PublicContactSnapshot, Trustee, TrusteeInput } from '@common/cams/trustees';
 import { normalizePhoneDigits } from '@common/cams/trustee-identity-normalization';
 import {
@@ -12,7 +12,10 @@ import {
   TrusteeProfileField,
 } from '@common/cams/trustee-data-report';
 import { AtsTrusteeRecord } from '../../adapters/types/ats.types';
-import { transformTrusteeRecord } from '../../adapters/gateways/ats/cleansing/ats-mappings';
+import {
+  formatTodFax,
+  transformTrusteeRecord,
+} from '../../adapters/gateways/ats/cleansing/ats-mappings';
 import { orderByPrimary } from '../dataflows/trustee-load-rules';
 
 export type ProfileSource =
@@ -60,6 +63,8 @@ export function profileValue(
       return renderAddress(source.internal?.address);
     case 'phone':
       return getOfficePhone(source.public)?.number;
+    case 'fax':
+      return getFaxPhone(source.public)?.number;
     case 'email':
       return source.public?.email;
   }
@@ -80,7 +85,9 @@ export function normalizeForComparison(
   // between CAMS and the legacy TOD record, which those heavier normalizers would mask.
   // normalizePhoneDigits drops numbers shorter than 10 digits; keep their digits so two different
   // short numbers still compare as different.
-  if (field === 'phone') return normalizePhoneDigits(value) || value.replace(/\D/g, '');
+  if (field === 'phone' || field === 'fax') {
+    return normalizePhoneDigits(value) || value.replace(/\D/g, '');
+  }
   // In an address a comma separates parts the same way a line break does, so "100 Main St,
   // Suite 200" on one line matches "100 Main St" and "Suite 200" on two.
   const isAddress = field === 'publicAddress' || field === 'internalAddress';
@@ -100,6 +107,21 @@ function sameValue(field: TrusteeProfileField, a: ProfileSource, b: ProfileSourc
 }
 
 /**
+ * The profile the original load would build from a TOD record, plus its fax number, which the load
+ * never read.
+ */
+function todProfile(record: AtsTrusteeRecord): TrusteeInput {
+  const profile = transformTrusteeRecord(record);
+  const fax = formatTodFax(record.FAX);
+  if (!fax) return profile;
+  const phones = [...(profile.public.phones ?? []), { number: fax, type: 'fax' as const }];
+  return { ...profile, public: { ...profile.public, phones } };
+}
+
+const fieldsToCompare = (comparesFax: boolean) =>
+  TRUSTEE_PROFILE_FIELDS.filter((field) => comparesFax || field !== 'fax');
+
+/**
  * Compares a CAMS trustee against the TOD records linked to it.
  *
  * The original TOD load copied a merged trustee's contact from whichever linked record it
@@ -109,29 +131,37 @@ function sameValue(field: TrusteeProfileField, a: ProfileSource, b: ProfileSourc
  * so that a real change to any field still shows. The exception is the internal address: the
  * load kept an earlier record's internal contact when a later record had no A2 address, so when
  * the chosen record has none, a match against any linked record's internal address counts.
+ *
+ * Fax is compared only when comparesFax is set. It decides the closest record only to break a tie,
+ * and only when CAMS has a fax: otherwise an empty CAMS fax would favor records without one and
+ * hide the fax numbers CAMS is missing.
  */
 export function compareTrusteeProfile(
   camsTrustee: Trustee,
   linkedTodRecords: AtsTrusteeRecord[],
+  comparesFax = false,
 ): TrusteeDataDifference[] {
   const todIds = linkedTodRecords.map((record) => record.ID.toString());
   const candidates = orderByPrimary(linkedTodRecords).map((record) => ({
     todId: record.ID.toString(),
-    profile: transformTrusteeRecord(record),
+    profile: todProfile(record),
   }));
 
   const differingFields = (expected: TrusteeInput): TrusteeProfileField[] =>
-    TRUSTEE_PROFILE_FIELDS.filter((field) => {
+    fieldsToCompare(comparesFax).filter((field) => {
       if (sameValue(field, camsTrustee, expected)) return false;
       if (field !== 'internalAddress' || profileValue(expected, field)) return true;
       return !candidates.some(({ profile }) => sameValue(field, camsTrustee, profile));
     });
 
-  // Fewest differing fields other than the internal address first, then a matching internal
-  // address. On a tie the earlier candidate, in selectPrimaryRecord's order, is kept.
+  // Fewest differing fields other than the internal address and fax first, then a matching
+  // internal address, then a matching fax if CAMS has one. On a tie the earlier candidate, in
+  // selectPrimaryRecord's order, is kept.
+  const camsHasFax = !!profileValue(camsTrustee, 'fax');
   const rank = (fields: TrusteeProfileField[]) => {
     const internal = fields.includes('internalAddress') ? 1 : 0;
-    return (fields.length - internal) * 2 + internal;
+    const fax = fields.includes('fax') ? 1 : 0;
+    return (fields.length - internal - fax) * 4 + internal * 2 + (camsHasFax ? fax : 0);
   };
   const closest = candidates
     .map(({ todId, profile }) => ({ todId, expected: profile, fields: differingFields(profile) }))
@@ -160,17 +190,19 @@ export function compareTrusteeProfile(
  * chapter or region, or one per appointment after a reappointment), and staff update only the
  * record a change was asked for, so the records can drift apart. Values are compared as the report
  * compares CAMS with TOD; a record with no value for a field does not disagree with one that has.
+ * Fax is included only when comparesFax is set.
  */
 export function findDisagreeingTodRecords(
   camsTrustee: Trustee,
   linkedTodRecords: AtsTrusteeRecord[],
+  comparesFax = false,
 ): TrusteeDataDifference[] {
   if (linkedTodRecords.length < 2) return [];
   const records = [...linkedTodRecords]
     .sort((a, b) => a.ID - b.ID)
-    .map((record) => ({ todId: record.ID.toString(), profile: transformTrusteeRecord(record) }));
+    .map((record) => ({ todId: record.ID.toString(), profile: todProfile(record) }));
 
-  const disagreeingFields = TRUSTEE_PROFILE_FIELDS.filter((field) => {
+  const disagreeingFields = fieldsToCompare(comparesFax).filter((field) => {
     const values = new Set(
       records
         .map(({ profile }) => normalizeForComparison(field, profileValue(profile, field)))

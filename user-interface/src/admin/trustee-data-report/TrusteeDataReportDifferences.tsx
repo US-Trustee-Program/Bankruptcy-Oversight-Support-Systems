@@ -274,6 +274,7 @@ export function TrusteeDataReportDifferences() {
   const filterOptions = fieldFilterOptions(
     reportCount.category.kind,
     latestRun?.summary && latestRun.runId === report?.runId ? latestRun.summary : undefined,
+    report?.comparesFax,
   );
 
   const totalCount = pagination?.totalCount ?? 0;

@@ -120,12 +120,24 @@ export function sortPublicPhones(phones: TypedPhoneNumber[]): TypedPhoneNumber[]
   );
 }
 
+function getPublicPhone(
+  contact: StoredPublicPhones | undefined,
+  type: PhoneType,
+): PhoneNumber | undefined {
+  const typedPhone = normalizePublicPhones(contact).find((phone) => phone.type === type);
+  if (!typedPhone) return undefined;
+  const { type: _type, ...phone } = typedPhone;
+  return phone;
+}
+
 /** The public Office number in either stored shape, without its type. */
 export function getOfficePhone(contact: StoredPublicPhones | undefined): PhoneNumber | undefined {
-  const office = normalizePublicPhones(contact).find((phone) => phone.type === 'office');
-  if (!office) return undefined;
-  const { type: _type, ...phone } = office;
-  return phone;
+  return getPublicPhone(contact, 'office');
+}
+
+/** The public Fax number, without its type. */
+export function getFaxPhone(contact: StoredPublicPhones | undefined): PhoneNumber | undefined {
+  return getPublicPhone(contact, 'fax');
 }
 
 /** Rewrites a public contact in either stored shape to the current one. */

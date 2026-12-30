@@ -59,5 +59,6 @@ export async function listTrusteeDataReportRows(
   if (!run) return { report: { rows: [] }, totalCount: 0 };
 
   const { rows, totalCount } = await reportRepo.readDifferences(run.runId, category, page);
-  return { report: { runId: run.runId, finishedAt: run.finishedAt, rows }, totalCount };
+  const { runId, finishedAt, comparesFax } = run;
+  return { report: { runId, finishedAt, comparesFax, rows }, totalCount };
 }

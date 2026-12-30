@@ -168,6 +168,7 @@ describe('trustee-data-report dataflow with dbMock', () => {
         data: {
           runId,
           finishedAt: run?.finishedAt,
+          comparesFax: true,
           rows: [
             expect.objectContaining({
               kind: 'field',

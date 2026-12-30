@@ -61,6 +61,21 @@ describe('listTrusteeDataReportRows', () => {
     );
   });
 
+  test.each([true, false])(
+    'should say whether the run compared fax numbers: %s',
+    async (comparesFax) => {
+      vi.spyOn(reportRepo, 'readLatestCompletedRun').mockResolvedValue({
+        ...COMPLETED_RUN,
+        comparesFax,
+      });
+      vi.spyOn(reportRepo, 'readDifferences').mockResolvedValue({ rows: [], totalCount: 0 });
+
+      const { report } = await listTrusteeDataReportRows(context, { kind: 'field' }, PAGE);
+
+      expect(report.comparesFax).toBe(comparesFax);
+    },
+  );
+
   test('should return no rows, not an error, when no run has completed', async () => {
     vi.spyOn(reportRepo, 'readLatestCompletedRun').mockResolvedValue(null);
     const read = vi.spyOn(reportRepo, 'readDifferences');
