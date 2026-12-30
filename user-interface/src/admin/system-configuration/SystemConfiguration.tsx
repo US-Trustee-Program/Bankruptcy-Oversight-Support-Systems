@@ -37,26 +37,8 @@ function lastFailureMessage(lastFailure: DataflowFailureNoticeLastFailure): stri
 }
 
 export function SystemConfiguration() {
-  const [isLoaded, setIsLoaded] = useState(false);
+  const [initialConfig, setInitialConfig] = useState<SystemConfigStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const globalAlert = useGlobalAlert();
-  const [isSaving, setIsSaving] = useState(false);
-  const [saved, setSaved] = useState<SystemConfigStatus | null>(null);
-  const [failureNoticeEnabled, setFailureNoticeEnabled] = useState(false);
-  const [webhookUrl, setWebhookUrl] = useState('');
-  const [webhookStatus, setWebhookStatus] = useState<DataflowFailureNoticeWebhookStatus | null>(
-    null,
-  );
-  const [lastFailure, setLastFailure] = useState<DataflowFailureNoticeLastFailure | null>(null);
-
-  function applyConfig(config: SystemConfigStatus) {
-    setSaved(config);
-    setFailureNoticeEnabled(config.dataflowFailureNoticeEnabled);
-    setWebhookUrl(config.dataflowFailureNoticeWebhookUrl);
-    setWebhookStatus(config.dataflowFailureNoticeWebhookStatus);
-    setLastFailure(config.dataflowFailureNoticeLastFailure ?? null);
-  }
 
   useEffect(() => {
     let active = true;
@@ -64,12 +46,10 @@ export function SystemConfiguration() {
       try {
         const response = await Api2.getSystemConfig();
         if (!active) return;
-        applyConfig(response.data as SystemConfigStatus);
+        setInitialConfig(response.data as SystemConfigStatus);
       } catch (error) {
         if (!active) return;
         setLoadError(error instanceof Error ? error.message : String(error));
-      } finally {
-        if (active) setIsLoaded(true);
       }
     })();
     return () => {
@@ -77,9 +57,48 @@ export function SystemConfiguration() {
     };
   }, []);
 
+  if (loadError) {
+    return (
+      <Alert
+        id="system-configuration-load-error"
+        message={`System configuration could not be loaded: ${loadError}`}
+        type={UswdsAlertStyle.Error}
+        role="alert"
+        slim
+        show
+      />
+    );
+  }
+
+  if (!initialConfig) {
+    return <LoadingSpinner id="system-configuration-loading" />;
+  }
+
+  return <SystemConfigurationForm initialConfig={initialConfig} />;
+}
+
+function SystemConfigurationForm({ initialConfig }: { initialConfig: SystemConfigStatus }) {
+  const globalAlert = useGlobalAlert();
+  const [saved, setSaved] = useState<SystemConfigStatus>(initialConfig);
+  const [failureNoticeEnabled, setFailureNoticeEnabled] = useState(
+    initialConfig.dataflowFailureNoticeEnabled,
+  );
+  const [webhookUrl, setWebhookUrl] = useState(initialConfig.dataflowFailureNoticeWebhookUrl);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const webhookStatus = saved.dataflowFailureNoticeWebhookStatus;
+  const lastFailure = saved.dataflowFailureNoticeLastFailure ?? null;
+
+  function applyConfig(config: SystemConfigStatus) {
+    setSaved(config);
+    setFailureNoticeEnabled(config.dataflowFailureNoticeEnabled);
+    setWebhookUrl(config.dataflowFailureNoticeWebhookUrl);
+  }
+
   function handleCancel() {
     setSaveError(null);
-    if (saved) applyConfig(saved);
+    applyConfig(saved);
   }
 
   async function handleSave() {
@@ -99,32 +118,15 @@ export function SystemConfiguration() {
     }
   }
 
-  if (!isLoaded) {
-    return <LoadingSpinner id="system-configuration-loading" />;
-  }
-
-  if (loadError) {
-    return (
-      <Alert
-        id="system-configuration-load-error"
-        message={`System configuration could not be loaded: ${loadError}`}
-        type={UswdsAlertStyle.Error}
-        role="alert"
-        slim
-        show
-      />
-    );
-  }
-
   const hasWebhookUrl = webhookUrl.trim() !== '';
   const isDirty =
-    saved?.dataflowFailureNoticeEnabled !== failureNoticeEnabled ||
-    saved?.dataflowFailureNoticeWebhookUrl !== webhookUrl.trim();
+    saved.dataflowFailureNoticeEnabled !== failureNoticeEnabled ||
+    saved.dataflowFailureNoticeWebhookUrl !== webhookUrl.trim();
 
   return (
     <div className="system-configuration">
       <h2>System Configuration</h2>
-      {webhookStatus && webhookStatus !== 'configured' && (
+      {webhookStatus !== 'configured' && (
         <Alert
           id="system-configuration-webhook-status"
           message={WEBHOOK_STATUS_MESSAGES[webhookStatus]}
@@ -139,7 +141,7 @@ export function SystemConfiguration() {
       {saveError && (
         <Alert
           id="system-configuration-save-error"
-          message={`Changes could not be saved: ${saveError} Saved settings: notices ${saved?.dataflowFailureNoticeEnabled ? 'on' : 'off'}; webhook URL ${saved?.dataflowFailureNoticeWebhookUrl ? 'set' : 'not set'}. Correct the changes and save again, or cancel to restore the saved settings.`}
+          message={`Changes could not be saved: ${saveError} Saved settings: notices ${saved.dataflowFailureNoticeEnabled ? 'on' : 'off'}; webhook URL ${saved.dataflowFailureNoticeWebhookUrl ? 'set' : 'not set'}. Correct the changes and save again, or cancel to restore the saved settings.`}
           type={UswdsAlertStyle.Error}
           role="alert"
           slim

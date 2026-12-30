@@ -18,6 +18,10 @@ function mountScreen() {
 }
 
 describe('SystemConfiguration', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
   test('shows the stored setting and webhook URL and saves the whole page', async () => {
     vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
       data: {
@@ -220,7 +224,7 @@ describe('SystemConfiguration', () => {
     expect(await screen.findByText(/The Slack webhook is not set/)).toBeTruthy();
   });
 
-  test('links the save error to the webhook field and keeps it until the user saves again or cancels', async () => {
+  test('links the save error to the webhook field and keeps it while the user edits', async () => {
     vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
       data: {
         dataflowFailureNoticeEnabled: true,
