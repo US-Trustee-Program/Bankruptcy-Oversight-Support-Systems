@@ -42,6 +42,7 @@ describe('DataflowFailureNoticeUseCase', () => {
   let objectStorage: MockObjectStorageGateway;
 
   beforeEach(async () => {
+    vi.restoreAllMocks();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-22T10:00:00Z'));
     context = await createMockApplicationContext();
@@ -132,6 +133,7 @@ describe('DataflowFailureNoticeUseCase', () => {
   test('keeps every failed message in a blob named for the run before the notice is sent', async () => {
     queues.seed(SYNC_CASES_DLQ, [at('a'), at('b')]);
     const send = vi.spyOn(notices, 'send');
+    const write = vi.spyOn(objectStorage, 'writeObject');
 
     await new DataflowFailureNoticeUseCase().run(context);
 
@@ -155,6 +157,7 @@ describe('DataflowFailureNoticeUseCase', () => {
       },
     ]);
     expect(send).toHaveBeenCalledTimes(1);
+    expect(write.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]);
   });
 
   test('posts one notice that names the run record, and removes each sent message from its queue', async () => {
@@ -180,6 +183,34 @@ describe('DataflowFailureNoticeUseCase', () => {
     await new DataflowFailureNoticeUseCase().run(context);
 
     expect(notices.sent[0].split('\n')[0]).toMatch(/^Failed dataflow work from staging/);
+  });
+
+  test.each(['invalid-url', 'not-configured'] as const)(
+    'records a %s send failure with that reason',
+    async (reason) => {
+      queues.seed(SYNC_CASES_DLQ, [at('a')]);
+      vi.spyOn(notices, 'send').mockResolvedValueOnce({ sent: false, reason });
+
+      const failed = await new DataflowFailureNoticeUseCase().run(context);
+
+      expect(failed).toEqual({ outcome: 'send-failed', messages: 1, undeleted: 0 });
+      expect(store.get(LAST_FAILURE_KEY)).toEqual(
+        expect.objectContaining({ kind: 'send', reason }),
+      );
+    },
+  );
+
+  test('warns that a queue was not read in full when its scan stopped early', async () => {
+    queues.seed(SYNC_CASES_DLQ, [at('a')]);
+    vi.spyOn(queues, 'scanQueue').mockResolvedValue({ messages: [], complete: false });
+    const warn = vi.spyOn(context.logger, 'warn');
+
+    await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.stringContaining(`${SYNC_CASES_DLQ} was not read in full this run`),
+    );
   });
 
   test('posts a message once: a later run finds its queue empty and reports nothing', async () => {

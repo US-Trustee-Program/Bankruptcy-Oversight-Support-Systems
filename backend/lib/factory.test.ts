@@ -1,6 +1,19 @@
 import { vi, beforeEach, afterEach, describe, test, expect } from 'vitest';
 import { ApplicationContext } from './adapters/types/basic';
 import { createMockApplicationContext } from './testing/testing-utilities';
+import { UNSUPPORTED_AUTHENTICATION_PROVIDER } from './common-errors/server-config-error';
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+});
+
+function restoreEnv(name: string, value: string | undefined) {
+  if (value === undefined) {
+    delete process.env[name];
+  } else {
+    process.env[name] = value;
+  }
+}
 
 // Static imports are used only for type declarations.
 // Values are re-imported dynamically in each beforeEach after vi.resetModules()
@@ -18,6 +31,12 @@ import type { MockAtsGateway as MockAtsGatewayType } from './adapters/gateways/a
 import type CasesDxtrGatewayType from './adapters/gateways/dxtr/cases.dxtr.gateway';
 import type DxtrOrdersGatewayType from './adapters/gateways/dxtr/orders.dxtr.gateway';
 import type OfficesDxtrGatewayType from './adapters/gateways/dxtr/offices.dxtr.gateway';
+import type { UserRoleAssignmentMongoRepository as UserRoleAssignmentMongoRepositoryType } from './adapters/gateways/mongo/user-role-assignment.mongo.repository';
+import type { RoleAssignmentAuditMongoRepository as RoleAssignmentAuditMongoRepositoryType } from './adapters/gateways/mongo/role-assignment-audit.mongo.repository';
+import type { EmailNotificationArchiveMongoRepository as EmailNotificationArchiveMongoRepositoryType } from './adapters/gateways/mongo/email-notification-archive.mongo.repository';
+import type { TrusteeDataReportMongoRepository as TrusteeDataReportMongoRepositoryType } from './adapters/gateways/mongo/trustee-data-report.mongo.repository';
+import type { TrusteeVariationMongoRepository as TrusteeVariationMongoRepositoryType } from './adapters/gateways/mongo/trustee-variation.mongo.repository';
+import type { DnsDomainVerificationGateway as DnsDomainVerificationGatewayType } from './adapters/gateways/dns/dns-domain-verification.gateway';
 import type { AtsGatewayImpl as AtsGatewayImplType } from './adapters/gateways/ats/ats.gateway';
 import type { AzureBlobObjectStorageGateway as AzureBlobObjectStorageGatewayType } from './adapters/gateways/storage/azure-blob-object-storage.gateway';
 import type { MockObjectStorageGateway as MockObjectStorageGatewayType } from './testing/mock-gateways/mock-object-storage.gateway';
@@ -108,6 +127,13 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
   let CaseAssignmentMongoRepository: Constructor<CaseAssignmentMongoRepositoryType>;
   let CasesMongoRepository: Singleton<CasesMongoRepositoryType>;
   let AcsNotificationGateway: Constructor<AcsNotificationGatewayType>;
+  let UserRoleAssignmentMongoRepository: Singleton<UserRoleAssignmentMongoRepositoryType>;
+  let RoleAssignmentAuditMongoRepository: Singleton<RoleAssignmentAuditMongoRepositoryType>;
+  let EmailNotificationArchiveMongoRepository: Singleton<EmailNotificationArchiveMongoRepositoryType>;
+  let TrusteeDataReportMongoRepository: Singleton<TrusteeDataReportMongoRepositoryType>;
+  let TrusteeVariationMongoRepository: Singleton<TrusteeVariationMongoRepositoryType>;
+  let DnsDomainVerificationGateway: Constructor<DnsDomainVerificationGatewayType>;
+  let LocalStorageGateway: unknown;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -181,6 +207,20 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
     ({ CasesMongoRepository } = await import('./adapters/gateways/mongo/cases.mongo.repository'));
     ({ AcsNotificationGateway } =
       await import('./adapters/gateways/notifications/acs-notification.gateway'));
+    ({ UserRoleAssignmentMongoRepository } =
+      await import('./adapters/gateways/mongo/user-role-assignment.mongo.repository'));
+    ({ RoleAssignmentAuditMongoRepository } =
+      await import('./adapters/gateways/mongo/role-assignment-audit.mongo.repository'));
+    ({ EmailNotificationArchiveMongoRepository } =
+      await import('./adapters/gateways/mongo/email-notification-archive.mongo.repository'));
+    ({ TrusteeDataReportMongoRepository } =
+      await import('./adapters/gateways/mongo/trustee-data-report.mongo.repository'));
+    ({ TrusteeVariationMongoRepository } =
+      await import('./adapters/gateways/mongo/trustee-variation.mongo.repository'));
+    ({ DnsDomainVerificationGateway } =
+      await import('./adapters/gateways/dns/dns-domain-verification.gateway'));
+    LocalStorageGateway = (await import('./adapters/gateways/storage/local-storage-gateway'))
+      .default;
   });
 
   test.each([
@@ -214,6 +254,11 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
       () => TrusteeAppointmentVerificationMongoRepository,
     ],
     ['getTrusteeProfessionalIdsRepository', () => TrusteeProfessionalIdsMongoRepository],
+    ['getUserRoleAssignmentRepository', () => UserRoleAssignmentMongoRepository],
+    ['getRoleAssignmentAuditRepository', () => RoleAssignmentAuditMongoRepository],
+    ['getEmailNotificationArchiveRepository', () => EmailNotificationArchiveMongoRepository],
+    ['getTrusteeDataReportRepository', () => TrusteeDataReportMongoRepository],
+    ['getTrusteeVariationRepository', () => TrusteeVariationMongoRepository],
     ['getObjectStorageGateway', () => AzureBlobObjectStorageGateway],
     ['getAcmsGateway', () => AcmsGatewayImpl],
     ['getAtsGateway', () => AtsGatewayImpl],
@@ -228,8 +273,28 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
     expect(factory[method](context)).toBeInstanceOf(getExpectedType());
   });
 
-  test('getStorageGateway returns a defined instance', () => {
-    expect(factory.getStorageGateway(context)).toBeDefined();
+  test('getStorageGateway returns the local storage gateway', () => {
+    expect(factory.getStorageGateway(context)).toBe(LocalStorageGateway);
+  });
+
+  test('getDomainVerificationGateway returns a DNS gateway and reuses it', () => {
+    const gateway = factory.getDomainVerificationGateway();
+    expect(gateway).toBeInstanceOf(DnsDomainVerificationGateway);
+    expect(factory.getDomainVerificationGateway()).toBe(gateway);
+  });
+
+  test.each([
+    'getCasesGateway',
+    'getOrdersGateway',
+    'getOrdersRepository',
+    'getCasesRepository',
+    'getStorageGateway',
+    'getObjectStorageGateway',
+    'getAcmsGateway',
+    'getAtsGateway',
+    'getOrderSyncStateRepo',
+  ] as const)('%s returns the same instance on repeated calls', (method) => {
+    expect(factory[method](context)).toBe(factory[method](context));
   });
 
   describe('getNotificationGateway', () => {
@@ -237,8 +302,8 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
     const originalSenderAddress = process.env.ACS_EMAIL_SENDER_ADDRESS;
 
     afterEach(() => {
-      process.env.ACS_EMAIL_CONNECTION_STRING = originalConnectionString;
-      process.env.ACS_EMAIL_SENDER_ADDRESS = originalSenderAddress;
+      restoreEnv('ACS_EMAIL_CONNECTION_STRING', originalConnectionString);
+      restoreEnv('ACS_EMAIL_SENDER_ADDRESS', originalSenderAddress);
     });
 
     test('returns an AcsNotificationGateway when ACS env vars are configured', () => {
@@ -263,7 +328,23 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
 
       const first = factory.getNotificationGateway(context);
       const second = factory.getNotificationGateway(context);
+      expect(first).toBeInstanceOf(AcsNotificationGateway);
+      expect(second).toBeInstanceOf(AcsNotificationGateway);
       expect(first).not.toBe(second);
+    });
+
+    test('resetNotificationGateway makes the next call read the environment again', () => {
+      process.env.ACS_EMAIL_CONNECTION_STRING = 'endpoint=https://fake;accesskey=fake';
+      process.env.ACS_EMAIL_SENDER_ADDRESS = 'noreply@example.com';
+      factory.getNotificationGateway(context);
+
+      factory.resetNotificationGateway();
+      delete process.env.ACS_EMAIL_CONNECTION_STRING;
+      delete process.env.ACS_EMAIL_SENDER_ADDRESS;
+
+      expect(() => factory.getNotificationGateway(context)).toThrow(
+        'ACS_EMAIL_CONNECTION_STRING and ACS_EMAIL_SENDER_ADDRESS must be configured.',
+      );
     });
   });
 
@@ -414,6 +495,11 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
     ['getTrusteeMatchVerificationRepository', () => MockMongoRepository],
     ['getTrusteeAppointmentVerificationRepository', () => MockMongoRepository],
     ['getTrusteeProfessionalIdsRepository', () => MockMongoRepository],
+    ['getUserRoleAssignmentRepository', () => MockMongoRepository],
+    ['getRoleAssignmentAuditRepository', () => MockMongoRepository],
+    ['getEmailNotificationArchiveRepository', () => MockMongoRepository],
+    ['getTrusteeDataReportRepository', () => MockMongoRepository],
+    ['getTrusteeVariationRepository', () => MockMongoRepository],
     ['getObjectStorageGateway', () => MockObjectStorageGateway],
     ['getAcmsGateway', () => AcmsGatewayImpl],
     ['getAtsGateway', () => MockAtsGateway],
@@ -471,10 +557,6 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
     const { MockNotificationGateway } =
       await import('./testing/mock-gateways/mock-notification.gateway');
     expect(factory.getNotificationGateway(context)).toBeInstanceOf(MockNotificationGateway);
-  });
-
-  test('getStorageGateway returns a defined instance', () => {
-    expect(factory.getStorageGateway(context)).toBeDefined();
   });
 
   test('getOfficesRepository returns MockMongoRepository for mock provider', () => {
@@ -556,13 +638,19 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
     test('throws when init fails', async () => {
       const ctx = makeOktaUserGroupContext(context);
       vi.spyOn(OktaUserGroupGateway.prototype, 'init').mockRejectedValue(new Error('init failed'));
-      await expect(f.getUserGroupGateway(ctx)).rejects.toThrow();
+      await expect(f.getUserGroupGateway(ctx)).rejects.toMatchObject({
+        camsStack: [
+          expect.objectContaining({
+            message: 'Identity provider API Gateway failed to initialize.',
+          }),
+        ],
+      });
     });
 
     test('throws for unsupported provider', async () => {
       await expect(
         f.getUserGroupGateway(cloneContext(context, { provider: 'unsupported' })),
-      ).rejects.toThrow();
+      ).rejects.toThrow(UNSUPPORTED_AUTHENTICATION_PROVIDER);
     });
   });
 });
@@ -583,7 +671,7 @@ describe('Factory getObservability', () => {
   });
 
   afterEach(() => {
-    process.env.DATABASE_MOCK = originalDatabaseMock;
+    restoreEnv('DATABASE_MOCK', originalDatabaseMock);
   });
 
   test('returns an ObservabilityGateway with startTrace and completeTrace', () => {
