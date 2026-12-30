@@ -79,6 +79,11 @@ per-user evaluation. If the two disagree, either sessions ignore the permissions
 Permissions screen, or every Super User gets a 403 from that screen and only the Compass script can
 grant access. Turn the flag on or off for everyone in an environment at once.
 
+`trustee-public-office-fax` must also be a global on/off flag. The API reads it for the signed-in
+user when a trustee is saved, and the daily digest job reads it anonymously. If the two disagree,
+the two emails label the same number differently ("Phone" or "Office Phone"), and a Fax-only change
+can appear in one email but not the other.
+
 ### Detailees pilot: dashboard configuration
 
 To pilot a flag with a manually-maintained list of users ahead of that feature's broader rollout,

@@ -2018,6 +2018,21 @@ describe('TrusteesUseCase tests', () => {
         expect(queueTrusteeChangeNotificationSpy).toHaveBeenCalledTimes(1);
       });
 
+      test('sends no email for a Fax-only change when the flag is off', async () => {
+        context.featureFlags['trustee-public-office-fax'] = false;
+        const trustee = MockData.getTrustee({
+          public: MockData.getPublicContact({ phones: [office, fax] }),
+        });
+        const newPublic = { ...trustee.public, phones: [office, newFax] };
+        vi.spyOn(MockMongoRepository.prototype, 'read').mockResolvedValue(trustee);
+        updateTrusteeSpy.mockResolvedValue({ ...trustee, public: newPublic });
+
+        await trusteesUseCase.updateTrustee(context, trustee.trusteeId, { public: newPublic });
+
+        expect(updateTrusteeSpy).toHaveBeenCalledTimes(1);
+        expect(queueTrusteeChangeNotificationSpy).not.toHaveBeenCalled();
+      });
+
       test('labels the Office number Phone and leaves out Fax when the flag is off', async () => {
         context.featureFlags['trustee-public-office-fax'] = false;
 
