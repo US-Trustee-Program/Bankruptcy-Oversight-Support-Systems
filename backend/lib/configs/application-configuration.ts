@@ -19,10 +19,12 @@ export class ApplicationConfiguration {
   public readonly userGroupGatewayConfig: UserGroupGatewayConfig;
   public readonly phoneticSimilarityThreshold: number;
   public readonly siteName: string | undefined;
+  public readonly environment: string | undefined;
 
   constructor() {
     this.dbMock = process.env.DATABASE_MOCK?.toLowerCase() === 'true';
     this.siteName = process.env.WEBSITE_SITE_NAME;
+    this.environment = process.env.CAMS_LAUNCH_DARKLY_ENV?.trim() || undefined;
     this.server = this.getAppServerConfig();
     this.dxtrDbConfig = this.getDxtrDbConfig(process.env.MSSQL_DATABASE_DXTR);
     this.acmsDbConfig = this.getAcmsDbConfig(process.env.ACMS_MSSQL_DATABASE);

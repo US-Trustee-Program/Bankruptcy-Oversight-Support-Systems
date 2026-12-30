@@ -141,6 +141,8 @@ param loginProviderConfig string = ''
 
 param loginProvider string = ''
 
+param launchDarklyEnvironment string = ''
+
 param isUstpDeployment bool = false
 
 param mssqlRequestTimeout string = '15000'
@@ -510,6 +512,7 @@ module ustpDataflowsFunction 'dataflows-resource-deploy.bicep' = {
     useSqlPrivateLink: useSqlPrivateLink
     loginProviderConfig: loginProviderConfig
     loginProvider: loginProvider
+    launchDarklyEnvironment: launchDarklyEnvironment
     cosmosDatabaseName: cosmosDatabaseName
     e2eDatabaseName: e2eDatabaseName
     e2eSqlDatabaseName: e2eSqlDatabaseName

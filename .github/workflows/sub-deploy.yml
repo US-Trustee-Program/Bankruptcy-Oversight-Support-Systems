@@ -70,6 +70,7 @@ jobs:
       stackName: ${{ inputs.stackName }}
       environmentHash: ${{ inputs.environmentHash }}
       deployVnet: ${{ inputs.deployVnet }}
+      launchDarklyEnvironment: ${{ vars.CAMS_LAUNCH_DARKLY_ENV }}
     secrets:
       AZ_CLIENT_ID: ${{ secrets.AZ_CLIENT_ID }} # pragma: allowlist secret
       AZ_TENANT_ID: ${{ secrets.AZ_TENANT_ID }} # pragma: allowlist secret

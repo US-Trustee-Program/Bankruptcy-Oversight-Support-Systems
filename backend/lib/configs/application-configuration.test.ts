@@ -46,6 +46,20 @@ describe('Testing that database configuration is loaded correctly based on envir
     expect(appConfig.dxtrDbConfig.authentication.type).not.toBeNull();
   });
 
+  test('Should expose the deployed environment name from CAMS_LAUNCH_DARKLY_ENV', () => {
+    process.env.CAMS_LAUNCH_DARKLY_ENV = 'staging';
+
+    const appConfig = new ApplicationConfiguration();
+    expect(appConfig.environment).toBe('staging');
+  });
+
+  test('Should leave the environment name undefined when CAMS_LAUNCH_DARKLY_ENV is blank', () => {
+    process.env.CAMS_LAUNCH_DARKLY_ENV = '  ';
+
+    const appConfig = new ApplicationConfiguration();
+    expect(appConfig.environment).toBeUndefined();
+  });
+
   test('Should use sql auth', async () => {
     process.env.MSSQL_USER = 'tester';
     process.env.MSSQL_PASS = generateTestCredential();

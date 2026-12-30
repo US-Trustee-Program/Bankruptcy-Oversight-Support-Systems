@@ -385,7 +385,7 @@ Flexion and **shared** with USTP.
 | CAMS_BASE_PATH                             | Variable               | ---              | Required for frontend build step.                                     |
 | CAMS_SERVER_PORT                           | Variable               | ---              | Required for frontend build step.                                     |
 | CAMS_SERVER_PROTOCOL                       | Variable               | ---              | Required for frontend build step.                                     |
-| CAMS_LAUNCH_DARKLY_ENV                     | Variable               | ---              | Optional environment indicator for deployed environment               |
+| CAMS_LAUNCH_DARKLY_ENV                     | Variable               | ---              | Optional environment name for failure notices and frontend            |
 | CAMS_INFO_SHA                              | Variable               | ---              | Required for frontend build step. Current commit sha of source        |
 | CAMS_LOGIN_PROVIDER_CONFIG                 | Variable               | ---              | json config for authentication provider, (no spaces)                  |
 | CAMS_LOGIN_PROVIDER                        | Variable               | ---              | Login Provider var (mock, okta, none)                                 |

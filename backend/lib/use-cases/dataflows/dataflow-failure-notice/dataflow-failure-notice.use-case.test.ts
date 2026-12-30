@@ -173,6 +173,15 @@ describe('DataflowFailureNoticeUseCase', () => {
     ]);
   });
 
+  test('names the deployed environment in the notice header', async () => {
+    Object.assign(context.config, { environment: 'staging' });
+    queues.seed(SYNC_CASES_DLQ, [at('a')]);
+
+    await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(notices.sent[0].split('\n')[0]).toMatch(/^Failed dataflow work from staging/);
+  });
+
   test('posts a message once: a later run finds its queue empty and reports nothing', async () => {
     queues.seed(SYNC_CASES_DLQ, [at('a')]);
     await new DataflowFailureNoticeUseCase().run(context);
