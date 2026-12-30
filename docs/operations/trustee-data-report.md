@@ -8,23 +8,37 @@ TOD. The trustee data report shows where the two have drifted apart. A SuperUser
 
 A run reports three kinds of difference:
 
-| Kind      | Meaning                                                                                            |
-| --------- | -------------------------------------------------------------------------------------------------- |
-| Field     | A linked CAMS trustee's name, company, public or internal address, phone or email differs from TOD |
-| TOD only  | A TOD trustee with at least one active appointment that no CAMS trustee links to                   |
-| CAMS only | A CAMS trustee with no TOD IDs, or whose TOD IDs no longer exist in TOD                            |
+| Kind      | Meaning                                                                                                 |
+| --------- | ------------------------------------------------------------------------------------------------------- |
+| Field     | A linked CAMS trustee's name, company, public or internal address, phone, fax or email differs from TOD |
+| TOD only  | A TOD trustee with at least one active appointment that no CAMS trustee links to                        |
+| CAMS only | A CAMS trustee with no TOD IDs, or whose TOD IDs no longer exist in TOD                                 |
 
 An appointment is active when its status is active on every chapter (for example `PA` or `1`), or
 active on its case-by-case chapter only (`2` on `12CBC`). A TOD trustee with no active appointment
 but an empty status on one is also listed as TOD only, flagged for review (`todStatusMissing` on the
 row), and counted again under "In TOD only, status missing (needs review)".
 
-Each CAMS trustee is compared with the profile the original migration would build from all of its
-linked TOD records. Differences the migration's own cleanup created are not reported, and neither
-are formatting-only differences: case, spacing, phone punctuation, email case, and in addresses
-where a street is split between line 1 and line 2 (a comma counts the same as a line break, so
+Each CAMS trustee is compared with the profile the original load would build from its linked TOD
+record. A trustee linked to several TOD records is compared with the one that matches CAMS most
+closely: the record with the fewest differing fields other than the internal address and fax, then
+one whose internal address matches. If records are still tied, a matching fax decides (see below),
+then the most complete address, then the lowest TOD ID. If the chosen record has no internal
+address, a match with any linked record's internal address counts. A trustee whose linked TOD
+records hold different values is also listed separately, as linked TOD records that disagree.
+
+Differences the load's own cleanup created are not reported, and neither are formatting-only
+differences: case, spacing, phone and fax punctuation, email case, and in addresses where a street
+is split between line 1 and line 2 (a comma counts the same as a line break, so
 `100 Main St, Suite 200` matches `100 Main St` / `Suite 200`). Periods and abbreviations still
 count.
+
+**Fax numbers** are compared only when the feature flag `trustee-public-office-fax` is on when the
+run starts processing. A run keeps that choice to the end, so after turning the flag on, start a new
+run to see fax differences. A TOD fax number is used only if it has 10 digits, after dropping a
+leading 1 from 11, and is not all zeros. Anything else counts as no number: it is never reported
+against an empty CAMS fax, and a CAMS fax is then reported as a number only CAMS has. A matching fax
+decides between tied TOD records only when CAMS has a fax number.
 
 **What a run writes:** only the `trustee-data-report` Cosmos collection and its run lock (the
 `TRUSTEE_DATA_REPORT_RUN` runtime-state document). It reads TOD and the `trustees` collection and
@@ -45,7 +59,17 @@ reason next to the last completed results, and leaves those results in place.
    - a new single-field `legacy.truIds` index on `trustees`. Cosmos builds a new index on an
      existing collection in the background. Queries keep working meanwhile, but a run started before
      it finishes is slower.
-2. **Check the dataflows app's TOD settings.** List the setting names only; don't print values:
+2. **Check that TOD has the `FAX` column.** Every run reads `TRUSTEES.FAX`, whether the fax flag is
+   on or off, so without the column every run fails with "Could not read from TOD". This query
+   returns the column definition and no trustee data:
+
+   ```sql
+   SELECT COLUMN_NAME, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH
+   FROM INFORMATION_SCHEMA.COLUMNS
+   WHERE TABLE_NAME = 'TRUSTEES' AND COLUMN_NAME = 'FAX';
+   ```
+
+3. **Check the dataflows app's TOD settings.** List the setting names only; don't print values:
 
    ```bash
    az functionapp config appsettings list -g <resource-group> -n <dataflows-app> \
@@ -70,7 +94,7 @@ reason next to the last completed results, and leaves those results in place.
 
    Either way nothing else is affected.
 
-3. The `TRUSTEE-DATA-REPORT` dataflow is enabled by default, so it needs no `CAMS_ENABLED_DATAFLOWS`
+4. The `TRUSTEE-DATA-REPORT` dataflow is enabled by default, so it needs no `CAMS_ENABLED_DATAFLOWS`
    change.
 
 ## Running a report
@@ -187,69 +211,51 @@ db.trustees.findOne(
 
 ```sql
 SELECT ID, FIRST_NAME, MIDDLE, LAST_NAME, COMPANY, STREET, STREET1, CITY, STATE, ZIP, ZIP_PLUS,
-       STREET_A2, STREET1_A2, CITY_A2, STATE_A2, ZIP_A2, ZIP_PLUS_A2, TELEPHONE, EMAIL_ADDRESS,
+       STREET_A2, STREET1_A2, CITY_A2, STATE_A2, ZIP_A2, ZIP_PLUS_A2, TELEPHONE, FAX, EMAIL_ADDRESS,
        DISP_ON_WEB, DISP_ON_WEB_A2
 FROM TRUSTEES WHERE ID IN (<todIds>);
 ```
 
 Each difference should be a real change, not formatting (case, spacing, punctuation) and not the
 migration's own cleanup (trimmed names, formatted phones and ZIP codes). For a trustee linked to
-several TOD records, the report compares against the most complete record (lowest ID on a tie).
-Record how many of the 5 were real, and describe any that were not.
+several TOD records, compare against the record named in the row's `comparedTodId`: the one that
+matches CAMS most closely (see [Overview](#overview)). Record how many of the 5 were real, and
+describe any that were not.
 
-### 4. Count trustees merged across migration pages
+If the fax flag is on, spot-check at least 5 fax differences the same way, adding `field: 'fax'` to
+the `$match`. Check too that the run document has `comparesFax: true`.
 
-The trustee migration read TOD 50 trustees at a time in ID order. When one person's TOD records fell
-on different pages, the later page overwrote the CAMS profile with that page's best record, which
-may not be the best record overall. The report compares against the best record overall, so those
-trustees can show **false** differences.
+### 4. Check trustees linked to several TOD records
 
-First list every CAMS trustee linked to more than one TOD record, as SQL rows (IDs only):
+A trustee can have several TOD records on purpose (one per chapter or region, or a new one after a
+reappointment), and CAMS holds one contact. The report compares CAMS with the closest record, so a
+trustee whose CAMS profile matches any one of its records should show no profile difference.
 
-```js
-db.trustees
-  .find(
-    { documentType: 'TRUSTEE', 'legacy.truIds.1': { $exists: true } },
-    { trusteeId: 1, 'legacy.truIds': 1 },
-  )
-  .forEach((t) => t.legacy.truIds.forEach((id) => print(`('${t.trusteeId}', ${Number(id)}),`)));
-```
-
-Paste the rows (dropping the last comma) into this TOD query:
-
-```sql
-WITH ranked AS (
-  SELECT ID, (ROW_NUMBER() OVER (ORDER BY ID) - 1) / 50 AS migration_page FROM TRUSTEES
-),
-links (trustee_id, tod_id) AS (
-  SELECT * FROM (VALUES
-    -- rows from the Mongo shell
-  ) v (trustee_id, tod_id)
-)
-SELECT l.trustee_id
-FROM links l JOIN ranked r ON r.ID = l.tod_id
-GROUP BY l.trustee_id
-HAVING COUNT(DISTINCT r.migration_page) > 1;
-```
-
-The result lists the trustees merged across pages. It's an estimate: it uses today's TOD, so
-trustees added or removed since the migration shift the pages, and it assumes the migration read all
-TOD trustees (`importAll`, its default).
-
-Then count how many of those trustees the report flagged:
+Count the trustees linked to several TOD records, those with a profile difference, and those whose
+records disagree:
 
 ```js
-const crossPage = ['<trusteeId>' /* ... from the SQL result */];
-db.getCollection('trustee-data-report').distinct('camsTrusteeId', {
-  documentType: 'TRUSTEE_DATA_REPORT_DIFFERENCE',
-  runId: run.runId,
-  kind: 'field',
-  camsTrusteeId: { $in: crossPage },
-}).length;
+const merged = db.trustees.distinct('trusteeId', {
+  documentType: 'TRUSTEE',
+  'legacy.truIds.1': { $exists: true },
+});
+const reported = (kind) =>
+  db.getCollection('trustee-data-report').distinct('camsTrusteeId', {
+    documentType: 'TRUSTEE_DATA_REPORT_DIFFERENCE',
+    runId: run.runId,
+    kind,
+    camsTrusteeId: { $in: merged },
+  }).length;
+printjson({
+  linkedToSeveral: merged.length,
+  withProfileDifference: reported('field'),
+  recordsDisagree: reported('tod-records-disagree'),
+});
 ```
 
-Record both counts and a recommendation: if few cross-page trustees are flagged, document the
-caveat; if many are, the report needs to account for the migration's page order before prod.
+For at least 3 of those with a profile difference, read all of the trustee's TOD records with the
+query in step 3. Leaving out the internal address and fax, no other linked record should match CAMS
+on more fields than the one in `comparedTodId`. Record the three counts and the result.
 
 ### 5. Confirm nothing was written to trustee data
 

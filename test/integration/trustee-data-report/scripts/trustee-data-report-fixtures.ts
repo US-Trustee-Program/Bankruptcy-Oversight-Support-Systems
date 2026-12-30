@@ -8,8 +8,10 @@
  * All data is synthetic.
  */
 
+import type { TypedPhoneNumber } from '../../../../common/src/cams/contact';
+
 export type Field =
-  'name' | 'companyName' | 'publicAddress' | 'internalAddress' | 'phone' | 'email';
+  'name' | 'companyName' | 'publicAddress' | 'internalAddress' | 'phone' | 'fax' | 'email';
 
 export type AppointmentField = 'status' | 'appointedDate' | 'effectiveDate';
 
@@ -79,7 +81,9 @@ export type CamsTrusteeFixture = {
   lastName?: string;
   public: {
     address: Address;
+    /** A trustee stored before CAMS-997 has one phone; one stored since has a typed list. */
     phone?: { number: string; extension?: string };
+    phones?: TypedPhoneNumber[];
     email?: string;
     companyName?: string;
   };
@@ -193,6 +197,25 @@ function apptTrustee(scenarioId: string, firstName: string, lastName: string, to
   return linked(scenarioId, firstName, lastName, todIds, {
     address: springfield(`${id}00 Appt St`),
     phone: { number: `217-555-01${id}` },
+    email: `${firstName.toLowerCase()}.${lastName.toLowerCase()}@example.com`,
+  });
+}
+
+/** A trustee for a fax scenario: its CAMS profile, except fax, matches TOD ID `contactId`'s row. */
+function faxTrustee(
+  scenarioId: string,
+  firstName: string,
+  lastName: string,
+  todIds: string[],
+  fax?: string,
+  contactId = todIds[0],
+) {
+  return linked(scenarioId, firstName, lastName, todIds, {
+    address: springfield(`${contactId}00 Fax St`),
+    phones: [
+      { number: `217-555-01${contactId}`, type: 'office' },
+      ...(fax ? [{ number: fax, type: 'fax' as const }] : []),
+    ],
     email: `${firstName.toLowerCase()}.${lastName.toLowerCase()}@example.com`,
   });
 }
@@ -1010,6 +1033,137 @@ export const SCENARIOS: Scenario[] = [
     expected: [],
   },
 
+  // ── Fax (CAMS-998) ───────────────────────────────────────────────────────────
+  {
+    id: 'S77',
+    title: 'A different fax number is reported',
+    cams: faxTrustee('S77', 'Arlo', 'Faxdiffers', ['80'], '312-555-0100'),
+    compared: true,
+    expected: [
+      {
+        kind: 'field',
+        field: 'fax',
+        camsValue: '312-555-0100',
+        todValue: '312-555-0180',
+        todIds: ['80'],
+      },
+    ],
+  },
+  {
+    id: 'S78',
+    title: 'A fax number that only CAMS has is reported',
+    cams: faxTrustee('S78', 'Bryn', 'Faxcamsonly', ['81'], '312-555-0181'),
+    compared: true,
+    expected: [{ kind: 'field', field: 'fax', camsValue: '312-555-0181', todIds: ['81'] }],
+  },
+  {
+    id: 'S79',
+    title: 'A fax number that only TOD has is reported',
+    cams: faxTrustee('S79', 'Cleo', 'Faxtodonly', ['82']),
+    compared: true,
+    expected: [{ kind: 'field', field: 'fax', todValue: '312-555-0182', todIds: ['82'] }],
+  },
+  {
+    id: 'S80',
+    title: 'A TOD fax number written with parentheses matches the same number in CAMS',
+    cams: faxTrustee('S80', 'Dale', 'Faxformat', ['83'], '312-555-0183'),
+    compared: true,
+    expected: [],
+  },
+  {
+    id: 'S81',
+    title: 'A TOD fax number written with no punctuation matches the same number in CAMS',
+    cams: faxTrustee('S81', 'Ezra', 'Faxplain', ['84'], '312-555-0184'),
+    compared: true,
+    expected: [],
+  },
+  {
+    id: 'S82',
+    title: 'An eleven-digit TOD fax number with a leading 1 matches the ten-digit CAMS number',
+    cams: faxTrustee('S82', 'Faye', 'Faxleadingone', ['85'], '312-555-0185'),
+    compared: true,
+    expected: [],
+  },
+  {
+    id: 'S83',
+    title: 'A TOD fax number of all zeros counts as none, so it matches a CAMS trustee with no fax',
+    cams: faxTrustee('S83', 'Greer', 'Faxzeros', ['86']),
+    compared: true,
+    expected: [],
+  },
+  {
+    id: 'S84',
+    title: 'A TOD fax number with too few digits counts as none',
+    cams: faxTrustee('S84', 'Hollis', 'Faxshort', ['87']),
+    compared: true,
+    expected: [],
+  },
+  {
+    id: 'S85',
+    title: 'A TOD fax number with extra digits counts as none; it is not shortened to ten',
+    cams: faxTrustee('S85', 'Ira', 'Faxextra', ['88']),
+    compared: true,
+    expected: [],
+  },
+  {
+    id: 'S86',
+    title:
+      'A merged trustee whose profile and fax match one TOD record has no difference, and the records are listed as disagreeing',
+    cams: faxTrustee('S86', 'Joss', 'Faxoffices', ['89', '90'], '312-555-0190', '90'),
+    compared: true,
+    expected: [
+      {
+        kind: 'tod-records-disagree',
+        disagreeingFields: ['publicAddress', 'phone', 'fax'],
+        todRecords: [
+          {
+            todId: '89',
+            values: {
+              publicAddress: '8900 Fax St\nSpringfield, IL 62701',
+              phone: '217-555-0189',
+              fax: '312-555-0189',
+            },
+          },
+          {
+            todId: '90',
+            values: {
+              publicAddress: '9000 Fax St\nSpringfield, IL 62701',
+              phone: '217-555-0190',
+              fax: '312-555-0190',
+            },
+          },
+        ],
+        todIds: ['89', '90'],
+      },
+    ],
+  },
+  {
+    id: 'S87',
+    title:
+      "When two TOD records match CAMS equally well except for fax, the one with CAMS's fax is compared",
+    cams: faxTrustee('S87', 'Kerry', 'Faxtie', ['91', '92'], '312-555-0192'),
+    compared: true,
+    expected: [
+      {
+        kind: 'tod-records-disagree',
+        disagreeingFields: ['fax'],
+        todRecords: [
+          { todId: '91', values: { fax: '312-555-0191' } },
+          { todId: '92', values: { fax: '312-555-0192' } },
+        ],
+        todIds: ['91', '92'],
+      },
+    ],
+  },
+  {
+    id: 'S88',
+    title:
+      'A CAMS trustee with no fax is not matched to a TOD record for having none, so the missing number is reported',
+    cams: faxTrustee('S88', 'Lane', 'Faxmissing', ['93', '94']),
+    compared: true,
+    expected: [{ kind: 'field', field: 'fax', todValue: '312-555-0193', todIds: ['93', '94'] }],
+  },
+
   // ── CAMS only ────────────────────────────────────────────────────────────────
   {
     id: 'S29',
@@ -1279,6 +1433,7 @@ export function expectedSummary(rowsWithoutDistrict: number, knownGaps = false) 
     publicAddress: 0,
     internalAddress: 0,
     phone: 0,
+    fax: 0,
     email: 0,
   };
   const appointmentFieldDifferencesByField: Record<AppointmentField, number> = {

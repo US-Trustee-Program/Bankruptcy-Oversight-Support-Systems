@@ -245,6 +245,7 @@ type RunDocument = {
   failureMessage?: string;
   summary?: ReturnType<typeof expectedSummary>;
   emailRecords?: { available: boolean; from?: string };
+  comparesFax?: boolean;
 };
 
 async function readRun(db: Db, runId: string): Promise<RunDocument | null> {
@@ -793,6 +794,30 @@ async function assertDrillIn(runId: string, differences: DifferenceDocument[]) {
   );
 }
 
+/** Without a LaunchDarkly key the test feature flags apply, so the run compares fax. */
+async function assertFaxDrillIn(run: RunDocument, differences: DifferenceDocument[]) {
+  startContext ??= await buildStartContext();
+  const { listTrusteeDataReportRows } =
+    await import('../../../../backend/lib/use-cases/trustee-data-report/list-trustee-data-report-rows');
+  const { report, totalCount } = await listTrusteeDataReportRows(
+    startContext,
+    { kind: 'field', field: 'fax' },
+    { offset: 0, limit: 25 },
+  );
+  const stored = differences.filter((d) => d.kind === 'field' && d.field === 'fax');
+  record(
+    'S89',
+    'The run records that it compared fax numbers, and the drill-in narrows to them',
+    run.comparesFax === true &&
+      report.comparesFax === true &&
+      stored.length > 0 &&
+      totalCount === stored.length &&
+      JSON.stringify(sortedJson(report.rows.map((r) => comparable(r as DifferenceDocument)))) ===
+        JSON.stringify(sortedJson(stored.map(comparable))),
+    `run comparesFax ${run.comparesFax}; report comparesFax ${report.comparesFax}; fax ${totalCount} of ${stored.length}`,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // run
 // ---------------------------------------------------------------------------
@@ -829,6 +854,7 @@ async function run() {
     assertEmailOutcomes(first, firstDifferences);
     await assertSummary(first.summary, firstDifferences);
     await assertDrillIn(firstRunId, firstDifferences);
+    await assertFaxDrillIn(first, firstDifferences);
     record(
       'L2',
       'The lock is released when a run completes',
