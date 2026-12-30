@@ -2,10 +2,10 @@
  * Scenario: trustees-comprehensive
  * Database: cams only
  *
- * Seeds 42 trustees with comprehensive coverage for testing trustee filtering and multi-division support:
+ * Seeds 43 trustees with comprehensive coverage for testing trustee filtering and multi-division support:
  *
  * Geographic Distribution:
- *   - New York: 42 trustees, using only division codes 081 (Southern District,
+ *   - New York: 43 trustees, using only division codes 081 (Southern District,
  *     Manhattan, courtId 0208) and 091 (Western District, Buffalo, courtId 0209)
  *     - Uses only division codes 081 and 091 (confirmed in DXTR)
  *     - These are the only codes guaranteed to resolve to proper division names
@@ -41,7 +41,8 @@
  *     typed public numbers.
  *   - Nora Nonumber (seed-trustee-cams997-03) stores a public.phone with an extension but no
  *     number, which the migration converts to an empty list and counts.
- *   Every other seeded trustee stores public.phones.
+ *   - Fiona Faxnumber (seed-trustee-cams997-02) has a public Office and a public Fax number.
+ *   Every seeded trustee except Opal and Nora stores public.phones.
  *
  * NOTE: Uses CAMS-only seeding pattern - no DXTR seeding required.
  */
@@ -1271,6 +1272,26 @@ export async function generate(_ctx: SeedContext): Promise<SeedOperation[]> {
     const { phones: _phones, ...publicContact } = trustee.public as Record<string, unknown>;
     trustees.push({ ...trustee, public: { ...publicContact, phone } });
   }
+
+  // CAMS-997: a trustee with a public Fax number beside the Office number.
+  const faxTrustee = createTrustee({
+    id: 'seed-trustee-cams997-02',
+    firstName: 'Fiona',
+    lastName: 'Faxnumber',
+    status: 'active',
+    state: 'NY',
+    city: 'New York',
+  });
+  trustees.push({
+    ...faxTrustee,
+    public: {
+      ...(faxTrustee.public as Record<string, unknown>),
+      phones: [
+        { number: '212-555-0198', extension: '7', type: 'office' },
+        { number: '212-555-0199', extension: '8', type: 'fax' },
+      ],
+    },
+  });
 
   // ═══════════════════════════════════════════════════════════════════════════
   // Return Operations

@@ -5,6 +5,7 @@ import {
   normalizeContactPhones,
   normalizePublicContact,
   normalizePublicPhones,
+  sortPublicPhones,
   TypedPhoneNumber,
 } from './contact';
 
@@ -104,6 +105,13 @@ describe('public contact phones', () => {
       expect(getOfficePhone(contact)).toStrictEqual(expected);
     },
   );
+
+  test('should put the Office number first without changing the stored list', () => {
+    const stored = [fax, office];
+
+    expect(sortPublicPhones(stored)).toEqual([office, fax]);
+    expect(stored).toEqual([fax, office]);
+  });
 
   test('should replace an untyped phone with an Office entry and keep the other fields', () => {
     expect(

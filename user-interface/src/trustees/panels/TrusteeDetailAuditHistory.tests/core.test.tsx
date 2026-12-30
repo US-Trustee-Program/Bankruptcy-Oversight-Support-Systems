@@ -3,7 +3,8 @@ import { vi } from 'vitest';
 import TrusteeDetailAuditHistory from '../TrusteeDetailAuditHistory';
 import Api2 from '@/lib/models/api2';
 import { TrusteeHistory, TrusteeNameHistory } from '@common/cams/trustees';
-import { ContactInformation } from '@common/cams/contact';
+import { ContactInformation, TypedPhoneNumber } from '@common/cams/contact';
+import MockData from '@common/cams/test-utilities/mock-data';
 import {
   MOCK_TRUSTEE_ID,
   renderWithProps,
@@ -164,6 +165,8 @@ describe('TrusteeDetailAuditHistory - Core Tests', () => {
   });
 
   const mockNameHistory = createMockNameHistory();
+  const office: TypedPhoneNumber = { number: '202-555-0100', type: 'office' };
+  const fax: TypedPhoneNumber = { number: '202-555-0101', type: 'fax' };
   const mockPublicContactHistory = createMockPublicContactHistory({
     before: {
       email: 'old@example.com',
@@ -257,6 +260,26 @@ describe('TrusteeDetailAuditHistory - Core Tests', () => {
     expect(screen.getByTestId('changed-by-0')).toHaveTextContent('SYSTEM');
     expect(screen.getByTestId('change-date-0')).toHaveTextContent('01/16/2024');
   });
+
+  test.each([
+    ['added', [office], [office, fax], 'new-contact-0', 'previous-contact-0'],
+    ['removed', [office, fax], [office], 'previous-contact-0', 'new-contact-0'],
+  ])(
+    'should show a public Fax number that was %s only on the side that had it',
+    async (_action, before, after, withFax, withoutFax) => {
+      const { phones: _phones, ...contact } = MockData.getPublicContact();
+      await renderHistoryAndWaitForTable([
+        createMockPublicContactHistory({
+          before: { ...contact, phones: before },
+          after: { ...contact, phones: after },
+        }),
+      ]);
+
+      expect(screen.getByTestId(withFax)).toHaveTextContent(fax.number);
+      expect(screen.getByTestId(withoutFax)).toHaveTextContent(office.number);
+      expect(screen.getByTestId(withoutFax)).not.toHaveTextContent(fax.number);
+    },
+  );
 
   test('should display internal contact change history correctly', async () => {
     await renderHistoryAndWaitForTable([mockInternalContactHistory]);

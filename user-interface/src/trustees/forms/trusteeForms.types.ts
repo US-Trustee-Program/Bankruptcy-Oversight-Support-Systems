@@ -132,6 +132,12 @@ export const trusteePublicSpec: Readonly<ValidationSpec<TrusteePublicFormData>> 
   extension: [phoneExtension],
 };
 
+const { phone: _phone, extension: _extension, ...publicSpecWithoutPhone } = trusteePublicSpec;
+
+/** For the public form when its Office and Fax numbers are entered, and validated, as a list. */
+export const trusteePublicTypedPhonesSpec: Readonly<ValidationSpec<TrusteePublicFormData>> =
+  publicSpecWithoutPhone;
+
 export const trusteeInternalSpec: Readonly<ValidationSpec<TrusteeInternalFormData>> = {
   $: [completedAddressRequired],
   address1: [V.optional(addressLine1)],

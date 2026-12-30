@@ -14,6 +14,7 @@ import {
   MAX_PHONE_NUMBERS,
   PHONE_TYPE_LABELS,
   PhoneType,
+  PUBLIC_PHONE_TYPES,
   PublicContactInformation,
   TypedPhoneNumber,
 } from './contact';
@@ -115,15 +116,13 @@ export const addressSpec: ValidationSpec<Address> = {
   countryCode: [countryCode],
 };
 
-const PUBLIC_PHONE_TYPES: PhoneType[] = ['office', 'fax'];
-
 const publicPhoneSpec: ValidationSpec<TypedPhoneNumber> = {
   ...typedPhoneNumberSpec,
   type: [V.isInSet(PUBLIC_PHONE_TYPES, 'Phone type must be Office or Fax')],
 };
 
 /** Public contact holds exactly one Office number and at most one Fax number. */
-function onePublicPhoneOfEachType(value: unknown): ValidatorResult {
+export function onePublicPhoneOfEachType(value: unknown): ValidatorResult {
   const phones = Array.isArray(value) ? (value as Partial<TypedPhoneNumber>[]) : [];
   const countOf = (type: PhoneType) => phones.filter((phone) => phone?.type === type).length;
 
