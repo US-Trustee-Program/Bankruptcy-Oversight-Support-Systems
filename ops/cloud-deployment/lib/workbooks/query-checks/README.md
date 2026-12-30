@@ -8,6 +8,7 @@ expected results. Run it after changing any of these queries:
 - Growth Summary, DAU / WAU / MAU, Engaged vs. Occasional, New vs. Returning and Weekly Cohort
   Retention, in both the people version and the _Browser-based history_ version
 - _Who is using CAMS_: active people by region, by role, and by office
+- The role labels in `../people-usage.json`, which must match the _by role_ query's
 - Feature usage per person: hidden parameter `FeaturePeopleCountedFrom`, Tab-Level Adoption, Tab
   Adoption Trend (all sections and one section), and Case Notes Visit Rate
 

@@ -35,11 +35,7 @@ import { ClosedCasesHintMessage } from '@/lib/components/cams/ClosedCasesHintMes
 import { getAppInsights } from '@/lib/hooks/UseApplicationInsights';
 
 /**
- * Centralized validation function that validates form data and returns both field-level
- * and form-level errors in a consistent way.
- *
- * This function handles both spec-based validation and special cases like raw input validation
- * for case numbers (where user has typed but no valid case number was parsed).
+ * Validates form data and returns both field-level and form-level errors.
  */
 export function validateFormData(formData: SearchScreenFormData): {
   isValid: boolean;
@@ -51,8 +47,7 @@ export function validateFormData(formData: SearchScreenFormData): {
 
   const formValidationError = results.reasonMap?.$?.reasons?.[0] || null;
 
-  // Form is valid only if spec validation passes AND there are no field errors
-  const isValid = !!results.valid && Object.keys(fieldErrors).length === 0;
+  const isValid = !!results.valid;
 
   return {
     isValid,
@@ -106,6 +101,7 @@ export default function SearchScreen() {
 
   const showNoResultsOpenOnlyHint =
     !isSearching &&
+    !searchError &&
     hasResults === false &&
     searchPredicate.excludeClosedCases === true &&
     !searchPredicate.caseNumber;
@@ -125,6 +121,7 @@ export default function SearchScreen() {
 
   const showNoResultsWithCountHint =
     !isSearching &&
+    !searchError &&
     hasResults === false &&
     searchPredicate.excludeClosedCases === true &&
     !!searchPredicate.caseNumber &&
