@@ -9,27 +9,37 @@
  *
  * Expected results from these trustees alone (other TOD and CAMS trustees in the environment add
  * to the counts):
- *   - 19 trustees compared: 1 exact match [S01], 5 merged from two TOD records with no profile
+ *   - 21 trustees compared: 1 exact match [S01], 5 merged from two TOD records with no profile
  *     difference (one [S57]; one holding the less complete record's contact [S27]; one holding
  *     the later record's public contact and the earlier's internal address [S74]; one whose
  *     second record was edited in TOD [S75]; one with a record per chapter, each with its own
  *     office [S76]), 1 whose street is on one line in TOD (joined by a comma) and on two in CAMS,
  *     which is not a difference, and 6 that each differ in one field: name [S12], company name
- *     [S13], public address [S14], internal address [S15], phone [S16], email [S17]. The other 6
- *     are fax cases (CAMS-998): 3 fax differences, with a number in both [S77], only in CAMS [S78]
- *     and only in TOD [S79]; and 3 with none, where TOD's fax has a leading 1 [S82], is all zeros
- *     [S83], or matches CAMS on one of two TOD records [S87]
- *   - 9 profile differences in all: the 6 above and the 3 fax differences
- *   - 4 trustees whose linked TOD records disagree (a finding about TOD alone): email [S74],
- *     email [S75], public address and phone [S76], fax [S87]
+ *     [S13], public address [S14], internal address [S15], phone [S16], email [S17]. The other 8
+ *     are fax cases (CAMS-998): 4 fax differences, with a number in both [S77], only in CAMS [S78]
+ *     and only in TOD ([S79] and fax-load-tied); and 4 with none, where TOD's fax has a leading 1
+ *     [S82], is all zeros [S83], matches CAMS on one of two TOD records [S87], or is missing from
+ *     the closest of two TOD records (fax-load-closest-none)
+ *   - 10 profile differences in all: the 6 above and the 4 fax differences
+ *   - 6 trustees whose linked TOD records disagree (a finding about TOD alone): email [S74],
+ *     email [S75], public address and phone [S76], fax [S87], fax (fax-load-tied), email
+ *     (fax-load-closest-none)
  *   - 3 in TOD only: active [S20], active only through 12CBC status 2 [S44], and an empty status,
  *     flagged "Status missing, needs review" [S41]
  *   - 1 in CAMS only: a CAMS trustee whose TOD ID does not exist in TOD
  *
- * Fax is compared only when the feature flag trustee-public-office-fax is on. With it off, the 3 fax
- * differences and the fax disagreement [S87] are not reported: 6 profile differences, 3 trustees
+ * Fax is compared only when the feature flag trustee-public-office-fax is on. With it off, the 4 fax
+ * differences and the 2 fax disagreements are not reported: 6 profile differences, 4 trustees
  * whose records disagree and 9 rows that differed since load. The seed writes TRUSTEES.FAX, so the
  * environment's TOD must have that column.
+ *
+ * Fax load (LOAD-TOD-FAX-NUMBERS, docs/operations/load-tod-fax-numbers.md): run after this seed, it
+ * loads fax-tod-only's number and lists fax-load-tied and fax-load-closest-none for review.
+ * fax-unusable is counted as unusable, and trustees with a CAMS fax are left alone. fax-leading-one
+ * gets a history entry by "TOD fax load": it holds the TOD number with no history saying who added
+ * it, which looks like a load that could not write its history. Once the load has run, the report
+ * no longer lists fax-tod-only's fax difference. Seeding again removes the loaded number but not
+ * its history entry, so the next load lists fax-tod-only for review; unseed first to start over.
  *
  * Appointments (Slice 2), all in the Southern District of New York (0208, divisions 081, 084 and
  * 087 per the courts reference data), one case per linked trustee:
@@ -57,10 +67,10 @@
  *   - changed in CAMS (3): Morgan Caller's phone, Lane Backoffice's chapter 7 appointment status,
  *     and Jamie Firm's company name (2026-05-15)
  *   - created in CAMS (1): Xen Native, in CAMS only
- *   - differed since load (12): every other row that has a cause, including Kai Mover's address
+ *   - differed since load (13): every other row that has a cause, including Kai Mover's address
  *     (the only edit was to the email), Noel Mailer's email (the only edit was the system's) and
  *     the 1 divisions-narrowed finding
- * So the summary shows 4 changed or created in CAMS and 12 differed since load. Rows only TOD has
+ * So the summary shows 4 changed or created in CAMS and 13 differed since load. Rows only TOD has
  * (3 trustees, 2 appointments, 1 not translated) have no cause.
  *
  * Notification email outcomes (Slice 4), on rows changed or created in CAMS:
@@ -675,6 +685,65 @@ const LINKED: {
     },
     camsAppointments: [camsCh7Panel()],
   },
+  {
+    // The records differ only in fax and CAMS has none, so they match equally well. The report shows
+    // a fax difference; the fax load lists the trustee for review.
+    slug: 'fax-load-tied',
+    tod: linkedTod(95, 'Linden', 'Faxundecided', {
+      street: '9500 Fax St',
+      phone: '217-555-0195',
+      fax: '312-555-0195',
+      email: 'linden.faxundecided@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    alsoLinkedTo: linkedTod(96, 'Linden', 'Faxundecided', {
+      street: '9500 Fax St',
+      phone: '217-555-0195',
+      fax: '312-555-0196',
+      email: 'linden.faxundecided@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    cams: {
+      name: 'Linden Faxundecided',
+      firstName: 'Linden',
+      lastName: 'Faxundecided',
+      public: {
+        address: springfield('9500 Fax St'),
+        phones: [{ number: '217-555-0195', type: 'office' }],
+        email: 'linden.faxundecided@example.com',
+      },
+    },
+    camsAppointments: [camsCh7Panel()],
+  },
+  {
+    // CAMS matches the first record, which has no fax. The second has one, but another email. No
+    // profile difference; the fax load lists the trustee for review.
+    slug: 'fax-load-closest-none',
+    tod: linkedTod(97, 'Marlow', 'Faxelsewhere', {
+      street: '9700 Fax St',
+      phone: '217-555-0197',
+      email: 'marlow.faxelsewhere@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    alsoLinkedTo: linkedTod(98, 'Marlow', 'Faxelsewhere', {
+      street: '9700 Fax St',
+      phone: '217-555-0197',
+      fax: '312-555-0198',
+      email: 'marlow.old@example.com',
+      appointments: [CH7_PANEL_ACTIVE],
+    }),
+    cams: {
+      name: 'Marlow Faxelsewhere',
+      firstName: 'Marlow',
+      lastName: 'Faxelsewhere',
+      public: {
+        address: springfield('9700 Fax St'),
+        phones: [{ number: '217-555-0197', type: 'office' }],
+        email: 'marlow.faxelsewhere@example.com',
+      },
+    },
+    camsAppointments: [camsCh7Panel()],
+  },
 ];
 
 /** TOD trustees no CAMS trustee links to. */
@@ -779,6 +848,9 @@ function camsTrustee(slug: string, profile: CamsProfile, truIds: string[]) {
     phoneticTokens: generateSearchTokens(profile.name),
     status: 'active',
     legacy: { truIds },
+    // The TOD fax load writes only to a trustee whose updatedOn is still the one it read.
+    updatedOn: SEEDED_ON,
+    updatedBy: SEEDED_BY,
   };
 }
 

@@ -175,6 +175,11 @@ export function cosmosUnseedFilter(collectionName: string): { $or: object[] } {
   if (TRUSTEE_MATCH_POLLUTED_COLLECTIONS.has(collectionName)) {
     conditions.push({ trusteeId: { $regex: '^seed-trustee-match-' } });
   }
+  // The TOD fax load writes history with its own ids for seeded trustees (CAMS-998). Left behind, it
+  // would make the next load treat a reseeded trustee's number as removed by a user.
+  if (collectionName === 'trustees') {
+    conditions.push({ trusteeId: { $regex: '^seed-trustee-data-report-' } });
+  }
   return { $or: conditions };
 }
 
