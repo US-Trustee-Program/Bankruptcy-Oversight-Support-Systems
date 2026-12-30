@@ -124,6 +124,31 @@ describe('system config use case', () => {
     });
   });
 
+  test('reports no label when none is stored', async () => {
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+    } as never);
+
+    await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
+      dataflowFailureNoticeEnvironmentLabel: null,
+    });
+  });
+
+  test('reports the stored environment label', async () => {
+    store.set('SYSTEM_CONFIG', {
+      documentType: 'SYSTEM_CONFIG',
+      dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+      dataflowFailureNoticeEnvironmentLabel: 'staging',
+    });
+
+    await expect(getSystemConfigStatus(context)).resolves.toMatchObject({
+      dataflowFailureNoticeEnvironmentLabel: 'staging',
+    });
+  });
+
   test('reports invalid-url for a stored URL that is not a Slack webhook', async () => {
     store.set('SYSTEM_CONFIG', {
       documentType: 'SYSTEM_CONFIG',

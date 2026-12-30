@@ -143,7 +143,7 @@ describe('SystemConfigController', () => {
     });
   });
 
-  test('GET offers localhost as the unset label when the request is on localhost', async () => {
+  test('GET returns the saved status without a default label', async () => {
     const status = vi.spyOn(systemConfig, 'getSystemConfigStatus').mockResolvedValue({} as never);
     context.request = {
       method: 'GET',
@@ -153,20 +153,7 @@ describe('SystemConfigController', () => {
 
     await new SystemConfigController().handleRequest(context);
 
-    expect(status).toHaveBeenCalledWith(context, 'localhost');
-  });
-
-  test('GET offers no default label when the request is not on localhost', async () => {
-    const status = vi.spyOn(systemConfig, 'getSystemConfigStatus').mockResolvedValue({} as never);
-    context.request = {
-      method: 'GET',
-      body: undefined,
-      headers: { host: 'func-ustp-cams-staging-dataflows.azurewebsites.net' },
-    } as never;
-
-    await new SystemConfigController().handleRequest(context);
-
-    expect(status).toHaveBeenCalledWith(context, null);
+    expect(status).toHaveBeenCalledWith(context);
   });
 
   test('PUT saves the whole configuration and returns the status', async () => {

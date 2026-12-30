@@ -76,9 +76,8 @@ No Key Vault secret is needed for the webhook.
 5. Turn on the **Dataflow failure notices** toggle if this environment should post. It is off by
    default, so each environment needs it turned on once after deployment.
 
-The label is one of the four fixed values; the screen rejects anything else. When the admin page is
-opened on localhost, the label shows `localhost` until someone saves a different value. A saved
-label prints first in the header, for example:
+The label is one of the four fixed values; the screen rejects anything else. A saved label appears
+in the header, right after "Failed dataflow work from", for example:
 
 ```
 Failed dataflow work from staging on func-ustp-cams-staging-dataflows (times UTC):

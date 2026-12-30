@@ -128,7 +128,8 @@ export function SystemConfiguration() {
   const hasWebhookUrl = webhookUrl.trim() !== '';
   const isDirty =
     saved?.dataflowFailureNoticeEnabled !== failureNoticeEnabled ||
-    saved?.dataflowFailureNoticeWebhookUrl !== webhookUrl.trim();
+    saved?.dataflowFailureNoticeWebhookUrl !== webhookUrl.trim() ||
+    (saved?.dataflowFailureNoticeEnvironmentLabel ?? '') !== environmentLabel;
 
   return (
     <div className="system-configuration">
@@ -148,7 +149,7 @@ export function SystemConfiguration() {
       {saveError && (
         <Alert
           id="system-configuration-save-error"
-          message={`Changes could not be saved: ${saveError} Saved settings: notices ${saved?.dataflowFailureNoticeEnabled ? 'on' : 'off'}; webhook URL ${saved?.dataflowFailureNoticeWebhookUrl ? 'set' : 'not set'}. Correct the changes and save again, or cancel to restore the saved settings.`}
+          message={`Changes could not be saved: ${saveError} Saved settings: notices ${saved?.dataflowFailureNoticeEnabled ? 'on' : 'off'}; webhook URL ${saved?.dataflowFailureNoticeWebhookUrl ? 'set' : 'not set'}; environment label ${saved?.dataflowFailureNoticeEnvironmentLabel ?? 'not set'}. Correct the changes and save again, or cancel to restore the saved settings.`}
           type={UswdsAlertStyle.Error}
           role="alert"
           slim
@@ -213,7 +214,7 @@ export function SystemConfiguration() {
               className="usa-hint margin-top-1"
               id="dataflow-failure-notice-environment-label-hint"
             >
-              Optional. Names this environment at the start of each failure notice, so a test post
+              Optional. Names this environment in the header of each failure notice, so a test post
               is not mistaken for a production failure. Set it in every environment that posts.
             </div>
             <select

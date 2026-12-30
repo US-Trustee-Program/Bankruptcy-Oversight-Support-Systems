@@ -121,7 +121,7 @@ describe('SystemConfiguration', () => {
     expect(save.disabled).toBe(true);
   });
 
-  test('does not enable Save for a change to the environment label alone', async () => {
+  test('enables Save for a change to the environment label alone', async () => {
     vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
       data: {
         dataflowFailureNoticeEnabled: true,
@@ -138,7 +138,27 @@ describe('SystemConfiguration', () => {
       target: { value: 'staging' },
     });
 
-    expect(save.disabled).toBe(true);
+    expect(save.disabled).toBe(false);
+  });
+
+  test('enables Save when the saved environment label is cleared back to Not set', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
+      data: {
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+        dataflowFailureNoticeEnvironmentLabel: 'staging',
+      },
+    } as never);
+
+    mountScreen();
+
+    const save = (await screen.findByRole('button', { name: 'Save' })) as HTMLButtonElement;
+    fireEvent.change(await screen.findByLabelText('Environment label'), {
+      target: { value: '' },
+    });
+
+    expect(save.disabled).toBe(false);
   });
 
   test('disables Save while the save is in progress', async () => {
@@ -281,15 +301,12 @@ describe('SystemConfiguration', () => {
     fireEvent.change(await screen.findByLabelText('Environment label'), {
       target: { value: 'staging' },
     });
-    fireEvent.change(screen.getByLabelText('Slack webhook URL'), {
-      target: { value: `${WEBHOOK_URL}/v2` },
-    });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
       expect(update).toHaveBeenCalledWith({
         dataflowFailureNoticeEnabled: false,
-        dataflowFailureNoticeWebhookUrl: `${WEBHOOK_URL}/v2`,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeEnvironmentLabel: 'staging',
       }),
     );
@@ -347,7 +364,9 @@ describe('SystemConfiguration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     const alert = await screen.findByText(/Changes could not be saved/);
-    expect(alert.textContent).toContain('Saved settings: notices on; webhook URL set.');
+    expect(alert.textContent).toContain(
+      'Saved settings: notices on; webhook URL set; environment label not set.',
+    );
     expect(alert.textContent).not.toContain(WEBHOOK_URL);
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));

@@ -19,7 +19,6 @@ const MODULE_NAME = 'SYSTEM-CONFIG-CONTROLLER';
 const INVALID_ENABLED = 'dataflowFailureNoticeEnabled must be a boolean';
 const INVALID_WEBHOOK_URL = 'dataflowFailureNoticeWebhookUrl must be a string';
 const INVALID_ENVIRONMENT_LABEL = `dataflowFailureNoticeEnvironmentLabel must be null or one of ${DATAFLOW_FAILURE_NOTICE_ENVIRONMENT_LABELS.join(', ')}`;
-const LOCALHOST_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
 export class SystemConfigController implements CamsController {
   public async handleRequest(
@@ -31,10 +30,7 @@ export class SystemConfigController implements CamsController {
       }
 
       if (context.request.method === 'GET') {
-        const config = await getSystemConfigStatus(
-          context,
-          isLocalhostRequest(context.request.headers?.host) ? 'localhost' : null,
-        );
+        const config = await getSystemConfigStatus(context);
         return httpSuccess({ statusCode: HttpStatusCodes.OK, body: { data: config } });
       }
 
@@ -78,8 +74,4 @@ function parseEnvironmentLabel(value: unknown): DataflowFailureNoticeEnvironment
     throw new BadRequestError(MODULE_NAME, { message: INVALID_ENVIRONMENT_LABEL });
   }
   return value;
-}
-
-function isLocalhostRequest(host: string | undefined): boolean {
-  return LOCALHOST_HOST.test(host ?? '');
 }
