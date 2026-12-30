@@ -1751,6 +1751,61 @@ describe('TrusteesMongoRepository', () => {
     });
   });
 
+  describe('setPublicContactIfUnchanged', () => {
+    const updatedOn = '2026-01-01T00:00:00.000Z';
+    const publicContact = MockData.getTrustee().public;
+
+    test('should set only the public contact, matching the updatedOn that was read', async () => {
+      const mockAdapter = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'updateOne')
+        .mockResolvedValue({ modifiedCount: 1, matchedCount: 1 });
+
+      const written = await repository.setPublicContactIfUnchanged(
+        'trust-123',
+        updatedOn,
+        publicContact,
+      );
+
+      expect(written).toEqual(true);
+      const equals = (name: string, rightOperand: string) => ({
+        condition: 'EQUALS',
+        leftOperand: { name },
+        rightOperand,
+      });
+      expect(mockAdapter).toHaveBeenCalledWith(
+        {
+          conjunction: 'AND',
+          values: [
+            equals('documentType', 'TRUSTEE'),
+            equals('trusteeId', 'trust-123'),
+            equals('updatedOn', updatedOn),
+          ],
+        },
+        { public: publicContact },
+      );
+    });
+
+    test('should return false when the trustee was saved since it was read', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'updateOne').mockRejectedValue(
+        new NotFoundError('TEST', { message: 'No matching item found.' }),
+      );
+
+      expect(
+        await repository.setPublicContactIfUnchanged('trust-123', updatedOn, publicContact),
+      ).toEqual(false);
+    });
+
+    test('should rethrow a rate limit error so callers can back off', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'updateOne').mockRejectedValue(
+        new TooManyRequestsError('TEST', { message: 'throttled' }),
+      );
+
+      await expect(
+        repository.setPublicContactIfUnchanged('trust-123', updatedOn, publicContact),
+      ).rejects.toBeInstanceOf(TooManyRequestsError);
+    });
+  });
+
   describe('createTrustee - phonetic token generation', () => {
     test('should generate and store phoneticTokens when creating trustee', async () => {
       const mockAdapter = vi

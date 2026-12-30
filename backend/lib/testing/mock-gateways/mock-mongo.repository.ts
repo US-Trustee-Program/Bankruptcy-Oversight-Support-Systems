@@ -61,6 +61,7 @@ import {
   TrusteeSummary,
   ZoomInfo,
 } from '@common/cams/trustees';
+import { PublicContactInformation } from '@common/cams/contact';
 import { TrusteeNote } from '@common/cams/trustee-notes';
 import {
   TrusteeDataDifference,
@@ -728,6 +729,14 @@ export class MockMongoRepository
   }
 
   setZoomInfo(_trusteeId: string, _zoomInfo: ZoomInfo): Promise<void> {
+    throw new Error('Method not implemented.');
+  }
+
+  setPublicContactIfUnchanged(
+    _trusteeId: string,
+    _updatedOn: string,
+    _publicContact: PublicContactInformation,
+  ): Promise<boolean> {
     throw new Error('Method not implemented.');
   }
 

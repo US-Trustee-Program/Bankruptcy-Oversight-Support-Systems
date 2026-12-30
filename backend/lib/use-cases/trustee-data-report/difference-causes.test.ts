@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { TrusteeHistory } from '@common/cams/trustees';
 import { TrusteeDataDifference } from '@common/cams/trustee-data-report';
-import { ACMS_SYSTEM_USER_REFERENCE, SYSTEM_USER_REFERENCE } from '@common/cams/auditable';
+import {
+  ACMS_SYSTEM_USER_REFERENCE,
+  SYSTEM_USER_REFERENCE,
+  TOD_FAX_LOAD_USER_REFERENCE,
+} from '@common/cams/auditable';
 import { CamsUserReference } from '@common/cams/users';
 import { assignCauses } from './difference-causes';
 
@@ -151,6 +155,18 @@ describe('assignCauses', () => {
         publicContactEdit({}, { phone: { number: '555-888-0000' } }, ACMS_SYSTEM_USER_REFERENCE),
       ];
       expect(causeOf(fieldRow('phone'), edits)).toEqual({ type: 'since-load' });
+    });
+
+    test('should not treat a Fax number loaded from TOD as a user change', () => {
+      const phones = [{ number: '555-111-2222', type: 'office' }];
+      const edits = [
+        publicContactEdit(
+          { phones },
+          { phones: [...phones, { number: '555-111-3333', type: 'fax' }] },
+          TOD_FAX_LOAD_USER_REFERENCE,
+        ),
+      ];
+      expect(causeOf(fieldRow('fax'), edits)).toEqual({ type: 'since-load' });
     });
 
     test('should use the latest qualifying edit', () => {

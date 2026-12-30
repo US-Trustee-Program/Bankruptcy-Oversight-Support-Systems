@@ -11,6 +11,11 @@ export type Auditable = {
 
 export const SYSTEM_USER_REFERENCE: CamsUserReference = { id: 'SYSTEM', name: 'SYSTEM' };
 export const ACMS_SYSTEM_USER_REFERENCE: CamsUserReference = { id: 'ACMS', name: 'ACMS' };
+/** The performer of the Fax numbers loaded from TOD (CAMS-998). Users see this name in change history. */
+export const TOD_FAX_LOAD_USER_REFERENCE: CamsUserReference = {
+  id: 'TOD-FAX-LOAD',
+  name: 'TOD fax load',
+};
 /** The performer of the permissions the AD migration grants (CAMS-943), and of their audits. */
 export const AD_MIGRATION_USER_REFERENCE: CamsUserReference = {
   id: 'AD-MIGRATION',

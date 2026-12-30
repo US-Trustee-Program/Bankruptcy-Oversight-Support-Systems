@@ -9,6 +9,7 @@ import { BASE_DELAY_MS, retryOnRateLimit } from './dataflow-backoff';
 import { DEFAULT_INVOCATION_BUDGET_MS } from './invocation-budget';
 import { getMigrationFilesContainerName } from './migration-files-container';
 import { MaybeData } from './queue-types';
+import { csvCell } from './csv-cell';
 
 const MODULE_NAME = 'CORRECT-TRUSTEE-ZOOM-PHONES-USE-CASE';
 
@@ -238,16 +239,6 @@ function summarize(
 
 const FLAGGED_REPORT_BLOB_NAME = 'correct-trustee-zoom-phones-flagged.csv';
 const FLAGGED_REPORT_HEADERS = 'trusteeId,trusteeName,storedPhone,reason';
-
-// A cell starting with one of these is read as a formula by spreadsheet software, and the
-// stored phone is arbitrary bad data.
-const FORMULA_PREFIX = /^[=+\-@\t\r]/;
-
-function csvCell(value: string | undefined): string {
-  const text = value ?? '';
-  const safe = FORMULA_PREFIX.test(text) ? `'${text}` : text;
-  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-}
 
 /**
  * Records the trustees whose Zoom phone could not be converted safely as a CSV in object

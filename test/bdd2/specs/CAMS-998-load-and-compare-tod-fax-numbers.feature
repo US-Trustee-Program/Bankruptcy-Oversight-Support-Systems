@@ -146,6 +146,14 @@ Feature: Load trustee fax numbers from TOD and compare them in the trustee data 
     Then the trustee still has no public Fax number in CAMS
     And the trustee is listed for review
 
+  Scenario: Flag a trustee whose closest TOD records disagree
+    Given a trustee has no public Fax number in CAMS
+    And two linked TOD records match the CAMS profile equally well
+    And they have different usable fax numbers
+    When the fax numbers are loaded
+    Then the trustee still has no public Fax number in CAMS
+    And the trustee is listed for review
+
   Scenario: Change history shows where the number came from
     Given a trustee's public Fax number was loaded from TOD
     When a user views the trustee's change history

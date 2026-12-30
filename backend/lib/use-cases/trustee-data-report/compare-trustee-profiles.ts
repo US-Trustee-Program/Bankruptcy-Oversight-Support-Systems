@@ -121,29 +121,34 @@ function todProfile(record: AtsTrusteeRecord): TrusteeInput {
 const fieldsToCompare = (comparesFax: boolean) =>
   TRUSTEE_PROFILE_FIELDS.filter((field) => comparesFax || field !== 'fax');
 
+type ClosestTodRecord = {
+  record: AtsTrusteeRecord;
+  expected: TrusteeInput;
+  fields: TrusteeProfileField[];
+};
+
 /**
- * Compares a CAMS trustee against the TOD records linked to it.
+ * The linked TOD records that match a CAMS trustee best, with the fields that differ in each. More
+ * than one is returned when they match equally well, in selectPrimaryRecord's order.
  *
  * The original TOD load copied a merged trustee's contact from whichever linked record it
- * processed last, not from the primary one, so CAMS is compared against the linked record that
- * matches it best: fewest differing fields other than the internal address, then a matching
- * internal address, then selectPrimaryRecord's order. One record is chosen for the whole profile
- * so that a real change to any field still shows. The exception is the internal address: the
- * load kept an earlier record's internal contact when a later record had no A2 address, so when
- * the chosen record has none, a match against any linked record's internal address counts.
+ * processed last, not from the primary one, so the best match is the record with the fewest
+ * differing fields other than the internal address, then a matching internal address. The internal
+ * address has an exception: the load kept an earlier record's internal contact when a later record
+ * had no A2 address, so when a record has none, a match against any linked record's internal
+ * address counts.
  *
  * Fax is compared only when comparesFax is set. It decides the closest record only to break a tie,
  * and only when CAMS has a fax: otherwise an empty CAMS fax would favor records without one and
  * hide the fax numbers CAMS is missing.
  */
-export function compareTrusteeProfile(
+export function findClosestTodRecords(
   camsTrustee: Trustee,
   linkedTodRecords: AtsTrusteeRecord[],
   comparesFax = false,
-): TrusteeDataDifference[] {
-  const todIds = linkedTodRecords.map((record) => record.ID.toString());
+): ClosestTodRecord[] {
   const candidates = orderByPrimary(linkedTodRecords).map((record) => ({
-    todId: record.ID.toString(),
+    record,
     profile: todProfile(record),
   }));
 
@@ -155,17 +160,33 @@ export function compareTrusteeProfile(
     });
 
   // Fewest differing fields other than the internal address and fax first, then a matching
-  // internal address, then a matching fax if CAMS has one. On a tie the earlier candidate, in
-  // selectPrimaryRecord's order, is kept.
+  // internal address, then a matching fax if CAMS has one.
   const camsHasFax = !!profileValue(camsTrustee, 'fax');
   const rank = (fields: TrusteeProfileField[]) => {
     const internal = fields.includes('internalAddress') ? 1 : 0;
     const fax = fields.includes('fax') ? 1 : 0;
     return (fields.length - internal - fax) * 4 + internal * 2 + (camsHasFax ? fax : 0);
   };
-  const closest = candidates
-    .map(({ todId, profile }) => ({ todId, expected: profile, fields: differingFields(profile) }))
-    .reduce((best, next) => (rank(next.fields) < rank(best.fields) ? next : best));
+  const ranked = candidates.map(({ record, profile }) => {
+    const fields = differingFields(profile);
+    return { rank: rank(fields), closest: { record, expected: profile, fields } };
+  });
+  const best = Math.min(...ranked.map((candidate) => candidate.rank));
+  return ranked.filter((candidate) => candidate.rank === best).map(({ closest }) => closest);
+}
+
+/**
+ * Compares a CAMS trustee against the TOD record linked to it that matches it best, the first one
+ * if several match equally well. One record is chosen for the whole profile so that a real change
+ * to any field still shows.
+ */
+export function compareTrusteeProfile(
+  camsTrustee: Trustee,
+  linkedTodRecords: AtsTrusteeRecord[],
+  comparesFax = false,
+): TrusteeDataDifference[] {
+  const todIds = linkedTodRecords.map((record) => record.ID.toString());
+  const [closest] = findClosestTodRecords(camsTrustee, linkedTodRecords, comparesFax);
 
   return closest.fields.map((field) => {
     const camsValue = profileValue(camsTrustee, field);
@@ -176,7 +197,7 @@ export function compareTrusteeProfile(
       todIds,
       trusteeName: camsTrustee.name,
       field,
-      comparedTodId: closest.todId,
+      comparedTodId: closest.record.ID.toString(),
       camsValue: displayValue(camsValue),
       todValue: displayValue(todValue),
     };
