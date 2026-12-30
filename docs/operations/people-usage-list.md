@@ -54,8 +54,9 @@ Dates are UTC. A sign-in late in the evening Eastern time can show as the next d
 | Last Used | Date of the person's latest sign-in in the range                                        |
 
 - A person appears once, however many sign-ins, roles, offices or regions they have.
-- Temporarily granted (PIM) access counts. Roles and offices are those held at sign-in, so a person
-  who signed in with temporary access to an office lists that office even after the access ended.
+- Roles and offices are those held at sign-in. Privileged Identity is retired, but a sign-in from
+  before its removal still lists the role as `Privileged Identity (retired)`, along with any office
+  its temporary access granted.
 - People who did not sign in during the range are not listed.
 - A role CAMS adds later shows its internal name (for example `NewRole`) until the workbook's role
   labels are updated.
