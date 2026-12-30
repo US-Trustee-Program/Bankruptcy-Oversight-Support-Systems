@@ -233,3 +233,341 @@ ignore:
           use schemas bundled in their own packages, never user input.
           Re-check for a fixed protobufjs release.
         expires: 2027-01-07T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872701:
+    - '*':
+        reason: >-
+          Improper Verification of Cryptographic Signature (High
+          Severity) in node-forge@1.4.4: cert.setSubject()/setIssuer()
+          altName encoding truncating chars above 0xFF during
+          certificate issuance; CAMS never creates or signs X.509
+          certificates. One of 26 node-forge advisories Snyk first
+          flagged 2026-12-29 against the 1.4.4 override. Snyk lists all
+          26 as fixed in 1.4.6, but the matching GitHub advisories
+          (GHSA-9qhm-wq3j-j774, GHSA-j9p8-jr9h-jf4f,
+          GHSA-4f24-j528-49r3, GHSA-8vcw-c7rf-mfwq) are only fixed in
+          1.5.0, so npm audit would still flag 1.4.6. Not reachable in
+          CAMS: npm ls shows a single node-forge path,
+          @okta/okta-sdk-nodejs@8.4.0 > node-jose@2.2.0, used only by
+          the SDK's src/dpop.js. When
+          backend/lib/humble-objects/okta-humble.ts uses the PrivateKey
+          authorization mode, dpop.js imports our own server-side JWK
+          (config.privateKey, parsed via JSON.parse and rasha) with
+          jose.JWK.asKey and signs DPoP proofs with jose.JWS.createSign.
+          node-jose performs RSA signing with Node's native
+          crypto.createSign and falls back to forge only when native
+          crypto is unavailable. Nothing in that path verifies
+          signatures or certificates, uses forge.tls, forge.http,
+          forge.xhr, PKCS#12, RC2, or JWE, or handles
+          attacker-controlled input. Fixed in 1.5.0 (published
+          2026-12-27), blocked by CAMS's 14-day minimum npm release-age
+          policy (.npmrc min-release-age=14) until 2027-01-10. Bump the
+          root package.json node-forge override to 1.5.0 and remove this
+          ignore and the 25 below once the embargo lifts.
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872702:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable:
+          pki.verifyCertificateChain() directoryName name-constraint RDN
+          grouping; CAMS never verifies certificate chains via
+          node-forge). Improper Certificate Validation, Medium Severity.
+          Fixed by 1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
+          min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872703:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: util.decode64()
+          accepting a misplaced '=' in PEM-encoded certificates; CAMS's
+          Okta key is a JSON JWK parsed by JSON.parse and rasha, never
+          PEM-decoded by node-forge, and no certificates are parsed).
+          Improper Certificate Validation, Critical Severity. Fixed by
+          1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
+          min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872705:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: default verify
+          callback in forge.http.createClient()/forge.xhr ignoring
+          subjectAltName; forge.http and forge.xhr are never loaded).
+          Improper Validation of Certificate with Host Mismatch,
+          Critical Severity. Fixed by 1.5.0; also embargoed until
+          2027-01-10 (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872707:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable:
+          pki.verifyCertificateChain() not enforcing
+          basicConstraints/keyUsage/pathLenConstraint on CA-store
+          issuers; never called). Improper Certificate Validation, High
+          Severity. Fixed by 1.5.0; also embargoed until 2027-01-10
+          (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872710:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable:
+          pki.verifyCertificateChain() skipping rfc822Name constraints
+          on SmtpUTF8Mailbox otherNames; never called). Improper
+          Certificate Validation, Medium Severity. Fixed by 1.5.0; also
+          embargoed until 2027-01-10 (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872713:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable:
+          cert.verify()/pki.verifyCertificateChain() hashing re-encoded
+          TBSCertificate bytes; CAMS never verifies certificates).
+          Improper Verification of Cryptographic Signature, Medium
+          Severity. Fixed by 1.5.0; also embargoed until 2027-01-10
+          (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872715:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: unbounded work
+          in pki.verifyCertificateChain() on attacker-supplied chains;
+          never called, and CAMS accepts no certificates from peers).
+          Allocation of Resources Without Limits or Throttling, High
+          Severity. Fixed by 1.5.0; also embargoed until 2027-01-10
+          (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872718:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: forge.tls
+          session cache not bound to virtualHost; forge.tls is never
+          used). Improper Certificate Validation, Critical Severity.
+          Fixed by 1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
+          min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872721:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: asn1.fromDer()
+          BIT STRING speculative decode bound; CAMS never feeds
+          externally supplied DER to node-forge, so the only ASN.1
+          handled is derived from our own Key Vault-sourced key).
+          Inefficient Algorithmic Complexity, High Severity. Fixed by
+          1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
+          min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872724:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: unbounded KDF
+          iteration counts in
+          pkcs12.pkcs12FromAsn1()/pki.decryptPrivateKeyInfo()/pki.decryptRsaPrivateKey();
+          CAMS's key is an unencrypted JWK and none of these functions
+          are called). Allocation of Resources Without Limits or
+          Throttling, High Severity. Fixed by 1.5.0; also embargoed
+          until 2027-01-10 (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872727:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable:
+          pki.verifyCertificateChain() matching wildcard dNSNames
+          literally against excluded subtrees; never called). Improper
+          Certificate Validation, Critical Severity. Fixed by 1.5.0;
+          also embargoed until 2027-01-10 (CAMS .npmrc
+          min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872731:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: asn1.oidToDer()
+          lax parseInt() on OID arcs; only reachable with node-jose's
+          hardcoded OID constants, never with external input). Improper
+          Validation of Specified Quantity in Input, Medium Severity.
+          Fixed by 1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
+          min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872734:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: BMPString
+          accepted where OCTET STRING is required in PKCS#12 and
+          certificate-extension parsing; CAMS never parses PKCS#12 or
+          certificates). Improper Verification of Cryptographic
+          Signature, High Severity. Fixed by 1.5.0; also embargoed until
+          2027-01-10 (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872738:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: unbounded
+          modulus/exponent in rsa.js _modPow for public-key
+          verify()/encrypt(); CAMS only signs with its own private key,
+          through Node's native crypto.createSign (node-jose uses forge
+          only as a fallback when native crypto is unavailable), and
+          never verifies or encrypts with a peer-supplied key).
+          Allocation of Resources Without Limits or Throttling, High
+          Severity. Fixed by 1.5.0; also embargoed until 2027-01-10
+          (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872740:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: RC2-CBC PKCS#7
+          unpadding in rc2.js finish(); RC2 is never used). Improper
+          Validation of Integrity Check Value, Medium Severity. Fixed by
+          1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
+          min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872745:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable:
+          pki.verifyCertificateChain() not normalizing trailing dots in
+          name constraints; never called). Improper Certificate
+          Validation, Critical Severity. Fixed by 1.5.0; also embargoed
+          until 2027-01-10 (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872749:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: forge.tls
+          sending the fatal alert before setting the fail flag;
+          forge.tls is never used). Improper Certificate Validation,
+          Critical Severity. Fixed by 1.5.0; also embargoed until
+          2027-01-10 (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872751:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable:
+          pki.verifyCertificateChain() accepting duplicate extension
+          OIDs; never called). Improper Certificate Validation, Critical
+          Severity. Fixed by 1.5.0; also embargoed until 2027-01-10
+          (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872770:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable:
+          pki.verifyCertificateChain() skipping trust-anchor
+          nameConstraints for a self-issued last certificate; never
+          called). Improper Certificate Validation, Critical Severity.
+          Fixed by 1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
+          min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872771:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable:
+          pki.verifyCertificateChain() inconsistent ASN.1 string-type
+          decoding in directoryName comparison; never called). Improper
+          Certificate Validation, High Severity. Fixed by 1.5.0; also
+          embargoed until 2027-01-10 (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872772:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: forge.tls
+          c.close() caching incomplete sessions; forge.tls is never
+          used). Uncaught Exception, High Severity. Fixed by 1.5.0; also
+          embargoed until 2027-01-10 (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872773:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: TLS 1.1 AES-CBC
+          explicit-IV length check in aesCipherSuites.js; forge.tls is
+          never used). Uncaught Exception, High Severity. Fixed by
+          1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
+          min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872776:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: name
+          constraints not checked against deprecated subjectAltName OID
+          2.5.29.7; CAMS never verifies certificate chains). Improper
+          Certificate Validation, Critical Severity. Fixed by 1.5.0;
+          also embargoed until 2027-01-10 (CAMS .npmrc
+          min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872781:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: AES-GCM
+          accepting an empty or invalid IV in cipherModes.js; AES-GCM is
+          only used for JWE encryption, and the Okta SDK only creates
+          JWS signatures). Improper Verification of Cryptographic
+          Signature, High Severity. Fixed by 1.5.0; also embargoed until
+          2027-01-10 (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24872784:
+    - '*':
+        reason: >-
+          Same 2026-12-29 node-forge@1.4.4 batch disclosure as
+          SNYK-JS-NODEFORGE-24872701 above; see that entry for the
+          reachability analysis (verified not reachable: forge.tls
+          handleClientHello session resumption bypassing verifyClient;
+          forge.tls is never used). Authentication Bypass Using an
+          Alternate Path or Channel, Medium Severity. Fixed by 1.5.0;
+          also embargoed until 2027-01-10 (CAMS .npmrc
+          min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z
+  SNYK-JS-NODEFORGE-24922359:
+    - '*':
+        reason: >-
+          Interpretation Conflict (Medium Severity, CVE-2026-159085) in
+          node-forge@1.4.4: pem.decode() can skip a PEM message and return
+          a later one with the same label. Not reachable in CAMS: same
+          single path as SNYK-JS-NODEFORGE-24872701 above, and CAMS's Okta
+          key is a JSON JWK parsed by JSON.parse and rasha, never
+          PEM-decoded by node-forge. Fixed by 1.5.0; also embargoed until
+          2027-01-10 (CAMS .npmrc min-release-age=14).
+        expires: 2027-01-11T00:00:00.000Z

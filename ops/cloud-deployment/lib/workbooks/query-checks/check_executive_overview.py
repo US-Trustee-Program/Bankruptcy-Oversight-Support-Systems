@@ -373,7 +373,7 @@ def signin(email, roles, offices):
 # Range 12-01..12-08 (end exclusive). Counted:
 #   ann at exactly the range start: Paralegal, Manhattan.
 #   lee twice (12-02, 12-04): Trial Attorney and Data Verifier, Manhattan (Region 2) and Wilmington (Region 3).
-#   sam: Trial Attorney plus temporarily granted (PIM) access to Buffalo: PrivilegedIdentityUser, Manhattan, Buffalo.
+#   sam: Trial Attorney from before Privileged Identity was retired, with temporary access to Buffalo: PrivilegedIdentityUser, Manhattan, Buffalo.
 #   bo: a role CAMS doesn't label yet, Seattle (Region 18, to prove numeric order: 18 after 3).
 # Not counted (each would add an Auditor row and raise Wilmington or Seattle or Buffalo): a sign-in with
 # an empty email, one with no email key, one just before the range, one exactly at the range end, and a
@@ -402,15 +402,26 @@ check("people by role", run("people-by-role", GROUPS), [
     {"Role": "Data Verifier", "People": 1},
     {"Role": "FutureRole", "People": 1},
     {"Role": "Paralegal", "People": 1},
-    {"Role": "Privileged Identity Management", "People": 1},
+    {"Role": "Privileged Identity (retired)", "People": 1},
 ])
-# Manhattan: ann, lee, sam = 3. Buffalo (sam's PIM office), Seattle, Wilmington: 1 each, by name.
+# Manhattan: ann, lee, sam = 3. Buffalo (sam's temporary office), Seattle, Wilmington: 1 each, by name.
 check("people by office", run("people-by-office", GROUPS), [
     {"Office": "Manhattan (Region 2)", "People": 3},
     {"Office": "Buffalo (Region 2)", "People": 1},
     {"Office": "Seattle (Region 18)", "People": 1},
     {"Office": "Wilmington (Region 3)", "People": 1},
 ])
+# The per-person usage list (people-usage.json) has no fixture checks, so hold its role labels to
+# the ones checked above.
+def role_labels(query):
+    return query[query.index("let roleLabels"):query.index("];", query.index("let roleLabels"))]
+
+
+PEOPLE_USAGE = WORKBOOK.parent / "people-usage.json"
+usage_queries = [item["content"]["query"] for item in json.loads(PEOPLE_USAGE.read_text())["items"]
+                 if "let roleLabels" in item["content"].get("query", "")]
+check("per-person usage list has the same role labels", [role_labels(q) for q in usage_queries],
+      [role_labels(QUERIES["people-by-role"])])
 # Lee counts once overall too: ann, lee, sam, bo = 4.
 check("people by group, overall total counts each person once", run("people-growth-kpis", GROUPS)[0],
       {"Metric": "Active People (selected period)", "Value": 4.0, "Note": "2 sign-ins had no work email and are not counted"})
