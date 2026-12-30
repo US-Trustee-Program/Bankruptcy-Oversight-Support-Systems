@@ -14,6 +14,7 @@ import useDebounce from '@/lib/hooks/UseDebounce';
 import { Stop } from '@/lib/components/Stop';
 import PhoneNumberInput from '@/lib/components/PhoneNumberInput';
 import ZipCodeInput from '@/lib/components/ZipCodeInput';
+import { getOfficePhone, normalizePublicPhones } from '@common/cams/contact';
 import { TrusteeInput, TrusteePatchBody } from '@common/cams/trustees';
 import { TrusteePublicFormData, trusteePublicSpec } from './trusteeForms.types';
 import { flattenReasonMap, validateEach, validateObject } from '@common/cams/validation';
@@ -21,6 +22,7 @@ import { normalizeFormData } from './trusteeForms.utils';
 import { scrollToFirstError } from '@/lib/utils/form-helpers';
 
 const getInitialFormData = (info: Partial<TrusteeInput> | undefined): TrusteePublicFormData => {
+  const officePhone = getOfficePhone(info?.public);
   return {
     firstName: info?.firstName,
     lastName: info?.lastName,
@@ -31,8 +33,8 @@ const getInitialFormData = (info: Partial<TrusteeInput> | undefined): TrusteePub
     city: info?.public?.address?.city,
     state: info?.public?.address?.state,
     zipCode: info?.public?.address?.zipCode,
-    phone: info?.public?.phone?.number,
-    extension: info?.public?.phone?.extension,
+    phone: officePhone?.number,
+    extension: officePhone?.extension,
     email: info?.public?.email,
     website: info?.public?.website,
   };
@@ -124,7 +126,15 @@ function TrusteePublicContactForm(props: Readonly<TrusteePublicContactFormProps>
           zipCode: formData.zipCode,
           countryCode: 'US',
         },
-        phone: { number: formData.phone, extension: formData.extension || undefined },
+        phones: [
+          {
+            number: formData.phone ?? '',
+            extension: formData.extension || undefined,
+            type: 'office',
+          },
+          // This form edits only the Office number.
+          ...normalizePublicPhones(props.trustee?.public).filter(({ type }) => type !== 'office'),
+        ],
         email: formData.email,
         website: formData.website || '',
       };

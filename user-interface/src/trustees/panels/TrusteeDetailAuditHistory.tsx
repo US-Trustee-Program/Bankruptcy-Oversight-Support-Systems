@@ -32,6 +32,7 @@ import {
 } from '@common/cams/trustee-upcoming-key-dates';
 import React from 'react';
 import FormattedContact from '@/lib/components/cams/FormattedContact';
+import FormattedPublicContact from './FormattedPublicContact';
 import { Auditable } from '@common/cams/auditable';
 import { CamsRole } from '@common/cams/roles';
 
@@ -76,18 +77,16 @@ function ShowTrusteePublicContactHistory(props: ShowTrusteePublicContactHistoryP
     <tr>
       <td data-testid={`change-type-public-contact-${idx}`}>Public Contact</td>
       <td data-testid={`previous-contact-${idx}`}>
-        <FormattedContact
+        <FormattedPublicContact
           contact={history.before}
-          typedPhonesEnabled={false}
           className="trustee-audit-history__address-before"
           testIdPrefix={`previous-contact-${idx}`}
           showLinks={false}
         />
       </td>
       <td data-testid={`new-contact-${idx}`}>
-        <FormattedContact
+        <FormattedPublicContact
           contact={history.after}
-          typedPhonesEnabled={false}
           className="trustee-audit-history__address-after"
           testIdPrefix={`new-contact-${idx}`}
           showLinks={false}

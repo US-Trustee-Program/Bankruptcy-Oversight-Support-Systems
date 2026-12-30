@@ -1,3 +1,4 @@
+import { getOfficePhone } from '@common/cams/contact';
 import { CanonicalTrusteeSource } from '@common/cams/dataflow-events';
 import { Trustee } from '@common/cams/trustees';
 import {
@@ -35,7 +36,7 @@ export function projectTrustee(trustee: Trustee): ProjectedTrustee {
     lastName: trustee.lastName,
     name: trustee.name,
     address: trustee.public?.address,
-    phone: trustee.public?.phone,
+    phone: getOfficePhone(trustee.public),
     email: trustee.public?.email,
   };
 }

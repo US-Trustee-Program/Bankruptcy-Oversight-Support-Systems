@@ -211,7 +211,7 @@ function createTrustee(opts: {
         zipCode: '10001',
         countryCode: 'US',
       },
-      phone: { number: '212-555-0100' },
+      phones: [{ number: '212-555-0100', type: 'office' }],
       email: `${opts.firstName.toLowerCase()}.${opts.lastName.toLowerCase()}@example.com`,
     },
     createdOn: now,

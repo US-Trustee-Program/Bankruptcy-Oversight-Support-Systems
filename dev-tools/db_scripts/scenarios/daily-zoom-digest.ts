@@ -169,7 +169,7 @@ type Contact = {
     zipCode: string;
     countryCode: string;
   };
-  phone: { number: string };
+  phones: { number: string; type: 'office' }[];
   email: string;
   website?: string;
 };
@@ -184,14 +184,14 @@ function contact(n: string): Contact {
       zipCode: '20001',
       countryCode: 'US',
     },
-    phone: { number: `202-555-02${n}${n}` },
+    phones: [{ number: `202-555-02${n}${n}`, type: 'office' }],
     email: `contact-${n}@example.com`,
     website: `https://contact-${n}.example.com`,
   };
 }
 
 function withPhone(value: Contact, number: string): Contact {
-  return { ...value, phone: { number } };
+  return { ...value, phones: [{ number, type: 'office' }] };
 }
 
 /** A CAMS-990 trustee: one active ch 7 appointment in '081' and the given live card values. */

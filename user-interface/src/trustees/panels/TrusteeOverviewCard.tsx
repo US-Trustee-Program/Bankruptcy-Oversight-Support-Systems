@@ -2,7 +2,7 @@ import './TrusteeOverviewCard.scss';
 import { Trustee } from '@common/cams/trustees';
 import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import { IconLabel } from '@/lib/components/cams/IconLabel/IconLabel';
-import FormattedContact from '@/lib/components/cams/FormattedContact';
+import FormattedPublicContact from './FormattedPublicContact';
 import { TrusteeName } from '@/case-detail/panels/TrusteeName';
 
 interface TrusteeOverviewCardProps {
@@ -50,11 +50,7 @@ export default function TrusteeOverviewCard({
                 trustee.name
               )}
             </div>
-            <FormattedContact
-              contact={trustee.public}
-              typedPhonesEnabled={false}
-              testIdPrefix={testIdPrefix}
-            />
+            <FormattedPublicContact contact={trustee.public} testIdPrefix={testIdPrefix} />
           </div>
         </div>
       </div>

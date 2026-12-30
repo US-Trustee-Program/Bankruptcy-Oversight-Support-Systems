@@ -244,13 +244,15 @@ describe('TrusteeDetailAuditHistory - Core Tests', () => {
     expect(previousContact.querySelector('.city-state-zip')).toHaveTextContent(
       'Old City, NY 12345',
     );
-    expect(previousContact.querySelector('.phone')).toHaveTextContent('555-123-4567, ext. 123');
+    expect(previousContact.querySelector('.phone')).toHaveTextContent(
+      '555-123-4567, ext. 123(Office)',
+    );
     expect(previousContact.querySelector('.email')).toHaveTextContent('old@example.com');
 
     expect(newContact.querySelector('.address1')).toHaveTextContent('456 New St');
     expect(newContact.querySelector('.address2')).toHaveTextContent('Suite 100');
     expect(newContact.querySelector('.city-state-zip')).toHaveTextContent('New City, CA 54321');
-    expect(newContact.querySelector('.phone')).toHaveTextContent('555-987-6543, ext. 456');
+    expect(newContact.querySelector('.phone')).toHaveTextContent('555-987-6543, ext. 456(Office)');
     expect(newContact.querySelector('.email')).toHaveTextContent('new@example.com');
     expect(screen.getByTestId('changed-by-0')).toHaveTextContent('SYSTEM');
     expect(screen.getByTestId('change-date-0')).toHaveTextContent('01/16/2024');

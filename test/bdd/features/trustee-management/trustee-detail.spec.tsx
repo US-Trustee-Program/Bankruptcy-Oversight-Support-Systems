@@ -102,7 +102,7 @@ describe('Feature: View Trustee Details (Full Stack)', () => {
           countryCode: 'US',
         },
         email: 'john.doe@example.com',
-        phone: { number: '555-123-4567', extension: '1234' },
+        phones: [{ number: '555-123-4567', extension: '1234', type: 'office' }],
       },
       internal: {
         address: {
@@ -164,7 +164,7 @@ describe('Feature: View Trustee Details (Full Stack)', () => {
       trusteeId: '456',
       name: 'Jane Smith',
       public: {
-        phone: { number: '555-999-8888' },
+        phones: [{ number: '555-999-8888', type: 'office' }],
         address: {
           address1: '', // Empty address
           city: '',

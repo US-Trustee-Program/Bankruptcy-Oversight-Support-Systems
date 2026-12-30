@@ -20,7 +20,13 @@ import {
   TransferOrder,
 } from '../orders';
 import { Debtor, DebtorAttorney, Party, LegacyAddress, LegacyTrustee } from '../parties';
-import { PhoneNumber, Address, ContactInformation, TypedPhoneNumber } from '../contact';
+import {
+  PhoneNumber,
+  Address,
+  ContactInformation,
+  PublicContactInformation,
+  TypedPhoneNumber,
+} from '../contact';
 import { Trustee, TrusteeHistory, TrusteeInput } from '../trustees';
 import { FIRST_NAME_MAX, LAST_NAME_MAX } from '../trustees-validators';
 import { TrusteeNote, TrusteeNoteDeleteRequest, TrusteeNoteEditRequest } from '../trustee-notes';
@@ -526,6 +532,13 @@ function getContactInformation(override: Partial<ContactInformation> = {}): Cont
   };
 }
 
+function getPublicContact(
+  override: Partial<PublicContactInformation> = {},
+): PublicContactInformation {
+  const { phone: _phone, ...contact } = getContactInformation();
+  return { ...contact, phones: [{ ...getPhone(), type: 'office' }], ...override };
+}
+
 function getParty(options: Options<Party> = { override: {} }): Party {
   const { entityType, override } = options;
   const party: Party = {
@@ -623,7 +636,7 @@ function getTrusteeInput(override: Partial<TrusteeInput> = {}): TrusteeInput {
     lastName,
     middleName,
     name: nameParts.join(' '),
-    public: getContactInformation(),
+    public: getPublicContact(),
     ...override,
   };
 }
@@ -632,7 +645,7 @@ function getChapter13Trustee(override: Partial<Trustee> = {}): Trustee {
   const trusteeLastName = faker.person.lastName().toLowerCase().replace(/\s/g, '-');
   const firstName = (override.firstName ?? faker.person.firstName()).slice(0, FIRST_NAME_MAX);
   const lastName = (override.lastName ?? faker.person.lastName()).slice(0, LAST_NAME_MAX);
-  const publicContact = getContactInformation({
+  const publicContact = getPublicContact({
     website: `https://www.${trusteeLastName}-ch13.com`,
   });
   const internalContact = getContactInformation({
@@ -1249,6 +1262,7 @@ const MockData = {
   randomUstpOffice,
   getAddress,
   getContactInformation,
+  getPublicContact,
   getLegacyAddress,
   getPhone,
   getStaffAssignee,

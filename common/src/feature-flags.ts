@@ -23,6 +23,7 @@ export const testFeatureFlags: FeatureFlagSet = {
   'transfer-orders-enabled': true,
   'trustee-assigned-staff-enabled': true,
   'trustee-case-list': true,
+  'trustee-public-office-fax': true,
   'trustee-verification-enabled': true,
 };
 

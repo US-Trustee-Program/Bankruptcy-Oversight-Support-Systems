@@ -68,6 +68,7 @@
  */
 
 import type { SeedOperation } from '../../runner.js';
+import type { TypedPhoneNumber } from '@common/cams/contact.js';
 import { generateSearchTokens } from '../lib/phonetic-tokens.js';
 import { TOD_SEED_ID_MIN } from '../lib/tod-seed-ids.js';
 
@@ -116,7 +117,7 @@ type CamsProfile = {
   name: string;
   firstName: string;
   lastName: string;
-  public: { address: Address; phone?: { number: string }; email?: string; companyName?: string };
+  public: { address: Address; phones?: TypedPhoneNumber[]; email?: string; companyName?: string };
   internal?: { address: Address };
 };
 
@@ -202,7 +203,7 @@ const LINKED: {
       lastName: 'Exact',
       public: {
         address: springfield('100 Main St'),
-        phone: { number: '217-555-0110' },
+        phones: [{ number: '217-555-0110', type: 'office' }],
         email: 'avery.exact@example.com',
       },
     },
@@ -222,7 +223,7 @@ const LINKED: {
       lastName: 'Brown',
       public: {
         address: springfield('2100 Name St'),
-        phone: { number: '217-555-0121' },
+        phones: [{ number: '217-555-0121', type: 'office' }],
         email: 'robert.browne@example.com',
       },
     },
@@ -243,7 +244,7 @@ const LINKED: {
       lastName: 'Firm',
       public: {
         address: springfield('2200 Company St'),
-        phone: { number: '217-555-0122' },
+        phones: [{ number: '217-555-0122', type: 'office' }],
         email: 'jamie.firm@example.com',
         companyName: 'New Firm LLP',
       },
@@ -264,7 +265,7 @@ const LINKED: {
       lastName: 'Mover',
       public: {
         address: springfield('501 Pine St'),
-        phone: { number: '217-555-0123' },
+        phones: [{ number: '217-555-0123', type: 'office' }],
         email: 'kai.mover@example.com',
       },
     },
@@ -286,7 +287,7 @@ const LINKED: {
       lastName: 'Backoffice',
       public: {
         address: springfield('2400 Front St'),
-        phone: { number: '217-555-0124' },
+        phones: [{ number: '217-555-0124', type: 'office' }],
         email: 'lane.backoffice@example.com',
       },
       internal: { address: springfield('601 Back St', '62703') },
@@ -307,7 +308,7 @@ const LINKED: {
       lastName: 'Caller',
       public: {
         address: springfield('2500 Ring Rd'),
-        phone: { number: '217-555-0199' },
+        phones: [{ number: '217-555-0199', type: 'office' }],
         email: 'morgan.caller@example.com',
       },
     },
@@ -327,7 +328,7 @@ const LINKED: {
       lastName: 'Mailer',
       public: {
         address: springfield('2600 Post Rd'),
-        phone: { number: '217-555-0126' },
+        phones: [{ number: '217-555-0126', type: 'office' }],
         email: 'noel.mailer@example.org',
       },
     },
@@ -348,7 +349,7 @@ const LINKED: {
       lastName: 'Splitstreet',
       public: {
         address: springfield('2700 Split Ave', '62701', 'Suite 3'),
-        phone: { number: '217-555-0127' },
+        phones: [{ number: '217-555-0127', type: 'office' }],
         email: 'sam.splitstreet@example.com',
       },
     },
@@ -379,7 +380,7 @@ const LINKED: {
       lastName: 'Apptmerged',
       public: {
         address: springfield('6900 Appt St'),
-        phone: { number: '217-555-0169' },
+        phones: [{ number: '217-555-0169', type: 'office' }],
         email: 'jude.apptmerged@example.com',
       },
     },
@@ -416,7 +417,7 @@ const LINKED: {
       lastName: 'Pageorder',
       public: {
         address: springfield('4100 Merge St'),
-        phone: { number: '217-555-0141' },
+        phones: [{ number: '217-555-0141', type: 'office' }],
         email: 'vale.pageorder@example.com',
       },
     },
@@ -447,7 +448,7 @@ const LINKED: {
       lastName: 'Mixed',
       public: {
         address: springfield('5500 Merge St'),
-        phone: { number: '217-555-0156' },
+        phones: [{ number: '217-555-0156', type: 'office' }],
         email: 'lark.mixed@example.com',
       },
       internal: { address: springfield('5501 Back St', '62702') },
@@ -477,7 +478,7 @@ const LINKED: {
       lastName: 'Twin',
       public: {
         address: springfield('5700 Twin St'),
-        phone: { number: '217-555-0157' },
+        phones: [{ number: '217-555-0157', type: 'office' }],
         email: 'moss.twin@example.com',
       },
     },
@@ -507,7 +508,7 @@ const LINKED: {
       lastName: 'Twooffice',
       public: {
         address: springfield('5070 Subv Ave'),
-        phone: { number: '217-555-0177' },
+        phones: [{ number: '217-555-0177', type: 'office' }],
         email: 'nell.twooffice@example.com',
       },
     },
@@ -546,7 +547,10 @@ const CAMS_ONLY: { slug: string; cams: CamsProfile; truIds: string[] } = {
     name: 'Xen Native',
     firstName: 'Xen',
     lastName: 'Native',
-    public: { address: springfield('2900 New Rd'), phone: { number: '217-555-0129' } },
+    public: {
+      address: springfield('2900 New Rd'),
+      phones: [{ number: '217-555-0129', type: 'office' }],
+    },
   },
 };
 
@@ -656,7 +660,7 @@ const publicOf = (slug: string) => LINKED.find((l) => l.slug === slug)!.cams.pub
 function causeHistory() {
   const withPhone = (slug: string, number: string) => ({
     ...publicOf(slug),
-    phone: { number },
+    phones: [{ number, type: 'office' as const }],
   });
   const lane = (status: string) => ({
     chapter: '7',

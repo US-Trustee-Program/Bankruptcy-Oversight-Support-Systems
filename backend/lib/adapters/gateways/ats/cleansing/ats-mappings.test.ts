@@ -275,7 +275,7 @@ describe('ATS Mappings', () => {
             zipCode: '10001',
             countryCode: 'US',
           },
-          phone: { number: '555-123-4567' },
+          phones: [{ number: '555-123-4567', type: 'office' }],
           email: 'john.doe@example.com',
           companyName: 'Trustee Corp',
         },

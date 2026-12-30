@@ -7,9 +7,16 @@ import {
   ZOOM_PASSCODE_REGEX,
 } from './regex';
 import { FIELD_VALIDATION_MESSAGES } from './validation-messages';
-import { ValidationSpec } from './validation';
+import { VALID, ValidationSpec, ValidatorResult } from './validation';
 import { ZoomInfo, TrusteeContact } from './trustees';
-import { Address, ContactInformation, MAX_PHONE_NUMBERS } from './contact';
+import {
+  Address,
+  MAX_PHONE_NUMBERS,
+  PHONE_TYPE_LABELS,
+  PhoneType,
+  PublicContactInformation,
+  TypedPhoneNumber,
+} from './contact';
 import { TrusteeStaffInput } from './trustee-staff';
 import {
   email,
@@ -108,9 +115,29 @@ export const addressSpec: ValidationSpec<Address> = {
   countryCode: [countryCode],
 };
 
-export const contactInformationSpec: ValidationSpec<ContactInformation> = {
+const PUBLIC_PHONE_TYPES: PhoneType[] = ['office', 'fax'];
+
+const publicPhoneSpec: ValidationSpec<TypedPhoneNumber> = {
+  ...typedPhoneNumberSpec,
+  type: [V.isInSet(PUBLIC_PHONE_TYPES, 'Phone type must be Office or Fax')],
+};
+
+/** Public contact holds exactly one Office number and at most one Fax number. */
+function onePublicPhoneOfEachType(value: unknown): ValidatorResult {
+  const phones = Array.isArray(value) ? (value as Partial<TypedPhoneNumber>[]) : [];
+  const countOf = (type: PhoneType) => phones.filter((phone) => phone?.type === type).length;
+
+  const reasons = PUBLIC_PHONE_TYPES.filter((type) => countOf(type) > 1).map(
+    (type) => `Only one ${PHONE_TYPE_LABELS[type]} number is allowed`,
+  );
+  if (countOf('office') === 0) reasons.push('An Office number is required');
+
+  return reasons.length ? { reasons } : VALID;
+}
+
+export const publicContactSpec: ValidationSpec<PublicContactInformation> = {
   address: [V.spec(addressSpec)],
-  phone: [V.optional(V.spec(phoneSpec))],
+  phones: [V.optional(V.arrayOf(V.spec(publicPhoneSpec))), onePublicPhoneOfEachType],
   email: [V.optional(email)],
   website: [website],
   companyName: [companyName],

@@ -170,7 +170,7 @@ describe('compareTrusteeProfile', () => {
     },
     {
       field: 'phone',
-      camsChange: { public: { phone: { number: '555-010-0199' } } },
+      camsChange: { public: { phones: [{ number: '555-010-0199', type: 'office' }] } },
       camsValue: '555-010-0199',
       todValue: '555-010-0100',
     },
@@ -242,7 +242,7 @@ describe('compareTrusteeProfile', () => {
         ...base.public,
         companyName: 'EXAMPLE trustee  services',
         address: { ...base.public.address, address1: '100 MAIN  ST ' },
-        phone: { number: '(555) 010.0100' },
+        phones: [{ number: '(555) 010.0100', type: 'office' }],
         email: 'PAT@Example.COM',
       },
     };
@@ -256,6 +256,21 @@ describe('compareTrusteeProfile', () => {
     expect(compareTrusteeProfile(migratedTrustee(tod, ['101']), [tod])).toEqual([]);
   });
 
+  test.each([
+    ['nothing when the numbers match', '555-010-0100', []],
+    ['a phone difference when they do not', '555-010-0199', ['phone']],
+  ])('should report, for an untyped CAMS phone, %s', (_description, number, expected) => {
+    const tod = todRecord();
+    const base = migratedTrustee(tod, ['101']);
+    const { phones: _phones, ...contact } = base.public;
+    const cams: Trustee = {
+      ...base,
+      public: { ...contact, phone: { number } } as Trustee['public'],
+    };
+
+    expect(compareTrusteeProfile(cams, [tod]).map(({ field }) => field)).toEqual(expected);
+  });
+
   test('should report nothing when only the CAMS phone carries a leading country-code digit', () => {
     // Unlike the TOD side above (cleaned by transformTrusteeRecord before comparison), nothing
     // upstream normalizes the CAMS side's own stored phone number - normalizeForComparison must
@@ -264,7 +279,7 @@ describe('compareTrusteeProfile', () => {
     const base = migratedTrustee(tod, ['101']);
     const cams: Trustee = {
       ...base,
-      public: { ...base.public, phone: { number: '1-555-010-0100' } },
+      public: { ...base.public, phones: [{ number: '1-555-010-0100', type: 'office' }] },
     };
 
     expect(compareTrusteeProfile(cams, [tod])).toEqual([]);
@@ -335,7 +350,13 @@ describe('compareTrusteeProfile', () => {
       });
       const closer = todRecord({ ID: 102, TELEPHONE: '555-010-0102' });
       const base = migratedTrustee(closer, ['101', '102']);
-      const cams = { ...base, public: { ...base.public, phone: { number: '555-010-0199' } } };
+      const cams = {
+        ...base,
+        public: {
+          ...base.public,
+          phones: [{ number: '555-010-0199', type: 'office' as const }],
+        },
+      };
 
       expect(compareTrusteeProfile(cams, [farther, closer])).toEqual([
         expect.objectContaining({

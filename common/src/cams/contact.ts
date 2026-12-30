@@ -40,6 +40,20 @@ export type ContactWithPartialPhoneAndAddress = Omit<
 export type PhoneType = 'direct' | 'fax' | 'home' | 'office' | 'personalMobile' | 'workMobile';
 export type TypedPhoneNumber = PhoneNumber & { type: PhoneType };
 
+/** Public contact information. Its phones are one Office number and, optionally, one Fax number. */
+export type PublicContactInformation = Omit<ContactInformation, 'phone'> & {
+  phones?: TypedPhoneNumber[];
+};
+
+/**
+ * The phones of a public contact as stored now (`phones`) or before CAMS-997 (`phone`). Change
+ * history keeps the old shape permanently.
+ */
+export type StoredPublicPhones = {
+  phones?: TypedPhoneNumber[];
+  phone?: Partial<PhoneNumber>;
+};
+
 export const MAX_PHONE_NUMBERS = 20;
 export const MAX_EXTENSION_LENGTH = 6;
 
@@ -87,6 +101,29 @@ export function normalizeContactPhones(
   }
 
   return [];
+}
+
+/** The public numbers in either stored shape. A phone stored without a type is the Office number. */
+export function normalizePublicPhones(contact: StoredPublicPhones | undefined): TypedPhoneNumber[] {
+  if (contact?.phones) return contact.phones;
+  if (!contact?.phone?.number) return [];
+  return [{ ...contact.phone, number: contact.phone.number, type: 'office' }];
+}
+
+/** The public Office number in either stored shape, without its type. */
+export function getOfficePhone(contact: StoredPublicPhones | undefined): PhoneNumber | undefined {
+  const office = normalizePublicPhones(contact).find((phone) => phone.type === 'office');
+  if (!office) return undefined;
+  const { type: _type, ...phone } = office;
+  return phone;
+}
+
+/** Rewrites a public contact in either stored shape to the current one. */
+export function normalizePublicContact<T extends StoredPublicPhones>(
+  contact: T,
+): Omit<T, 'phone' | 'phones'> & { phones: TypedPhoneNumber[] } {
+  const { phone: _phone, phones: _phones, ...rest } = contact;
+  return { ...rest, phones: normalizePublicPhones(contact) };
 }
 
 export function getPhonesToDisplay(

@@ -20,6 +20,7 @@
  *
  * Usage: npx tsx --tsconfig ../../backend/tsconfig.json sync-acms-professional-ids-audit/scripts/anchored-levenshtein-backtest.ts
  */
+import { getOfficePhone } from '../../../../common/src/cams/contact';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -255,7 +256,7 @@ function run() {
     const acmsTrustee = toAcmsTrusteeParty(r.decoded);
     const t = r.candidates[0];
     const addressScore = calculateAddressScore(acmsTrustee.legacy, t.public.address);
-    const phoneScore = calculatePhoneScore(acmsTrustee.legacy?.phone, t.public.phone);
+    const phoneScore = calculatePhoneScore(acmsTrustee.legacy?.phone, getOfficePhone(t.public));
     const emailScore = calculateEmailScore(acmsTrustee.legacy?.email, t.public.email);
     return { r, t, addressScore, phoneScore, emailScore };
   });
@@ -296,7 +297,7 @@ function run() {
     const acmsTrustee = toAcmsTrusteeParty(r.decoded);
     const scored = r.candidates.map((t) => {
       const addressScore = calculateAddressScore(acmsTrustee.legacy, t.public.address);
-      const phoneScore = calculatePhoneScore(acmsTrustee.legacy?.phone, t.public.phone);
+      const phoneScore = calculatePhoneScore(acmsTrustee.legacy?.phone, getOfficePhone(t.public));
       const emailScore = calculateEmailScore(acmsTrustee.legacy?.email, t.public.email);
       return { t, addressScore, phoneScore, emailScore };
     });

@@ -36,9 +36,7 @@ const mockTrustee: Trustee = {
       zipCode: '10001',
       countryCode: 'US',
     },
-    phone: {
-      number: '212-555-0100',
-    },
+    phones: [{ number: '212-555-0100', type: 'office' }],
     email: 'john.doe@example.com',
   },
   updatedOn: '2025-01-01T00:00:00.000Z',
@@ -96,6 +94,12 @@ describe('TrusteeOverviewCard', () => {
   });
 
   describe('headerText prop', () => {
+    test('should label the public number Office', () => {
+      renderWithRouter(<TrusteeOverviewCard trustee={mockTrustee} />);
+
+      expect(screen.getByTestId('trustee-phone-number')).toHaveTextContent('212-555-0100(Office)');
+    });
+
     test('should render default header text "Public" when not provided', () => {
       renderWithRouter(<TrusteeOverviewCard trustee={mockTrustee} />);
 

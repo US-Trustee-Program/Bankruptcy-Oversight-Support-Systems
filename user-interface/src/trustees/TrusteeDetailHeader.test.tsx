@@ -20,7 +20,7 @@ const mockTrustee: Trustee = {
       zipCode: '12345',
       countryCode: 'US',
     },
-    phone: { number: '555-123-4567', extension: '1234' },
+    phones: [{ number: '555-123-4567', extension: '1234', type: 'office' }],
     email: 'john.doe.public@example.com',
   },
   updatedBy: SYSTEM_USER_REFERENCE,

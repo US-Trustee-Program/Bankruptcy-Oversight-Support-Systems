@@ -1682,7 +1682,7 @@ describe('TrusteeMatchVerificationUseCase', () => {
             zipCode: '85004',
             countryCode: 'US',
           },
-          phone: { number: '602-555-0155' },
+          phones: [{ number: '602-555-0155', type: 'office' }],
           email: 'rowan@relocated.example.com',
           ...overrides,
         },
@@ -1722,7 +1722,9 @@ describe('TrusteeMatchVerificationUseCase', () => {
 
     test('scores a genuine mismatch as a fail, not just "defined"', async () => {
       mockTrusteeRead.mockResolvedValue(
-        makeManualTrustee('trustee-manual', { phone: { number: '000-000-0000' } }),
+        makeManualTrustee('trustee-manual', {
+          phones: [{ number: '000-000-0000', type: 'office' }],
+        }),
       );
 
       const result = await useCase.scoreManualCandidate(

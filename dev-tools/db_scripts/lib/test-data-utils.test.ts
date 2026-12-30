@@ -215,9 +215,7 @@ describe('createTrusteeBase', () => {
       zipCode: '13201',
       countryCode: 'US',
     });
-    expect(trustee.public.phone).toEqual({
-      number: '315-555-0200',
-    });
+    expect(trustee.public.phones).toEqual([{ number: '315-555-0200', type: 'office' }]);
     expect(trustee.public.email).toBe('alice.brown@example.com');
   });
 
@@ -233,7 +231,7 @@ describe('createTrusteeBase', () => {
 
     expect(trustee.public.address.address1).toBeDefined();
     expect(trustee.public.address.zipCode).toBeDefined();
-    expect(trustee.public.phone.number).toMatch(/^\d{3}-\d{3}-\d{4}$/);
+    expect(trustee.public.phones[0].number).toMatch(/^\d{3}-\d{3}-\d{4}$/);
     expect(trustee.public.email).toContain('@');
   });
 });
@@ -423,11 +421,14 @@ describe('validators', () => {
       );
     });
 
-    test('throws if phone number not in ###-###-#### format', () => {
+    test.each([
+      ['typed', { phones: [{ number: '5551234567', type: 'office' as const }] }],
+      ['untyped', { phone: { number: '5551234567' } }],
+    ])('throws if %s phone number not in ###-###-#### format', (_shape, publicContact) => {
       const trustee = {
         name: 'John Doe',
         phoneticTokens: ['jo', 'do'],
-        public: { phone: { number: '5551234567' } },
+        public: publicContact,
       };
       expect(() => validators.assertTrusteeValid(trustee, 'Test')).toThrow(
         'Test: trustee "John Doe" phone "5551234567" not in ###-###-#### format',
@@ -450,7 +451,7 @@ describe('validators', () => {
         name: 'John Doe',
         phoneticTokens: ['jo', 'do'],
         public: {
-          phone: { number: '212-555-0100' },
+          phones: [{ number: '212-555-0100', type: 'office' as const }],
           email: 'john.doe@example.com',
         },
       };
@@ -671,7 +672,7 @@ describe('validators', () => {
               trusteeId: 'trustee-001',
               name: 'John Doe',
               phoneticTokens: ['jo', 'do'],
-              public: { phone: { number: '5551234567' } }, // Wrong format
+              public: { phones: [{ number: '5551234567', type: 'office' }] }, // Wrong format
             },
           ],
         },

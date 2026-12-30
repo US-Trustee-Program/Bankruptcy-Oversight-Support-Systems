@@ -3,6 +3,7 @@ import MockData from '@common/cams/test-utilities/mock-data';
 import { SYSTEM_USER_REFERENCE } from '@common/cams/auditable';
 import { TrusteeChangeSet, TrusteeDigestItem } from '@common/cams/notifications';
 import {
+  PublicContactSnapshot,
   Trustee,
   TrusteeAppointmentHistory,
   TrusteeDigestHistory,
@@ -11,7 +12,7 @@ import {
   TrusteeZoomInfoHistory,
   ZoomInfo,
 } from '@common/cams/trustees';
-import { ContactInformation } from '@common/cams/contact';
+import { PublicContactInformation, TypedPhoneNumber } from '@common/cams/contact';
 import { ApplicationContext } from '../../adapters/types/basic';
 import { createMockApplicationContext } from '../../testing/testing-utilities';
 import { MockMongoRepository } from '../../testing/mock-gateways/mock-mongo.repository';
@@ -78,8 +79,8 @@ function nameRecord(
 function contactRecord(
   trusteeId: string,
   updatedOn: string,
-  before: ContactInformation | undefined,
-  after: ContactInformation | undefined,
+  before: PublicContactSnapshot | undefined,
+  after: PublicContactSnapshot | undefined,
 ): TrusteePublicContactHistory {
   return {
     id: `${trusteeId}-contact-${updatedOn}`,
@@ -92,7 +93,11 @@ function contactRecord(
   };
 }
 
-const contactA: ContactInformation = {
+function officePhone(number: string, extension?: string): TypedPhoneNumber[] {
+  return [{ number, ...(extension && { extension }), type: 'office' }];
+}
+
+const contactA: PublicContactInformation = {
   companyName: 'Green Trustee LLC',
   address: {
     address1: '1 Main St',
@@ -101,7 +106,7 @@ const contactA: ContactInformation = {
     zipCode: '62701',
     countryCode: 'US',
   },
-  phone: { number: '555-555-0001' },
+  phones: officePhone('555-555-0001'),
   email: 'henry@example.test',
   website: 'https://green.example.test',
 };
@@ -297,7 +302,7 @@ describe('DailyZoomDigestUseCase', () => {
             zipCode: '62701',
             countryCode: 'US',
           },
-          phone: { number: '555-555-1234', extension: '12' },
+          phones: [{ number: '555-555-1234', extension: '12', type: 'office' }],
           email: 'henry@example.test',
         },
       }),
@@ -314,6 +319,20 @@ describe('DailyZoomDigestUseCase', () => {
       { label: 'Email', current: 'henry@example.test' },
       { label: 'Website', current: '' },
     ]);
+  });
+
+  test('a trustee stored with an untyped phone shows it as the phone', async () => {
+    const { phones: _phones, ...contact } = MockData.getPublicContact();
+    const stored = { ...contact, phone: { number: '555-555-1234', extension: '12' } };
+    trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomA, public: stored })];
+    historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA)];
+
+    await run();
+
+    expect(sentChangeSets()[0].digest!.publicContact).toContainEqual({
+      label: 'Phone',
+      current: '555-555-1234 x12',
+    });
   });
 
   test('public contact items the trustee does not have are listed empty', async () => {
@@ -352,7 +371,10 @@ describe('DailyZoomDigestUseCase', () => {
       MockData.getTrustee({
         trusteeId: 't-1',
         zoomInfo: zoomA,
-        public: { ...MockData.getTrustee().public, phone: { number: '555-555-1234' } },
+        public: {
+          ...MockData.getTrustee().public,
+          phones: [{ number: '555-555-1234', type: 'office' }],
+        },
       }),
     ];
     historyByDayStart[DEC_7.start] = [zoomRecord('t-1', at(DEC_7.start, 1), undefined, zoomA)];
@@ -876,7 +898,7 @@ describe('DailyZoomDigestUseCase', () => {
       ],
       [
         'Phone',
-        { phone: { number: '555-555-0002', extension: '7' } },
+        { phones: officePhone('555-555-0002', '7') },
         { label: 'Phone', current: '555-555-0002 x7', previous: '555-555-0001' },
       ],
       [
@@ -904,6 +926,32 @@ describe('DailyZoomDigestUseCase', () => {
       expect(changedItems(sentChangeSets()[0])).toEqual([item]);
     });
 
+    test.each([
+      ['the same number is not a change', '555-555-0001', undefined],
+      ['a new number shows the old one as previous', '555-555-0002', '555-555-0001'],
+    ])(
+      'when history goes from an untyped phone to an Office phone, %s',
+      async (_label, number, previous) => {
+        const { phones: _phones, ...contact } = contactA;
+        const before = { ...contact, phone: { number: '555-555-0001' } };
+        const after: PublicContactInformation = {
+          ...contact,
+          email: 'gray@example.test',
+          phones: officePhone(number),
+        };
+        trustees = [MockData.getTrustee({ trusteeId: 't-1', public: after })];
+        historyByDayStart[DEC_7.start] = [contactRecord('t-1', at(DEC_7.start, 1), before, after)];
+
+        await run();
+
+        expect(sentChangeSets()[0].digest!.publicContact).toContainEqual({
+          label: 'Phone',
+          current: number,
+          ...(previous && { previous }),
+        });
+      },
+    );
+
     test('contact items keep their order with Name first', async () => {
       trustees = [MockData.getTrustee({ trusteeId: 't-1', name: 'Henry Green', public: contactA })];
       historyByDayStart[DEC_7.start] = [
@@ -926,10 +974,10 @@ describe('DailyZoomDigestUseCase', () => {
     });
 
     test("a contact item shows the day's last value as current and its value before the day's first change as previous", async () => {
-      const phoneB = { ...contactA, phone: { number: '555-555-000B' } };
-      const phoneC = { ...contactA, phone: { number: '555-555-000C' } };
+      const phoneB = { ...contactA, phones: officePhone('555-555-000B') };
+      const phoneC = { ...contactA, phones: officePhone('555-555-000C') };
       // Edited again after the day ended; that edit belongs to the next day's email.
-      const savedNow = { ...contactA, phone: { number: '555-555-000D' } };
+      const savedNow = { ...contactA, phones: officePhone('555-555-000D') };
       trustees = [MockData.getTrustee({ trusteeId: 't-1', public: savedNow })];
       // Out of order on purpose: the repository does not sort.
       historyByDayStart[DEC_7.start] = [
@@ -1022,7 +1070,7 @@ describe('DailyZoomDigestUseCase', () => {
     });
 
     test('a name, contact or Zoom item that cancels out sends nothing and logs why', async () => {
-      const phoneChanged = { ...contactA, phone: { number: '555-555-0002' } };
+      const phoneChanged = { ...contactA, phones: officePhone('555-555-0002') };
       const zoomChanged = { ...zoomA, meetingId: 'B' };
       trustees = [
         MockData.getTrustee({
@@ -1053,7 +1101,7 @@ describe('DailyZoomDigestUseCase', () => {
     });
 
     test('a contact item that cancels out is not shown as changed beside a real Zoom change', async () => {
-      const phoneChanged = { ...contactA, phone: { number: '555-555-0002' } };
+      const phoneChanged = { ...contactA, phones: officePhone('555-555-0002') };
       const zoomAfter = { ...zoomA, passcode: '9999999999' };
       trustees = [MockData.getTrustee({ trusteeId: 't-1', zoomInfo: zoomAfter, public: contactA })];
       historyByDayStart[DEC_7.start] = [

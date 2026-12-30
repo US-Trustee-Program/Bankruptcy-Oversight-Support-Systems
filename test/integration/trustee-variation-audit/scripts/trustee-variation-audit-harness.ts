@@ -27,6 +27,7 @@
  *   2026-08-18-trustees.json Raw export of the trustees collection ({"documentType":"TRUSTEE"} docs)
  */
 
+import { getOfficePhone } from '../../../../common/src/cams/contact';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -175,7 +176,7 @@ function auditVariant(
 
   const nameScore = calculateNameScore(dxtrTrustee, trustee);
   const addressScore = calculateAddressScore(dxtrTrustee.legacy, trustee.public.address);
-  const phoneScore = calculatePhoneScore(dxtrTrustee.legacy?.phone, trustee.public.phone);
+  const phoneScore = calculatePhoneScore(dxtrTrustee.legacy?.phone, getOfficePhone(trustee.public));
   const emailScore = calculateEmailScore(dxtrTrustee.legacy?.email, trustee.public.email);
 
   return {

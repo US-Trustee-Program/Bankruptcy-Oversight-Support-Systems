@@ -126,6 +126,18 @@ describe('assignCauses', () => {
       expect(causeOf(fieldRow('phone'), [reformatted])).toEqual({ type: 'since-load' });
     });
 
+    test('should not blame an edit that only stored the untyped phone as the Office number', () => {
+      const office = { number: '555-111-2222', type: 'office' };
+      const edit = publicContactEdit({}, { phone: undefined, phones: [office] });
+      expect(causeOf(fieldRow('phone'), [edit])).toEqual({ type: 'since-load' });
+    });
+
+    test('should blame an edit that changed an untyped phone to a different Office number', () => {
+      const office = { number: '555-111-3333', type: 'office' };
+      const edit = publicContactEdit({}, { phone: undefined, phones: [office] });
+      expect(causeOf(fieldRow('phone'), [edit])).toMatchObject({ type: 'changed-in-cams' });
+    });
+
     test('should ignore edits by the system and ACMS', () => {
       const edits = [
         publicContactEdit({}, { phone: { number: '555-999-0000' } }, SYSTEM_USER_REFERENCE),

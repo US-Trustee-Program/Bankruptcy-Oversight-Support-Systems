@@ -1,5 +1,5 @@
-import { Address } from '@common/cams/contact';
-import { Trustee, TrusteeInput } from '@common/cams/trustees';
+import { Address, getOfficePhone } from '@common/cams/contact';
+import { PublicContactSnapshot, Trustee, TrusteeInput } from '@common/cams/trustees';
 import { normalizePhoneDigits } from '@common/cams/trustee-identity-normalization';
 import {
   TRUSTEE_APPOINTMENT_FIELDS,
@@ -15,7 +15,8 @@ import { AtsTrusteeRecord } from '../../adapters/types/ats.types';
 import { transformTrusteeRecord } from '../../adapters/gateways/ats/cleansing/ats-mappings';
 import { orderByPrimary } from '../dataflows/trustee-load-rules';
 
-export type ProfileSource = Partial<Pick<Trustee, 'name' | 'public' | 'internal'>> | TrusteeInput;
+export type ProfileSource =
+  (Partial<Pick<Trustee, 'name' | 'internal'>> & { public?: PublicContactSnapshot }) | TrusteeInput;
 
 /** A TOD record and whether it is in scope for "in TOD only", and if so, why. */
 export type ScopedTodRecord = {
@@ -58,7 +59,7 @@ export function profileValue(
     case 'internalAddress':
       return renderAddress(source.internal?.address);
     case 'phone':
-      return source.public?.phone?.number;
+      return getOfficePhone(source.public)?.number;
     case 'email':
       return source.public?.email;
   }

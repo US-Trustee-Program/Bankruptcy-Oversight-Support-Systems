@@ -66,7 +66,7 @@ function trustee(opts: {
         zipCode: '10001',
         countryCode: 'US',
       },
-      phone: { number: '212-555-0000' },
+      phones: [{ number: '212-555-0000', type: 'office' }],
       email: `${opts.id}@example.com`,
     },
     updatedOn: '2026-01-01T00:00:00.000Z',

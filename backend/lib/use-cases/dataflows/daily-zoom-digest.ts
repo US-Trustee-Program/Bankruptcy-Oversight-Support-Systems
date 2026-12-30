@@ -1,9 +1,11 @@
+import { getOfficePhone } from '@common/cams/contact';
 import {
   TrusteeChangeDigest,
   TrusteeChangeSet,
   TrusteeDigestItem,
 } from '@common/cams/notifications';
 import {
+  PublicContactSnapshot,
   Trustee,
   TrusteeAppointmentHistory,
   TrusteeDigestHistory,
@@ -12,7 +14,6 @@ import {
   TrusteeZoomInfoHistory,
   ZoomInfo,
 } from '@common/cams/trustees';
-import { ContactInformation } from '@common/cams/contact';
 import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import { isNotFoundError } from '../../common-errors/not-found-error';
@@ -349,11 +350,11 @@ type GroupHistory<T> = { day: T[]; later: T[] };
 
 const PUBLIC_CONTACT_ITEMS: {
   label: string;
-  format: (contact: Partial<ContactInformation>) => string;
+  format: (contact: Partial<PublicContactSnapshot>) => string;
 }[] = [
   { label: 'Company', format: (contact) => contact.companyName ?? '' },
   { label: 'Address', format: (contact) => formatAddress(contact) },
-  { label: 'Phone', format: (contact) => formatPhone(contact.phone) },
+  { label: 'Phone', format: (contact) => formatPhone(getOfficePhone(contact)) },
   { label: 'Email', format: (contact) => contact.email ?? '' },
   { label: 'Website', format: (contact) => contact.website ?? '' },
 ];

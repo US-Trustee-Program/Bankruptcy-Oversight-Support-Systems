@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import type { SeedOperation } from '../../runner.js';
+import type { TypedPhoneNumber } from '@common/cams/contact.js';
 import { generate, MISSING_TOD_ID, SEED_EDITOR } from './trustee-data-report.js';
 import { TOD_SEED_ID_MAX, TOD_SEED_ID_MIN } from '../lib/tod-seed-ids.js';
 
@@ -16,7 +17,7 @@ type CamsTrustee = {
   trusteeId: string;
   name: string;
   legacy: { truIds: string[] };
-  public: { address: Address; phone?: { number: string }; email?: string; companyName?: string };
+  public: { address: Address; phones?: TypedPhoneNumber[]; email?: string; companyName?: string };
   internal?: { address: Address };
 };
 type CamsAppointment = {
@@ -194,7 +195,7 @@ describe('trustee-data-report scenario', () => {
         state: row.STATE,
         zipCode: row.ZIP,
       },
-      phone: { number: row.TELEPHONE },
+      phones: [{ number: row.TELEPHONE, type: 'office' }],
       email: row.EMAIL_ADDRESS,
       ...present('companyName', row.COMPANY),
     });
@@ -347,7 +348,7 @@ describe('trustee-data-report scenario', () => {
       expect(edit.updatedBy).toEqual(SEED_EDITOR);
       expect(edit.before).toEqual({
         ...edit.after,
-        phone: { number: '217-555-0125' },
+        phones: [{ number: '217-555-0125', type: 'office' }],
       });
     });
 

@@ -5,7 +5,7 @@ import {
   Address,
   ContactInformation,
   Person,
-  PhoneNumber,
+  PublicContactInformation,
   TypedPhoneNumber,
   sortTypedPhoneNumbers,
 } from './contact';
@@ -114,7 +114,7 @@ export type ZoomInfo = {
 type TrusteeCore = Person & {
   name: string;
   status?: AppointmentStatus;
-  public: ContactInformation;
+  public: PublicContactInformation;
   internal?: TrusteeContact;
   staff?: TrusteeStaff[];
 };
@@ -187,9 +187,8 @@ export type TrusteeInput = TrusteeCore &
 
 export type TrusteePatchBody = Omit<Partial<Person>, 'middleName'> & {
   middleName?: string | null;
-  public?: Partial<Omit<ContactInformation, 'address' | 'phone'>> & {
+  public?: Partial<Omit<PublicContactInformation, 'address'>> & {
     address?: Partial<Address>;
-    phone?: Partial<PhoneNumber>;
   };
   internal?: TrusteeContact | null;
   banks?: string[] | null;
@@ -209,9 +208,12 @@ export type TrusteeNameHistory = AbstractTrusteeHistory<string, string> & {
   documentType: 'AUDIT_NAME';
 };
 
+/** Entries written before CAMS-997 hold one untyped `phone` and are never rewritten. */
+export type PublicContactSnapshot = PublicContactInformation | ContactInformation;
+
 export type TrusteePublicContactHistory = AbstractTrusteeHistory<
-  ContactInformation,
-  ContactInformation
+  PublicContactSnapshot,
+  PublicContactSnapshot
 > & {
   documentType: 'AUDIT_PUBLIC_CONTACT';
 };

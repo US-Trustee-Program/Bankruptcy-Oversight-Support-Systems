@@ -1,3 +1,4 @@
+import { PhoneNumber } from './contact';
 import { CanonicalTrusteeSource } from './dataflow-events';
 import { SerializedCamsError } from './serialized-cams-error';
 import { Trustee } from './trustees';
@@ -9,7 +10,8 @@ export type ProjectedTrustee = Pick<
   'trusteeId' | 'firstName' | 'middleName' | 'lastName' | 'name'
 > & {
   address?: Trustee['public']['address'];
-  phone?: Trustee['public']['phone'];
+  /** The public Office number. */
+  phone?: PhoneNumber;
   email?: Trustee['public']['email'];
 };
 

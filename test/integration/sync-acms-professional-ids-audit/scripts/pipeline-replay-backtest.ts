@@ -48,6 +48,7 @@
  *   COSMOS_DATABASE_NAME="cams-876-replay" \
  *   npx tsx --tsconfig ../../backend/tsconfig.json sync-acms-professional-ids-audit/scripts/pipeline-replay-backtest.ts
  */
+import { getOfficePhone } from '../../../../common/src/cams/contact';
 import * as fs from 'fs';
 import * as path from 'path';
 import { MongoClient } from 'mongodb';
@@ -402,7 +403,7 @@ async function run() {
           stagingDisposition: record.disposition,
           stagingTrusteeId,
           stagingTrusteeAddress: trusteeAddressString(stagingTrustee?.public?.address),
-          stagingTrusteePhone: stagingTrustee?.public?.phone?.number ?? '',
+          stagingTrusteePhone: getOfficePhone(stagingTrustee?.public)?.number ?? '',
           currentDisposition: 'skipped',
           currentTrusteeId: null,
           currentTrusteeAddress: '',
@@ -454,7 +455,7 @@ async function run() {
         stagingDisposition: record.disposition,
         stagingTrusteeId,
         stagingTrusteeAddress: trusteeAddressString(stagingTrustee?.public?.address),
-        stagingTrusteePhone: stagingTrustee?.public?.phone?.number ?? '',
+        stagingTrusteePhone: getOfficePhone(stagingTrustee?.public)?.number ?? '',
         currentDisposition: disposition,
         currentTrusteeId,
         currentTrusteeAddress: trusteeAddressString(currentCandidate?.camsRaw.address),

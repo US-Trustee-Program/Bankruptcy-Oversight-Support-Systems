@@ -7,7 +7,7 @@ import {
   computeTrusteeName,
 } from '@common/cams/trustees';
 import { TrusteeAppointmentInput } from '@common/cams/trustee-appointments';
-import { ContactInformation } from '@common/cams/contact';
+import { PublicContactInformation } from '@common/cams/contact';
 import { parseYesNo } from '@common/string-helper';
 import { USTP_OFFICE_NAME_MAP } from '../../dxtr/dxtr.constants';
 import {
@@ -274,7 +274,7 @@ export function transformTrusteeRecord(
   const secondaryZipPlus = a2IsPublic ? atsTrustee.ZIP_PLUS : atsTrustee.ZIP_PLUS_A2;
 
   // Build public contact information
-  const publicContact: ContactInformation = {
+  const publicContact: PublicContactInformation = {
     address: {
       address1: primaryStreet || '',
       address2: primaryStreet1 || undefined,
@@ -288,7 +288,7 @@ export function transformTrusteeRecord(
   // Add phone if present
   const formattedPhone = formatPhoneNumber(atsTrustee.TELEPHONE);
   if (formattedPhone) {
-    publicContact.phone = { number: formattedPhone };
+    publicContact.phones = [{ number: formattedPhone, type: 'office' }];
   }
 
   // Add email if present

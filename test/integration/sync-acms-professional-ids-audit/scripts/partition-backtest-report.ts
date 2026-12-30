@@ -34,6 +34,7 @@
  * Usage (from test/integration/):
  *   npx tsx --tsconfig ../../backend/tsconfig.json sync-acms-professional-ids-audit/scripts/partition-backtest-report.ts
  */
+import { getOfficePhone } from '../../../../common/src/cams/contact';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Trustee } from '../../../../common/src/cams/trustees';
@@ -282,7 +283,7 @@ async function main(): Promise<void> {
         trusteeId: r.disposition === 'linked' ? r.camsTrusteeId : null,
         trusteeName: trustee?.name ?? '',
         trusteeAddress: addressString(trustee?.public?.address),
-        trusteePhone: trustee?.public?.phone?.number ?? '',
+        trusteePhone: getOfficePhone(trustee?.public)?.number ?? '',
       };
       return [r.acmsProfessionalId, staging];
     }),

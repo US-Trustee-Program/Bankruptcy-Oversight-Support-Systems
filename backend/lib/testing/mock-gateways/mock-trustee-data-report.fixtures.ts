@@ -32,7 +32,7 @@ function linkedTo(todId: number, trusteeId: string, phone?: string): Trustee {
     middleName: input.middleName,
     lastName: input.lastName,
     name: input.name,
-    public: phone ? { ...input.public, phone: { number: phone } } : input.public,
+    public: phone ? { ...input.public, phones: [{ number: phone, type: 'office' }] } : input.public,
     internal: input.internal,
     legacy: { truIds: [String(todId)] },
   };

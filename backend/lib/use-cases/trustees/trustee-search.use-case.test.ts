@@ -22,7 +22,7 @@ describe('TrusteeSearchUseCase', () => {
         zipCode: '10001',
         countryCode: 'US',
       },
-      phone: { number: '(212) 555-0100' },
+      phones: [{ number: '(212) 555-0100', type: 'office' }],
       email: 'john.smith@example.com',
     },
   };
@@ -130,12 +130,23 @@ describe('TrusteeSearchUseCase', () => {
     context = await createMockApplicationContext();
   });
 
-  test('should map result fields correctly from trustee and appointments', async () => {
+  const { phones: _phones, ...contact } = mockTrustee1.public!;
+
+  test.each([
+    ['its Office number', mockTrustee1],
+    [
+      'an untyped phone',
+      {
+        ...mockTrustee1,
+        public: { ...contact, phone: { number: '(212) 555-0100' } } as Trustee['public'],
+      },
+    ],
+  ])('should map result fields from appointments and a trustee with %s', async (_d, trustee) => {
     const appointments = new Map<string, Partial<TrusteeAppointment>[]>();
     appointments.set('trustee-001', mockAppointments1);
 
     setupRepositories({
-      scoredResults: [mockTrustee1],
+      scoredResults: [trustee],
       appointmentsByTrustee: appointments,
     });
 
@@ -147,7 +158,7 @@ describe('TrusteeSearchUseCase', () => {
       trusteeId: mockTrustee1.trusteeId,
       name: mockTrustee1.name,
       address: mockTrustee1.public!.address,
-      phone: mockTrustee1.public!.phone,
+      phone: { number: '(212) 555-0100' },
       email: mockTrustee1.public!.email,
       matchType: 'phonetic',
     });
