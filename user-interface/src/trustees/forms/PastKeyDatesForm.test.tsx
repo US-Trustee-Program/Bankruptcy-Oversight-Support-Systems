@@ -995,12 +995,14 @@ describe('PastKeyDatesForm', () => {
   });
 
   test('keeps the selected appointment heading when a late response for the previous appointment arrives', async () => {
+    // Select a non-default variant: if the late write drops the selected entry,
+    // the heading falls back to the default (Chapter 12 standing) and this fails.
     const previousAppointment: TrusteeAppointment = {
-      ...subvAppointment,
+      ...ch12StandingAppointment,
       id: 'appointment-001',
     };
     const selectedAppointment: TrusteeAppointment = {
-      ...ch12StandingAppointment,
+      ...subvAppointment,
       id: 'appointment-002',
     };
     let resolvePrevious!: (value: { data: TrusteeAppointment[] }) => void;
@@ -1016,7 +1018,7 @@ describe('PastKeyDatesForm', () => {
     mockUseParams.mockReturnValue({ trusteeId: 'trustee-001', appointmentId: 'appointment-002' });
     rerender(formTree());
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Edit Past Key Dates' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Edit Other Key Dates' })).toBeInTheDocument();
     });
 
     await act(async () => {
@@ -1024,8 +1026,8 @@ describe('PastKeyDatesForm', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    expect(screen.getByRole('heading', { name: 'Edit Past Key Dates' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Edit Other Key Dates' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Edit Other Key Dates' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Edit Past Key Dates' })).not.toBeInTheDocument();
   });
 
   test('Save button stays disabled when only the appointments load fails', async () => {

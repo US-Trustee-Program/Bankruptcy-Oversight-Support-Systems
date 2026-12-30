@@ -108,8 +108,7 @@ export default function TrusteePerformanceReportForm(
 
   useEffect(() => {
     // The app unmounts this form on a route change, so this reset protects a
-    // caller that keeps the form mounted. A late response for the previous
-    // appointment is ignored by the isStale checks below.
+    // caller that keeps the form mounted.
     let isStale = false;
     setIsLoading(true);
     setLoadFailed(false);

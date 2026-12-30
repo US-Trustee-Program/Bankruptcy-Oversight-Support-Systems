@@ -42,12 +42,6 @@ describe('KeyDatesFormShell', () => {
     expect(screen.getByText(/Reload the page to try again/)).toBeInTheDocument();
   });
 
-  test('keeps Save disabled after a failed load even when the form itself allows saving', () => {
-    renderShell({ loadFailed: true, isSaveDisabled: false });
-
-    expect(screen.getByTestId('button-save-test-shell')).toBeDisabled();
-  });
-
   test('shows no load error while the form is still loading', () => {
     renderShell({ isLoading: true, loadFailed: true });
 

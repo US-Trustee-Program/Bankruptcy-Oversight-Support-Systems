@@ -11,9 +11,14 @@ export interface KeyDatesLoadErrorAlertProps {
  */
 export default function KeyDatesLoadErrorAlert(props: Readonly<KeyDatesLoadErrorAlertProps>) {
   return (
-    <Alert id={props.id} type={UswdsAlertStyle.Error} inline={true} show={true} slim>
-      Unable to load key dates for this appointment. Save is turned off so existing dates are not
-      overwritten. Reload the page to try again.
-    </Alert>
+    <Alert
+      id={props.id}
+      type={UswdsAlertStyle.Error}
+      inline={true}
+      show={true}
+      slim
+      className="flush-left"
+      message="Unable to load key dates for this appointment. Save is turned off so existing dates are not overwritten. Reload the page to try again."
+    />
   );
 }
