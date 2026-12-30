@@ -1,12 +1,11 @@
 import { ApplicationContext } from '../../types/basic';
 import { getCamsErrorWithStack } from '../../../common-errors/error-utilities';
 import { isNotFoundError } from '../../../common-errors/not-found-error';
+import { CamsError } from '../../../common-errors/cams-error';
 import { BadRequestError } from '../../../common-errors/bad-request';
 import {
   CamsPaginationResponse,
   CaseAppointmentDeleteFilter,
-  CaseAppointmentUpsertOptions,
-  ParkedAppointment,
   SurrogateAppointment,
   TrusteeCaseAppointmentsRepository,
 } from '../../../use-cases/gateways.types';
@@ -70,8 +69,6 @@ function stripMongoId(document: CaseAppointmentDocument): CaseAppointmentDocumen
   const { _id: _mongoId, ...rest } = document as CaseAppointmentDocument & { _id?: unknown };
   return rest;
 }
-
-const PARKED: CaseAppointmentDocumentType = 'CASE_APPOINTMENT_UNATTACHED';
 
 // Every appointment row, placed or parked (case not yet in CAMS). Placeholder lookups need both
 // (identity-task members are either), and deleteCaseAppointments must clear both.
@@ -163,6 +160,22 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
     } catch (originalError) {
       throw getCamsErrorWithStack(originalError, MODULE_NAME, {
         message: `Failed to retrieve case appointments for case ${caseId}.`,
+      });
+    }
+  }
+
+  async getParkedByCaseId(caseId: string): Promise<CaseAppointment[]> {
+    try {
+      const doc = using<CaseAppointmentDocument>();
+      const query = and(
+        doc('documentType').equals('CASE_APPOINTMENT_UNATTACHED'),
+        doc('caseId').equals(caseId),
+      );
+      const results = await this.casePartition.adapter<CaseAppointmentDocument>().find(query);
+      return results.map(stripMongoId);
+    } catch (originalError) {
+      throw getCamsErrorWithStack(originalError, MODULE_NAME, {
+        message: `Failed to retrieve parked case appointments for case ${caseId}.`,
       });
     }
   }
@@ -386,7 +399,6 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
   async upsert(
     appointment: CaseAppointmentInput,
     documentType: CaseAppointmentDocumentType = 'CASE_APPOINTMENT',
-    options: CaseAppointmentUpsertOptions = {},
   ): Promise<CaseAppointment> {
     assertValidChapter(appointment.chapter);
 
@@ -423,11 +435,6 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
           appointmentWithStatus[field] = stored[field];
         }
       }
-    }
-    // A caller-derived close date applies only when the source and the stored row give none, so it
-    // never replaces a court disposition.
-    if (!appointmentWithStatus.unassignedOn && options.fallbackUnassignedOn) {
-      appointmentWithStatus.unassignedOn = options.fallbackUnassignedOn;
     }
 
     // caseStatus follows the merged dates, whenever dateFiled is present (an enriched doc).
@@ -546,8 +553,15 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
   /**
    * The replaceOne filters in both partitions carry caseId (case-partition shard key) and
    * trusteeId (trustee-partition shard key) alongside id. A filter on id alone is a
-   * cross-partition operation on Cosmos; when it times out on the trustee-partition write after
-   * the case-partition write has committed, the old row is left stranded active there.
+   * cross-partition operation on Cosmos and can time out.
+   *
+   * The trustee partition is written first and the case partition last. Retries (reconcile, the
+   * sync) compare against the case partition alone, so it must change only after the trustee
+   * write succeeds: if the trustee write fails, the case partition still shows the old row and
+   * a retry redoes both. The exception is NotFound: a missing trustee copy has already diverged
+   * and no retry can repair it, so the case partition is still written and the NotFound is
+   * rethrown. A case-partition failure after the trustee write leaves the two copies different
+   * until a retry redoes both.
    */
   async updateCaseAppointment(appointment: CaseAppointment): Promise<CaseAppointment> {
     assertValidChapter(appointment.chapter);
@@ -578,14 +592,33 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
       updatedOn: new Date().toISOString(),
     };
 
+    const doc = using<CaseAppointmentDocument>();
+    const query = and(
+      doc('documentType').equals('CASE_APPOINTMENT'),
+      doc('id').equals(appointment.id),
+      doc('caseId').equals(appointment.caseId),
+      doc('trusteeId').equals(appointment.trusteeId),
+    );
+
+    let trusteeCopyMissing: CamsError | undefined;
     try {
-      const doc = using<CaseAppointmentDocument>();
-      const query = and(
-        doc('documentType').equals('CASE_APPOINTMENT'),
-        doc('id').equals(appointment.id),
-        doc('caseId').equals(appointment.caseId),
-        doc('trusteeId').equals(appointment.trusteeId),
+      await this.trusteePartition
+        .adapter<CaseAppointmentDocument>()
+        .replaceOne(query, updatedDocument);
+    } catch (trusteeError) {
+      this.context.logger.error(
+        MODULE_NAME,
+        `Dual-write update to trustee partition failed for appointment ${appointment.id}:`,
+        trusteeError,
       );
+      const error = getCamsErrorWithStack(trusteeError, MODULE_NAME, {
+        message: `Dual-write update to trustee partition failed for appointment ${appointment.id}.`,
+      });
+      if (!isNotFoundError(error)) throw error;
+      trusteeCopyMissing = error;
+    }
+
+    try {
       await this.casePartition
         .adapter<CaseAppointmentDocument>()
         .replaceOne(query, updatedDocument);
@@ -595,28 +628,7 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
       });
     }
 
-    try {
-      const doc = using<CaseAppointmentDocument>();
-      const query = and(
-        doc('documentType').equals('CASE_APPOINTMENT'),
-        doc('id').equals(appointment.id),
-        doc('caseId').equals(appointment.caseId),
-        doc('trusteeId').equals(appointment.trusteeId),
-      );
-      await this.trusteePartition
-        .adapter<CaseAppointmentDocument>()
-        .replaceOne(query, updatedDocument);
-    } catch (secondaryError) {
-      this.context.logger.error(
-        MODULE_NAME,
-        `Dual-write update to trustee partition failed for appointment ${appointment.id}:`,
-        secondaryError,
-      );
-      throw getCamsErrorWithStack(secondaryError, MODULE_NAME, {
-        message: `Dual-write update to trustee partition failed for appointment ${appointment.id}.`,
-      });
-    }
-
+    if (trusteeCopyMissing) throw trusteeCopyMissing;
     return updatedDocument;
   }
 
@@ -680,7 +692,7 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
     if (filter.divisionCodes?.length === 0) return 0;
     try {
       const doc = using<CaseAppointmentDocument>();
-      // Parked rows too: a delete must not leave rows for the heal to re-attach.
+      // Parked rows too: a delete must not leave rows to be attached when their case loads.
       const conditions: ConditionOrConjunction<CaseAppointmentDocument>[] = [
         doc('documentType').contains(PLACED_AND_PARKED_DOCUMENT_TYPES),
       ];
@@ -802,19 +814,27 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
     const doc = using<CaseAppointmentDocument>();
     const query = and(doc('documentType').equals('CASE_APPOINTMENT'), doc('caseId').equals(caseId));
 
-    // Update fields: do NOT include source (being removed in follow-up)
-    const updateFields = {
+    // closedDate and reopenedDate are written with the caseStatus they decide, and a date the case
+    // no longer has is removed, so a row never keeps a date that contradicts its status.
+    const $set: Record<string, string> = {
       dateFiled: fields.dateFiled,
       caseStatus: fields.caseStatus,
       chapter: fields.chapter,
       courtDivisionCode: fields.courtDivisionCode,
     };
+    const $unset: Record<string, ''> = {};
+    for (const field of ['closedDate', 'reopenedDate'] as const) {
+      if (fields[field]) {
+        $set[field] = fields[field];
+      } else {
+        $unset[field] = '';
+      }
+    }
+    const updateFields = Object.keys($unset).length ? { $set, $unset } : { $set };
 
     // Update case partition with updateMany to hit ALL appointments for this case
     try {
-      await this.casePartition
-        .adapter<CaseAppointmentDocument>()
-        .updateMany(query, updateFields as unknown as Partial<CaseAppointmentDocument>);
+      await this.casePartition.adapter<CaseAppointmentDocument>().updateMany(query, updateFields);
     } catch (originalError) {
       throw getCamsErrorWithStack(originalError, MODULE_NAME, {
         message: `Failed to update case fields for case ${caseId} in case partition.`,
@@ -844,7 +864,7 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
         );
         await this.trusteePartition
           .adapter<CaseAppointmentDocument>()
-          .updateMany(trusteeQuery, updateFields as unknown as Partial<CaseAppointmentDocument>);
+          .updateMany(trusteeQuery, updateFields);
       } catch (secondaryError) {
         this.context.logger.error(
           MODULE_NAME,
@@ -914,56 +934,6 @@ export class TrusteeCaseAppointmentsMongoRepository implements TrusteeCaseAppoin
     );
     const results = await this.trusteePartition.adapter<CaseAppointmentDocument>().find(query);
     return results.map(stripMongoId);
-  }
-
-  /**
-   * Heal's page of parked rows: CASE_APPOINTMENT_UNATTACHED filed on or after dateFiledFrom,
-   * cursor-paginated on _id. Reads the trustee partition, where the out-of-band
-   * documentType_1_dateFiled_1 index (index-trustee-case-appointments.js) supports it. A cursor,
-   * not a shrinking set: rows whose case is still missing stay parked and would otherwise be
-   * re-read forever.
-   */
-  async findParkedFiledOnOrAfter(
-    dateFiledFrom: string,
-    lastId: string | null,
-    limit: number,
-  ): Promise<Array<ParkedAppointment>> {
-    type ParkedQueryable = CaseAppointmentDocument & { _id: string };
-    const doc = using<ParkedQueryable>();
-    const conditions = [
-      doc('documentType').equals(PARKED),
-      doc('dateFiled').greaterThanOrEqual(dateFiledFrom),
-    ];
-    if (lastId) conditions.push(doc('_id').greaterThan(lastId));
-    try {
-      const sortSpec = QueryBuilder.orderBy<ParkedQueryable>(['_id', 'ASCENDING']);
-      return await this.trusteePartition
-        .adapter<ParkedQueryable>()
-        .find(and(...conditions), sortSpec, limit);
-    } catch (originalError) {
-      throw getCamsErrorWithStack(originalError, MODULE_NAME, {
-        message: 'Failed to retrieve parked case appointments.',
-      });
-    }
-  }
-
-  /**
-   * Parked rows filed on exactly dateFiled. Heal counts the rows that aged out of its window on
-   * this run (dateFiled one day before the window start) as abandoned.
-   */
-  async countParkedFiledOn(dateFiled: string): Promise<number> {
-    const doc = using<CaseAppointmentDocument>();
-    try {
-      return await this.trusteePartition
-        .adapter<CaseAppointmentDocument>()
-        .countDocuments(
-          and(doc('documentType').equals(PARKED), doc('dateFiled').equals(dateFiled)),
-        );
-    } catch (originalError) {
-      throw getCamsErrorWithStack(originalError, MODULE_NAME, {
-        message: 'Failed to count parked case appointments.',
-      });
-    }
   }
 
   /**

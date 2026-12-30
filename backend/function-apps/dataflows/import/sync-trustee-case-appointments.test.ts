@@ -1,9 +1,8 @@
-import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { describe, test, expect, vi, beforeEach, MockInstance } from 'vitest';
 import { InvocationContext } from '@azure/functions';
 import * as SyncTrusteeCaseAppointmentsModule from '../../../lib/use-cases/dataflows/sync-trustee-case-appointments';
 import * as RegionDriverModule from '../../../lib/use-cases/dataflows/trustee-appointment-region-driver';
 import TrusteeAppointmentSyncRun from '../../../lib/use-cases/dataflows/trustee-appointment-sync-run';
-import HealParkedCaseAppointments from '../../../lib/use-cases/dataflows/heal-parked-case-appointments';
 import * as DataflowTelemetry from '../../../lib/use-cases/dataflows/dataflow-telemetry';
 import { TooManyRequestsError } from '../../../lib/common-errors/too-many-requests-error';
 import { CamsError } from '../../../lib/common-errors/cams-error';
@@ -13,13 +12,7 @@ import { createMockApplicationContext } from '../../../lib/testing/testing-utili
 import { TrusteeAppointmentSyncEvent } from '@common/cams/dataflow-events';
 import DateHelper from '@common/date-helper';
 import { computeBackoffSeconds, RATE_LIMIT_RETRY_LIMIT } from '../dataflows-rate-limit';
-import {
-  handleHeal,
-  handlePage,
-  handleStart,
-  healTimerTrigger,
-  timerTrigger,
-} from './sync-trustee-case-appointments';
+import { handlePage, handleStart, timerTrigger } from './sync-trustee-case-appointments';
 
 const makeInvocationContext = (): InvocationContext =>
   ({
@@ -1100,7 +1093,9 @@ describe('sync-trustee-case-appointments handleStart', () => {
       );
     });
 
-    test('does not rewind when another run holds the lock', async () => {
+    test('dead-letters a runFrom start skipped by the run lock, rewinding nothing', async () => {
+      // An operator's reload that silently skipped looked like it ran. Dead-lettered, it shows in
+      // the failure notices and can be replayed once the active run finishes.
       await setupMocks();
       vi.spyOn(TrusteeAppointmentSyncRun, 'claimRun').mockResolvedValue({
         claimed: false,
@@ -1108,14 +1103,21 @@ describe('sync-trustee-case-appointments handleStart', () => {
       });
       const rewindSpy = vi.spyOn(RegionDriverModule.default, 'rewindBookmarks');
       const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+      const startMessage = { regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' };
+      const invocationContext = makeInvocationContext();
+      const extraOutputsSetSpy = vi.spyOn(invocationContext.extraOutputs, 'set');
 
-      await handleStart(
-        { regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
-        makeInvocationContext(),
-      );
+      await handleStart(startMessage, invocationContext);
 
       expect(rewindSpy).not.toHaveBeenCalled();
-      // The skip names the runFrom it dropped, so a skipped reload is not mistaken for a routine skip.
+      expect(extraOutputsSetSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
+        expect.objectContaining({
+          type: 'QUEUE_ERROR',
+          startMessage,
+          error: expect.objectContaining({ message: expect.stringContaining('run-0') }),
+        }),
+      );
       expect(telemetrySpy).toHaveBeenCalledWith(
         expect.anything(),
         expect.anything(),
@@ -1123,6 +1125,7 @@ describe('sync-trustee-case-appointments handleStart', () => {
         'handleStart',
         expect.anything(),
         expect.objectContaining({
+          success: false,
           details: { skipped: 'run-active', activeRunId: 'run-0', runFrom: '2026-07-01' },
         }),
       );
@@ -1214,7 +1217,12 @@ describe('sync-trustee-case-appointments handleStart', () => {
       ['a date not in YYYY-MM-DD form', '2026-07-01x', {}, 'must be a YYYY-MM-DD date'],
       ['an impossible date', '2026-09-31', {}, 'must be a YYYY-MM-DD date'],
       ['a date that is not a string', 20260901, {}, 'must be a YYYY-MM-DD date'],
-      ['a date before the cutover date', '2026-06-30', {}, 'before the cutover date'],
+      [
+        'a date before the earliest sync date',
+        '2017-12-31',
+        {},
+        'before the earliest sync date 2018-01-01',
+      ],
       ['a date after the run date', '2026-12-22', {}, 'after the run date'],
       [
         'a delete as well',
@@ -1253,6 +1261,46 @@ describe('sync-trustee-case-appointments handleStart', () => {
         );
       },
     );
+
+    test('accepts a runFrom equal to the run date', async () => {
+      const { mockContext } = await setupMocks();
+      const rewindSpy = vi
+        .spyOn(RegionDriverModule.default, 'rewindBookmarks')
+        .mockResolvedValue(['02']);
+
+      await handleStart(
+        { regions: ['02'], runDate: '2026-12-21', runFrom: '2026-12-21' },
+        makeInvocationContext(),
+      );
+
+      expect(rewindSpy).toHaveBeenCalledWith(mockContext, {
+        regions: ['02'],
+        runFrom: '2026-12-21',
+      });
+    });
+
+    test("dead-letters a runFrom after today's date when the message has no runDate", async () => {
+      vi.spyOn(DateHelper, 'getTodaysIsoDate').mockReturnValue('2026-12-21');
+      const startMessage = { regions: ['02'], runFrom: '2026-12-22' };
+      const invocationContext = makeInvocationContext();
+      const extraOutputsSetSpy = vi.spyOn(invocationContext.extraOutputs, 'set');
+      await setupMocks();
+      const rewindSpy = vi.spyOn(RegionDriverModule.default, 'rewindBookmarks');
+
+      await handleStart(startMessage, invocationContext);
+
+      expect(rewindSpy).not.toHaveBeenCalled();
+      expect(extraOutputsSetSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
+        expect.objectContaining({
+          type: 'QUEUE_ERROR',
+          startMessage,
+          error: expect.objectContaining({
+            message: expect.stringContaining('after the run date 2026-12-21'),
+          }),
+        }),
+      );
+    });
   });
 
   // A malformed delete must not run with a silently different scope (PR #3283 review).
@@ -1461,10 +1509,10 @@ describe('sync-trustee-case-appointments handleStart fan-out', () => {
       .spyOn(RegionDriverModule.default, 'rewindBookmarks')
       .mockResolvedValue(['01', '02']);
 
-    await handleStart({ runDate: '2026-12-21', runFrom: '2026-07-01' }, makeInvocationContext());
+    await handleStart({ runDate: '2026-12-21', runFrom: '2018-01-01' }, makeInvocationContext());
 
     expect(rewindSpy).toHaveBeenCalledTimes(1);
-    expect(rewindSpy).toHaveBeenCalledWith(mockContext, { runFrom: '2026-07-01' });
+    expect(rewindSpy).toHaveBeenCalledWith(mockContext, { runFrom: '2018-01-01' });
     const sentMessages = mockSendMessage.mock.calls.map(([body]) => JSON.parse(body));
     expect(sentMessages.flatMap((m) => m.regions).sort()).toEqual(['01', '02']);
     for (const message of sentMessages) {
@@ -1805,9 +1853,16 @@ describe('sync-trustee-case-appointments run lock', () => {
       'deleteAppointments',
     );
 
-    await handleStart({ delete: {} }, makeInvocationContext());
+    const invocationContext = makeInvocationContext();
+    const extraOutputsSetSpy = vi.spyOn(invocationContext.extraOutputs, 'set');
+
+    await handleStart({ delete: {} }, invocationContext);
 
     expect(deleteAppointmentsSpy).not.toHaveBeenCalled();
+    expect(extraOutputsSetSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
+      expect.objectContaining({ startMessage: { delete: {} } }),
+    );
   });
 
   test('a lane whose driver throws a non-transient error keeps the lock held', async () => {
@@ -1837,56 +1892,234 @@ describe('sync-trustee-case-appointments run lock', () => {
       claim: { claimed: false, activeRunId: 'run-active' },
     });
 
-    await handleStart({ regions: ['02'] }, makeInvocationContext());
+    const invocationContext = makeInvocationContext();
+    const extraOutputsSetSpy = vi.spyOn(invocationContext.extraOutputs, 'set');
+
+    await handleStart({ regions: ['02'] }, invocationContext);
 
     expect(runRegionDriverSpy).not.toHaveBeenCalled();
+    // A start with no runFrom or delete loses nothing by skipping: the active run, or the next
+    // timer start, syncs the same regions from their bookmarks.
+    expect(extraOutputsSetSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
+      expect.anything(),
+    );
   });
 });
 
-describe('sync-trustee-case-appointments heal', () => {
+describe('sync-trustee-case-appointments deleteLock', () => {
+  const orphanedLock = {
+    documentType: 'TRUSTEE_APPOINTMENT_SYNC_RUN' as const,
+    runId: 'run-orphaned',
+    startedAt: '2026-12-01T12:30:00.000Z',
+    lanesRemaining: 2,
+  };
+  const emptyDriverResult = {
+    dlqMessages: [],
+    processedRegions: [],
+    scenarioDistribution: {} as never,
+    retryableEvents: [],
+    parkedCount: 0,
+  };
+
   beforeEach(() => {
     vi.restoreAllMocks();
     process.env.AzureWebJobsDataflowsStorage = 'DefaultEndpointsProtocol=https://test';
   });
 
-  async function setupHealMocks(
-    page = { healed: 2, stillParked: 1, failed: 0, nextLastId: 'mongo-9' as string | null },
-  ) {
+  async function setupDeleteLockMocks(options: { lockHeld?: boolean } = {}) {
+    const removed = options.lockHeld === false ? undefined : orphanedLock;
     const mockContext = await createMockApplicationContext();
     vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(mockContext);
-    const healPageSpy = vi
-      .spyOn(HealParkedCaseAppointments, 'healParkedPage')
-      .mockResolvedValue(page);
-    const countAbandonedSpy = vi
-      .spyOn(HealParkedCaseAppointments, 'countAbandoned')
-      .mockResolvedValue(3);
+    const deleteLockSpy = vi
+      .spyOn(TrusteeAppointmentSyncRun, 'deleteLock')
+      .mockResolvedValue(removed);
+    const claimRunSpy = vi
+      .spyOn(TrusteeAppointmentSyncRun, 'claimRun')
+      .mockResolvedValue({ claimed: true, runId: 'run-new' });
+    vi.spyOn(TrusteeAppointmentSyncRun, 'completeLane').mockResolvedValue(undefined);
+    const runRegionDriverSpy = vi
+      .spyOn(RegionDriverModule.default, 'runRegionDriver')
+      .mockResolvedValue(emptyDriverResult);
+    const rewindSpy = vi
+      .spyOn(RegionDriverModule.default, 'rewindBookmarks')
+      .mockResolvedValue(['02']);
+    const deleteAppointmentsSpy = vi
+      .spyOn(SyncTrusteeCaseAppointmentsModule.default, 'deleteAppointments')
+      .mockResolvedValue({ data: { deleted: 0 } });
     const mockSendMessage = vi.fn().mockResolvedValue(undefined);
-    const fromConnectionStringSpy = vi
-      .spyOn(StorageQueueHumbleObject, 'fromConnectionString')
-      .mockReturnValue({ sendMessage: mockSendMessage } as unknown as StorageQueueHumbleObject);
+    vi.spyOn(StorageQueueHumbleObject, 'fromConnectionString').mockReturnValue({
+      sendMessage: mockSendMessage,
+    } as unknown as StorageQueueHumbleObject);
     const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
     return {
-      mockContext,
-      healPageSpy,
-      countAbandonedSpy,
+      deleteLockSpy,
+      claimRunSpy,
+      runRegionDriverSpy,
+      rewindSpy,
+      deleteAppointmentsSpy,
       mockSendMessage,
-      fromConnectionStringSpy,
       telemetrySpy,
     };
   }
 
-  const expectHealTrace = (
-    telemetrySpy: ReturnType<typeof vi.spyOn>,
-    result: Record<string, unknown>,
-  ) =>
+  function expectTraceDetails(telemetrySpy: MockInstance, details: Record<string, string>) {
     expect(telemetrySpy).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),
       'SYNC-TRUSTEE-CASE-APPOINTMENTS',
-      'handleHeal',
+      'handleStart',
       expect.anything(),
-      expect.objectContaining(result),
+      expect.objectContaining({ success: true, details: expect.objectContaining(details) }),
     );
+  }
+
+  test('alone, deletes the lock and stops without claiming or syncing', async () => {
+    const { deleteLockSpy, claimRunSpy, runRegionDriverSpy, mockSendMessage, telemetrySpy } =
+      await setupDeleteLockMocks();
+
+    await handleStart({ deleteLock: true }, makeInvocationContext());
+
+    expect(deleteLockSpy).toHaveBeenCalledTimes(1);
+    expect(claimRunSpy).not.toHaveBeenCalled();
+    expect(runRegionDriverSpy).not.toHaveBeenCalled();
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    // The trace names the lock removed, so an operator can check afterwards which run it belonged to.
+    expectTraceDetails(telemetrySpy, {
+      deletedLock: 'run-orphaned',
+      deletedLockStartedAt: '2026-12-01T12:30:00.000Z',
+    });
+  });
+
+  test('alone, succeeds and says so when no run held the lock', async () => {
+    const { telemetrySpy, claimRunSpy } = await setupDeleteLockMocks({ lockHeld: false });
+
+    await handleStart({ deleteLock: true }, makeInvocationContext());
+
+    expect(claimRunSpy).not.toHaveBeenCalled();
+    expectTraceDetails(telemetrySpy, { deletedLock: 'none' });
+  });
+
+  test('with runFrom, deletes the lock before claiming, then rewinds and syncs', async () => {
+    const { deleteLockSpy, claimRunSpy, rewindSpy, runRegionDriverSpy, telemetrySpy } =
+      await setupDeleteLockMocks();
+
+    await handleStart(
+      { deleteLock: true, regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
+      makeInvocationContext(),
+    );
+
+    expect(deleteLockSpy.mock.invocationCallOrder[0]).toBeLessThan(
+      claimRunSpy.mock.invocationCallOrder[0],
+    );
+    expect(rewindSpy).toHaveBeenCalledTimes(1);
+    expect(runRegionDriverSpy).toHaveBeenCalledTimes(1);
+    expectTraceDetails(telemetrySpy, { deletedLock: 'run-orphaned', runFrom: '2026-07-01' });
+  });
+
+  test('with delete, deletes the lock before claiming, then deletes the appointments', async () => {
+    const { deleteLockSpy, claimRunSpy, deleteAppointmentsSpy } = await setupDeleteLockMocks();
+
+    await handleStart({ deleteLock: true, regions: ['02'], delete: {} }, makeInvocationContext());
+
+    expect(deleteLockSpy.mock.invocationCallOrder[0]).toBeLessThan(
+      claimRunSpy.mock.invocationCallOrder[0],
+    );
+    expect(deleteAppointmentsSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['a value other than true', { deleteLock: 'yes' }, 'deleteLock must be true'],
+    [
+      'a lane message',
+      { deleteLock: true, regions: ['02'], laneId: 0, runId: 'run-1', runFrom: '2026-07-01' },
+      'lane',
+    ],
+    [
+      'a resume point',
+      {
+        deleteLock: true,
+        regions: ['02'],
+        runFrom: '2026-07-01',
+        resumeFrom: { regionId: '02', date: '2026-11-01' },
+      },
+      'resumeFrom',
+    ],
+    ['regions but neither runFrom nor delete', { deleteLock: true, regions: ['02'] }, 'regions'],
+  ])('dead-letters deleteLock with %s, deleting nothing', async (_label, startMessage, reason) => {
+    const { deleteLockSpy, claimRunSpy } = await setupDeleteLockMocks();
+    const invocationContext = makeInvocationContext();
+    const extraOutputsSetSpy = vi.spyOn(invocationContext.extraOutputs, 'set');
+
+    await handleStart(startMessage as never, invocationContext);
+
+    expect(deleteLockSpy).not.toHaveBeenCalled();
+    expect(claimRunSpy).not.toHaveBeenCalled();
+    expect(extraOutputsSetSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
+      expect.objectContaining({
+        startMessage,
+        error: expect.objectContaining({ message: expect.stringContaining(reason) }),
+      }),
+    );
+  });
+
+  // Carried on a requeue, deleteLock would delete the lock this start has since claimed.
+  test('clears deleteLock on the re-enqueued message once the lock was deleted', async () => {
+    const { runRegionDriverSpy, mockSendMessage } = await setupDeleteLockMocks();
+    runRegionDriverSpy.mockRejectedValue(new TooManyRequestsError('TEST'));
+
+    await handleStart(
+      { deleteLock: true, regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
+      makeInvocationContext(),
+    );
+
+    const body = JSON.parse(mockSendMessage.mock.calls[0][0]);
+    expect(body).not.toHaveProperty('deleteLock');
+    expect(body.runId).toBe('run-new');
+  });
+
+  test('keeps deleteLock on the re-enqueued message when deleting the lock failed transiently', async () => {
+    const { deleteLockSpy, claimRunSpy, mockSendMessage } = await setupDeleteLockMocks();
+    deleteLockSpy.mockRejectedValue(new TooManyRequestsError('TEST'));
+
+    await handleStart(
+      { deleteLock: true, regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
+      makeInvocationContext(),
+    );
+
+    expect(claimRunSpy).not.toHaveBeenCalled();
+    expect(JSON.parse(mockSendMessage.mock.calls[0][0])).toMatchObject({
+      deleteLock: true,
+      runFrom: '2026-07-01',
+    });
+  });
+
+  test('sends a budget continuation that does not carry deleteLock', async () => {
+    const { runRegionDriverSpy, mockSendMessage } = await setupDeleteLockMocks();
+    runRegionDriverSpy.mockResolvedValue({
+      ...emptyDriverResult,
+      continuation: {
+        regions: ['02'],
+        runDate: '2026-12-21',
+        resumeFrom: { regionId: '02', date: '2026-08-01' },
+        cause: 'invocation-budget',
+      },
+    });
+
+    await handleStart(
+      { deleteLock: true, regions: ['02'], runDate: '2026-12-21', runFrom: '2026-07-01' },
+      makeInvocationContext(),
+    );
+
+    expect(JSON.parse(mockSendMessage.mock.calls[0][0])).not.toHaveProperty('deleteLock');
+  });
+});
+
+describe('sync-trustee-case-appointments timer', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
 
   test('the sync timer sends a start message with no region list so the sync fans out across lanes', async () => {
     const invocationContext = makeInvocationContext();
@@ -1895,178 +2128,9 @@ describe('sync-trustee-case-appointments heal', () => {
     await timerTrigger({} as never, invocationContext);
 
     expect(extraOutputsSetSpy).toHaveBeenCalledTimes(1);
-    expect(extraOutputsSetSpy).toHaveBeenCalledWith(expect.anything(), {});
-  });
-
-  test('the heal timer sends a heal start carrying the UTC date it fired', async () => {
-    vi.spyOn(DateHelper, 'getTodaysIsoDate').mockReturnValue('2026-11-09');
-    const invocationContext = makeInvocationContext();
-    const extraOutputsSetSpy = vi.spyOn(invocationContext.extraOutputs, 'set');
-
-    await healTimerTrigger({} as never, invocationContext);
-
-    expect(extraOutputsSetSpy).toHaveBeenCalledTimes(1);
-    expect(extraOutputsSetSpy).toHaveBeenCalledWith(expect.anything(), {
-      healRunDate: '2026-11-09',
-    });
-  });
-
-  test('the heal timer records the heal run date in its trace, to correlate with handleHeal traces', async () => {
-    vi.spyOn(DateHelper, 'getTodaysIsoDate').mockReturnValue('2026-11-09');
-    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
-
-    await healTimerTrigger({} as never, makeInvocationContext());
-
-    expect(telemetrySpy).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      'SYNC-TRUSTEE-CASE-APPOINTMENTS',
-      'healTimerTrigger',
-      expect.anything(),
-      expect.objectContaining({ details: { healRunDate: '2026-11-09' } }),
-    );
-  });
-
-  test('the first page counts abandoned rows once and reports the counts', async () => {
-    const { healPageSpy, countAbandonedSpy, telemetrySpy } = await setupHealMocks({
-      healed: 2,
-      stillParked: 1,
-      failed: 1,
-      nextLastId: 'mongo-9',
-    });
-
-    await handleHeal({ healRunDate: '2026-11-09' }, makeInvocationContext());
-
-    expect(countAbandonedSpy).toHaveBeenCalledTimes(1);
-    expect(countAbandonedSpy).toHaveBeenCalledWith(expect.anything(), '2026-11-09');
-    expect(healPageSpy).toHaveBeenCalledWith(expect.anything(), {
-      healRunDate: '2026-11-09',
-      lastId: null,
-      pageSize: 25,
-    });
-    expectHealTrace(telemetrySpy, {
-      documentsWritten: 2,
-      documentsFailed: 1,
-      success: true,
-      details: expect.objectContaining({
-        healedCount: '2',
-        stillParkedCount: '1',
-        failedCount: '1',
-        abandonedCount: '3',
-        continuationQueued: 'true',
-      }),
-      additionalMetrics: expect.arrayContaining([
-        { name: 'TrusteeHealedCount', value: 2 },
-        { name: 'TrusteeStillParkedCount', value: 1 },
-        { name: 'TrusteeAbandonedCount', value: 3 },
-      ]),
-    });
-  });
-
-  test('a continuation page does not count abandoned rows again', async () => {
-    const { countAbandonedSpy, healPageSpy, telemetrySpy } = await setupHealMocks();
-
-    await handleHeal({ healRunDate: '2026-11-09', lastId: 'mongo-4' }, makeInvocationContext());
-
-    expect(countAbandonedSpy).not.toHaveBeenCalled();
-    expect(healPageSpy).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ lastId: 'mongo-4' }),
-    );
-    expectHealTrace(telemetrySpy, {
-      details: expect.not.objectContaining({ abandonedCount: expect.anything() }),
-      additionalMetrics: expect.not.arrayContaining([
-        expect.objectContaining({ name: 'TrusteeAbandonedCount' }),
-      ]),
-    });
-  });
-
-  test('a non-empty page sends a continuation to the heal queue carrying only the run date and cursor', async () => {
-    const { mockSendMessage, fromConnectionStringSpy } = await setupHealMocks();
-
-    await handleHeal(
-      {
-        healRunDate: '2026-11-09',
-        lastId: 'mongo-4',
-        retryCount: 2,
-        firstAttemptAt: '2026-11-09T18:30:00Z',
-      },
-      makeInvocationContext(),
-    );
-
-    expect(fromConnectionStringSpy).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.stringContaining('-heal'),
-    );
-    expect(mockSendMessage).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(mockSendMessage.mock.calls[0][0])).toEqual({
-      healRunDate: '2026-11-09',
-      lastId: 'mongo-9',
-    });
-  });
-
-  test('an empty page ends the run with no continuation', async () => {
-    const { mockSendMessage } = await setupHealMocks({
-      healed: 0,
-      stillParked: 0,
-      failed: 0,
-      nextLastId: null,
-    });
-
-    await handleHeal({ healRunDate: '2026-11-09', lastId: 'mongo-9' }, makeInvocationContext());
-
-    expect(mockSendMessage).not.toHaveBeenCalled();
-  });
-
-  test('a transient error requeues the page on the heal queue through the rate-limit retry', async () => {
-    const { healPageSpy, mockSendMessage, fromConnectionStringSpy, telemetrySpy } =
-      await setupHealMocks();
-    healPageSpy.mockRejectedValue(new TooManyRequestsError('TEST'));
-
-    await handleHeal({ healRunDate: '2026-11-09' }, makeInvocationContext());
-
-    expect(fromConnectionStringSpy).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.stringContaining('-heal'),
-    );
-    expect(JSON.parse(mockSendMessage.mock.calls[0][0])).toEqual(
-      expect.objectContaining({ healRunDate: '2026-11-09', retryCount: 1 }),
-    );
-    expectHealTrace(telemetrySpy, { success: false, error: 'rate-limited-requeued' });
-  });
-
-  test('routes the page to the DLQ once the rate-limit retry limit is exhausted', async () => {
-    const { mockContext, healPageSpy, telemetrySpy } = await setupHealMocks();
-    healPageSpy.mockRejectedValue(new TooManyRequestsError('TEST'));
-    const extraOutputsSetSpy = vi.spyOn(mockContext.extraOutputs, 'set');
-
-    await handleHeal({ healRunDate: '2026-11-09', retryCount: 10 }, makeInvocationContext());
-
     expect(extraOutputsSetSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ queueName: expect.stringContaining('dlq') }),
-      expect.anything(),
+      expect.objectContaining({ queueName: expect.stringContaining('start') }),
+      {},
     );
-    expectHealTrace(telemetrySpy, {
-      success: false,
-      documentsFailed: 1,
-      error: 'rate-limit-retry-exhausted',
-    });
-  });
-
-  test('rethrows a non-transient error', async () => {
-    const { healPageSpy } = await setupHealMocks();
-    healPageSpy.mockRejectedValue(new CamsError('TEST', { message: 'boom' }));
-
-    await expect(
-      handleHeal({ healRunDate: '2026-11-09' }, makeInvocationContext()),
-    ).rejects.toThrow('boom');
-  });
-
-  test('throws when AzureWebJobsDataflowsStorage is not configured', async () => {
-    delete process.env.AzureWebJobsDataflowsStorage;
-
-    await expect(
-      handleHeal({ healRunDate: '2026-11-09' }, makeInvocationContext()),
-    ).rejects.toThrow('Missing required environment variable: AzureWebJobsDataflowsStorage');
   });
 });

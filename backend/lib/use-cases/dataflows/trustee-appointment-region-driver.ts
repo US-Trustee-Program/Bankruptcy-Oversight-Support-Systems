@@ -27,8 +27,14 @@ import { isTransientInfraError } from '../../common-errors/transient-infra-error
 const MODULE_NAME = 'TRUSTEE-APPOINTMENT-REGION-DRIVER';
 const REGION_STATE_DOCUMENT_TYPE = 'TRUSTEE_APPOINTMENT_REGION_SYNC_STATE';
 
-/** The nationwide July 2026 case-appointment migration cutover -- a region's first run starts here. */
-export const CUTOVER_DATE = '2026-07-01';
+/**
+ * CAMS's earliest cutover from the legacy systems. A region with no bookmark starts its walk here,
+ * and a reload (runFrom) cannot start earlier. This first date is read ON_OR_BEFORE: it takes
+ * every row last changed on or before it, including rows with no change date, so an open case's
+ * appointment is read however long ago its row last changed. Cases the court closed before this
+ * date are out of scope at the source (CMMAP_ROW_INCLUSION_FILTERS for ACMS).
+ */
+export const EARLIEST_SYNC_DATE = '2018-01-01';
 
 /**
  * Worst-case wall-clock cost of one page: a source read can take up to its request timeout, then
@@ -60,7 +66,7 @@ export function isTransientError(error: unknown): boolean {
 /**
  * Falls back to an empty region map only when no document has ever been written (first-ever run).
  * Any other read failure propagates: treating a transient error as a first run would walk every
- * region from CUTOVER_DATE and reprocess its full history.
+ * region from EARLIEST_SYNC_DATE and reprocess its full history.
  */
 async function readRegionState(deps: RegionDriverDeps): Promise<TrusteeAppointmentRegionSyncState> {
   try {
@@ -262,15 +268,17 @@ async function runRegionDriver(
       }
 
       // The run date itself is never read, regardless of what the replica's own latest date is.
-      const effectiveEnd =
-        latestChangeDate < dayBeforeRunDate ? latestChangeDate : dayBeforeRunDate;
+      // A region whose every change predates EARLIEST_SYNC_DATE still reads that first date.
+      const latestReadDate =
+        latestChangeDate < EARLIEST_SYNC_DATE ? EARLIEST_SYNC_DATE : latestChangeDate;
+      const effectiveEnd = latestReadDate < dayBeforeRunDate ? latestReadDate : dayBeforeRunDate;
 
       const bookmark = state.region[regionId]?.lastSyncDate;
       let currentDate = resumeHere
         ? resumeHere.date
         : bookmark
           ? DateHelper.addDays(bookmark, 1)
-          : CUTOVER_DATE;
+          : EARLIEST_SYNC_DATE;
       // A switch to DXTR can land while a continuation is queued; another source's cursor would
       // skip rows, so restart the date instead (re-reading is safe: writes are idempotent).
       let lastId = resumeHere?.source === source.name ? resumeHere.lastId : undefined;
@@ -282,7 +290,13 @@ async function runRegionDriver(
             return stopAt(i, resumeAt, 'invocation-budget');
           }
 
-          const page = await source.getEventsForDate(context, regionId, currentDate, lastId);
+          const page = await source.getEventsForDate(
+            context,
+            regionId,
+            currentDate,
+            lastId,
+            currentDate === EARLIEST_SYNC_DATE ? 'ON_OR_BEFORE' : 'ON',
+          );
           for (const failure of page.failures) {
             dateResults.dlqMessages.push(
               toRowFailureDlqEntry(source.name, regionId, currentDate, failure),

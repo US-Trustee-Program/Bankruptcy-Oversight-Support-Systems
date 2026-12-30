@@ -35,6 +35,7 @@ import { BadRequestError } from '../../common-errors/bad-request';
 import DateHelper from '@common/date-helper';
 import { isNotFoundError } from '../../common-errors/not-found-error';
 import { openOrJoinAppointmentTask } from '../trustee-appointment-verification/trustee-appointment-verification.use-case';
+import { CourtFieldUpdate, reconcileCaseAppointments } from './reconcile-case-appointments';
 
 const MODULE_NAME = 'SYNC-TRUSTEE-CASE-APPOINTMENTS-USE-CASE';
 
@@ -98,8 +99,8 @@ type ScenarioDistribution = {
   unattributableBogusNameSkippedCount: number;
   /**
    * Rows written as CASE_APPOINTMENT_UNATTACHED because their case is not in CAMS yet: parked
-   * appointments (resolved trustee) and parked placeholders (unresolved). The daily heal attaches
-   * them once the case loads. Also counted in the identification counter that applied.
+   * appointments (resolved trustee) and parked placeholders (unresolved). They stay parked until
+   * their case loads into CAMS. Also counted in the identification counter that applied.
    */
   parkedCount: number;
 };
@@ -200,10 +201,6 @@ export async function createNewAppointment(
   checks: CaseAppointmentChecks,
   // The source's own disposition (DISP_DATE), recorded as given.
   unassignedOn?: string,
-  // Set only for an out-of-order older row with no source disposition: a derived close so it
-  // never displaces the case's currently-active appointment. Used only when no disposition is
-  // already stored, so it never replaces a court date.
-  fallbackUnassignedOn?: string,
 ): Promise<void> {
   const appointment = {
     caseId: event.caseId,
@@ -214,11 +211,7 @@ export async function createNewAppointment(
     ...courtFieldsFromEvent(event),
     checks,
   };
-  if (fallbackUnassignedOn) {
-    await appointmentsRepo.upsert(appointment, 'CASE_APPOINTMENT', { fallbackUnassignedOn });
-  } else {
-    await appointmentsRepo.upsert(appointment);
-  }
+  await appointmentsRepo.upsert(appointment);
   context.logger.info(
     MODULE_NAME,
     `Created case appointment for case ${event.caseId}, trustee ${trusteeId}`,
@@ -424,7 +417,7 @@ function assertAppointedDate(
  * behind the case's later active appointment. Callers use it to skip opening an appointment task
  * for a historical appointment.
  */
-export type AppliedTrustee = {
+type AppliedTrustee = {
   dlqFailure: TrusteeAppointmentSyncError | null;
   unassignedOn?: string;
 };
@@ -445,13 +438,38 @@ export type AppliedTrustee = {
  * not something to silently paper over — this throws instead, loudly and unambiguously, so it
  * surfaces rather than risk a duplicate active appointment.
  *
- * Also used by the daily heal (heal-parked-case-appointments.ts) to attach a parked appointment
- * once its case loads, so parked and synced appointments follow the same active-trustee rule.
- *
  * Returns the soft-close DLQ failure (if any) and the resolved trustee's appointment close date as
  * written (see AppliedTrustee).
  */
-export async function applyResolvedTrustee(
+async function applyResolvedTrustee(
+  context: ApplicationContext,
+  event: TrusteeAppointmentSyncEvent,
+  trusteeId: string,
+  appointmentsRepo: TrusteeCaseAppointmentsRepository,
+  checks: CaseAppointmentChecks,
+): Promise<AppliedTrustee> {
+  assertAppointedDate(context, event, `trustee ${trusteeId} — event.appointedDate`, 'assignedOn');
+  const assignedOnDate = event.appointedDate.slice(0, 10);
+  const applied = await writeResolvedTrustee(context, event, trusteeId, appointmentsRepo, checks);
+  const reconciled = await reconcileCaseAppointments(
+    appointmentsRepo,
+    event.caseId,
+    courtFieldUpdateFrom(event),
+  );
+  const written = reconciled.find(
+    (row) => row.trusteeId === trusteeId && row.assignedOn.slice(0, 10) === assignedOnDate,
+  );
+  return {
+    dlqFailure: applied.dlqFailure,
+    unassignedOn: written?.unassignedOn ?? applied.unassignedOn,
+  };
+}
+
+/**
+ * Writes the resolved trustee's appointment under the active-trustee rule (see
+ * applyResolvedTrustee, which then reconciles the whole case).
+ */
+async function writeResolvedTrustee(
   context: ApplicationContext,
   event: TrusteeAppointmentSyncEvent,
   trusteeId: string,
@@ -472,15 +490,16 @@ export async function applyResolvedTrustee(
     existingAppointment?.trusteeId === trusteeId &&
     existingAppointment.assignedOn.slice(0, 10) === assignedOn.slice(0, 10)
   ) {
-    // getActiveByCaseId only reads casePartition. upsert()/updateCaseAppointment() write
-    // casePartition then trusteePartition sequentially and non-transactionally — a transient
-    // failure on the trusteePartition write after casePartition already succeeded gets this
-    // event requeued as retryable, and without this check the retry would land here and
-    // silently treat the case as already handled, permanently diverging trusteePartition (which
-    // backs a trustee's case list) with no telemetry or DLQ trace. Repair it directly via the
-    // idempotent replaceOneInTrusteePartition primitive, rather
-    // than re-running the full soft-close/create sequence, which casePartition already proves
-    // is unnecessary here.
+    // getActiveByCaseId only reads casePartition. upsert() writes casePartition then
+    // trusteePartition sequentially and non-transactionally — a transient failure on the
+    // trusteePartition write after casePartition already succeeded gets this event requeued as
+    // retryable, and without this check the retry would land here and silently treat the case
+    // as already handled, permanently diverging trusteePartition (which backs a trustee's case
+    // list) with no telemetry or DLQ trace. (updateCaseAppointment() writes trusteePartition
+    // first, so its failures leave casePartition unchanged for the retry; rows it diverged
+    // before that order changed are still repaired here.) Repair it directly via the idempotent
+    // replaceOneInTrusteePartition primitive, rather than re-running the full soft-close/create
+    // sequence, which casePartition already proves is unnecessary here.
     const inSync = await appointmentsRepo.existsInTrusteePartition(
       event.caseId,
       trusteeId,
@@ -516,13 +535,10 @@ export async function applyResolvedTrustee(
   if (existingAppointment) {
     if (assignedOn < existingAppointment.assignedOn.slice(0, 10)) {
       // Out-of-order: this row is older than the case's currently-active appointment. The active
-      // appointment is still current and must not be displaced. The court's own disposition for this row is recorded as given; only
-      // when the source gives none, and none is stored, is the row closed one day before the
-      // active appointment starts.
+      // appointment is still current and must not be displaced. The court's own disposition for
+      // this row is recorded as given; without one, the reconcile that follows closes the row the
+      // day before the next appointment starts.
       const disposition = sourceDisposition(context, event, assignedOn);
-      const fallbackUnassignedOn = disposition
-        ? undefined
-        : deriveUnassignedOn(existingAppointment.assignedOn, assignedOn);
       await createNewAppointment(
         context,
         appointmentsRepo,
@@ -531,10 +547,8 @@ export async function applyResolvedTrustee(
         assignedOn,
         checks,
         disposition,
-        fallbackUnassignedOn,
       );
-      // Closed either way; the repository keeps an already-stored disposition over the fallback.
-      return { dlqFailure: null, unassignedOn: disposition ?? fallbackUnassignedOn };
+      return { dlqFailure: null, unassignedOn: disposition };
     }
 
     const { closed, dlqFailure } = await softCloseExistingAppointment(
@@ -557,7 +571,9 @@ export async function applyResolvedTrustee(
   // A prior attempt for this case may have soft-closed a row in casePartition (so
   // getActiveByCaseId above now sees nothing active, existingAppointment is null) but then failed
   // transiently on that same row's trusteePartition write — leaving a stranded active
-  // trusteePartition row behind. The row can belong to the old trustee of a reassignment or to
+  // trusteePartition row behind. updateCaseAppointment now writes trusteePartition first, so a
+  // new close cannot strand a row this way; rows stranded under the earlier case-first order,
+  // and rows left by upsert's case-first writes, still are. The row can belong to the old trustee of a reassignment or to
   // the incoming trustee (a same-trustee event on a different assignedOn, or A→B→A). Checked
   // unconditionally here (not just inside the reassignment branch above) since that is exactly
   // the retry state this repairs: this event's own attempt already ran once and casePartition no
@@ -609,9 +625,8 @@ export async function applyResolvedTrustee(
 const PARKED: CaseAppointmentDocumentType = 'CASE_APPOINTMENT_UNATTACHED';
 
 /**
- * A parked row is healed only while its dateFiled is inside the heal window, so it can never be
- * written without one. ACMS rows without a filed date are already source row failures
- * (rawToTrusteeAppointmentSyncEvent); this guards any other source. Throws so processOneEvent
+ * Every parked row records its case's filed date. ACMS rows without one are already source row
+ * failures (rawToTrusteeAppointmentSyncEvent); this guards any other source. Throws so processOneEvent
  * routes the event to the DLQ, the same rule as assertAppointedDate.
  */
 function assertDateFiledForParking(
@@ -627,8 +642,9 @@ function assertDateFiledForParking(
 /**
  * Writes the resolved trustee's appointment for a case not yet in CAMS as a parked row
  * (CASE_APPOINTMENT_UNATTACHED). No active-trustee rule here: there is no CAMS case to settle
- * against. The daily heal applies it (applyResolvedTrustee) once the case loads. A later row for
- * the same court appointment (e.g. one carrying DISP_DATE) upserts the same natural key in place.
+ * against. Case sync attaches it once the case loads (attachParkedCaseAppointments). A later row
+ * for the same court appointment (e.g. one carrying DISP_DATE) upserts the same natural key in
+ * place.
  */
 async function parkAppointment(
   ctx: MatchContext,
@@ -761,7 +777,7 @@ function createDeps(context: ApplicationContext) {
   };
 }
 
-export type SyncTrusteeCaseAppointmentsDeps = ReturnType<typeof createDeps>;
+type SyncTrusteeCaseAppointmentsDeps = ReturnType<typeof createDeps>;
 
 /**
  * Looks up a fingerprint's TRUSTEE_VARIATION bucket and verifies by variant (see
@@ -852,6 +868,18 @@ function courtFieldsFromEvent(
 }
 
 /**
+ * The case-level court fields an event gives every row of its case. ACMS court dates are
+ * authoritative (a court date of 0 clears the stored one); DXTR sync events carry no closedDate
+ * or reopenedDate, so the stored ones are kept.
+ */
+function courtFieldUpdateFrom(event: TrusteeAppointmentSyncEvent): CourtFieldUpdate {
+  return {
+    fields: courtFieldsFromEvent(event),
+    courtDatesAuthoritative: event.source === 'ACMS',
+  };
+}
+
+/**
  * Writes a surrogate CaseAppointment (trusteeId = fingerprint, isSurrogate: true) so that
  * "which cases are affected by this pending mismatch" is a native single-partition query.
  * A surrogate is a membership marker for a pending mismatch, NOT the case's appointment — a
@@ -896,6 +924,11 @@ async function writeSurrogateAppointment(ctx: MatchContext): Promise<void> {
     scenarioDistribution.parkedCount++;
   } else {
     await deps.caseAppointmentsRepo.upsert(placeholder);
+    await reconcileCaseAppointments(
+      deps.caseAppointmentsRepo,
+      event.caseId,
+      courtFieldUpdateFrom(event),
+    );
   }
 }
 
@@ -1735,7 +1768,7 @@ async function processOneEventOrDlq(
  * write; an uncovered attached write then opens or joins a trustee appointment task.
  *
  * Case not in CAMS yet (no SYNCED_CASE document): identification runs as usual and the write
- * parks the row as CASE_APPOINTMENT_UNATTACHED (parkedCount); the daily heal attaches it later.
+ * parks the row as CASE_APPOINTMENT_UNATTACHED (parkedCount) until its case loads.
  *
  * Pre-matching short-circuits (processOneEvent / resolveCaseInCams):
  * - The case was moved to a different caseId (movedToCaseId set): skipped entirely, no match

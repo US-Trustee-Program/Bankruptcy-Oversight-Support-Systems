@@ -690,6 +690,7 @@ async function seedCasesAndTrustees(db: Db, s: { cases: CaseSpec[]; cams?: Scena
       assignedOn: e.assignedOn,
       appointedDate: e.assignedOn,
       ...(e.unassignedOn ? { unassignedOn: e.unassignedOn } : {}),
+      ...(e.court ? seededCourtFields(s.cases, e.caseId, e.court) : {}),
       checks: {
         matchedCase: true,
         matchedTrustee: true,
@@ -710,6 +711,29 @@ async function seedCasesAndTrustees(db: Db, s: { cases: CaseSpec[]; cams?: Scena
       .collection('trustee-case-appointments')
       .insertOne(e.strandedInTrusteePartition ? { ...openDoc } : { ...doc });
   }
+}
+
+/** The court fields a placed row of this case carries (see CamsState.existing.court). */
+function seededCourtFields(
+  cases: CaseSpec[],
+  caseId: string,
+  court: { chapter?: string; closedDate?: string; reopenedDate?: string },
+) {
+  const spec = cases.find((c) => c.caseId === caseId);
+  const division = divisionOfCase(caseId);
+  const closedDate = court.closedDate;
+  const reopenedDate = court.reopenedDate;
+  // Same rule as isCaseClosed (common/src/cams/cases.ts).
+  const closed = !!closedDate && (!reopenedDate || closedDate >= reopenedDate);
+  return {
+    courtId: division.court,
+    courtDivisionCode: division.code,
+    chapter: court.chapter ?? spec?.chapter ?? '7',
+    dateFiled: spec?.filed ?? '2026-01-15',
+    ...(closedDate ? { closedDate } : {}),
+    ...(reopenedDate ? { reopenedDate } : {}),
+    caseStatus: closed ? 'CLOSED' : 'OPEN',
+  };
 }
 
 async function seedTrustee(db: Db, t: CamsTrustee, now: string) {
@@ -860,7 +884,7 @@ async function readSource(
   let failures = 0;
   let lastId: string | undefined;
   for (let page = 0; page < 10000; page += 1) {
-    const result = await source.getEventsForDate(context, region, changeDate, lastId);
+    const result = await source.getEventsForDate(context, region, changeDate, lastId, 'ON');
     events.push(...result.events);
     failures += result.failures.length;
     if (!result.lastId) return { events, failures };
@@ -891,8 +915,12 @@ type AppointmentDoc = {
   unassignedOn?: string;
   isSurrogate?: boolean;
   chapter?: string;
+  courtId?: string;
+  courtDivisionCode?: string;
+  dateFiled?: string;
   closedDate?: string;
   reopenedDate?: string;
+  caseStatus?: string;
   updatedOn?: string;
   checks?: {
     matchedBy?: string;
@@ -953,10 +981,14 @@ function matchesExpected(a: AppointmentDoc, e: ExpectedAppointment): string[] {
   }
   if (e.chapter !== undefined && a.chapter !== e.chapter)
     problems.push(`chapter ${a.chapter} ≠ ${e.chapter}`);
-  if (e.closedDate !== undefined && day(a.closedDate) !== e.closedDate)
-    problems.push(`closedDate ${day(a.closedDate)} ≠ ${e.closedDate}`);
-  if (e.reopenedDate !== undefined && day(a.reopenedDate) !== e.reopenedDate)
-    problems.push(`reopenedDate ${day(a.reopenedDate)} ≠ ${e.reopenedDate}`);
+  for (const field of ['closedDate', 'reopenedDate'] as const) {
+    const expected = e[field];
+    if (expected === null && a[field]) problems.push(`${field} ${day(a[field])} should be absent`);
+    if (expected && day(a[field]) !== expected)
+      problems.push(`${field} ${day(a[field])} ≠ ${expected}`);
+  }
+  if (e.caseStatus !== undefined && a.caseStatus !== e.caseStatus)
+    problems.push(`caseStatus ${a.caseStatus} ≠ ${e.caseStatus}`);
   return problems;
 }
 
@@ -1173,8 +1205,20 @@ async function assertAppointmentDocuments(
       .find({ documentType, caseId })
       .toArray()) as unknown as AppointmentDoc[];
     assertAppointments(r, caseId, primary, expected);
+    // Court fields and caseStatus too: every write must reach both partitions.
     const key = (a: AppointmentDoc) =>
-      `${a.trusteeId}|${day(a.assignedOn)}|${day(a.unassignedOn) ?? ''}`;
+      [
+        a.trusteeId,
+        day(a.assignedOn),
+        day(a.unassignedOn) ?? '',
+        a.courtId ?? '',
+        a.courtDivisionCode ?? '',
+        a.chapter ?? '',
+        day(a.dateFiled) ?? '',
+        day(a.closedDate) ?? '',
+        day(a.reopenedDate) ?? '',
+        a.caseStatus ?? '',
+      ].join('|');
     const a = primary.map(key).sort().join(',');
     const b = secondary.map(key).sort().join(',');
     r.check(

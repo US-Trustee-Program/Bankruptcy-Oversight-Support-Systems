@@ -110,6 +110,13 @@ import {
   TrusteeChangeSet,
 } from '@common/cams/notifications';
 
+/**
+ * How a legacy-source read matches its change date: rows that changed ON that date, or rows that
+ * changed ON_OR_BEFORE it, including rows with no change date at all. The trustee appointment
+ * walk reads its first date ON_OR_BEFORE so rows last changed before the walk began are read.
+ */
+export type ChangeDateMatch = 'ON' | 'ON_OR_BEFORE';
+
 export type ReplaceResult = {
   id: string;
   modifiedCount: number;
@@ -278,7 +285,6 @@ export type AcmsCaseAppointmentRawRecord = {
   CASE_FILED_DATE: number | null;
   CURR_CASE_CHAPT: string | null;
   CLOSED_BY_COURT_DATE: number | null;
-  CLOSED_BY_UST_DATE: number | null;
   REOPENED_DATE: number | null;
   // Region/change-date columns from CMMAP, used for the per-region ACMS source
   REGION_CODE: string;
@@ -408,9 +414,9 @@ export interface AcmsGateway {
     ustProfCode: number,
   ): Promise<AcmsActiveAppointment[]>;
   /**
-   * One page, after lastId, of the region's CMMAP rows that changed on changeDate (ISO). A row's
-   * change date is CDB_UPDATE_DATE, or CDB_CREATE_DATE for a row never updated, whose
-   * CDB_UPDATE_DATE is 0.
+   * One page, after lastId, of the region's CMMAP rows that changed on changeDate (ISO), or on or
+   * before it when match is ON_OR_BEFORE. A row's change date is CDB_UPDATE_DATE, or
+   * CDB_CREATE_DATE for a row never updated, whose CDB_UPDATE_DATE is 0.
    */
   getCmmapAppointmentsRaw(
     context: ApplicationContext,
@@ -418,6 +424,7 @@ export interface AcmsGateway {
     pageSize: number,
     regionId: string,
     changeDate: string,
+    match?: ChangeDateMatch,
   ): Promise<AcmsCaseAppointmentRawRecord[]>;
   /**
    * Most recent CMMAP change date (ISO; CDB_UPDATE_DATE, or CDB_CREATE_DATE for a row never
@@ -764,11 +771,10 @@ export type TrusteeDueDateMetricsAggregation = {
 /** A placeholder row (isSurrogate) with its storage type: placed, or parked (case not in CAMS). */
 export type SurrogateAppointment = CaseAppointment & { documentType: CaseAppointmentDocumentType };
 
-/** A parked row (CASE_APPOINTMENT_UNATTACHED) with the trustee partition's _id, for cursor paging. */
-export type ParkedAppointment = CaseAppointment & { _id: string };
-
 export interface TrusteeCaseAppointmentsRepository extends Releasable {
   getByCaseId(caseId: string): Promise<CaseAppointment[]>;
+  /** The case's parked rows (CASE_APPOINTMENT_UNATTACHED), read from the case partition. */
+  getParkedByCaseId(caseId: string): Promise<CaseAppointment[]>;
   getActiveByCaseId(caseId: string): Promise<CaseAppointment | null>;
   getCasesForTrustee(
     trusteeId: string,
@@ -779,14 +785,12 @@ export interface TrusteeCaseAppointmentsRepository extends Releasable {
    * Writes the appointment by its natural key (documentType, caseId, trusteeId, assignedOn);
    * documentType defaults to CASE_APPOINTMENT. Dates already recorded on the stored row --
    * unassignedOn, closedDate, reopenedDate -- are never cleared: an input without one keeps the
-   * stored value, and caseStatus is derived from the merged dates. options.fallbackUnassignedOn
-   * applies only when neither the input nor the stored row has an unassignedOn. To change a
-   * recorded disposition, use updateCaseAppointment.
+   * stored value, and caseStatus is derived from the merged dates. To change a recorded
+   * disposition or court date, use updateCaseAppointment.
    */
   upsert(
     appointment: CaseAppointmentInput,
     documentType?: CaseAppointmentDocumentType,
-    options?: CaseAppointmentUpsertOptions,
   ): Promise<CaseAppointment>;
   updateCaseAppointment(appointment: CaseAppointment): Promise<CaseAppointment>;
   /**
@@ -827,14 +831,6 @@ export interface TrusteeCaseAppointmentsRepository extends Releasable {
   /** Placeholders of both document types (placed and parked) for the fingerprint. */
   getSurrogatesByFingerprint(fingerprint: string): Promise<Array<SurrogateAppointment>>;
   getSurrogatesByFingerprints(fingerprints: string[]): Promise<Array<SurrogateAppointment>>;
-  /** Parked rows with dateFiled >= dateFiledFrom, _id > lastId, sorted by _id (trustee partition). */
-  findParkedFiledOnOrAfter(
-    dateFiledFrom: string,
-    lastId: string | null,
-    limit: number,
-  ): Promise<Array<ParkedAppointment>>;
-  /** Count of parked rows with dateFiled equal to the given date (trustee partition). */
-  countParkedFiledOn(dateFiled: string): Promise<number>;
   existsInTrusteePartition(caseId: string, trusteeId: string, assignedOn: string): Promise<boolean>;
   findStrandedActiveInTrusteePartition(caseId: string): Promise<CaseAppointment[]>;
   replaceOneInTrusteePartition(
@@ -1024,11 +1020,6 @@ export function toRegionId(regionId: string): string {
 export function regionBookmarkPath(regionId: string): string {
   return `region.${regionId}.lastSyncDate`;
 }
-
-export type CaseAppointmentUpsertOptions = {
-  /** A derived close date, used only when neither the input nor the stored row has one. */
-  fallbackUnassignedOn?: string;
-};
 
 export type CaseAppointmentDeleteFilter = {
   /** Only cases in these divisions (a caseId's leading code). An empty list deletes nothing. */

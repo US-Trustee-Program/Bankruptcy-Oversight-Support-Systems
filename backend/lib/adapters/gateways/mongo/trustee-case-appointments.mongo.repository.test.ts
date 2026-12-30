@@ -2,11 +2,10 @@ import { vi } from 'vitest';
 import { AggregationCursor } from 'mongodb';
 import { TrusteeCaseAppointmentsMongoRepository } from './trustee-case-appointments.mongo.repository';
 import { MongoCollectionAdapter } from './utils/mongo-adapter';
-import QueryBuilder from '../../../query/query-builder';
 import { CollectionHumble } from '../../../humble-objects/mongo-humble';
 import { createMockApplicationContext } from '../../../testing/testing-utilities';
 import { TooManyRequestsError } from '../../../common-errors/too-many-requests-error';
-import { NotFoundError } from '../../../common-errors/not-found-error';
+import { isNotFoundError, NotFoundError } from '../../../common-errors/not-found-error';
 import {
   CaseAppointment,
   CaseAppointmentInput,
@@ -62,6 +61,55 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
     expect(TrusteeCaseAppointmentsMongoRepository['instance']).not.toBeNull();
     repo.release();
     expect(TrusteeCaseAppointmentsMongoRepository['instance']).toBeNull();
+  });
+
+  describe('getParkedByCaseId', () => {
+    test("should read the case's parked rows by documentType and caseId", async () => {
+      const findSpy = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'find')
+        .mockResolvedValue([baseAppointment]);
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      const result = await repo.getParkedByCaseId(CASE_ID);
+
+      expect(result).toHaveLength(1);
+      const [query] = findSpy.mock.calls[0];
+      expect(conditionOn(query, 'documentType')).toEqual(
+        expect.objectContaining({
+          condition: 'EQUALS',
+          rightOperand: 'CASE_APPOINTMENT_UNATTACHED',
+        }),
+      );
+      expect(conditionOn(query, 'caseId')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: CASE_ID }),
+      );
+      repo.release();
+    });
+
+    test('should strip Mongo _id from returned documents', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([
+        { ...baseAppointment, _id: 'mongo-object-id-abc123' },
+      ]);
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      const [row] = await repo.getParkedByCaseId(CASE_ID);
+
+      expect(row).not.toHaveProperty('_id');
+      repo.release();
+    });
+
+    test('should wrap a read failure', async () => {
+      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(new Error('boom'));
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      await expect(repo.getParkedByCaseId(CASE_ID)).rejects.toThrow(
+        `Failed to retrieve parked case appointments for case ${CASE_ID}.`,
+      );
+      repo.release();
+    });
   });
 
   describe('getByCaseId', () => {
@@ -401,40 +449,6 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
         repo.release();
       },
     );
-
-    test.each([
-      ['keeps a stored court date over the fallback', '2024-06-30', '2024-06-30'],
-      ['uses the fallback when no date is stored', undefined, '2024-02-29'],
-    ])('fallbackUnassignedOn %s', async (_label, storedUnassignedOn, expected) => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue(
-        storedUnassignedOn
-          ? [
-              {
-                ...baseAppointment,
-                documentType: 'CASE_APPOINTMENT',
-                unassignedOn: storedUnassignedOn,
-              },
-            ]
-          : [],
-      );
-      const replaceOneSpy = vi
-        .spyOn(MongoCollectionAdapter.prototype, 'replaceOne')
-        .mockResolvedValue({ id: 'appt-001', modifiedCount: 1, upsertedCount: 0 });
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
-
-      await repo.upsert(
-        { caseId: CASE_ID, trusteeId: TRUSTEE_ID, assignedOn: '2024-01-15' },
-        'CASE_APPOINTMENT',
-        { fallbackUnassignedOn: '2024-02-29' },
-      );
-
-      for (const [, document] of replaceOneSpy.mock.calls) {
-        expect(document).toEqual(expect.objectContaining({ unassignedOn: expected }));
-      }
-
-      repo.release();
-    });
 
     test('skips the read when the row carries unassignedOn, closedDate and reopenedDate', async () => {
       const findSpy = vi.spyOn(MongoCollectionAdapter.prototype, 'find');
@@ -941,29 +955,66 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       repo.release();
     });
 
-    test('should throw when the trustee-partition update fails', async () => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'replaceOne')
-        .mockResolvedValueOnce(undefined)
-        .mockRejectedValueOnce(new Error('trustee partition update failed'));
+    // Which partition a replaceOne call wrote to. Both partitions share the adapter prototype, so
+    // the collection is the only way to tell them apart; it is the behavior under test here,
+    // because retries compare against the case partition alone.
+    const collectionOf = (adapter: unknown): string =>
+      (adapter as { collectionHumble: { collection: { collectionName: string } } }).collectionHumble
+        .collection.collectionName;
+
+    function failingWritesTo(collection: string, error: Error) {
+      const written: string[] = [];
+      vi.spyOn(MongoCollectionAdapter.prototype, 'replaceOne').mockImplementation(async function (
+        this: unknown,
+      ) {
+        const target = collectionOf(this);
+        if (target === collection) throw error;
+        written.push(target);
+        return undefined;
+      });
+      return written;
+    }
+
+    test('leaves the case partition unwritten when the trustee-partition write fails transiently, so a retry repairs both', async () => {
+      // Reconcile and the sync read only the case partition. Had the case partition been
+      // written first, a retry would see no difference and leave the trustee partition stale.
+      const written = failingWritesTo(
+        'trustee-case-appointments',
+        new TooManyRequestsError('TEST', { message: 'throttled' }),
+      );
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
-      await expect(repo.updateCaseAppointment(baseAppointment)).rejects.toThrow(
-        'Dual-write update to trustee partition failed',
-      );
+      await expect(repo.updateCaseAppointment(baseAppointment)).rejects.toThrow();
+      expect(written).not.toContain('case-trustee-appointments');
       repo.release();
     });
 
-    test('should throw when the case-partition (primary) update fails', async () => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'replaceOne').mockRejectedValue(
-        new Error('primary update failed'),
+    test('still writes the case partition when the trustee copy is missing, then rethrows NotFound', async () => {
+      // A missing trustee copy has already diverged; a retry cannot repair it, so the case
+      // partition is still brought up to date and the caller sees the NotFound.
+      const written = failingWritesTo(
+        'trustee-case-appointments',
+        new NotFoundError('TEST', { message: 'No matching item found.' }),
       );
+      const context = await createMockApplicationContext();
+      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+
+      const error = await repo.updateCaseAppointment(baseAppointment).catch((e) => e);
+      expect(isNotFoundError(error)).toBe(true);
+      expect(written).toEqual(['case-trustee-appointments']);
+      repo.release();
+    });
+
+    test('should throw when the case-partition update fails after the trustee partition is written', async () => {
+      const written = failingWritesTo('case-trustee-appointments', new Error('case write failed'));
       const context = await createMockApplicationContext();
       const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
 
       await expect(repo.updateCaseAppointment(baseAppointment)).rejects.toThrow(
         `Failed to update case appointment ${baseAppointment.id}.`,
       );
+      expect(written).toEqual(['trustee-case-appointments']);
       repo.release();
     });
 
@@ -2094,16 +2145,24 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
 
       await repo.updateCaseFields(CASE_ID, fields);
 
-      // Verify updateMany was called (not updateOne) on case partition
-      expect(updateManySpy).toHaveBeenCalled();
+      const [query] = updateManySpy.mock.calls[0];
+      expect(conditionOn(query, 'documentType')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: 'CASE_APPOINTMENT' }),
+      );
+      expect(conditionOn(query, 'caseId')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: CASE_ID }),
+      );
+      expect(conditionOn(query, 'trusteeId')).toBeUndefined();
       repo.release();
     });
 
     test('should fetch all trusteeIds from case partition before updating trustee partition', async () => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'updateMany').mockResolvedValue({
-        modifiedCount: 1,
-        matchedCount: 1,
-      });
+      const updateManySpy = vi
+        .spyOn(MongoCollectionAdapter.prototype, 'updateMany')
+        .mockResolvedValue({
+          modifiedCount: 1,
+          matchedCount: 1,
+        });
       const findSpy = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValueOnce([
         // First call: getByCaseId from case partition
         { ...baseAppointment, id: 'appt-001', trusteeId: 'TRUSTEE-001', caseId: CASE_ID },
@@ -2126,8 +2185,17 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
 
       await repo.updateCaseFields(CASE_ID, fields);
 
-      // Verify find was called to get trusteeIds
-      expect(findSpy).toHaveBeenCalled();
+      const [query] = findSpy.mock.calls[0];
+      expect(conditionOn(query, 'documentType')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: 'CASE_APPOINTMENT' }),
+      );
+      expect(conditionOn(query, 'caseId')).toEqual(
+        expect.objectContaining({ condition: 'EQUALS', rightOperand: CASE_ID }),
+      );
+      const trusteeIdsUpdated = updateManySpy.mock.calls
+        .slice(1)
+        .map(([trusteeQuery]) => conditionOn(trusteeQuery, 'trusteeId')?.rightOperand);
+      expect(trusteeIdsUpdated).toEqual(['TRUSTEE-001', 'TRUSTEE-002']);
       repo.release();
     });
 
@@ -2168,33 +2236,82 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
       repo.release();
     });
 
-    test('should NOT include source field in the update document', async () => {
-      let capturedUpdateDoc: Record<string, unknown> | undefined;
-      vi.spyOn(MongoCollectionAdapter.prototype, 'updateMany').mockImplementation(
-        async (_query, update) => {
-          capturedUpdateDoc = update as Record<string, unknown>;
-          return { modifiedCount: 1, matchedCount: 1 };
-        },
-      );
-      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValueOnce([
-        { ...baseAppointment, id: 'appt-001', trusteeId: 'TRUSTEE-001', caseId: CASE_ID },
-      ]);
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+    describe('update document', () => {
+      async function captureUpdates(fields: CaseDenormalizedFields) {
+        const updates: Record<string, unknown>[] = [];
+        vi.spyOn(MongoCollectionAdapter.prototype, 'updateMany').mockImplementation(
+          async (_query, update) => {
+            updates.push(update as Record<string, unknown>);
+            return { modifiedCount: 1, matchedCount: 1 };
+          },
+        );
+        vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValueOnce([
+          { ...baseAppointment, id: 'appt-001', trusteeId: 'TRUSTEE-001', caseId: CASE_ID },
+        ]);
+        const context = await createMockApplicationContext();
+        const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
+        await repo.updateCaseFields(CASE_ID, fields);
+        repo.release();
+        return updates;
+      }
 
-      const fields: CaseDenormalizedFields = {
+      const openFields: CaseDenormalizedFields = {
         dateFiled: '2024-01-01',
-        caseStatus: 'CLOSED' as const,
+        caseStatus: 'OPEN',
         chapter: '7',
         courtDivisionCode: 'DIV001',
       };
 
-      await repo.updateCaseFields(CASE_ID, fields);
+      const courtFieldsSet = {
+        dateFiled: '2024-01-01',
+        caseStatus: 'OPEN',
+        chapter: '7',
+        courtDivisionCode: 'DIV001',
+      };
 
-      // Verify source is NOT in the update document
-      expect(capturedUpdateDoc).toBeDefined();
-      expect(capturedUpdateDoc).not.toHaveProperty('source');
-      repo.release();
+      test.each([
+        {
+          label: 'both court dates present',
+          dates: { closedDate: '2024-03-01', reopenedDate: '2024-06-01' },
+          expected: {
+            $set: { ...courtFieldsSet, closedDate: '2024-03-01', reopenedDate: '2024-06-01' },
+          },
+        },
+        {
+          label: 'closedDate present, reopenedDate absent',
+          dates: { closedDate: '2024-03-01' },
+          expected: {
+            $set: { ...courtFieldsSet, closedDate: '2024-03-01' },
+            $unset: { reopenedDate: '' },
+          },
+        },
+        {
+          label: 'reopenedDate present, closedDate absent',
+          dates: { reopenedDate: '2024-06-01' },
+          expected: {
+            $set: { ...courtFieldsSet, reopenedDate: '2024-06-01' },
+            $unset: { closedDate: '' },
+          },
+        },
+        {
+          label: 'both court dates absent',
+          dates: {},
+          expected: {
+            $set: courtFieldsSet,
+            $unset: { closedDate: '', reopenedDate: '' },
+          },
+        },
+      ])(
+        'should write the same $set/$unset to both partitions when $label',
+        async ({ dates, expected }) => {
+          const updates = await captureUpdates({ ...openFields, ...dates });
+
+          expect(updates).toHaveLength(2);
+          for (const update of updates) {
+            expect(update).toStrictEqual(expected);
+          }
+        },
+      );
     });
 
     test('should deduplicate trusteeIds when multiple appointments share same trustee', async () => {
@@ -2754,108 +2871,6 @@ describe('TrusteeCaseAppointmentsMongoRepository', () => {
 
       await expect(repo.replaceOneInTrusteePartition(query, document)).rejects.toThrow(
         `Failed to write to trustee partition for case ${CASE_ID}`,
-      );
-      repo.release();
-    });
-  });
-
-  describe('findParkedFiledOnOrAfter', () => {
-    test('pages parked rows filed on or after a date by _id cursor from the trustee partition', async () => {
-      const findSpy = vi
-        .spyOn(MongoCollectionAdapter.prototype, 'find')
-        .mockResolvedValue([{ ...baseAppointment, _id: 'mongo-2' }]);
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
-      // Partition choice is part of the contract: documentType_1_dateFiled_1 exists only on the
-      // trustee partition (index-trustee-case-appointments.js).
-      const trusteeAdapterSpy = vi.spyOn(repo['trusteePartition'], 'adapter');
-      const caseAdapterSpy = vi.spyOn(repo['casePartition'], 'adapter');
-
-      const result = await repo.findParkedFiledOnOrAfter('2026-10-26', 'mongo-1', 25);
-
-      expect(result).toEqual([expect.objectContaining({ _id: 'mongo-2' })]);
-      const [query, sort, limit] = findSpy.mock.calls[0];
-      expect(conditionOn(query, 'documentType')).toEqual(
-        expect.objectContaining({
-          condition: 'EQUALS',
-          rightOperand: 'CASE_APPOINTMENT_UNATTACHED',
-        }),
-      );
-      expect(conditionOn(query, 'dateFiled')).toEqual(
-        expect.objectContaining({ condition: 'GREATER_THAN_OR_EQUAL', rightOperand: '2026-10-26' }),
-      );
-      expect(conditionOn(query, '_id')).toEqual(
-        expect.objectContaining({ condition: 'GREATER_THAN', rightOperand: 'mongo-1' }),
-      );
-      // Ascending: the cursor condition is _id > lastId, so a descending sort would skip pages.
-      expect(sort).toEqual(QueryBuilder.orderBy(['_id', 'ASCENDING']));
-      expect(limit).toBe(25);
-      expect(trusteeAdapterSpy).toHaveBeenCalled();
-      expect(caseAdapterSpy).not.toHaveBeenCalled();
-      repo.release();
-    });
-
-    test('omits the _id condition on the first page', async () => {
-      const findSpy = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
-
-      await repo.findParkedFiledOnOrAfter('2026-10-26', null, 25);
-
-      expect(conditionOn(findSpy.mock.calls[0][0], '_id')).toBeUndefined();
-      repo.release();
-    });
-
-    test('wraps and rethrows when find rejects', async () => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(new Error('boom'));
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
-
-      await expect(repo.findParkedFiledOnOrAfter('2026-10-26', null, 25)).rejects.toThrow(
-        'Failed to retrieve parked case appointments.',
-      );
-      repo.release();
-    });
-  });
-
-  describe('countParkedFiledOn', () => {
-    test('counts parked rows filed on exactly the given date in the trustee partition', async () => {
-      const countSpy = vi
-        .spyOn(MongoCollectionAdapter.prototype, 'countDocuments')
-        .mockResolvedValue(3);
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
-      // Trustee partition only: that is where documentType_1_dateFiled_1 exists.
-      const trusteeAdapterSpy = vi.spyOn(repo['trusteePartition'], 'adapter');
-      const caseAdapterSpy = vi.spyOn(repo['casePartition'], 'adapter');
-
-      const result = await repo.countParkedFiledOn('2026-10-25');
-
-      expect(result).toBe(3);
-      const query = countSpy.mock.calls[0][0];
-      expect(conditionOn(query, 'documentType')).toEqual(
-        expect.objectContaining({
-          condition: 'EQUALS',
-          rightOperand: 'CASE_APPOINTMENT_UNATTACHED',
-        }),
-      );
-      expect(conditionOn(query, 'dateFiled')).toEqual(
-        expect.objectContaining({ condition: 'EQUALS', rightOperand: '2026-10-25' }),
-      );
-      expect(trusteeAdapterSpy).toHaveBeenCalled();
-      expect(caseAdapterSpy).not.toHaveBeenCalled();
-      repo.release();
-    });
-
-    test('wraps and rethrows when the count rejects', async () => {
-      vi.spyOn(MongoCollectionAdapter.prototype, 'countDocuments').mockRejectedValue(
-        new Error('boom'),
-      );
-      const context = await createMockApplicationContext();
-      const repo = TrusteeCaseAppointmentsMongoRepository.getInstance(context);
-
-      await expect(repo.countParkedFiledOn('2026-10-25')).rejects.toThrow(
-        'Failed to count parked case appointments.',
       );
       repo.release();
     });

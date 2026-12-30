@@ -14,7 +14,7 @@ Use it to guide development: a scenario that fails is a target, not a mistake. A
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `query`    | ACMS fixtures through the **production** `AcmsGateway.getCmmapAppointmentsRaw` (filters, region, change date).                                                                |
 | `scenario` | source → sync → CAMS state, per lane (`ACMS`, `DXTR`), many shared for source parity.                                                                                         |
-| `driver`   | per-region bookmark, catch-up from 2026-07-01, run-date exclusion, named regions, per-region ACMS/DXTR source routing, operator delete by region and date range then replace. |
+| `driver`   | per-region bookmark, catch-up from 2018-01-01, run-date exclusion, named regions, per-region ACMS/DXTR source routing, operator delete by region and date range then replace. |
 
 `npm run sync-trustee-case-appointments -- list` and the run summary print the current counts.
 
@@ -99,8 +99,9 @@ and why (each scenario's own `note` says the same):
   `unknown-closed-removes-placeholder`, the per-region `${tag}-disp-date-closes-matching`), raw
   `CURR_CASE_CHAPT` (`invalid-chapter-goes-to-dlq-alone`, `chapter-7a-normalized`,
   `chapter-7n-normalized`), and `CLOSED_BY_COURT_DATE`/`CLOSED_BY_UST_DATE`/the CMMKE reopen key
-  event (`closed-and-reopened-case-dates`, `closed-by-ust-only`, `closed-before-appointed`) —
-  `toTrusteeAppointmentEvent` (DXTR gateway) never sets `closedDate`/`reopenedDate` at all.
+  event (`closed-and-reopened-case-dates`, `closed-by-ust-only`, `closed-before-appointed`,
+  `court-closure-scope`, `updating-upsert-court-fields`, `acms-court-date-zero-clears-closed-date`)
+  — `toTrusteeAppointmentEvent` (DXTR gateway) never sets `closedDate`/`reopenedDate` at all.
 - **`zero-appointment-date`**: DXTR always has an `appointedDate` (`toTrusteeAppointmentEvent` falls
   back to the NOT NULL `TX_DATE` whenever the REC-embedded date is blank or unparseable), so it
   can't reproduce the missing-`appointedDate` DLQ an ACMS `APPT_DATE` of 0 produces.

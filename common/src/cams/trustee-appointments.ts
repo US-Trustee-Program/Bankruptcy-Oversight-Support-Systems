@@ -534,8 +534,8 @@ export type CaseAppointmentChecks = {
 /**
  * Storage discriminator for appointment rows. CASE_APPOINTMENT_UNATTACHED is a parked row: an
  * appointment or placeholder for a case not yet in CAMS, written by the trustee-appointment sync
- * and attached by its daily heal once the case loads. Parked rows never appear in case or trustee
- * views; only identity tasks (via placeholders) and the heal read them.
+ * and kept until its case loads. Parked rows never appear in case or trustee views; only identity
+ * tasks (via placeholders) read them.
  */
 export type CaseAppointmentDocumentType = 'CASE_APPOINTMENT' | 'CASE_APPOINTMENT_UNATTACHED';
 
@@ -594,11 +594,18 @@ export type TrusteeCaseListItem = {
   caseStatus: 'OPEN' | 'CLOSED';
 };
 
+/**
+ * The case fields case sync copies onto every placed appointment row of a case. closedDate and
+ * reopenedDate travel with the caseStatus they decide; a date the case does not have is removed
+ * from the rows.
+ */
 export type CaseDenormalizedFields = {
   dateFiled: string;
   caseStatus: 'OPEN' | 'CLOSED';
   chapter: CaseChapter;
   courtDivisionCode: string;
+  closedDate?: string;
+  reopenedDate?: string;
 };
 
 /** One region's case-appointment source, for the Case Appointments admin page (CAMS-955 Slice 4). */

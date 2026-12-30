@@ -271,8 +271,11 @@ export type ExpectedAppointment = {
   /** true = checks.acceptTrusteeAppointmentFromAcms must be true; false = must be absent. */
   acceptTrusteeAppointmentFromAcms?: boolean;
   chapter?: string;
-  closedDate?: string;
-  reopenedDate?: string;
+  /** A date = must equal; null = must be absent; omitted = not asserted. */
+  closedDate?: string | null;
+  /** A date = must equal; null = must be absent; omitted = not asserted. */
+  reopenedDate?: string | null;
+  caseStatus?: 'OPEN' | 'CLOSED';
 };
 
 export type ExpectedTask = {
@@ -355,6 +358,13 @@ export type CamsState = {
      * closes the case-partition copy. Requires unassignedOn.
      */
     strandedInTrusteePartition?: boolean;
+    /**
+     * Seeds the row with the case's court fields (courtId, courtDivisionCode, chapter, dateFiled
+     * from its CaseSpec and division) and caseStatus, as a placed row written after the case was
+     * enriched carries them, with these overrides. Omitted: the row has no court fields, like rows
+     * from the original migration.
+     */
+    court?: { chapter?: string; closedDate?: string; reopenedDate?: string };
   }[];
 };
 
@@ -723,7 +733,8 @@ function add(s: Scenario): void {
     cams: {
       trustees: [tr('T-1', t1)],
       links: [{ acms: 'NY-00063', trustee: 'T-1' }],
-      existing: [{ caseId: c, trustee: 'T-1', assignedOn: D1 }],
+      // The row already carries the case's court fields, so reconciling the case changes nothing.
+      existing: [{ caseId: c, trustee: 'T-1', assignedOn: D1, court: {} }],
     },
     passes: [
       {
@@ -844,8 +855,56 @@ function add(s: Scenario): void {
         expect: {
           appointments: {
             [c]: [
-              { trustee: 'T-3', assignedOn: '2026-07-15', unassignedOn: 'ANY' },
+              // Closed the day before the next appointment starts (CAMS-1007 active-trustee rule).
+              { trustee: 'T-3', assignedOn: '2026-07-15', unassignedOn: '2026-08-09' },
               { trustee: 'T-2', assignedOn: '2026-08-10' },
+            ],
+          },
+        },
+      },
+    ],
+  });
+}
+
+{
+  const c = nextCase();
+  const t2 = person('Linden');
+  const t3 = person('Locust');
+  add({
+    key: 'open-prior-appointment-corrected',
+    title: 'A prior appointment left open is closed the day before the next one starts',
+    basis: 'bead',
+    note:
+      'CAMS-1007 active-trustee rule, applied to the whole case after every write: an appointment with ' +
+      'an unassignedOn is inactive; of the rest, the youngest by assignedOn is active and each older one ' +
+      'is closed the day before the next appointment starts. A recorded unassignedOn is never changed. ' +
+      'The case starts with two open appointments, as data written before the rule could be. ' +
+      'Source-agnostic once resolved.',
+    lanes: ['ACMS', 'DXTR'],
+    cases: [{ caseId: c }],
+    cams: {
+      trustees: [tr('T-2', t2), tr('T-3', t3)],
+      links: [
+        { acms: 'NY-00073', trustee: 'T-2' },
+        { acms: 'NY-00074', trustee: 'T-3' },
+      ],
+      existing: [
+        { caseId: c, trustee: 'T-2', assignedOn: '2026-03-01', unassignedOn: '2026-04-15' },
+        { caseId: c, trustee: 'T-2', assignedOn: '2026-05-01' },
+        { caseId: c, trustee: 'T-3', assignedOn: '2026-06-01' },
+      ],
+    },
+    passes: [
+      {
+        rows: [{ caseId: c, prof: nyProf(74, t3), apptDate: '2026-06-01' }],
+        changeDate: D2,
+        expect: {
+          sourceEvents: 1,
+          appointments: {
+            [c]: [
+              { trustee: 'T-2', assignedOn: '2026-03-01', unassignedOn: '2026-04-15' },
+              { trustee: 'T-2', assignedOn: '2026-05-01', unassignedOn: '2026-05-31' },
+              { trustee: 'T-3', assignedOn: '2026-06-01' },
             ],
           },
         },
@@ -1703,7 +1762,7 @@ for (const n of PLACEHOLDER_NAMES) {
     note:
       'DXTR sets dateFiled from AO_CS.CS_DATE_FILED, so parking works on both ' +
       'lanes. The DXTR event carries no acmsProfessionalId (step 1 never fires), so it resolves via ' +
-      'the pipeline instead of the professional-id link. The heal attaches it once the case loads.',
+      'the pipeline instead of the professional-id link. Case sync attaches it when the case loads.',
     lanes: ['ACMS', 'DXTR'],
     cases: [{ caseId: c, cams: 'absent' }],
     cams: { trustees: [tr('T-1', t1)], links: [{ acms: 'NY-00063', trustee: 'T-1' }] },
@@ -1884,7 +1943,7 @@ for (const raw of ['7A', '7N']) {
     basis: 'decision',
     note:
       'The ACMS row is the source. rawToTrusteeAppointmentSyncEvent ' +
-      'takes closedDate from CLOSED_BY_COURT_DATE (else CLOSED_BY_UST_DATE) and reopenedDate from the CMMKE OCO ' +
+      'takes closedDate from CLOSED_BY_COURT_DATE only and reopenedDate from the CMMKE OCO ' +
       'key event; the repository derives caseStatus from them. 78% of real appointments are on closed cases. ' +
       'ACMS-only -- toTrusteeAppointmentEvent (DXTR gateway) never sets closedDate or ' +
       'reopenedDate; DXTR has no equivalent fields.',
@@ -1917,11 +1976,11 @@ for (const raw of ['7A', '7N']) {
   const t1 = person('Anemone');
   add({
     key: 'closed-by-ust-only',
-    title: 'A case closed only by the UST carries that closed date',
-    basis: 'decision',
+    title: 'A case closed only by the UST stays open',
+    basis: 'bead',
     note:
-      'rawToTrusteeAppointmentSyncEvent falls back to CLOSED_BY_UST_DATE when the court date ' +
-      'is 0. ACMS-only -- same reason as closed-and-reopened-case-dates.',
+      'CAMS-1007: closedDate comes only from CLOSED_BY_COURT_DATE, never CLOSED_BY_UST_DATE, so a ' +
+      'case the court has not closed is open. ACMS-only -- same reason as closed-and-reopened-case-dates.',
     lanes: ['ACMS'],
     cases: [{ caseId: c, closedByUst: '2026-06-15' }],
     cams: { trustees: [tr('T-1', t1)], links: [{ acms: 'NY-00063', trustee: 'T-1' }] },
@@ -1930,7 +1989,175 @@ for (const raw of ['7A', '7N']) {
         rows: [{ caseId: c, prof: nyProf(63, t1), apptDate: D1 }],
         changeDate: D2,
         expect: {
-          appointments: { [c]: [{ trustee: 'T-1', assignedOn: D1, closedDate: '2026-06-15' }] },
+          appointments: {
+            [c]: [{ trustee: 'T-1', assignedOn: D1, closedDate: null, caseStatus: 'OPEN' }],
+          },
+        },
+      },
+    ],
+  });
+}
+
+{
+  const cBefore = nextCase();
+  const cOnFloor = nextCase();
+  const cUstOnly = nextCase();
+  const cOpen = nextCase();
+  const t1 = person('Hawthorn');
+  add({
+    key: 'court-closure-scope',
+    title: 'Only cases the court has not closed, or closed on or after 2018-01-01, are read',
+    basis: 'bead',
+    note:
+      'CAMS-1007: the ACMS read keeps a case when CLOSED_BY_COURT_DATE is 0 or on or after 20180101. A ' +
+      'court closure the day before the floor is not read; one on the floor is, and is closed. A case the ' +
+      'UST closed long ago but the court never closed is still read, and is open. ACMS-only -- ' +
+      'CLOSED_BY_COURT_DATE and CLOSED_BY_UST_DATE are ACMS columns.',
+    lanes: ['ACMS'],
+    cases: [
+      { caseId: cBefore, closedByCourt: '2017-12-31' },
+      { caseId: cOnFloor, closedByCourt: '2018-01-01' },
+      { caseId: cUstOnly, closedByUst: '2015-06-01' },
+      { caseId: cOpen },
+    ],
+    cams: { trustees: [tr('T-1', t1)], links: [{ acms: 'NY-00063', trustee: 'T-1' }] },
+    passes: [
+      {
+        rows: [cBefore, cOnFloor, cUstOnly, cOpen].map((caseId) => ({
+          caseId,
+          prof: nyProf(63, t1),
+          apptDate: '2017-06-01',
+        })),
+        changeDate: D2,
+        expect: {
+          sourceEvents: 3,
+          appointments: {
+            [cBefore]: [],
+            [cOnFloor]: [
+              {
+                trustee: 'T-1',
+                assignedOn: '2017-06-01',
+                closedDate: '2018-01-01',
+                caseStatus: 'CLOSED',
+              },
+            ],
+            [cUstOnly]: [
+              { trustee: 'T-1', assignedOn: '2017-06-01', closedDate: null, caseStatus: 'OPEN' },
+            ],
+            [cOpen]: [{ trustee: 'T-1', assignedOn: '2017-06-01', caseStatus: 'OPEN' }],
+          },
+        },
+      },
+    ],
+  });
+}
+
+{
+  const c = nextCase();
+  const t1 = person('Hackberry');
+  add({
+    key: 'updating-upsert-court-fields',
+    title: "A source row updates the court fields and status of the case's stored appointments",
+    basis: 'bead',
+    note:
+      'CAMS-1007: the upsert updates the court fields and caseStatus of an existing appointment in both ' +
+      'partitions. The stored row says chapter 11 and open; the source says chapter 7, closed by the court ' +
+      'on 2026-06-01. ACMS-only -- DXTR sync events carry no closedDate (see dxtr-event-keeps-closed-date).',
+    lanes: ['ACMS'],
+    cases: [{ caseId: c, chapter: '7', closedByCourt: '2026-06-01' }],
+    cams: {
+      trustees: [tr('T-1', t1)],
+      links: [{ acms: 'NY-00063', trustee: 'T-1' }],
+      existing: [{ caseId: c, trustee: 'T-1', assignedOn: D1, court: { chapter: '11' } }],
+    },
+    passes: [
+      {
+        rows: [{ caseId: c, prof: nyProf(63, t1), apptDate: D1 }],
+        changeDate: D2,
+        expect: {
+          sourceEvents: 1,
+          appointments: {
+            [c]: [
+              {
+                trustee: 'T-1',
+                assignedOn: D1,
+                chapter: '7',
+                closedDate: '2026-06-01',
+                caseStatus: 'CLOSED',
+              },
+            ],
+          },
+          tasksTotal: 0,
+        },
+      },
+    ],
+  });
+}
+
+{
+  const c = nextCase();
+  const t1 = person('Hemlock');
+  add({
+    key: 'acms-court-date-zero-clears-closed-date',
+    title: 'An ACMS row with no court closure clears a stored closed date',
+    basis: 'bead',
+    note:
+      'CAMS-1007: an ACMS CLOSED_BY_COURT_DATE of 0 clears closedDate, so the appointment is open. ' +
+      'ACMS-only -- the opposite rule holds for DXTR (dxtr-event-keeps-closed-date).',
+    lanes: ['ACMS'],
+    cases: [{ caseId: c }],
+    cams: {
+      trustees: [tr('T-1', t1)],
+      links: [{ acms: 'NY-00063', trustee: 'T-1' }],
+      existing: [
+        { caseId: c, trustee: 'T-1', assignedOn: D1, court: { closedDate: '2026-05-01' } },
+      ],
+    },
+    passes: [
+      {
+        rows: [{ caseId: c, prof: nyProf(63, t1), apptDate: D1 }],
+        changeDate: D2,
+        expect: {
+          sourceEvents: 1,
+          appointments: {
+            [c]: [{ trustee: 'T-1', assignedOn: D1, closedDate: null, caseStatus: 'OPEN' }],
+          },
+        },
+      },
+    ],
+  });
+}
+
+{
+  const c = nextCase();
+  const t1 = person('Hickory');
+  add({
+    key: 'dxtr-event-keeps-closed-date',
+    title: 'A DXTR event keeps the stored closed date',
+    basis: 'bead',
+    note:
+      'CAMS-1007: DXTR sync events carry no closedDate or reopenedDate, so the stored ones are kept and ' +
+      'the appointment stays closed. DXTR-only.',
+    lanes: ['DXTR'],
+    cases: [{ caseId: c }],
+    cams: {
+      trustees: [tr('T-1', t1)],
+      links: [{ acms: 'NY-00063', trustee: 'T-1' }],
+      existing: [
+        { caseId: c, trustee: 'T-1', assignedOn: D1, court: { closedDate: '2026-05-01' } },
+      ],
+    },
+    passes: [
+      {
+        rows: [{ caseId: c, prof: nyProf(63, t1), apptDate: D1 }],
+        changeDate: D2,
+        expect: {
+          sourceEvents: 1,
+          appointments: {
+            [c]: [
+              { trustee: 'T-1', assignedOn: D1, closedDate: '2026-05-01', caseStatus: 'CLOSED' },
+            ],
+          },
         },
       },
     ],
@@ -1990,7 +2217,7 @@ for (const raw of ['7A', '7N']) {
     basis: 'feature',
     note:
       'Grounds getCmmapAppointmentsRaw: DELETE_CODE "D" on CMMAP/CMMDB/CMMPR, PROF_CODE 0 and >= 98000 ' +
-      '(97999 is the last real code and IS read), APPT_TYPE != TR, and cases closed on or before 2018-01-01. ' +
+      '(97999 is the last real code and IS read), APPT_TYPE != TR, and cases the court closed before 2018-01-01 (see court-closure-scope). ' +
       '31 of 10,000 real migrated appointments carry sentinel codes 00000/99999. The sentinel rows deliberately ' +
       'keep a CMMPR row so the PROF_CODE filter is exercised independently of the INNER JOIN; the 96000 row has no ' +
       'CMMPR row at all, which only the join excludes. ACMS-only -- these are ACMS SQL-level ' +
@@ -2767,6 +2994,8 @@ export const DRIVER_SCENARIOS: DriverScenario[] = (() => {
   const c03late = nextCase(OTHER_DIVISION);
   const c04 = nextCase(THIRD_DIVISION);
   const cUtica = nextCase(UTICA_DIVISION);
+  const cZeroDate = nextCase();
+  const c03old = nextCase(OTHER_DIVISION);
   const t1 = person('Cottonwood');
   const t3 = person('Cypresswood', { state: 'PA', city: 'Harrisburg', zip: '17101' });
   const t4 = person('Cedarbark', { state: 'TX', city: 'Dallas', zip: '75201' });
@@ -2810,6 +3039,8 @@ export const DRIVER_SCENARIOS: DriverScenario[] = (() => {
     c03b,
     c03late,
     c04,
+    cZeroDate,
+    c03old,
   ].map((caseId) => ({ caseId }));
   const prof03 = prof(63, t3, OTHER_DIVISION);
   const by = (trustee: string, assignedOn: string): ExpectedAppointment[] => [
@@ -2819,15 +3050,21 @@ export const DRIVER_SCENARIOS: DriverScenario[] = (() => {
   const list: DriverScenario[] = [
     {
       key: 'driver-first-run-catches-up',
-      title: "A region's first run catches up from 2026-07-01",
-      basis: 'feature',
+      title:
+        "A region's first run reads every older change on 2018-01-01, then catches up day by day",
+      basis: 'bead',
       note:
+        'CAMS-1007: one dataflow does the daily sync and the backfill. The first date is 2018-01-01 and ' +
+        'reads every change on or before it, including a row whose change dates are both 0 (no ' +
+        'CDB_UPDATE_DATE or CDB_CREATE_DATE). Then every later day is read. ' +
         `${BOOKMARK_RULE} The bookmark ends at 07-02 because 07-03 is the latest date in ` +
         'the replica; 07-03 is processed but not yet bookmarked.',
       cases: casesAll,
       cams: camsBase,
       rows: [
-        acmsRow(c0630, '2026-06-30'),
+        acmsRow(cZeroDate, '', { neverUpdated: true }),
+        acmsRow(c0630, '2016-03-01'),
+        acmsRow(cRun, '2018-01-01'),
         acmsRow(c0701, '2026-07-01'),
         acmsRow(c0702, '2026-07-02'),
         acmsRow(c0703, '2026-07-03'),
@@ -2836,11 +3073,14 @@ export const DRIVER_SCENARIOS: DriverScenario[] = (() => {
       regions: [REGION],
       expect: {
         written: {
+          [cZeroDate]: by('T-1', ACMS_ASSIGNED),
+          [c0630]: by('T-1', ACMS_ASSIGNED),
+          [cRun]: by('T-1', ACMS_ASSIGNED),
           [c0701]: by('T-1', ACMS_ASSIGNED),
           [c0702]: by('T-1', ACMS_ASSIGNED),
           [c0703]: by('T-1', ACMS_ASSIGNED),
         },
-        notWritten: [c0630],
+        notWritten: [],
         bookmarks: { [REGION]: '2026-07-02' },
       },
     },
@@ -2851,11 +3091,12 @@ export const DRIVER_SCENARIOS: DriverScenario[] = (() => {
       note:
         `cams-mtcmr. ${BOOKMARK_RULE} Every row has CDB_UPDATE_DATE 0, as ACMS stores a row it never ` +
         'updated, so the dates exist only as CDB_CREATE_DATE. The latest-change-date read must see 07-03 ' +
-        'for the bookmark to end at 07-02, and the per-date read must return each row on its create date.',
+        'for the bookmark to end at 07-02, and the per-date read must return each row on its create date. ' +
+        'The row created in 2017 is read on the first date, 2018-01-01 (CAMS-1007).',
       cases: casesAll,
       cams: camsBase,
       rows: [
-        acmsRow(c0630, '2026-06-30', { neverUpdated: true }),
+        acmsRow(c0630, '2017-06-30', { neverUpdated: true }),
         acmsRow(c0701, '2026-07-01', { neverUpdated: true }),
         acmsRow(c0702, '2026-07-02', { neverUpdated: true }),
         acmsRow(c0703, '2026-07-03', { neverUpdated: true }),
@@ -2864,11 +3105,12 @@ export const DRIVER_SCENARIOS: DriverScenario[] = (() => {
       regions: [REGION],
       expect: {
         written: {
+          [c0630]: by('T-1', ACMS_ASSIGNED),
           [c0701]: by('T-1', ACMS_ASSIGNED),
           [c0702]: by('T-1', ACMS_ASSIGNED),
           [c0703]: by('T-1', ACMS_ASSIGNED),
         },
-        notWritten: [c0630],
+        notWritten: [],
         bookmarks: { [REGION]: '2026-07-02' },
       },
     },
@@ -2972,13 +3214,18 @@ export const DRIVER_SCENARIOS: DriverScenario[] = (() => {
       },
     },
     {
-      key: 'driver-switched-region-first-run-starts-at-2026-07-01',
-      title: 'A region switched to DXTR before its first run starts from 2026-07-01',
+      key: 'driver-switched-region-first-run-starts-at-2018-01-01',
+      title:
+        'A region switched to DXTR before its first run reads every older transaction on 2018-01-01',
       basis: 'bead',
-      note: `A switched region continues from lastSyncDate, or from 2026-07-01 if switched before its first run. ${BOOKMARK_RULE}`,
+      note:
+        'A switched region continues from lastSyncDate, or from 2018-01-01 if switched before its first ' +
+        'run. CAMS-1007: the first date reads every TX_DATE on or before it, for DXTR as for ACMS. ' +
+        BOOKMARK_RULE,
       cases: casesAll,
       cams: camsBase,
       rows: [
+        dxtrRow(c03old, '2015-04-01', prof03),
         dxtrRow(c03a, '2026-06-30', prof03),
         dxtrRow(c03b, '2026-07-01', prof03),
         dxtrRow(c03late, '2026-07-02', prof03),
@@ -2987,8 +3234,13 @@ export const DRIVER_SCENARIOS: DriverScenario[] = (() => {
       runDate: '2026-07-05',
       regions: [OTHER_REGION],
       expect: {
-        written: { [c03b]: by('T-3', DXTR_ASSIGNED), [c03late]: by('T-3', DXTR_ASSIGNED) },
-        notWritten: [c03a],
+        written: {
+          [c03old]: by('T-3', DXTR_ASSIGNED),
+          [c03a]: by('T-3', DXTR_ASSIGNED),
+          [c03b]: by('T-3', DXTR_ASSIGNED),
+          [c03late]: by('T-3', DXTR_ASSIGNED),
+        },
+        notWritten: [],
         bookmarks: { [OTHER_REGION]: '2026-07-01' },
       },
     },
@@ -3103,13 +3355,13 @@ export const DRIVER_SCENARIOS: DriverScenario[] = (() => {
       },
     },
     {
-      key: 'driver-delete-whole-region-replays-from-cutover',
+      key: 'driver-delete-whole-region-replays-from-floor',
       title:
-        "An operator's delete with no dates clears a region and the sync rebuilds it from 2026-07-01",
+        "An operator's delete with no dates clears a region and the sync rebuilds it from 2018-01-01",
       basis: 'decision',
       note:
-        `With no dates, every appointment in the region goes, including one assigned before ` +
-        `2026-07-01, and its bookmark is cleared so the run starts at 2026-07-01. Region ${REGION} is untouched. ` +
+        `With no dates, every appointment in the region goes, and its bookmark is cleared so the run ` +
+        `starts at 2018-01-01 (CAMS-1007). Region ${REGION} is untouched. ` +
         BOOKMARK_RULE,
       cases: casesAll,
       cams: {
@@ -3321,11 +3573,18 @@ export const PENDING_BEHAVIORS: { title: string; reason: string }[] = [
       '.feature says it falls through. The "ambiguous-link-not-used" scenario follows the .feature; revisit when decided.',
   },
   {
-    title: 'Daily heal and abandoned counts',
+    title: 'Parked records attach when their case loads',
     reason:
-      'Parking is covered by the two parked scenarios. The heal needs a pass type that ' +
-      'loads the case into CAMS and then runs healParkedPage; the harness only runs processAppointments. ' +
-      'The heal itself is unit-tested (heal-parked-case-appointments.test.ts).',
+      'CAMS-1007 removed the daily heal. Case sync attaches parked records when it loads the case; that ' +
+      'is case sync behavior, covered by the case-sync-appointments harness. Parking itself is covered ' +
+      'by the two parked scenarios here.',
+  },
+  {
+    title: 'A runFrom before 2018-01-01 is rejected',
+    reason:
+      'Validated in the function app start handler (invalidRunFromRequest), which needs the queue ' +
+      'storage this in-process harness does not run. Unit-tested in ' +
+      'function-apps/dataflows/import/sync-trustee-case-appointments.test.ts.',
   },
   {
     title: 'Lane assignment and the Case Appointments admin page',

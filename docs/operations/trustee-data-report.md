@@ -152,8 +152,8 @@ print(before);
 ```
 
 Prefer a quiet period: no users editing trustees, and away from the trustee appointment sync, which
-runs at 12:30 and 18:30 UTC and updates `trustee-appointments`. Either one shows up in step 5 and
-needs to be told apart from the report.
+runs at 12:30 UTC and updates `trustee-appointments`. Either one shows up in step 5 and needs to be
+told apart from the report.
 
 ### 2. Run it and record timings
 
@@ -261,9 +261,8 @@ db.getCollection('trustee-appointments').countDocuments({ updatedOn: runWindow }
 ```
 
 All three should be 0, or match user edits and, for `trustee-appointments`, an appointment sync that
-ran during the window (12:30 and 18:30 UTC). The report only runs `SELECT` queries against TOD; in
-the dataflows app's logs for the run, confirm there are no errors from the ATS gateway other than
-reads.
+ran during the window (12:30 UTC). The report only runs `SELECT` queries against TOD; in the
+dataflows app's logs for the run, confirm there are no errors from the ATS gateway other than reads.
 
 ## Troubleshooting
 

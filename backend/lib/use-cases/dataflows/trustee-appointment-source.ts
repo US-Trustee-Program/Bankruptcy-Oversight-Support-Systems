@@ -5,7 +5,7 @@ import {
 } from '@common/cams/dataflow-events';
 import { UstpOfficeDetails } from '@common/cams/offices';
 import factory from '../../factory';
-import { AcmsCaseAppointmentRawRecord, formatCaseId } from '../gateways.types';
+import { AcmsCaseAppointmentRawRecord, ChangeDateMatch, formatCaseId } from '../gateways.types';
 import { rawToTrusteeAppointmentSyncEvent } from './acms-case-appointment.helpers';
 import { DEFAULT_FETCH_SIZE } from './sync-trustee-case-appointments-constants';
 
@@ -34,12 +34,16 @@ export interface TrusteeAppointmentSource {
   /** Most recent change date (ISO) in the source for the region, or undefined when it has no rows. */
   getLatestChangeDate(context: ApplicationContext, regionId: string): Promise<string | undefined>;
 
-  /** Events changed on changeDate (ISO date) for the region, after lastId when given. */
+  /**
+   * Events changed on changeDate (ISO date) for the region, or on or before it when match is
+   * ON_OR_BEFORE, after lastId when given.
+   */
   getEventsForDate(
     context: ApplicationContext,
     regionId: string,
     changeDate: string,
-    lastId?: string,
+    lastId: string | undefined,
+    match: ChangeDateMatch,
   ): Promise<TrusteeAppointmentSourcePage>;
 }
 
@@ -67,12 +71,14 @@ export class DxtrTrusteeAppointmentSource implements TrusteeAppointmentSource {
     context: ApplicationContext,
     regionId: string,
     changeDate: string,
-    lastId?: string,
+    lastId: string | undefined,
+    match: ChangeDateMatch,
   ): Promise<TrusteeAppointmentSourcePage> {
     const casesGateway = factory.getCasesGateway(context);
     const page = await casesGateway.getTrusteeAppointmentEventsForRegionDate(context, {
       regionId,
       txDate: changeDate,
+      match,
       afterTxId: lastId ?? '0',
       limit: DEFAULT_FETCH_SIZE,
     });
@@ -114,7 +120,8 @@ export class AcmsTrusteeAppointmentSource implements TrusteeAppointmentSource {
     context: ApplicationContext,
     regionId: string,
     changeDate: string,
-    lastId?: string,
+    lastId: string | undefined,
+    match: ChangeDateMatch,
   ): Promise<TrusteeAppointmentSourcePage> {
     const acmsGateway = factory.getAcmsGateway(context);
     const rawRecords = await acmsGateway.getCmmapAppointmentsRaw(
@@ -123,6 +130,7 @@ export class AcmsTrusteeAppointmentSource implements TrusteeAppointmentSource {
       DEFAULT_FETCH_SIZE,
       regionId,
       changeDate,
+      match,
     );
 
     if (rawRecords.length === 0) {

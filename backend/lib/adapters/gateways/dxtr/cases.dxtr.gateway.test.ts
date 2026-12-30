@@ -2025,6 +2025,15 @@ describe('region-scoped trustee appointment transactions', () => {
       rows: [],
       read: () => gateway.getTrusteeAppointmentEventsForRegionDate(applicationContext, page),
     },
+    {
+      name: 'on-or-before events page',
+      rows: [],
+      read: () =>
+        gateway.getTrusteeAppointmentEventsForRegionDate(applicationContext, {
+          ...page,
+          match: 'ON_OR_BEFORE',
+        }),
+    },
   ])(
     'the $name read selects both trustee transaction kinds for the region only',
     async ({ rows, read }) => {
@@ -2112,13 +2121,41 @@ describe('region-scoped trustee appointment transactions', () => {
       expect(paramValue(0, 'limit')).toBe(2500);
     });
 
+    // CAMS-1007: the walk's first date reads every older transaction too, so an open case's
+    // appointment is read however long ago it was recorded.
+    test('reads every transaction on or before the date when asked for an on-or-before match', async () => {
+      querySpy.mockResolvedValue(queryResult([]));
+
+      await gateway.getTrusteeAppointmentEventsForRegionDate(applicationContext, {
+        ...page,
+        match: 'ON_OR_BEFORE',
+      });
+
+      const sql = querySpy.mock.calls[0][1] as string;
+      expect(sql).not.toMatch(/TX_DATE\s*>=/);
+    });
+
+    test.each([undefined, 'ON' as const])(
+      'bounds the read below by the date when match is %s',
+      async (match) => {
+        querySpy.mockResolvedValue(queryResult([]));
+
+        await gateway.getTrusteeAppointmentEventsForRegionDate(applicationContext, {
+          ...page,
+          match,
+        });
+
+        const sql = querySpy.mock.calls[0][1] as string;
+        expect(sql).toMatch(/TX\.TX_DATE\s*>=\s*@txDate/);
+      },
+    );
+
     test("pages one calendar day by TX_ID, never splitting one transaction's rows across pages", async () => {
       querySpy.mockResolvedValue(queryResult([]));
 
       await gateway.getTrusteeAppointmentEventsForRegionDate(applicationContext, page);
 
       const sql = querySpy.mock.calls[0][1] as string;
-      expect(sql).toContain('TX.TX_DATE >= @txDate');
       expect(sql).toContain('TX.TX_DATE < DATEADD(day, 1, @txDate)');
       expect(sql).toContain('TX.TX_ID > @afterTxId');
       expect(sql).toContain('SELECT TOP (@limit) WITH TIES');

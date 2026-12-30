@@ -2,6 +2,7 @@ import { ApplicationContext } from '../../adapters/types/basic';
 import { CaseBasics, CaseDetail, CaseSummary } from '@common/cams/cases';
 import { CasesSearchPredicate } from '@common/api/search';
 import { TrusteeAppointmentSyncEvent } from '@common/cams/dataflow-events';
+import { ChangeDateMatch } from '../gateways.types';
 
 export type UpdatedCaseIds = {
   caseIds: string[];
@@ -12,8 +13,12 @@ export type UpdatedCaseIds = {
 /** One region's trustee appointment transactions for one TX_DATE day, after afterTxId. */
 export type TrusteeAppointmentEventsPageRequest = {
   regionId: string;
-  /** ISO date (YYYY-MM-DD); only transactions whose TX_DATE falls on this day are read. */
+  /**
+   * ISO date (YYYY-MM-DD). Transactions whose TX_DATE falls on this day are read, or on or before
+   * it when match is ON_OR_BEFORE.
+   */
   txDate: string;
+  match?: ChangeDateMatch;
   /** Read transactions with a TX_ID greater than this ('0' for the first page). */
   afterTxId: string;
   limit: number;

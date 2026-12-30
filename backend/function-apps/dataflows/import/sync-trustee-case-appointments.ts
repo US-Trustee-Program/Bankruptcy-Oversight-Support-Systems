@@ -5,9 +5,8 @@ import ContextCreator from '../../azure/application-context-creator';
 import { buildFunctionName, buildQueueName, StartMessage } from '../dataflows-common';
 import SyncTrusteeCaseAppointmentsUseCase from '../../../lib/use-cases/dataflows/sync-trustee-case-appointments';
 import TrusteeAppointmentSyncRun from '../../../lib/use-cases/dataflows/trustee-appointment-sync-run';
-import HealParkedCaseAppointments from '../../../lib/use-cases/dataflows/heal-parked-case-appointments';
 import RegionDriver, {
-  CUTOVER_DATE,
+  EARLIEST_SYNC_DATE,
   isTransientError,
   RegionDriverResumePoint,
 } from '../../../lib/use-cases/dataflows/trustee-appointment-region-driver';
@@ -77,8 +76,7 @@ function hasProgressed(
 
 // Triggered by an operator naming regions to sync (cams-fd8qd.1.10), or with no region list to
 // fan out across every CAMS region in LANE_COUNT lanes (cams-fd8qd.5.3). The sync is on
-// DEFAULT_DATAFLOWS: a 12:30 UTC timer sends the regionless start, and a separate 18:30 UTC timer
-// starts the heal. Both timers are registered in setup().
+// DEFAULT_DATAFLOWS: a 12:30 UTC timer, registered in setup(), sends the regionless start.
 type SyncTrusteeCaseAppointmentsStartMessage = StartMessage & {
   /** Absent only on a top-level kickoff with no operator-named regions -- see the fan-out branch
    *  in handleStart. Every message past that point (operator-named, or one lane's chain) carries
@@ -114,6 +112,14 @@ type SyncTrusteeCaseAppointmentsStartMessage = StartMessage & {
    * region keeps its configured source. Runs once; lanes, continuations and requeues do not carry it.
    */
   runFrom?: string;
+  /**
+   * Deletes the run lock (the TRUSTEE_APPOINTMENT_SYNC_RUN runtime-state document) whatever run
+   * holds it, to clear one a dead run left behind. Alone it only deletes the lock; with runFrom or
+   * delete it runs first, so that start can then claim the lock. Use it only on an orphaned lock: an
+   * invocation of a live run keeps writing until its budget ends. Runs once; lanes, continuations
+   * and requeues do not carry it.
+   */
+  deleteLock?: true;
   flushQueues?: boolean;
 };
 
@@ -147,34 +153,10 @@ const DLQ = output.storageQueue({
   connection: STORAGE_QUEUE_CONNECTION,
 });
 
-const HEAL = output.storageQueue({
-  queueName: buildQueueName(MODULE_NAME, 'heal'),
-  connection: STORAGE_QUEUE_CONNECTION,
-});
-
-/**
- * One page of the daily heal of parked rows (CASE_APPOINTMENT_UNATTACHED). healRunDate is the UTC
- * date the heal timer fired and fixes the 14-day window for the whole run. lastId is absent on the
- * first page, which is also when abandoned rows are counted.
- */
-type HealMessage = {
-  healRunDate: string;
-  lastId?: string;
-  // Set by handleRateLimitRetry on a retried page only; never carried into a continuation.
-  retryCount?: number;
-  firstAttemptAt?: string;
-};
-
-// Rows healed serially per invocation (each is a few repository calls), as in
-// heal-sentinel-case-appointments.
-const HEAL_PAGE_SIZE = 25;
-
 // Registered function names
 const HANDLE_START = buildFunctionName(MODULE_NAME, 'handleStart');
 const HANDLE_PAGE = buildFunctionName(MODULE_NAME, 'handlePage');
-const HANDLE_HEAL = buildFunctionName(MODULE_NAME, 'handleHeal');
 const TIMER_TRIGGER = buildFunctionName(MODULE_NAME, 'timerTrigger');
-const HEAL_TIMER_TRIGGER = buildFunctionName(MODULE_NAME, 'healTimerTrigger');
 
 function summarizeRejectedEvent(event: TrusteeAppointmentSyncEvent): CamsError {
   const byteSize = Buffer.byteLength(JSON.stringify(event));
@@ -221,6 +203,19 @@ async function queueEventPages(
 const DELETE_KEYS = new Set(['from', 'to']);
 
 /**
+ * Why a start message's region ids cannot scope a delete or runFrom, or undefined when they can.
+ * An unpadded id matches no office and would write a bookmark no region reads (region.9 instead
+ * of region.09).
+ */
+function invalidRegionIds(
+  startMessage: SyncTrusteeCaseAppointmentsStartMessage,
+): string | undefined {
+  const badRegions = (startMessage.regions ?? []).filter((regionId) => !/^\d{2}$/.test(regionId));
+  if (badRegions.length > 0) return `region id(s) ${badRegions.join(', ')} must be two digits`;
+  return undefined;
+}
+
+/**
  * Why a start message's delete request cannot run as written, or undefined when it can. A
  * malformed request is dead-lettered rather than run with a silently different scope: an unknown
  * key would be ignored, a non-ISO date compares wrongly against assignedOn, and an unpadded
@@ -252,15 +247,14 @@ function invalidDeleteRequest(
   if (typeof from === 'string' && typeof to === 'string' && from > to) {
     return 'from is after to';
   }
-  const badRegions = (startMessage.regions ?? []).filter((regionId) => !/^\d{2}$/.test(regionId));
-  if (badRegions.length > 0) return `region id(s) ${badRegions.join(', ')} must be two digits`;
-  return undefined;
+  return invalidRegionIds(startMessage);
 }
 
 /**
  * Why a start message's runFrom cannot run as written, or undefined when it can. Dead-lettered
- * rather than run: a date before the cutover would re-read history the migration already loaded,
- * and a date after the run date would hold every bookmark in the future, stopping the sync.
+ * rather than run: no change before EARLIEST_SYNC_DATE is in the sync's scope (the first date
+ * already reads every older change), and a date after the run date would hold every bookmark in
+ * the future, stopping the sync.
  */
 function invalidRunFromRequest(
   startMessage: SyncTrusteeCaseAppointmentsStartMessage,
@@ -271,15 +265,14 @@ function invalidRunFromRequest(
   if (typeof runFrom !== 'string' || !Validators.isValidDate(runFrom).valid) {
     return 'runFrom must be a YYYY-MM-DD date';
   }
-  if (runFrom < CUTOVER_DATE) return `runFrom is before the cutover date ${CUTOVER_DATE}`;
+  if (runFrom < EARLIEST_SYNC_DATE) {
+    return `runFrom is before the earliest sync date ${EARLIEST_SYNC_DATE}`;
+  }
   const runDate = startMessage.runDate ?? DateHelper.getTodaysIsoDate();
   if (runFrom > runDate) return `runFrom is after the run date ${runDate}`;
   if (startMessage.delete)
     return 'runFrom cannot be combined with delete, which rewinds on its own';
-  // An unpadded id would write a bookmark no region reads (region.9 instead of region.09).
-  const badRegions = (startMessage.regions ?? []).filter((regionId) => !/^\d{2}$/.test(regionId));
-  if (badRegions.length > 0) return `region id(s) ${badRegions.join(', ')} must be two digits`;
-  return undefined;
+  return invalidRegionIds(startMessage);
 }
 
 type StartQueueError = QueueError & { startMessage: SyncTrusteeCaseAppointmentsStartMessage };
@@ -385,6 +378,25 @@ async function fanOutAcrossLanes(
   return { lanesCreated, regionsScheduled: regions.length };
 }
 
+/**
+ * Why a start message's deleteLock cannot run as written, or undefined when it can. With regions
+ * but neither runFrom nor delete, the message reads as "clear the lock and sync these regions", yet
+ * would only clear the lock, so it is dead-lettered rather than run with a different meaning.
+ */
+function invalidDeleteLockRequest(
+  startMessage: SyncTrusteeCaseAppointmentsStartMessage,
+): string | undefined {
+  const deleteLock: unknown = startMessage.deleteLock;
+  if (deleteLock === undefined) return undefined;
+  if (deleteLock !== true) return 'deleteLock must be true';
+  if (startMessage.laneId !== undefined) return 'deleteLock cannot be sent on a lane message';
+  if (startMessage.resumeFrom) return 'deleteLock cannot be combined with resumeFrom';
+  if (startMessage.regions && !startMessage.runFrom && !startMessage.delete) {
+    return 'deleteLock with regions needs runFrom or delete; alone it only deletes the lock';
+  }
+  return undefined;
+}
+
 async function handleStart(
   startMessage: SyncTrusteeCaseAppointmentsStartMessage,
   invocationContext: InvocationContext,
@@ -400,6 +412,8 @@ async function handleStart(
   let deleteDetails: Record<string, string> = {};
   let runFromDone = false;
   let runFromDetails: Record<string, string> = {};
+  let deleteLockDone = false;
+  let deleteLockDetails: Record<string, string> = {};
   // Minted up front so a requeue after a partly finished claim carries it and can pick its own lock back up.
   let runId = startMessage.runId ?? randomUUID();
   try {
@@ -434,6 +448,10 @@ async function handleStart(
     if (invalidRunFrom) {
       throw new Error(`Invalid runFrom request: ${invalidRunFrom}`);
     }
+    const invalidDeleteLock = invalidDeleteLockRequest(startMessage);
+    if (invalidDeleteLock) {
+      throw new Error(`Invalid deleteLock request: ${invalidDeleteLock}`);
+    }
 
     // A resume point only makes sense within a fixed region list; fanning out here would ignore
     // it and reschedule every region. Dead-letter the malformed message instead.
@@ -446,8 +464,32 @@ async function handleStart(
     // Every start that is not a lane of a running sync claims the run; a lane only checks that its
     // run still holds the lock. This runs before the delete so a start that is skipped never deletes
     // appointments under an active run. The lock has no expiry: if a run dies, starts skip until an
-    // operator deletes the TRUSTEE_APPOINTMENT_SYNC_RUN runtime-state document.
+    // operator deletes the lock with a deleteLock start, which runs here, before the claim.
     const runDeps = TrusteeAppointmentSyncRun.createDeps(context);
+
+    if (startMessage.deleteLock) {
+      const removed = await TrusteeAppointmentSyncRun.deleteLock(runDeps);
+      deleteLockDone = true;
+      deleteLockDetails = removed
+        ? { deletedLock: removed.runId, deletedLockStartedAt: removed.startedAt }
+        : { deletedLock: 'none' };
+      logger.warn(
+        MODULE_NAME,
+        removed
+          ? `deleteLock: deleted the lock of run ${removed.runId}, started ${removed.startedAt}.`
+          : 'deleteLock: no run held the lock.',
+      );
+      if (!startMessage.runFrom && !startMessage.delete) {
+        completeDataflowTrace(observability, trace, MODULE_NAME, 'handleStart', logger, {
+          documentsWritten: 0,
+          documentsFailed: 0,
+          success: true,
+          details: deleteLockDetails,
+        });
+        return;
+      }
+    }
+
     if (startMessage.runId && startMessage.laneId !== undefined) {
       if (!(await TrusteeAppointmentSyncRun.isCurrentRun(runDeps, startMessage.runId))) {
         logger.info(
@@ -465,14 +507,25 @@ async function handleStart(
     } else {
       const claim = await TrusteeAppointmentSyncRun.claimRun(runDeps, runId);
       if ('activeRunId' in claim) {
-        logger.warn(
-          MODULE_NAME,
-          `Run ${claim.activeRunId} holds the lock (run-active); this start is skipped. If that run died, delete the TRUSTEE_APPOINTMENT_SYNC_RUN runtime-state document after finding the cause.`,
-        );
+        const skipReason = `Run ${claim.activeRunId} holds the lock (run-active); this start is skipped. If that run died, find the cause, then send a start with deleteLock: true to delete its lock.`;
+        logger.warn(MODULE_NAME, skipReason);
+        // A runFrom or delete is an operator's one-time request that only this start carries, so
+        // a skip would drop it while looking like a success. Dead-lettering it with its message
+        // puts it in the failure notices, ready to replay once the active run finishes. A start
+        // with neither loses nothing: the active run or the next timer start covers it.
+        const dropsOperatorRequest = Boolean(startMessage.runFrom || startMessage.delete);
+        if (dropsOperatorRequest) {
+          deadLetterWithStartMessage(
+            invocationContext,
+            getCamsError(new Error(skipReason), MODULE_NAME, skipReason),
+            startMessage,
+          );
+        }
         completeDataflowTrace(observability, trace, MODULE_NAME, 'handleStart', logger, {
           documentsWritten: 0,
           documentsFailed: 0,
-          success: true,
+          success: !dropsOperatorRequest,
+          ...(dropsOperatorRequest ? { error: skipReason } : {}),
           details: {
             skipped: 'run-active',
             activeRunId: claim.activeRunId,
@@ -547,6 +600,7 @@ async function handleStart(
           regionsScheduled: String(fanOutResult.regionsScheduled),
           ...deleteDetails,
           ...runFromDetails,
+          ...deleteLockDetails,
         },
       });
       return;
@@ -646,6 +700,7 @@ async function handleStart(
         parkedCount: String(result.parkedCount),
         ...deleteDetails,
         ...runFromDetails,
+        ...deleteLockDetails,
       },
       additionalMetrics: [{ name: 'TrusteeParkedCount', value: result.parkedCount }],
     });
@@ -671,6 +726,7 @@ async function handleStart(
       transientRetryCount: (startMessage.transientRetryCount ?? 0) + 1,
       delete: deleteDone ? undefined : startMessage.delete,
       runFrom: runFromDone ? undefined : startMessage.runFrom,
+      deleteLock: deleteLockDone ? undefined : startMessage.deleteLock,
     });
   }
 }
@@ -857,121 +913,6 @@ async function timerTrigger(_timer: Timer, invocationContext: InvocationContext)
   });
 }
 
-/**
- * Daily at 18:30 UTC: starts the heal of parked rows, which attaches records whose case has loaded
- * into CAMS since they were parked.
- */
-async function healTimerTrigger(
-  _timer: Timer,
-  invocationContext: InvocationContext,
-): Promise<void> {
-  const logger = ContextCreator.getLogger(invocationContext);
-  const observability = factory.getObservability(logger);
-  const trace = observability.startTrace(invocationContext.invocationId);
-  const healStart: HealMessage = { healRunDate: DateHelper.getTodaysIsoDate() };
-  invocationContext.extraOutputs.set(HEAL, healStart);
-  completeDataflowTrace(observability, trace, MODULE_NAME, 'healTimerTrigger', logger, {
-    documentsWritten: 0,
-    documentsFailed: 0,
-    success: true,
-    details: { healRunDate: healStart.healRunDate },
-  });
-}
-
-/**
- * handleHeal
- *
- * Queue mechanics for one heal page (cursor continuation, rate-limit retry, telemetry); the
- * healing rules live in heal-parked-case-appointments.ts. Abandoned rows (aged out of the window
- * on this run) are counted once, on the first page.
- */
-async function handleHeal(message: HealMessage, invocationContext: InvocationContext) {
-  const connectionString = process.env.AzureWebJobsDataflowsStorage;
-  if (!connectionString) {
-    throw new Error('Missing required environment variable: AzureWebJobsDataflowsStorage');
-  }
-
-  const context = await ContextCreator.getApplicationContext({ invocationContext });
-  const trace = context.observability.startTrace(invocationContext.invocationId);
-
-  try {
-    const deps = SyncTrusteeCaseAppointmentsUseCase.createDeps(context);
-    const isFirstPage = !message.lastId;
-    const abandonedCount = isFirstPage
-      ? await HealParkedCaseAppointments.countAbandoned(deps, message.healRunDate)
-      : undefined;
-    const page = await HealParkedCaseAppointments.healParkedPage(deps, {
-      healRunDate: message.healRunDate,
-      lastId: message.lastId ?? null,
-      pageSize: HEAL_PAGE_SIZE,
-    });
-
-    if (page.nextLastId !== null) {
-      const queueClient = StorageQueueHumbleObject.fromConnectionString(
-        connectionString,
-        HEAL.queueName,
-      );
-      const continuation: HealMessage = {
-        healRunDate: message.healRunDate,
-        lastId: page.nextLastId,
-      };
-      await queueClient.sendMessage(JSON.stringify(continuation));
-    }
-
-    completeDataflowTrace(context.observability, trace, MODULE_NAME, 'handleHeal', context.logger, {
-      documentsWritten: page.healed,
-      documentsFailed: page.failed,
-      success: true,
-      details: {
-        healRunDate: message.healRunDate,
-        healedCount: String(page.healed),
-        stillParkedCount: String(page.stillParked),
-        failedCount: String(page.failed),
-        continuationQueued: String(page.nextLastId !== null),
-        ...(abandonedCount !== undefined ? { abandonedCount: String(abandonedCount) } : {}),
-      },
-      additionalMetrics: [
-        { name: 'TrusteeHealedCount', value: page.healed },
-        { name: 'TrusteeStillParkedCount', value: page.stillParked },
-        ...(abandonedCount !== undefined
-          ? [{ name: 'TrusteeAbandonedCount', value: abandonedCount }]
-          : []),
-      ],
-    });
-  } catch (error) {
-    const rateLimitRetryStatus = await handleRateLimitRetry({
-      error,
-      message,
-      checkQueueName: HEAL.queueName,
-      dlqOutput: DLQ,
-      context,
-      moduleName: MODULE_NAME,
-      activityName: 'handleHeal',
-      connectionString,
-    });
-
-    if (rateLimitRetryStatus === 'retried' || rateLimitRetryStatus === 'exhausted') {
-      const retried = rateLimitRetryStatus === 'retried';
-      completeDataflowTrace(
-        context.observability,
-        trace,
-        MODULE_NAME,
-        'handleHeal',
-        context.logger,
-        {
-          documentsWritten: 0,
-          documentsFailed: retried ? 0 : 1,
-          success: false,
-          error: retried ? 'rate-limited-requeued' : 'rate-limit-retry-exhausted',
-        },
-      );
-      return;
-    }
-
-    throw error;
-  }
-}
-
 function setup() {
   app.storageQueue(HANDLE_START, {
     connection: START.connection,
@@ -987,29 +928,15 @@ function setup() {
     handler: handlePage,
   });
 
-  app.storageQueue(HANDLE_HEAL, {
-    connection: HEAL.connection,
-    queueName: HEAL.queueName,
-    extraOutputs: [DLQ],
-    handler: handleHeal,
-  });
-
   app.timer(TIMER_TRIGGER, {
     // Daily at 12:30 UTC (CAMS-955 Slice 3): regionless start that fans out across every region.
     schedule: '0 30 12 * * *',
     extraOutputs: [START],
     handler: timerTrigger,
   });
-
-  app.timer(HEAL_TIMER_TRIGGER, {
-    // Daily at 18:30 UTC (CAMS-955 Slice 3 decision 16): heals parked rows filed in the last 14 days.
-    schedule: '0 30 18 * * *',
-    extraOutputs: [HEAL],
-    handler: healTimerTrigger,
-  });
 }
 
-export { handleStart, handlePage, handleHeal, timerTrigger, healTimerTrigger };
+export { handleStart, handlePage, timerTrigger };
 export default {
   MODULE_NAME,
   setup,

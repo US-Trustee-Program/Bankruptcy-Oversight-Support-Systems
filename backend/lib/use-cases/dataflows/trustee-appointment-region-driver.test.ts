@@ -3,7 +3,10 @@ import { createMockApplicationContext } from '../../testing/testing-utilities';
 import { ApplicationContext } from '../../adapters/types/basic';
 import factory from '../../factory';
 import { UstpOfficeDetails } from '@common/cams/offices';
-import RegionDriver, { CUTOVER_DATE, PAGE_STEP_COST_MS } from './trustee-appointment-region-driver';
+import RegionDriver, {
+  EARLIEST_SYNC_DATE,
+  PAGE_STEP_COST_MS,
+} from './trustee-appointment-region-driver';
 import SyncTrusteeCaseAppointments from './sync-trustee-case-appointments';
 import { AcmsCaseAppointmentRawRecord, TrusteeAppointmentRegionSyncState } from '../gateways.types';
 import { TrusteeAppointmentSyncEvent } from '@common/cams/dataflow-events';
@@ -60,7 +63,6 @@ function makeRawRow(id: number, changeDate: string, regionId = '02'): AcmsCaseAp
     CASE_FILED_DATE: 20260601,
     CURR_CASE_CHAPT: '7',
     CLOSED_BY_COURT_DATE: null,
-    CLOSED_BY_UST_DATE: null,
     REOPENED_DATE: null,
     REGION_CODE: regionId,
     CDB_UPDATE_DATE: Number(changeDate.replace(/-/g, '')),
@@ -113,6 +115,41 @@ describe('RegionDriver.runRegionDriver', () => {
       }
       return [];
     };
+  }
+
+  /**
+   * Bookmarks each named region (region 02 by default) at the same date, so a test starts its walk
+   * the next day instead of at EARLIEST_SYNC_DATE.
+   */
+  function givenBookmarks(lastSyncDate: string, regionIds: string[] = ['02']) {
+    mockRegionStateRepo.read.mockResolvedValue(
+      stateWith(Object.fromEntries(regionIds.map((regionId) => [regionId, { lastSyncDate }]))),
+    );
+  }
+
+  /**
+   * Backs the state repo with a live region map, so a bookmark written by rewindBookmarks is the
+   * one the next runRegionDriver reads.
+   */
+  function givenStoredRegionState(initial: TrusteeAppointmentRegionSyncState['region']) {
+    let region = initial;
+    mockRegionStateRepo.read.mockImplementation(async () => stateWith(region));
+    mockRegionStateRepo.setField.mockImplementation(
+      async (_type: string, path: string, lastSyncDate: string) => {
+        const regionId = path.split('.')[1];
+        region = { ...region, [regionId]: { ...region[regionId], lastSyncDate } };
+      },
+    );
+  }
+
+  /**
+   * The [changeDate, match] of each ACMS page read, in call order. With firstPagesOnly, only the
+   * first page of each date (lastId 0). Keeps the gateway's positional arguments in one place.
+   */
+  function acmsReads({ firstPagesOnly = false } = {}): [string, string][] {
+    return getCmmapAppointmentsRaw.mock.calls
+      .filter(([, lastId]) => !firstPagesOnly || lastId === 0)
+      .map(([, , , , changeDate, match]) => [changeDate, match]);
   }
 
   beforeEach(async () => {
@@ -208,13 +245,15 @@ describe('RegionDriver.runRegionDriver', () => {
     expect(processAppointmentsSpy).not.toHaveBeenCalled();
   });
 
-  test("a region's first run catches up from the cutover date, withholding the newest date", async () => {
-    getLatestCmmapChangeDateForRegion.mockResolvedValue('2026-07-03');
+  // CAMS-1007: the first date of a full walk reads every older change date, including 0, so an
+  // open case's appointment is read whenever its row last changed.
+  test("a region's first run starts at the earliest sync date, reads every older change date there, and withholds the newest date", async () => {
+    getLatestCmmapChangeDateForRegion.mockResolvedValue('2018-01-03');
     getCmmapAppointmentsRaw.mockImplementation(
       respectingCursor({
-        '2026-07-01': makeRawRow(1, '2026-07-01'),
-        '2026-07-02': makeRawRow(2, '2026-07-02'),
-        '2026-07-03': makeRawRow(3, '2026-07-03'),
+        '2018-01-01': makeRawRow(1, '2018-01-01'),
+        '2018-01-02': makeRawRow(2, '2018-01-02'),
+        '2018-01-03': makeRawRow(3, '2018-01-03'),
       }),
     );
 
@@ -225,21 +264,92 @@ describe('RegionDriver.runRegionDriver', () => {
 
     expect(result.processedRegions).toEqual(['02']);
     expect(processAppointmentsSpy).toHaveBeenCalledTimes(3);
-    expect(mockRegionStateRepo.setField).toHaveBeenCalledWith(
-      'TRUSTEE_APPOINTMENT_REGION_SYNC_STATE',
-      'region.02.lastSyncDate',
-      '2026-07-01',
+    expect(acmsReads({ firstPagesOnly: true })).toEqual([
+      ['2018-01-01', 'ON_OR_BEFORE'],
+      ['2018-01-02', 'ON'],
+      ['2018-01-03', 'ON'],
+    ]);
+    expect(mockRegionStateRepo.setField.mock.calls).toEqual([
+      ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.02.lastSyncDate', '2018-01-01'],
+      ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.02.lastSyncDate', '2018-01-02'],
+    ]);
+  });
+
+  test('a reload from the earliest sync date reads every older change date on its first date', async () => {
+    givenStoredRegionState({ '02': { lastSyncDate: '2026-09-14' } });
+    getLatestCmmapChangeDateForRegion.mockResolvedValue('2018-01-02');
+
+    await RegionDriver.rewindBookmarks(context, { regions: ['02'], runFrom: EARLIEST_SYNC_DATE });
+    await RegionDriver.runRegionDriver(context, { regions: ['02'], runDate: '2026-09-20' });
+
+    expect(acmsReads()).toEqual([
+      [EARLIEST_SYNC_DATE, 'ON_OR_BEFORE'],
+      ['2018-01-02', 'ON'],
+    ]);
+  });
+
+  test('a reload from a later date reads only the changes on its first date', async () => {
+    givenStoredRegionState({ '02': { lastSyncDate: '2026-09-14' } });
+    getLatestCmmapChangeDateForRegion.mockResolvedValue('2020-03-01');
+
+    await RegionDriver.rewindBookmarks(context, { regions: ['02'], runFrom: '2020-03-01' });
+    await RegionDriver.runRegionDriver(context, { regions: ['02'], runDate: '2026-09-20' });
+
+    expect(acmsReads()).toEqual([['2020-03-01', 'ON']]);
+  });
+
+  // A second page of the floor date must still read the rows changed before it.
+  test('a continuation on the earliest sync date keeps reading every older change date from its cursor', async () => {
+    getLatestCmmapChangeDateForRegion.mockResolvedValue('2018-01-02');
+
+    await RegionDriver.runRegionDriver(context, {
+      regions: ['02'],
+      runDate: '2026-07-05',
+      resumeFrom: { regionId: '02', date: EARLIEST_SYNC_DATE, lastId: '1001', source: 'ACMS' },
+    });
+
+    expect(getCmmapAppointmentsRaw.mock.calls[0]).toEqual([
+      context,
+      1001,
+      expect.any(Number),
+      '02',
+      EARLIEST_SYNC_DATE,
+      'ON_OR_BEFORE',
+    ]);
+  });
+
+  test('a region already bookmarked at the earliest sync date, whose every change is older, makes no reads', async () => {
+    givenBookmarks(EARLIEST_SYNC_DATE);
+    getLatestCmmapChangeDateForRegion.mockResolvedValue('2016-05-10');
+
+    const result = await RegionDriver.runRegionDriver(context, {
+      regions: ['02'],
+      runDate: '2026-07-05',
+    });
+
+    expect(result.processedRegions).toEqual(['02']);
+    expect(getCmmapAppointmentsRaw).not.toHaveBeenCalled();
+    expect(mockRegionStateRepo.setField).not.toHaveBeenCalled();
+  });
+
+  // Rows whose newest change predates 2018-01-01 still belong to open cases, so the first date is
+  // read even when it is later than the region's newest change date.
+  test('reads the earliest sync date even when every change in the region is older', async () => {
+    getLatestCmmapChangeDateForRegion.mockResolvedValue('2016-05-10');
+    getCmmapAppointmentsRaw.mockImplementation(
+      respectingCursor({ '2018-01-01': makeRawRow(1, '2016-05-10') }),
     );
-    expect(mockRegionStateRepo.setField).toHaveBeenCalledWith(
-      'TRUSTEE_APPOINTMENT_REGION_SYNC_STATE',
-      'region.02.lastSyncDate',
-      '2026-07-02',
-    );
-    expect(mockRegionStateRepo.setField).not.toHaveBeenCalledWith(
-      'TRUSTEE_APPOINTMENT_REGION_SYNC_STATE',
-      'region.02.lastSyncDate',
-      '2026-07-03',
-    );
+
+    const result = await RegionDriver.runRegionDriver(context, {
+      regions: ['02'],
+      runDate: '2026-07-05',
+    });
+
+    expect(result.processedRegions).toEqual(['02']);
+    expect(acmsReads({ firstPagesOnly: true })).toEqual([[EARLIEST_SYNC_DATE, 'ON_OR_BEFORE']]);
+    expect(processAppointmentsSpy).toHaveBeenCalledTimes(1);
+    // The newest date the walk reached is never bookmarked.
+    expect(mockRegionStateRepo.setField).not.toHaveBeenCalled();
   });
 
   test('the run date is never read, and the bookmark advances through every date before the newest one', async () => {
@@ -257,8 +367,8 @@ describe('RegionDriver.runRegionDriver', () => {
 
     expect(result.processedRegions).toEqual(['02']);
     // Only ever asked for dates strictly before the run date.
-    for (const call of getCmmapAppointmentsRaw.mock.calls) {
-      expect(call[4]).not.toBe('2026-07-05');
+    for (const [changeDate] of acmsReads()) {
+      expect(changeDate).not.toBe('2026-07-05');
     }
     // 07-02 (data) and 07-03 (empty) are complete; 07-04 is the newest walked date and stays unbookmarked.
     expect(mockRegionStateRepo.setField).toHaveBeenCalledTimes(2);
@@ -308,14 +418,16 @@ describe('RegionDriver.runRegionDriver', () => {
 
     await RegionDriver.runRegionDriver(context, options);
 
-    const datesRead = new Set(getCmmapAppointmentsRaw.mock.calls.map((call) => call[4]));
+    const datesRead = new Set(acmsReads().map(([changeDate]) => changeDate));
     expect(datesRead).toEqual(new Set(['2026-07-08']));
   });
 
   test('only the named regions are processed; others are left untouched', async () => {
     // Region '03' has data and its own bookmark in state, but is never named in the request --
     // if the driver leaked state across regions, these would show it was touched anyway.
-    mockRegionStateRepo.read.mockResolvedValue(stateWith({ '03': { lastSyncDate: '2026-07-01' } }));
+    mockRegionStateRepo.read.mockResolvedValue(
+      stateWith({ '02': { lastSyncDate: '2026-06-30' }, '03': { lastSyncDate: '2026-07-01' } }),
+    );
     getLatestCmmapChangeDateForRegion.mockImplementation(async (_context, regionId: string) =>
       regionId === '02' ? '2026-07-03' : '2026-07-10',
     );
@@ -346,6 +458,7 @@ describe('RegionDriver.runRegionDriver', () => {
   });
 
   test("each region's bookmark advances independently, without cross-contamination", async () => {
+    givenBookmarks('2026-06-30', ['02', '03']);
     getLatestCmmapChangeDateForRegion.mockImplementation(async (_context, regionId: string) =>
       regionId === '02' ? '2026-07-03' : '2026-07-04',
     );
@@ -364,36 +477,20 @@ describe('RegionDriver.runRegionDriver', () => {
     });
 
     expect(result.processedRegions).toEqual(['02', '03']);
-    expect(mockRegionStateRepo.setField).toHaveBeenCalledWith(
-      'TRUSTEE_APPOINTMENT_REGION_SYNC_STATE',
-      'region.02.lastSyncDate',
-      '2026-07-01',
-    );
-    expect(mockRegionStateRepo.setField).toHaveBeenCalledWith(
-      'TRUSTEE_APPOINTMENT_REGION_SYNC_STATE',
-      'region.03.lastSyncDate',
-      '2026-07-02',
-    );
+    // Each region walks to the day before its own newest date: 02 to 07-02, 03 to 07-03.
+    expect(mockRegionStateRepo.setField.mock.calls).toEqual([
+      ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.02.lastSyncDate', '2026-07-01'],
+      ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.02.lastSyncDate', '2026-07-02'],
+      ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.03.lastSyncDate', '2026-07-01'],
+      ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.03.lastSyncDate', '2026-07-02'],
+      ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.03.lastSyncDate', '2026-07-03'],
+    ]);
+    expect(processAppointmentsSpy).toHaveBeenCalledTimes(2);
   });
 
-  test('defaults to the cutover date when no bookmark has ever been written', async () => {
-    getLatestCmmapChangeDateForRegion.mockResolvedValue(CUTOVER_DATE);
-    getCmmapAppointmentsRaw.mockResolvedValue([]);
-
-    await RegionDriver.runRegionDriver(context, { regions: ['02'], runDate: '2026-07-05' });
-
-    expect(getCmmapAppointmentsRaw).toHaveBeenCalledWith(
-      context,
-      0,
-      expect.any(Number),
-      '02',
-      CUTOVER_DATE,
-    );
-  });
-
-  test('falls back to the cutover date when the region state document does not exist yet', async () => {
+  test('falls back to the earliest sync date when the region state document does not exist yet', async () => {
     mockRegionStateRepo.read.mockRejectedValue(new NotFoundError('TEST'));
-    getLatestCmmapChangeDateForRegion.mockResolvedValue(CUTOVER_DATE);
+    getLatestCmmapChangeDateForRegion.mockResolvedValue(EARLIEST_SYNC_DATE);
 
     await RegionDriver.runRegionDriver(context, { regions: ['02'], runDate: '2026-07-05' });
 
@@ -402,14 +499,15 @@ describe('RegionDriver.runRegionDriver', () => {
       0,
       expect.any(Number),
       '02',
-      CUTOVER_DATE,
+      EARLIEST_SYNC_DATE,
+      'ON_OR_BEFORE',
     );
   });
 
-  test('a read failure other than not-found propagates, and never walks from the cutover date', async () => {
+  test('a read failure other than not-found propagates, and never walks from the earliest sync date', async () => {
     const readError = new Error('connection reset');
     mockRegionStateRepo.read.mockRejectedValue(readError);
-    getLatestCmmapChangeDateForRegion.mockResolvedValue(CUTOVER_DATE);
+    getLatestCmmapChangeDateForRegion.mockResolvedValue(EARLIEST_SYNC_DATE);
 
     await expect(
       RegionDriver.runRegionDriver(context, { regions: ['02'], runDate: '2026-07-05' }),
@@ -479,6 +577,7 @@ describe('RegionDriver.runRegionDriver', () => {
   });
 
   test('a later region that exhausts the budget continues with only the regions not yet finished', async () => {
+    givenBookmarks('2026-06-30');
     let now = 0;
     vi.spyOn(Date, 'now').mockImplementation(() => now);
     getLatestCmmapChangeDateForRegion.mockResolvedValue('2026-07-02');
@@ -504,14 +603,17 @@ describe('RegionDriver.runRegionDriver', () => {
       resumeFrom: undefined,
       cause: 'invocation-budget',
     });
-    expect(mockRegionStateRepo.setField).toHaveBeenCalledWith(
-      'TRUSTEE_APPOINTMENT_REGION_SYNC_STATE',
-      'region.02.lastSyncDate',
-      '2026-07-01',
-    );
+    expect(acmsReads({ firstPagesOnly: true })).toEqual([
+      ['2026-07-01', 'ON'],
+      ['2026-07-02', 'ON'],
+    ]);
+    expect(mockRegionStateRepo.setField.mock.calls).toEqual([
+      ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.02.lastSyncDate', '2026-07-01'],
+    ]);
   });
 
   test('exhausting the budget after a page continues from that page cursor, not the start of the date', async () => {
+    givenBookmarks('2026-06-30');
     let now = 0;
     vi.spyOn(Date, 'now').mockImplementation(() => now);
     getLatestCmmapChangeDateForRegion.mockResolvedValue('2026-07-03');
@@ -533,7 +635,7 @@ describe('RegionDriver.runRegionDriver', () => {
     expect(result.continuation).toEqual({
       regions: ['02', '03'],
       runDate: '2026-07-05',
-      resumeFrom: { regionId: '02', date: CUTOVER_DATE, lastId: '1001', source: 'ACMS' },
+      resumeFrom: { regionId: '02', date: '2026-07-01', lastId: '1001', source: 'ACMS' },
       cause: 'invocation-budget',
     });
     expect(mockRegionStateRepo.setField).not.toHaveBeenCalled();
@@ -542,6 +644,7 @@ describe('RegionDriver.runRegionDriver', () => {
   // A bookmarked date is never re-read, so its results must reach their queues before the
   // bookmark moves past it -- not only at the end of the invocation.
   test("hands each finished date's results to onDateComplete before advancing its bookmark", async () => {
+    givenBookmarks('2026-06-30');
     getLatestCmmapChangeDateForRegion.mockResolvedValue('2026-07-03');
     getCmmapAppointmentsRaw.mockImplementation(
       respectingCursor({
@@ -591,6 +694,7 @@ describe('RegionDriver.runRegionDriver', () => {
   });
 
   test('a transient failure handing off results leaves the bookmark and resumes the whole date', async () => {
+    givenBookmarks('2026-06-30');
     getLatestCmmapChangeDateForRegion.mockResolvedValue('2026-07-03');
     getCmmapAppointmentsRaw.mockImplementation(
       respectingCursor({ '2026-07-01': makeRawRow(1001, '2026-07-01') }),
@@ -612,7 +716,7 @@ describe('RegionDriver.runRegionDriver', () => {
     expect(result.continuation).toEqual({
       regions: ['02', '03'],
       runDate: '2026-07-05',
-      resumeFrom: { regionId: '02', date: CUTOVER_DATE, lastId: undefined, source: 'ACMS' },
+      resumeFrom: { regionId: '02', date: '2026-07-01', lastId: undefined, source: 'ACMS' },
       cause: 'transient-error',
     });
     // The date is re-read from its start, which regenerates its results -- returning these too
@@ -624,6 +728,7 @@ describe('RegionDriver.runRegionDriver', () => {
   // A part-read date is resumed from its page cursor, so its pages already read are never read
   // again: their results come back on the result, not through onDateComplete.
   test("a stop part-way through a date returns that date's results, while finished dates were handed off", async () => {
+    givenBookmarks('2026-06-30');
     getLatestCmmapChangeDateForRegion.mockResolvedValue('2026-07-03');
     getCmmapAppointmentsRaw.mockImplementation(
       async (_context, lastId: number, _size, _region, changeDate: string) => {
@@ -669,6 +774,7 @@ describe('RegionDriver.runRegionDriver', () => {
   });
 
   test('a timeout on a later page stops with a timeout continuation at that cursor and keeps earlier results', async () => {
+    givenBookmarks('2026-06-30');
     getLatestCmmapChangeDateForRegion.mockResolvedValue('2026-07-03');
     const earlierDlq = makeEvent('081-26-00009');
     processAppointmentsSpy.mockResolvedValueOnce({
@@ -692,13 +798,14 @@ describe('RegionDriver.runRegionDriver', () => {
     expect(result.continuation).toEqual({
       regions: ['02', '03'],
       runDate: '2026-07-05',
-      resumeFrom: { regionId: '02', date: CUTOVER_DATE, lastId: '1001', source: 'ACMS' },
+      resumeFrom: { regionId: '02', date: '2026-07-01', lastId: '1001', source: 'ACMS' },
       cause: 'transient-error',
     });
     expect(mockRegionStateRepo.setField).not.toHaveBeenCalled();
   });
 
   test('a 429 on the bookmark write stops at the next date, keeping the results of the date just completed', async () => {
+    givenBookmarks('2026-06-30');
     getLatestCmmapChangeDateForRegion.mockResolvedValue('2026-07-03');
     getCmmapAppointmentsRaw.mockImplementation(
       respectingCursor({ '2026-07-01': makeRawRow(1001, '2026-07-01') }),
@@ -791,10 +898,12 @@ describe('RegionDriver.runRegionDriver', () => {
       expect.any(Number),
       '02',
       '2026-07-02',
+      'ON',
     );
   });
 
   test('accumulates dlqMessages, retryableEvents and parkedCount across dates', async () => {
+    givenBookmarks('2026-06-30');
     getLatestCmmapChangeDateForRegion.mockResolvedValue('2026-07-02');
     const firstEvent = makeEvent('081-26-00001');
     const secondEvent = makeEvent('081-26-00002');
@@ -823,6 +932,10 @@ describe('RegionDriver.runRegionDriver', () => {
       runDate: '2026-07-05',
     });
 
+    expect(acmsReads({ firstPagesOnly: true })).toEqual([
+      ['2026-07-01', 'ON'],
+      ['2026-07-02', 'ON'],
+    ]);
     expect(processAppointmentsSpy).toHaveBeenCalledTimes(2);
     expect(result.dlqMessages).toEqual([firstEvent, secondEvent]);
     expect(result.retryableEvents).toEqual([firstEvent, secondEvent]);
@@ -830,6 +943,7 @@ describe('RegionDriver.runRegionDriver', () => {
   });
 
   test('routes a row that cannot be converted to a DLQ entry naming the row, while its sibling still processes', async () => {
+    givenBookmarks('2026-06-30');
     getLatestCmmapChangeDateForRegion.mockResolvedValue('2026-07-01');
     const badRow = { ...makeRawRow(1, '2026-07-01'), CASE_DIV: 999 };
     const goodRow = makeRawRow(2, '2026-07-01');
@@ -859,6 +973,7 @@ describe('RegionDriver.runRegionDriver', () => {
   });
 
   test('a date whose only row failed still advances the bookmark past it', async () => {
+    givenBookmarks('2026-06-30');
     getLatestCmmapChangeDateForRegion.mockResolvedValue('2026-07-03');
     getCmmapAppointmentsRaw.mockImplementation(
       respectingCursor({
@@ -872,11 +987,10 @@ describe('RegionDriver.runRegionDriver', () => {
       runDate: '2026-07-05',
     });
 
-    expect(mockRegionStateRepo.setField).toHaveBeenCalledWith(
-      'TRUSTEE_APPOINTMENT_REGION_SYNC_STATE',
-      'region.02.lastSyncDate',
-      '2026-07-01',
-    );
+    expect(mockRegionStateRepo.setField.mock.calls).toEqual([
+      ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.02.lastSyncDate', '2026-07-01'],
+      ['TRUSTEE_APPOINTMENT_REGION_SYNC_STATE', 'region.02.lastSyncDate', '2026-07-02'],
+    ]);
   });
 
   describe('a region switched to DXTR', () => {
@@ -1000,20 +1114,24 @@ describe('RegionDriver.runRegionDriver', () => {
       ]);
     });
 
-    test('switched before its first run, starts at the cutover date and reads nothing earlier', async () => {
+    test('switched before its first run, starts at the earliest sync date and reads every older TX_DATE there', async () => {
       mockRegionStateRepo.read.mockResolvedValue(stateWith({ '01': { source: DXTR_SOURCE } }));
-      getLatestTrusteeAppointmentTxDateForRegion.mockResolvedValue('2026-07-02');
+      getLatestTrusteeAppointmentTxDateForRegion.mockResolvedValue('2018-01-02');
 
       await RegionDriver.runRegionDriver(context, { regions: ['01'], runDate: '2026-07-05' });
 
-      const dates = getTrusteeAppointmentEventsForRegionDate.mock.calls.map(
-        ([, request]) => request.txDate,
-      );
-      expect([...new Set(dates)]).toEqual([CUTOVER_DATE, '2026-07-02']);
+      const reads = getTrusteeAppointmentEventsForRegionDate.mock.calls.map(([, request]) => [
+        request.txDate,
+        request.match,
+      ]);
+      expect(reads).toEqual([
+        [EARLIEST_SYNC_DATE, 'ON_OR_BEFORE'],
+        ['2018-01-02', 'ON'],
+      ]);
       expect(mockRegionStateRepo.setField).toHaveBeenCalledWith(
         'TRUSTEE_APPOINTMENT_REGION_SYNC_STATE',
         'region.01.lastSyncDate',
-        CUTOVER_DATE,
+        EARLIEST_SYNC_DATE,
       );
     });
 

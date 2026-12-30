@@ -18,6 +18,7 @@ import factory from '../../factory';
 import { CaseSyncEvent, OrphanedCaseMessage } from '@common/cams/dataflow-events';
 import { generateSearchTokens } from '../../adapters/utils/phonetic-helper';
 import { CasesRepository, TrusteeCaseAppointmentsRepository } from '../gateways.types';
+import { attachParkedCaseAppointments } from './attach-parked-case-appointments';
 
 const MODULE_NAME = 'EXPORT-AND-LOAD';
 
@@ -88,6 +89,8 @@ function detectDenormalizedFieldChanges(
     caseStatus: newCaseStatus,
     chapter: newCase.chapter as CaseChapter,
     courtDivisionCode: newCase.courtDivisionCode,
+    ...(newCase.closedDate ? { closedDate: newCase.closedDate } : {}),
+    ...(newCase.reopenedDate ? { reopenedDate: newCase.reopenedDate } : {}),
   };
 }
 
@@ -124,6 +127,44 @@ function recordAppointmentPatchFailure(event: CaseSyncEvent, originalError?: Err
     message: `Case ${event.caseId} was synced, but its appointment case fields were not updated.`,
     originalError,
   });
+}
+
+/**
+ * Attaches the case's parked appointments now that the case is in CAMS (see
+ * attachParkedCaseAppointments). A transient failure is rethrown so the event is retried; any
+ * other failure is recorded as the event's error, and the rows stay parked until the case loads
+ * again. It does not set appointmentPatchFailed: that flag marks a field update a retry cannot
+ * detect, while attach runs again on every load, so a successful retry leaves no error.
+ */
+async function attachParkedAppointments(
+  context: ApplicationContext,
+  appointmentsRepo: TrusteeCaseAppointmentsRepository,
+  event: CaseSyncEvent,
+  caseDetail: DxtrCase,
+): Promise<void> {
+  try {
+    const attached = await attachParkedCaseAppointments(appointmentsRepo, caseDetail);
+    if (attached > 0) {
+      context.logger.info(
+        MODULE_NAME,
+        `Attached ${attached} parked appointments to case ${event.caseId}.`,
+      );
+    }
+  } catch (attachError) {
+    if (isTransientInfraError(attachError)) {
+      throw attachError;
+    }
+    context.logger.error(
+      MODULE_NAME,
+      `Failed to attach parked appointments to case ${event.caseId}.`,
+      { error: attachError },
+    );
+    // Not getCamsError: it returns a CamsError input unchanged, which would drop this message.
+    event.error ??= new UnknownError(MODULE_NAME, {
+      message: `Case ${event.caseId} was synced, but its parked appointments were not attached.`,
+      originalError: attachError,
+    });
+  }
 }
 
 async function exportAndLoad(
@@ -222,6 +263,7 @@ async function exportAndLoad(
       }
 
       await casesRepo.syncDxtrCase(createAuditRecord<SyncedCase>(syncedCase));
+      await attachParkedAppointments(context, appointmentsRepo, event, caseDetail);
     } catch (originalError) {
       if (isTransientInfraError(originalError)) {
         throw originalError;
@@ -305,6 +347,10 @@ async function loadCase(
       documentType: 'SYNCED_CASE',
     });
     await casesRepo.syncDxtrCase(synced);
+    await attachParkedCaseAppointments(
+      factory.getTrusteeCaseAppointmentsRepository(context),
+      caseDetail,
+    );
     return {};
   } catch (originalError) {
     const error = getCamsErrorWithStack(originalError, MODULE_NAME, {
