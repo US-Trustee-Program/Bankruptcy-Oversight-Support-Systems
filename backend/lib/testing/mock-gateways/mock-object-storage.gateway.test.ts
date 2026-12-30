@@ -31,4 +31,11 @@ describe('MockObjectStorageGateway', () => {
 
     expect(await gateway.readObject('dataflow-failures', 'a.jsonl')).toBe('second');
   });
+
+  test('reads back empty content as an empty string, not as missing', async () => {
+    const gateway = new MockObjectStorageGateway();
+    await gateway.writeObject('container', 'empty', '');
+
+    await expect(gateway.readObject('container', 'empty')).resolves.toBe('');
+  });
 });

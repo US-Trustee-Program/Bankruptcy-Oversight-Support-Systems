@@ -50,4 +50,26 @@ describe('failure records', () => {
 
     expect(lines.map((line) => JSON.parse(line).messageId)).toEqual(['a', 'b']);
   });
+
+  test('keeps a body containing a newline on one JSON Lines line, with the newline intact', () => {
+    const body = 'first line\nsecond line';
+    const lines = recordLines([
+      {
+        queue: 'sync-cases-dlq',
+        complete: true,
+        messages: [at('a', '2026-12-10T09:00:00Z', body)],
+      },
+    ]);
+
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]).body).toBe(body);
+  });
+
+  test('keeps the messages already read from a queue whose scan was not complete', () => {
+    const lines = recordLines([
+      { queue: 'sync-cases-dlq', complete: false, messages: [at('a', '2026-12-10T09:00:00Z')] },
+    ]);
+
+    expect(lines.map((line) => JSON.parse(line).messageId)).toEqual(['a']);
+  });
 });

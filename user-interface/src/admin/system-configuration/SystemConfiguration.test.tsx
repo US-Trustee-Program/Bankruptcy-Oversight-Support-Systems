@@ -3,6 +3,12 @@ import { SystemConfiguration } from './SystemConfiguration';
 import Api2 from '@/lib/models/api2';
 import { GlobalAlertContext } from '@/App';
 
+import { SystemConfigStatus } from '@common/cams/system-config';
+
+function apiResponse(config: SystemConfigStatus) {
+  return { data: config } as never;
+}
+
 const WEBHOOK_URL = 'https://hooks.slack.com/services/T000/B000/ui-test'; // pragma: allowlist secret
 
 function mountScreen() {
@@ -23,20 +29,20 @@ describe('SystemConfiguration', () => {
   });
 
   test('shows the stored setting and webhook URL and saves the whole page', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
-      },
-    } as never);
-    const update = vi.spyOn(Api2, 'updateSystemConfig').mockResolvedValue({
-      data: {
+      }),
+    );
+    const update = vi.spyOn(Api2, 'updateSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: false,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
-      },
-    } as never);
+      }),
+    );
 
     const alerts = mountScreen();
 
@@ -61,13 +67,13 @@ describe('SystemConfiguration', () => {
   });
 
   test('shows a stored notice setting of off as unchecked', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: false,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
-      },
-    } as never);
+      }),
+    );
 
     mountScreen();
 
@@ -79,13 +85,13 @@ describe('SystemConfiguration', () => {
   });
 
   test('shows the notice setting unchecked and disabled when no webhook URL is set', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: '',
         dataflowFailureNoticeWebhookStatus: 'not-configured',
-      },
-    } as never);
+      }),
+    );
 
     mountScreen();
 
@@ -103,13 +109,13 @@ describe('SystemConfiguration', () => {
   });
 
   test('keeps Save disabled until the setting or the webhook URL changes', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
-      },
-    } as never);
+      }),
+    );
 
     mountScreen();
 
@@ -125,13 +131,13 @@ describe('SystemConfiguration', () => {
   });
 
   test('disables Save while the save is in progress', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
-      },
-    } as never);
+      }),
+    );
     let finishSave: (value: unknown) => void = () => {};
     vi.spyOn(Api2, 'updateSystemConfig').mockReturnValue(
       new Promise((resolve) => {
@@ -149,31 +155,31 @@ describe('SystemConfiguration', () => {
     fireEvent.click(save);
     await waitFor(() => expect(save.disabled).toBe(true));
 
-    finishSave({
-      data: {
+    finishSave(
+      apiResponse({
         dataflowFailureNoticeEnabled: false,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
-      },
-    });
+      }),
+    );
     await waitFor(() => expect((checkbox as HTMLInputElement).checked).toBe(false));
   });
 
   test("shows the server's saved setting when it differs from the one sent", async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: false,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
-      },
-    } as never);
-    const update = vi.spyOn(Api2, 'updateSystemConfig').mockResolvedValue({
-      data: {
+      }),
+    );
+    const update = vi.spyOn(Api2, 'updateSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: false,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
-      },
-    } as never);
+      }),
+    );
 
     mountScreen();
 
@@ -193,20 +199,20 @@ describe('SystemConfiguration', () => {
   });
 
   test('saves an empty webhook URL to clear it and shows the warning', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
-      },
-    } as never);
-    const update = vi.spyOn(Api2, 'updateSystemConfig').mockResolvedValue({
-      data: {
+      }),
+    );
+    const update = vi.spyOn(Api2, 'updateSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: '',
         dataflowFailureNoticeWebhookStatus: 'not-configured',
-      },
-    } as never);
+      }),
+    );
 
     mountScreen();
 
@@ -225,13 +231,13 @@ describe('SystemConfiguration', () => {
   });
 
   test('links the save error to the webhook field and keeps it while the user edits', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: '',
         dataflowFailureNoticeWebhookStatus: 'not-configured',
-      },
-    } as never);
+      }),
+    );
     vi.spyOn(Api2, 'updateSystemConfig').mockRejectedValue(
       new Error('dataflowFailureNoticeWebhookUrl must be an incoming-webhook URL'),
     );
@@ -255,13 +261,13 @@ describe('SystemConfiguration', () => {
   });
 
   test('shows the saved settings when a save is rejected, and cancel restores them', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
-      },
-    } as never);
+      }),
+    );
     vi.spyOn(Api2, 'updateSystemConfig').mockRejectedValue(
       new Error('A Slack webhook URL is required to turn on dataflow failure notices'),
     );
@@ -288,13 +294,13 @@ describe('SystemConfiguration', () => {
   });
 
   test('states the required URL format in the webhook field hint', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: '',
         dataflowFailureNoticeWebhookStatus: 'not-configured',
-      },
-    } as never);
+      }),
+    );
 
     mountScreen();
 
@@ -317,13 +323,13 @@ describe('SystemConfiguration', () => {
   ] as const)(
     'shows a warning alert when the webhook status is $status',
     async ({ status, message }) => {
-      vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-        data: {
+      vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+        apiResponse({
           dataflowFailureNoticeEnabled: true,
           dataflowFailureNoticeWebhookUrl: '',
           dataflowFailureNoticeWebhookStatus: status,
-        },
-      } as never);
+        }),
+      );
 
       mountScreen();
 
@@ -334,13 +340,13 @@ describe('SystemConfiguration', () => {
   );
 
   test('shows no webhook warning when the webhook is configured', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
-      },
-    } as never);
+      }),
+    );
 
     mountScreen();
 
@@ -349,8 +355,8 @@ describe('SystemConfiguration', () => {
   });
 
   test('shows the last failed notice with its time and reason', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
@@ -359,8 +365,8 @@ describe('SystemConfiguration', () => {
           kind: 'send',
           reason: 'http-refused, HTTP 500',
         },
-      },
-    } as never);
+      }),
+    );
 
     mountScreen();
 
@@ -371,8 +377,8 @@ describe('SystemConfiguration', () => {
   });
 
   test('says the queues could not be read when the failure queues cannot be listed', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
@@ -381,8 +387,8 @@ describe('SystemConfiguration', () => {
           kind: 'list',
           reason: 'HTTP 403',
         },
-      },
-    } as never);
+      }),
+    );
 
     mountScreen();
 
@@ -394,8 +400,8 @@ describe('SystemConfiguration', () => {
   });
 
   test('says which failure queues could not be read', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
@@ -404,8 +410,8 @@ describe('SystemConfiguration', () => {
           kind: 'read',
           reason: '2 failure queue(s)',
         },
-      },
-    } as never);
+      }),
+    );
 
     mountScreen();
 
@@ -415,8 +421,8 @@ describe('SystemConfiguration', () => {
   });
 
   test('says failed messages could not be saved when the record cannot be written', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
@@ -425,8 +431,8 @@ describe('SystemConfiguration', () => {
           kind: 'capture',
           reason: 'HTTP 403',
         },
-      },
-    } as never);
+      }),
+    );
 
     mountScreen();
 
@@ -437,13 +443,13 @@ describe('SystemConfiguration', () => {
   });
 
   test('shows no last-failure alert when no failure is recorded', async () => {
-    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue({
-      data: {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
         dataflowFailureNoticeEnabled: true,
         dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
         dataflowFailureNoticeWebhookStatus: 'configured',
-      },
-    } as never);
+      }),
+    );
 
     mountScreen();
 

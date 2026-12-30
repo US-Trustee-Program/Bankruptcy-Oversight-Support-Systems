@@ -278,6 +278,21 @@ describe('dataflow-failure-notice timerTrigger', () => {
     );
   });
 
+  test('records a non-Error rejection as its string form and still rethrows it', async () => {
+    vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockRejectedValue('plain failure');
+
+    await expect(timerTrigger({} as Timer, invocationContext)).rejects.toBe('plain failure');
+
+    expect(DataflowTelemetry.completeDataflowTrace).toHaveBeenCalledWith(
+      expect.any(Object),
+      mockTrace,
+      ModuleNames.DATAFLOW_FAILURE_NOTICE,
+      'timerTrigger',
+      expect.any(Object),
+      expect.objectContaining({ success: false, error: 'plain failure' }),
+    );
+  });
+
   test('registers the timer with a literal schedule and this handler', () => {
     const timer = vi.spyOn(app, 'timer').mockReturnValue(undefined as never);
 

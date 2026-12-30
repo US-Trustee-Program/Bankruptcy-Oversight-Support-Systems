@@ -132,6 +132,18 @@ describe('formatFailureNotice', () => {
     expect(text).not.toContain('m20,');
   });
 
+  test('lists exactly 20 message ids without saying any are more', () => {
+    const messages = Array.from({ length: 20 }, (_, index) =>
+      at(`m${index}`, '2026-12-10T00:00:00Z'),
+    );
+
+    const text = formatFailureNotice(groupFailures([scan(SYNC_CASES_DLQ, messages)]), RECORD);
+
+    expect(text).toContain('message ids m0, m1, m2');
+    expect(text).toContain('m19');
+    expect(text).not.toContain('more');
+  });
+
   test('never includes message bodies', () => {
     const text = formatFailureNotice(
       groupFailures([
