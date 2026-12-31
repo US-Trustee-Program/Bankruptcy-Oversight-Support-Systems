@@ -22,22 +22,34 @@ const outputsOf = (invocationContext: InvocationContext) =>
 
 describe('backfill-unassigned-on handleError', () => {
   test('routes a QueueError to HARD_STOP keeping its root cause and does not queue it for retry', async () => {
-    const queueError = buildQueueError(
-      new CamsError('TEST', { message: 'root cause' }),
-      MODULE_NAME,
-      'handlePage',
+    const queueError = JSON.parse(
+      JSON.stringify({
+        ...buildQueueError(
+          new CamsError('TEST', { message: 'root cause' }),
+          MODULE_NAME,
+          'handlePage',
+        ),
+        correlationId: 'cursor-1',
+        retryCount: 10,
+        message: { _id: 'appointment-1', caseId: '001-25-00001' },
+      }),
     );
+    const expected = structuredClone(queueError);
     const invocationContext = makeInvocationContext();
 
     await handleError(queueError, invocationContext);
 
     const outputs = outputsOf(invocationContext);
     const hardStopOutput = outputs.find(([key]) => key.queueName?.includes('hard-stop'));
-    expect(hardStopOutput?.[1]).toEqual([queueError]);
+    expect(hardStopOutput?.[1]).toEqual([expected]);
     const retryOutput = outputs.find(([key]) => key.queueName?.includes('retry'));
     expect(retryOutput).toBeUndefined();
     expect(invocationContext.log).toHaveBeenCalledWith(
-      expect.arrayContaining([expect.stringContaining('Queue error from')]),
+      expect.arrayContaining([
+        expect.stringMatching(
+          new RegExp(`^\\[ERROR\\].*Queue error from ${MODULE_NAME} handlePage: root cause`),
+        ),
+      ]),
     );
   });
 
@@ -75,6 +87,5 @@ describe('backfill-unassigned-on setup', () => {
       expect.objectContaining({ queueName: expect.stringContaining('retry') }),
       expect.objectContaining({ queueName: expect.stringContaining('hard-stop') }),
     ]);
-    storageQueue.mockRestore();
   });
 });
