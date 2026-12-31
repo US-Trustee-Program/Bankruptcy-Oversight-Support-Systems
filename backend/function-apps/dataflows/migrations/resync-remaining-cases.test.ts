@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { InvocationContext } from '@azure/functions';
+import { app, InvocationContext } from '@azure/functions';
 import * as ExportAndLoadCaseModule from '../../../lib/use-cases/dataflows/export-and-load-case';
 import * as ResyncRemainingCasesModule from '../../../lib/use-cases/dataflows/resync-remaining-cases';
 import { TooManyRequestsError } from '../../../lib/common-errors/too-many-requests-error';
@@ -261,11 +261,19 @@ describe('resync-remaining-cases handleError', () => {
 
   test('routes a QueueError to HARD_STOP keeping its root cause and does not queue it for retry', async () => {
     const { handleError } = await import('./resync-remaining-cases');
-    const queueError = buildQueueError(
-      new CamsError('TEST', { message: 'root cause' }),
-      'RESYNC-REMAINING-CASES',
-      'handleStart',
+    const queueError = JSON.parse(
+      JSON.stringify({
+        ...buildQueueError(
+          new CamsError('TEST', { message: 'root cause' }),
+          'RESYNC-REMAINING-CASES',
+          'handlePage',
+        ),
+        correlationId: 'cursor-1',
+        retryCount: 10,
+        message: { cutoffDate: '2024-01-01', lastId: 'cursor-1', remainingCount: 100 },
+      }),
     );
+    const expected = structuredClone(queueError);
     const invocationContext = makeInvocationContext();
 
     await handleError(queueError, invocationContext);
@@ -274,11 +282,15 @@ describe('resync-remaining-cases handleError', () => {
       (invocationContext.extraOutputs as unknown as Map<{ queueName: string }, unknown>).entries(),
     );
     const hardStopOutput = outputs.find(([key]) => key.queueName?.includes('hard-stop'));
-    expect(hardStopOutput?.[1]).toEqual([queueError]);
+    expect(hardStopOutput?.[1]).toEqual([expected]);
     const retryOutput = outputs.find(([key]) => key.queueName?.includes('retry'));
     expect(retryOutput).toBeUndefined();
     expect(invocationContext.log).toHaveBeenCalledWith(
-      expect.arrayContaining([expect.stringContaining('Queue error from')]),
+      expect.arrayContaining([
+        expect.stringMatching(
+          /^\[ERROR\].*Queue error from RESYNC-REMAINING-CASES handlePage: root cause/,
+        ),
+      ]),
     );
   });
 
@@ -428,5 +440,23 @@ describe('resync-remaining-cases handleRetry', () => {
     );
 
     await expect(handleRetry(event, invocationContext)).rejects.toThrow('boom');
+  });
+});
+
+describe('resync-remaining-cases setup', () => {
+  test('registers handleError with RETRY and HARD_STOP as extra outputs', async () => {
+    const storageQueueSpy = vi.spyOn(app, 'storageQueue').mockReturnValue(undefined);
+    const { default: dataflow } = await import('./resync-remaining-cases');
+
+    dataflow.setup();
+
+    const registration = storageQueueSpy.mock.calls.find(([name]) => name.endsWith('handleError'));
+    const queueNames = registration?.[1].extraOutputs?.map(
+      (extraOutput) => (extraOutput as unknown as { queueName: string }).queueName,
+    );
+    expect(queueNames).toEqual([
+      expect.stringContaining('retry'),
+      expect.stringContaining('hard-stop'),
+    ]);
   });
 });
