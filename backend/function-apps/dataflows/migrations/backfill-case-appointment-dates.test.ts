@@ -29,7 +29,7 @@ describe('backfill-case-appointment-dates handleError', () => {
         ...buildQueueError(
           new CamsError('TEST', { message: 'root cause' }),
           MODULE_NAME,
-          'handlePage',
+          `${MODULE_NAME}-handlePage`,
         ),
         correlationId: 'cursor-1',
         retryCount: 10,
@@ -49,7 +49,9 @@ describe('backfill-case-appointment-dates handleError', () => {
     expect(invocationContext.log).toHaveBeenCalledWith(
       expect.arrayContaining([
         expect.stringMatching(
-          new RegExp(`^\\[ERROR\\].*Queue error from ${MODULE_NAME} handlePage: root cause`),
+          new RegExp(
+            `^\\[ERROR\\].*Queue error from ${MODULE_NAME} ${MODULE_NAME}-handlePage: root cause`,
+          ),
         ),
       ]),
     );
