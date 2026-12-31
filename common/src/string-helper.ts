@@ -35,7 +35,7 @@ export function includesAllWordsIgnoringCase(
   value: string | undefined,
   search: string | undefined,
 ): boolean {
-  return searchWords(search).every((word) => includesIgnoringCase(value ?? '', word));
+  return searchWords(search).every((word) => includesIgnoringCase(value, word));
 }
 
 /**

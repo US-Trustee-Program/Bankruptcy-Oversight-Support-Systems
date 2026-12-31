@@ -2255,6 +2255,15 @@ describe('UserAccessUseCase', () => {
       expect(searchSpy.mock.calls[0][0].userIds).toEqual(['user-a']);
     });
 
+    test('should match no one when the words belong to different members', async () => {
+      spyOnMembers();
+      const searchSpy = spyOnAudits([]);
+
+      await useCase.getPermissionChanges(context, { limit: 20, offset: 0, name: 'bob adams' });
+
+      expect(searchSpy.mock.calls[0][0].userIds).toEqual([]);
+    });
+
     // CAMS-941 Slice 5: the use case passes the Region and Offices selections to the audit search
     // as scopes are stored (ALL_SCOPE as null); the search applies them (and ANDs them with
     // userIds; see its repository tests).
@@ -2665,6 +2674,15 @@ describe('UserAccessUseCase', () => {
 
         const bob = await rowsFor('baker');
         expect(bob.totalCount).toEqual(1);
+        expect(bob.data.map((row) => row.userId)).toEqual(['user-b']);
+      });
+
+      test("filtered by the words of a former member's name in another order: their history is found", async () => {
+        await grant(manhattan, 'user-b');
+        spyOnMembers(members.filter((member) => member.id !== 'user-b'));
+        resetCamsUsersCache();
+
+        const bob = await rowsFor('Baker, Bob');
         expect(bob.data.map((row) => row.userId)).toEqual(['user-b']);
       });
 

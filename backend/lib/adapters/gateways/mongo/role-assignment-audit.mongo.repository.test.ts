@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 import { ApplicationContext } from '../../types/basic';
 import { createMockApplicationContext } from '../../../testing/testing-utilities';
 import { closeDeferred } from '../../../deferrable/defer-close';
-import QueryBuilder, { Condition, pick, using } from '../../../query/query-builder';
+import QueryBuilder, { pick, using } from '../../../query/query-builder';
 import { CamsPaginationResponse } from '../../../use-cases/gateways.types';
 import { MongoCollectionAdapter } from './utils/mongo-adapter';
 import { RoleAssignmentAuditMongoRepository } from './role-assignment-audit.mongo.repository';
@@ -274,15 +274,20 @@ describe('RoleAssignmentAuditMongoRepository', () => {
 
       await repo.findDistinctUserIdsByName('Jo.n (Jr)');
 
-      const [query] = find.mock.calls[0] as unknown as [
-        { values: Condition<RoleAssignmentAuditEntry>[] },
-      ];
-      const regexes = query.values.slice(1).map((condition) => condition.rightOperand as RegExp);
-      expect(regexes.map((regex) => regex.source)).toEqual(['Jo\\.n', '\\(Jr\\)']);
-      expect(regexes.every((regex) => regex.flags.includes('i'))).toBe(true);
+      const doc = using<RoleAssignmentAuditEntry>();
+      expect(find).toHaveBeenCalledWith(
+        and(
+          doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
+          doc('userName').regex(/Jo\.n/i),
+          doc('userName').regex(/\(Jr\)/i),
+        ),
+        undefined,
+        undefined,
+        pick<RoleAssignmentAuditEntry>('userId'),
+      );
     });
 
-    test('should match rows whose name has every word of the search, in any order', async () => {
+    test('should require each search word to appear in userName, ignoring case', async () => {
       const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
 
       await repo.findDistinctUserIdsByName('james, brooks');

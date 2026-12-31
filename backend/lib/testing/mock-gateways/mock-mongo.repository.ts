@@ -1,4 +1,5 @@
 import { CamsRoles } from '@common/cams/roles';
+import { includesAllWordsIgnoringCase } from '@common/string-helper';
 import {
   activeKeyFor,
   inactiveKeyFor,
@@ -381,9 +382,8 @@ export class MockMongoRepository
   }
 
   findDistinctUserIdsByName(name: string): Promise<string[]> {
-    const lowered = name.toLowerCase();
     const matches = MockMongoRepository.roleAssignmentAudits.filter((entry) =>
-      entry.userName.toLowerCase().includes(lowered),
+      includesAllWordsIgnoringCase(entry.userName, name),
     );
     return Promise.resolve([...new Set(matches.map((entry) => entry.userId))]);
   }
