@@ -686,10 +686,6 @@ export class MockMongoRepository
     throw new Error('Method not implemented.');
   }
 
-  searchTrusteesByPhoneticTokens(_tokens: string[]): Promise<any[]> {
-    throw new Error('Method not implemented.');
-  }
-
   searchTrusteesByNameScored(_name: string): Promise<any[]> {
     return Promise.resolve([]);
   }
@@ -865,10 +861,6 @@ export class MockMongoRepository
 
   getDistinctDivisionsForTrustee(..._ignore: any[]): Promise<string[]> {
     return Promise.resolve([]);
-  }
-
-  findTrusteeByLegacyTruId(_ignore: any): Promise<Trustee | null> {
-    throw new Error('Method not implemented.');
   }
 
   findTrusteesByLegacyTruIds(truIds: string[]): Promise<Trustee[]> {
