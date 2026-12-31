@@ -12,198 +12,6 @@ ignore:
         reason: >-
           Transitive dependency of @okta/okta-sdk-nodejs. MPL-2.0 is weak
           copyleft compatible with project use. Package is unmodified.
-  SNYK-JS-JSONBIGINT-6148131:
-    - '*':
-        reason: 'False positive - json-bigint not in package-lock.json or dependency tree'
-        expires: 2026-05-06T00:00:00.000Z
-  SNYK-JS-XML2JS-5414874:
-    - '*':
-        reason: 'False positive - xml2js not in package-lock.json or dependency tree'
-        expires: 2026-05-06T00:00:00.000Z
-  SNYK-JS-UUID-16133035:
-    - '*':
-        reason: >-
-          Transitive dependency via launchdarkly-js-sdk-common, @azure/msal-node,
-          and njwt. No fixed version available from upstream packages.
-        expires: 2026-05-23T00:00:00.000Z
-  SNYK-JS-JSYAML-18313070:
-    - '*':
-        reason: >-
-          Transitive dependency via @okta/okta-sdk-nodejs@8.1.0 and
-          cosmiconfig@8.3.6 (via vite-plugin-svgr), both pinned to js-yaml
-          ^4.1.0. Fix requires js-yaml 5.2.2, a major version bump with
-          breaking API/schema changes (see js-yaml migrate_v4_to_v5 guide)
-          that needs compatibility validation before adoption. 5.2.2 was
-          also published 2026-07-23, inside CAMS's 14/30-day minimum
-          release age window. js-yaml only parses local, non-attacker-
-          controlled config files here (okta config-loader.js, cosmiconfig
-          build tooling), so exploitability is low in the interim.
-        expires: 2026-08-24T00:00:00.000Z
-  SNYK-JS-SPRINTFJS-20532016:
-    - '*':
-        reason: >-
-          Improper Validation of Specified Quantity in Input in sprintf-js
-          (CVE-2026-97058): an attacker-controlled precision specifier in
-          the format string (e.g. '%.999999f') is passed unvalidated to
-          toFixed/toExponential/toPrecision, triggering an uncaught
-          RangeError (DoS). No fixed version exists upstream; tracked by
-          sprintf.js#237 (opened 2026-09-16, still open, low activity).
-          Not reachable in CAMS: sprintf-js is not a direct dependency —
-          its only consumer in the lockfile is mssql@12.7.2 >
-          tedious@20.0.0. tedious's two call sites
-          (lib/metadata-parser.js) both pass hardcoded literal format
-          strings with no precision specifier ('Unrecognised data type
-          0x%02X', 'Unrecognised type %s'); only the substituted value
-          (a byte/name parsed off the TDS wire) varies, never the format
-          string itself. The vulnerable code path — attacker control of
-          the precision specifier — is unreachable through this usage.
-          Re-check in 30 days for upstream progress on #237 or a fixed
-          release.
-        expires: 2026-11-05T00:00:00.000Z
-  SNYK-JS-REACTROUTER-18313151:
-    - '*':
-        reason: >-
-          Transitive dependency via user-interface's react-router-dom,
-          now at 7.18.4 (hoisted into test/e2e and test/uswds), which
-          still pins react-router below the 8.3.0 fix — react-router-dom
-          has never published an 8.x release; v8 unifies routing into
-          the react-router package directly. Migration off
-          react-router-dom to react-router v8 is tracked by CAMS-854 and
-          in progress (only a small fraction of imports converted so
-          far). Re-verified 2026-09-30: this ignore lapsed 2026-09-10
-          without renewal; renewing now. The CVE is an RSC/server-actions
-          CSRF bypass; CAMS is a client-only SPA that uses neither RSC
-          nor server actions, so exploitability remains low in the
-          interim.
-        expires: 2026-10-14T00:00:00.000Z
-  SNYK-JS-AZUREMSALNODE-22409043:
-    - '*':
-        reason: >-
-          Insufficiently Protected Credentials (CVE-2026-108470) in
-          @azure/msal-node@6.0.0, a new finding distinct from the
-          already-ignored SNYK-JS-AZUREMSALNODE-21689163 (CVE-2026-109461)
-          above — that one is the authorization-code/acquireTokenByCode
-          origin-validation bug fixed in 7.1.0; this one is a separate
-          credential-protection issue Snyk first flagged 2026-11-11,
-          affecting all @azure/msal-node versions before 7.0.1. Snyk's CVSS
-          vector marks user interaction as required (partial), consistent
-          with an interactive/browser auth-code flow. Not reachable in
-          CAMS: every @azure/identity call site — the explicit
-          DefaultAzureCredential in
-          backend/lib/adapters/gateways/monitor/acs-bounce-query.gateway.ts,
-          and the azure-active-directory-default auth type used by
-          mssql/tedious across backend, dev-tools, and test/e2e — resolves
-          to DefaultAzureCredential's non-interactive client-credential/
-          managed-identity token acquisition, never an interactive or
-          authorization-code flow requiring user interaction. Fix is
-          @azure/identity 4.14.1 (published 2026-10-29, bumps msal-node to
-          ^7.1.0), which Snyk's own "Issues to fix by upgrading" output
-          confirms, but it's blocked by CAMS's 14-day minimum npm
-          release-age policy (.npmrc min-release-age=14) until
-          2026-11-12. Bump the dev-tools @azure/identity dependency to
-          4.14.1 (and pin @azure/msal-node to an embargo-cleared 7.1.x via
-          override, since ^7.1.0 would otherwise resolve to the still-
-          embargoed 7.2.1) and remove this ignore, plus
-          SNYK-JS-AZUREMSALNODE-21689163 above (also fixed by the same
-          bump), once the embargo lifts.
-        expires: 2026-11-13T00:00:00.000Z
-  SNYK-JS-NODEFORGE-22409009:
-    - '*':
-        reason: >-
-          Regular Expression Denial of Service (ReDoS, CVE-2026-125333) in
-          node-forge@1.4.2's forge.http _trimString() header/cookie
-          trimming — one of 5 new node-forge vulnerabilities Snyk first
-          flagged 2026-11-11 against the 1.4.2 we bumped to for the prior
-          14-CVE batch (see the now-removed SNYK-JS-NODEFORGE-22113938
-          entry's history). Not reachable in CAMS: as established for
-          that prior batch, the only node-forge call path is transitive
-          via @okta/okta-sdk-nodejs@8.2.0 > node-jose@2.2.0, reached
-          solely through backend/lib/humble-objects/okta-humble.ts
-          signing DPoP proofs with jose.JWS.createSign on our own RSA key
-          — forge.http is never loaded or invoked anywhere in that path
-          or elsewhere in CAMS. Fixed in 1.4.3 (published 2026-11-04),
-          blocked by CAMS's 14-day minimum npm release-age policy (.npmrc
-          min-release-age=14) until 2026-11-18. Bump the root package.json
-          node-forge override to 1.4.3 and remove this ignore (and the 4
-          below) once the embargo lifts.
-        expires: 2026-11-19T00:00:00.000Z
-  SNYK-JS-NODEFORGE-22409010:
-    - '*':
-        reason: >-
-          Same 2026-11-11 node-forge@1.4.2 batch disclosure as
-          SNYK-JS-NODEFORGE-22409009 above — see that entry for the
-          reachability analysis (verified not reachable: this is a
-          forge.tls client NULL-pointer crash on a crafted ServerHello
-          when session is null; CAMS never exercises forge.tls, only
-          node-jose's sign-only RSA path). NULL Pointer Dereference, High
-          Severity (CVE-2026-125334). Fixed in 1.4.3; also embargoed until
-          2026-11-18 (CAMS .npmrc min-release-age=14).
-        expires: 2026-11-19T00:00:00.000Z
-  SNYK-JS-NODEFORGE-22409011:
-    - '*':
-        reason: >-
-          Same 2026-11-11 node-forge@1.4.2 batch disclosure as
-          SNYK-JS-NODEFORGE-22409009 above — see that entry for the
-          reachability analysis (verified not reachable: this is
-          ed25519.verify() accepting small-order public keys, a
-          signature-forgery bug; CAMS's only node-forge call path signs
-          with an RSA key via jose.JWS.createSign/pki.sign(), never
-          touches ed25519 verify or any Ed25519 key). Improper
-          Verification of Cryptographic Signature, Medium Severity
-          (CVE-2026-125335). Fixed in 1.4.3; also embargoed until
-          2026-11-18 (CAMS .npmrc min-release-age=14).
-        expires: 2026-11-19T00:00:00.000Z
-  SNYK-JS-NODEFORGE-22409013:
-    - '*':
-        reason: >-
-          Same 2026-11-11 node-forge@1.4.2 batch disclosure as
-          SNYK-JS-NODEFORGE-22409009 above — see that entry for the
-          reachability analysis (verified not reachable: this is an
-          uncaught-exception crash in forge.tls when a ServerHello's
-          compression_method is unsupported; CAMS never exercises
-          forge.tls). Uncaught Exception, High Severity (CVE-2026-125332).
-          Fixed in 1.4.3; also embargoed until 2026-11-18 (CAMS .npmrc
-          min-release-age=14).
-        expires: 2026-11-19T00:00:00.000Z
-  SNYK-JS-NODEFORGE-22409017:
-    - '*':
-        reason: >-
-          Same 2026-11-11 node-forge@1.4.2 batch disclosure as
-          SNYK-JS-NODEFORGE-22409009 above — see that entry for the
-          reachability analysis (verified not reachable: this is
-          pki.verifyCertificateChain() ignoring X.509 name constraints,
-          a CA-scope bypass in forge.tls peer verification; CAMS never
-          calls verifyCertificateChain or parses any certificate via
-          node-forge — our only call path signs with our own private key,
-          never verifies). Improper Certificate Validation, Critical
-          Severity (CVE-2026-125336). Fixed in 1.4.3; also embargoed
-          until 2026-11-18 (CAMS .npmrc min-release-age=14).
-        expires: 2026-11-19T00:00:00.000Z
-  SNYK-JS-AZUREMSALNODE-21689163:
-    - '*':
-        reason: >-
-          Origin Validation Error (CVE-2026-109461) in
-          @azure/msal-node@6.0.0, pulled in transitively by
-          @azure/identity@4.13.3 (pinned to msal-node ^6.0.0). Flagged
-          across backend (node), dev-tools, and test/e2e (via mssql >
-          tedious > @azure/identity). No fixed version available from
-          upstream: @azure/identity's latest release (4.14.0) still pins
-          msal-node ^6.0.0, and the fix (7.1.0) is a major version bump
-          npm's ^6.0.0 range won't resolve to; no @azure/identity release
-          depends on msal-node >=7.1.0 yet. The flaw is in
-          ConfidentialClientApplication.acquireTokenByCode, which fails
-          to sanitize the caller-supplied authCodePayload during an
-          authorization-code token exchange. Not reachable in CAMS: every
-          @azure/identity usage — the explicit DefaultAzureCredential in
-          backend/lib/adapters/gateways/monitor/acs-bounce-query.gateway.ts,
-          and the azure-active-directory-default auth type used by
-          mssql/tedious across backend, dev-tools, and test/e2e (see
-          application-configuration.ts, sql-config.ts,
-          seed-sqlserver.ts) — resolves to DefaultAzureCredential's
-          client-credential/managed-identity token acquisition, never
-          the authorization-code flow. Re-check for an @azure/identity
-          release that bumps msal-node to >=7.1.0.
-        expires: 2026-11-23T00:00:00.000Z
   SNYK-JS-PGPROTOCOL-23400642:
     - '*':
         reason: >-
@@ -215,8 +23,10 @@ ignore:
           in CAMS: natural is used only for SoundEx, Metaphone, and
           JaroWinklerDistance in
           backend/lib/adapters/utils/phonetic-helper.ts, and CAMS never
-          connects to Postgres. Re-check for a fixed pg-protocol release.
-        expires: 2027-01-04T00:00:00.000Z
+          connects to Postgres.
+          Re-checked 2026-12-31: Snyk still lists no fixed version.
+          Re-check for a fixed pg-protocol release.
+        expires: 2027-02-01T00:00:00.000Z
   SNYK-JS-PROTOBUFJS-23786811:
     - '*':
         reason: >-
@@ -231,8 +41,9 @@ ignore:
           injection). Not reachable in CAMS: CAMS code never imports
           protobufjs or calls fromJSON, and the telemetry exporters only
           use schemas bundled in their own packages, never user input.
+          Re-checked 2026-12-31: Snyk still lists no fixed version.
           Re-check for a fixed protobufjs release.
-        expires: 2027-01-07T00:00:00.000Z
+        expires: 2027-02-01T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872701:
     - '*':
         reason: >-
@@ -263,7 +74,7 @@ ignore:
           policy (.npmrc min-release-age=14) until 2027-01-10. Bump the
           root package.json node-forge override to 1.5.0 and remove this
           ignore and the 25 below once the embargo lifts.
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872702:
     - '*':
         reason: >-
@@ -275,7 +86,7 @@ ignore:
           node-forge). Improper Certificate Validation, Medium Severity.
           Fixed by 1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
           min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872703:
     - '*':
         reason: >-
@@ -288,7 +99,7 @@ ignore:
           Improper Certificate Validation, Critical Severity. Fixed by
           1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
           min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872705:
     - '*':
         reason: >-
@@ -300,7 +111,7 @@ ignore:
           Improper Validation of Certificate with Host Mismatch,
           Critical Severity. Fixed by 1.5.0; also embargoed until
           2027-01-10 (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872707:
     - '*':
         reason: >-
@@ -312,7 +123,7 @@ ignore:
           issuers; never called). Improper Certificate Validation, High
           Severity. Fixed by 1.5.0; also embargoed until 2027-01-10
           (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872710:
     - '*':
         reason: >-
@@ -323,7 +134,7 @@ ignore:
           on SmtpUTF8Mailbox otherNames; never called). Improper
           Certificate Validation, Medium Severity. Fixed by 1.5.0; also
           embargoed until 2027-01-10 (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872713:
     - '*':
         reason: >-
@@ -335,7 +146,7 @@ ignore:
           Improper Verification of Cryptographic Signature, Medium
           Severity. Fixed by 1.5.0; also embargoed until 2027-01-10
           (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872715:
     - '*':
         reason: >-
@@ -347,7 +158,7 @@ ignore:
           Allocation of Resources Without Limits or Throttling, High
           Severity. Fixed by 1.5.0; also embargoed until 2027-01-10
           (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872718:
     - '*':
         reason: >-
@@ -358,7 +169,7 @@ ignore:
           used). Improper Certificate Validation, Critical Severity.
           Fixed by 1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
           min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872721:
     - '*':
         reason: >-
@@ -371,7 +182,7 @@ ignore:
           Inefficient Algorithmic Complexity, High Severity. Fixed by
           1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
           min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872724:
     - '*':
         reason: >-
@@ -384,7 +195,7 @@ ignore:
           are called). Allocation of Resources Without Limits or
           Throttling, High Severity. Fixed by 1.5.0; also embargoed
           until 2027-01-10 (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872727:
     - '*':
         reason: >-
@@ -396,7 +207,7 @@ ignore:
           Certificate Validation, Critical Severity. Fixed by 1.5.0;
           also embargoed until 2027-01-10 (CAMS .npmrc
           min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872731:
     - '*':
         reason: >-
@@ -408,7 +219,7 @@ ignore:
           Validation of Specified Quantity in Input, Medium Severity.
           Fixed by 1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
           min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872734:
     - '*':
         reason: >-
@@ -420,7 +231,7 @@ ignore:
           certificates). Improper Verification of Cryptographic
           Signature, High Severity. Fixed by 1.5.0; also embargoed until
           2027-01-10 (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872738:
     - '*':
         reason: >-
@@ -435,7 +246,7 @@ ignore:
           Allocation of Resources Without Limits or Throttling, High
           Severity. Fixed by 1.5.0; also embargoed until 2027-01-10
           (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872740:
     - '*':
         reason: >-
@@ -446,7 +257,7 @@ ignore:
           Validation of Integrity Check Value, Medium Severity. Fixed by
           1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
           min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872745:
     - '*':
         reason: >-
@@ -457,7 +268,7 @@ ignore:
           name constraints; never called). Improper Certificate
           Validation, Critical Severity. Fixed by 1.5.0; also embargoed
           until 2027-01-10 (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872749:
     - '*':
         reason: >-
@@ -468,7 +279,7 @@ ignore:
           forge.tls is never used). Improper Certificate Validation,
           Critical Severity. Fixed by 1.5.0; also embargoed until
           2027-01-10 (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872751:
     - '*':
         reason: >-
@@ -479,7 +290,7 @@ ignore:
           OIDs; never called). Improper Certificate Validation, Critical
           Severity. Fixed by 1.5.0; also embargoed until 2027-01-10
           (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872770:
     - '*':
         reason: >-
@@ -491,7 +302,7 @@ ignore:
           called). Improper Certificate Validation, Critical Severity.
           Fixed by 1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
           min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872771:
     - '*':
         reason: >-
@@ -502,7 +313,7 @@ ignore:
           decoding in directoryName comparison; never called). Improper
           Certificate Validation, High Severity. Fixed by 1.5.0; also
           embargoed until 2027-01-10 (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872772:
     - '*':
         reason: >-
@@ -512,7 +323,7 @@ ignore:
           c.close() caching incomplete sessions; forge.tls is never
           used). Uncaught Exception, High Severity. Fixed by 1.5.0; also
           embargoed until 2027-01-10 (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872773:
     - '*':
         reason: >-
@@ -523,7 +334,7 @@ ignore:
           never used). Uncaught Exception, High Severity. Fixed by
           1.5.0; also embargoed until 2027-01-10 (CAMS .npmrc
           min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872776:
     - '*':
         reason: >-
@@ -535,7 +346,7 @@ ignore:
           Certificate Validation, Critical Severity. Fixed by 1.5.0;
           also embargoed until 2027-01-10 (CAMS .npmrc
           min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872781:
     - '*':
         reason: >-
@@ -547,7 +358,7 @@ ignore:
           JWS signatures). Improper Verification of Cryptographic
           Signature, High Severity. Fixed by 1.5.0; also embargoed until
           2027-01-10 (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24872784:
     - '*':
         reason: >-
@@ -559,7 +370,7 @@ ignore:
           Alternate Path or Channel, Medium Severity. Fixed by 1.5.0;
           also embargoed until 2027-01-10 (CAMS .npmrc
           min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
   SNYK-JS-NODEFORGE-24922359:
     - '*':
         reason: >-
@@ -570,4 +381,4 @@ ignore:
           key is a JSON JWK parsed by JSON.parse and rasha, never
           PEM-decoded by node-forge. Fixed by 1.5.0; also embargoed until
           2027-01-10 (CAMS .npmrc min-release-age=14).
-        expires: 2027-01-11T00:00:00.000Z
+        expires: 2027-01-18T00:00:00.000Z
