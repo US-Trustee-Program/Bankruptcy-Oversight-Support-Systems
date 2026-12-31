@@ -11,6 +11,7 @@ import { createMockApplicationContext } from '../../../lib/testing/testing-utili
 import * as ResyncTerminalTransactionCasesModule from '../../../lib/use-cases/dataflows/resync-terminal-transaction-cases';
 import { CaseSyncEvent } from '@common/cams/dataflow-events';
 import { RATE_LIMIT_RETRY_LIMIT } from '../dataflows-rate-limit';
+import { buildQueueError } from '../../../lib/use-cases/dataflows/queue-types';
 
 const makeInvocationContext = (): InvocationContext =>
   ({
@@ -338,5 +339,28 @@ describe('resync-terminal-transaction-cases handleError', () => {
     const [retryEvent] = retryOutput?.[1] as CaseSyncEvent[];
     expect(retryEvent.error).toBeUndefined();
     expect(retryEvent.caseId).toBe(event.caseId);
+  });
+
+  test('routes a QueueError to HARD_STOP keeping its root cause and does not queue it for retry', async () => {
+    const { handleError } = await import('./resync-terminal-transaction-cases');
+    const queueError = buildQueueError(
+      new CamsError('TEST', { message: 'root cause' }),
+      'RESYNC-TERMINAL-TRANSACTION-CASES',
+      'handleRetry',
+    );
+    const invocationContext = makeInvocationContext();
+
+    await handleError(queueError, invocationContext);
+
+    const outputs = Array.from(
+      (invocationContext.extraOutputs as unknown as Map<{ queueName: string }, unknown>).entries(),
+    );
+    const hardStopOutput = outputs.find(([key]) => key.queueName?.includes('hard-stop'));
+    expect(hardStopOutput?.[1]).toEqual([queueError]);
+    const retryOutput = outputs.find(([key]) => key.queueName?.includes('retry'));
+    expect(retryOutput).toBeUndefined();
+    expect(invocationContext.log).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.stringContaining('Queue error from')]),
+    );
   });
 });

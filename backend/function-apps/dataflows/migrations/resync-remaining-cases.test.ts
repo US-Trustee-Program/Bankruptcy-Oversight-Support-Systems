@@ -10,6 +10,7 @@ import { StorageQueueHumbleObject } from '../../../lib/humble-objects/storage-qu
 import ApplicationContextCreator from '../../azure/application-context-creator';
 import { createMockApplicationContext } from '../../../lib/testing/testing-utilities';
 import { CaseSyncEvent } from '@common/cams/dataflow-events';
+import { buildQueueError } from '../../../lib/use-cases/dataflows/queue-types';
 
 const makeInvocationContext = (): InvocationContext =>
   ({
@@ -256,6 +257,29 @@ describe('resync-remaining-cases handleError', () => {
     );
     const retryOutput = outputs.find(([key]) => key.queueName?.includes('retry'));
     expect(retryOutput).toBeUndefined();
+  });
+
+  test('routes a QueueError to HARD_STOP keeping its root cause and does not queue it for retry', async () => {
+    const { handleError } = await import('./resync-remaining-cases');
+    const queueError = buildQueueError(
+      new CamsError('TEST', { message: 'root cause' }),
+      'RESYNC-REMAINING-CASES',
+      'handleStart',
+    );
+    const invocationContext = makeInvocationContext();
+
+    await handleError(queueError, invocationContext);
+
+    const outputs = Array.from(
+      (invocationContext.extraOutputs as unknown as Map<{ queueName: string }, unknown>).entries(),
+    );
+    const hardStopOutput = outputs.find(([key]) => key.queueName?.includes('hard-stop'));
+    expect(hardStopOutput?.[1]).toEqual([queueError]);
+    const retryOutput = outputs.find(([key]) => key.queueName?.includes('retry'));
+    expect(retryOutput).toBeUndefined();
+    expect(invocationContext.log).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.stringContaining('Queue error from')]),
+    );
   });
 
   test('clears the error and queues the event for retry when the error is not a NotFoundError', async () => {
