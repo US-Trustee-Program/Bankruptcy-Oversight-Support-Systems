@@ -109,6 +109,8 @@ function Radio_(props: RadioProps, ref: React.Ref<RadioRef>) {
         required={props.required}
         onChange={handleInputChange}
         tabIndex={-1}
+        // The role="radio" button below is the radio assistive technology sees, as in Checkbox.
+        aria-hidden={true}
         ref={inputRef}
       />
       <label htmlFor={radioTestId}>

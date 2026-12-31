@@ -141,4 +141,13 @@ describe('Tests for USWDS Input component.', () => {
     const checkedValueDiv = screen.getByTestId('checked-value');
     expect(checkedValueDiv).toBeInTheDocument();
   });
+
+  test('should expose exactly one radio, named by its label', () => {
+    renderWithoutProps();
+
+    const radios = screen.getAllByRole('radio');
+    expect(radios).toHaveLength(1);
+    expect(radios[0]).toHaveAccessibleName('RadioLabelText');
+    expect(screen.getByTestId(radioTestId)).toHaveAttribute('aria-hidden', 'true');
+  });
 });
