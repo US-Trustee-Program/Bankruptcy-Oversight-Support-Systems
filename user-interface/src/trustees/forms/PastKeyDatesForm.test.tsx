@@ -1049,6 +1049,9 @@ describe('PastKeyDatesForm', () => {
 
     expect(await screen.findByText(/Unable to load this appointment's data/)).toBeInTheDocument();
     expect(screen.queryByText(/Unable to load key dates/)).not.toBeInTheDocument();
+    expect(mockGlobalAlertRef.current.error).toHaveBeenCalledWith(
+      "Failed to load this appointment's data: network error",
+    );
     expect(screen.getByTestId('button-save-past-key-dates')).toBeDisabled();
   });
 
@@ -1057,6 +1060,13 @@ describe('PastKeyDatesForm', () => {
 
     renderComponent();
 
+    expect(
+      await screen.findByText(/Unable to load key dates for this appointment/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Unable to load this appointment's data/)).not.toBeInTheDocument();
+    expect(mockGlobalAlertRef.current.error).toHaveBeenCalledWith(
+      'Failed to load past key dates: network error',
+    );
     await waitFor(() => {
       expect(screen.getByTestId('button-save-past-key-dates')).toBeDisabled();
     });

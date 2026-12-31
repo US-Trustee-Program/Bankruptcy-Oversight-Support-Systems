@@ -10,7 +10,7 @@ export interface KeyDatesLoadErrorAlertProps {
 
 const MESSAGES: Record<KeyDatesLoadFailureSource, string> = {
   keyDates:
-    'Unable to load key dates for this appointment. Save is turned off so existing dates are not overwritten. Reload the page to try again.',
+    "Unable to load key dates for this appointment. Save is turned off so existing dates aren't overwritten. Reload the page to try again.",
   appointment:
     "Unable to load this appointment's data. Save is turned off so existing dates aren't overwritten. Reload the page to try again.",
 };

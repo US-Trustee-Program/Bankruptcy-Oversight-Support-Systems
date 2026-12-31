@@ -90,7 +90,8 @@ export function useKeyDatesFormShell<TForm>(
     setForm(args.emptyForm);
 
     // The first request to fail decides which message the alert shows.
-    let failureSource: KeyDatesLoadFailureSource | null = null;
+    // Typed through the cast so TypeScript does not narrow it to null at the catch below.
+    let failureSource = null as KeyDatesLoadFailureSource | null;
     const keyDatesLoad = Api2.getUpcomingKeyDates(trusteeId!, appointmentId!).catch((err) => {
       failureSource = failureSource ?? 'keyDates';
       throw err;
@@ -113,7 +114,8 @@ export function useKeyDatesFormShell<TForm>(
         if (isStale) return;
         setLoadFailed(true);
         setLoadFailureSource(failureSource ?? 'keyDates');
-        globalAlert?.error(`Failed to load ${args.errorLabel}: ${(err as Error).message}`);
+        const label = failureSource === 'appointment' ? "this appointment's data" : args.errorLabel;
+        globalAlert?.error(`Failed to load ${label}: ${(err as Error).message}`);
       })
       .finally(() => {
         if (isStale) return;
