@@ -133,11 +133,11 @@ describe('SearchResults component tests', () => {
     renderWithProps({ onResultsChanged });
 
     await waitFor(() => {
-      expect(onResultsChanged).toHaveBeenCalledWith(false, undefined);
+      expect(onResultsChanged).toHaveBeenCalledWith(false, undefined, 0);
     });
   });
 
-  test('should call onResultsChanged with hasResults true and closedCasesCount when results are returned', async () => {
+  test('should call onResultsChanged with hasResults true, closedCasesCount and the result count when results are returned', async () => {
     const onResultsChanged = vi.fn();
     vi.spyOn(Api2, 'searchCases').mockResolvedValue({
       meta: { self: 'self-link' },
@@ -153,7 +153,7 @@ describe('SearchResults component tests', () => {
     renderWithProps({ onResultsChanged });
 
     await waitFor(() => {
-      expect(onResultsChanged).toHaveBeenCalledWith(true, 3);
+      expect(onResultsChanged).toHaveBeenCalledWith(true, 3, caseList.length);
     });
   });
 
