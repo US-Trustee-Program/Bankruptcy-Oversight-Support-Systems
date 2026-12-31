@@ -99,7 +99,9 @@ function CommsLink(props: Readonly<CommsLinkProps>) {
         ? `${number}\next. ${extension}`
         : `${number} ext. ${extension}`
       : number;
-    const spokenLabel = extension ? `${number} extension ${extension}` : number;
+    // Screen readers speak hyphens as "dash"; spaces give natural pauses between digit groups.
+    const spokenNumber = number.replaceAll('-', ' ');
+    const spokenLabel = extension ? `${spokenNumber} extension ${extension}` : spokenNumber;
     labelToUse = label ?? visibleLabel;
     ariaLabel = `Phone: ${label ?? spokenLabel}`;
     iconToUse = icon ?? 'phone';
@@ -124,9 +126,14 @@ function CommsLink(props: Readonly<CommsLinkProps>) {
         {linkContent}
       </a>
     );
-  } else if (labelToUse && iconToUse !== 'error') {
-    // Display non-link content if we have a label and it's not an error state
-    return <>{linkContent}</>;
+  } else if (ariaLabel) {
+    // Without a link there is no aria-label to read, so give screen readers the spoken text.
+    return (
+      <>
+        <span aria-hidden="true">{linkContent}</span>
+        <span className="usa-sr-only">{ariaLabel}</span>
+      </>
+    );
   } else {
     return <>{linkContent}</>;
   }

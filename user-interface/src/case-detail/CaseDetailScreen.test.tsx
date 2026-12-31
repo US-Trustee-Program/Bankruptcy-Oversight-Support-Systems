@@ -378,4 +378,38 @@ describe('Case Detail screen tests', () => {
     const trusteePanel = await screen.findByTestId('case-detail-trustee-panel');
     expect(trusteePanel).toBeInTheDocument();
   });
+
+  describe('screen reader announcements', () => {
+    test('should not make the panel content a live region', async () => {
+      await renderWithRoutes(defaultTestCaseDetail);
+
+      const content = await waitFor(() => {
+        const element = document.querySelector('.record-detail-content');
+        expect(element).toBeInTheDocument();
+        return element;
+      });
+      expect(content).not.toHaveAttribute('aria-live');
+    });
+
+    test('should announce nothing when the screen first loads', async () => {
+      await renderWithRoutes(defaultTestCaseDetail);
+
+      const announcement = await screen.findByTestId('case-detail-panel-announcement');
+      expect(announcement).toHaveAttribute('role', 'status');
+      expect(announcement).toBeEmptyDOMElement();
+    });
+
+    test('should announce the panel the side navigation switches to', async () => {
+      const userEvent = TestingUtilities.setupUserEvent();
+      await renderWithRoutes(defaultTestCaseDetail);
+
+      await userEvent.click(await screen.findByTestId('court-docket-link'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('case-detail-panel-announcement')).toHaveTextContent(
+          'Showing Court Docket',
+        );
+      });
+    });
+  });
 });

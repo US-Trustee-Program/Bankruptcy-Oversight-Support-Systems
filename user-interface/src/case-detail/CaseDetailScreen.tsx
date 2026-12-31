@@ -1,6 +1,10 @@
 import { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { Route, useParams, useLocation, Outlet, Routes, Link } from 'react-router-dom';
-import CaseDetailNavigation, { mapNavState, CaseNavState } from './panels/CaseDetailNavigation';
+import CaseDetailNavigation, {
+  mapNavState,
+  CaseNavState,
+  CASE_NAV_LABELS,
+} from './panels/CaseDetailNavigation';
 import { CaseDocketSummaryFacets } from '@/case-detail/panels/CaseDetailCourtDocket';
 import Icon from '@/lib/components/uswds/Icon';
 import Input from '@/lib/components/uswds/Input';
@@ -221,6 +225,7 @@ export default function CaseDetailScreen(props: Readonly<CaseDetailProps>) {
   const [docketSortDirection, setDocketSortDirection] = useState<SortDirection>('Newest');
   const location = useLocation();
   const [navState, setNavState] = useState<number>(mapNavState(location.pathname));
+  const [panelAnnouncement, setPanelAnnouncement] = useState('');
   const [selectedDateRange, setSelectedDateRange] = useState<DateRange>({});
   const [documentRange, setDocumentRange] = useState<DocumentRange>({ first: 0, last: 0 });
   const [documentNumberError, setDocumentNumberError] = useState<boolean>(false);
@@ -396,7 +401,11 @@ export default function CaseDetailScreen(props: Readonly<CaseDetailProps>) {
   }, []);
 
   useEffect(() => {
-    setNavState(mapNavState(location.pathname));
+    const nextNavState = mapNavState(location.pathname);
+    if (nextNavState !== navState) {
+      setPanelAnnouncement(`Showing ${CASE_NAV_LABELS[nextNavState as CaseNavState]}`);
+    }
+    setNavState(nextNavState);
     if (navState !== CaseNavState.COURT_DOCKET) {
       setSelectedFacets([]);
     }
@@ -664,7 +673,15 @@ export default function CaseDetailScreen(props: Readonly<CaseDetailProps>) {
                 )}
               </div>
             </div>
-            <div className="grid-col-10 record-detail-content" aria-live="polite">
+            <div className="grid-col-10 record-detail-content">
+              {/* A live region around the whole panel breaks NVDA's "say all", so announce only the panel change. */}
+              <div
+                role="status"
+                className="usa-sr-only"
+                data-testid="case-detail-panel-announcement"
+              >
+                {panelAnnouncement}
+              </div>
               <Suspense fallback={<LoadingSpinner />}>
                 <Routes>
                   <Route

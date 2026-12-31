@@ -244,7 +244,7 @@ describe('CommsLink Component', () => {
       );
 
       const link = screen.getByRole('link');
-      expect(link).toHaveAttribute('aria-label', 'Phone: 555-123-4567 extension 123');
+      expect(link).toHaveAttribute('aria-label', 'Phone: 555 123 4567 extension 123');
     });
 
     test('a custom label overrides forceExtensionLineBreak', () => {
@@ -327,6 +327,22 @@ describe('CommsLink Component', () => {
       const iconLabel = screen.getByTestId('icon-label');
       expect(iconLabel).toHaveTextContent('123-456 ext. 789');
       expect(iconLabel.getAttribute('data-icon')).toBe('phone');
+    });
+
+    test('gives screen readers a spoken label when validation fails', () => {
+      const phoneContact: Partial<ContactInformation> = {
+        phone: { number: '123-456', extension: '789' },
+      };
+
+      render(
+        <CommsLink
+          contact={phoneContact as Omit<ContactInformation, 'address'>}
+          mode="phone-dialer"
+        />,
+      );
+
+      expect(screen.getByText('Phone: 123 456 extension 789')).toHaveClass('usa-sr-only');
+      expect(screen.getByTestId('icon-label').closest('[aria-hidden="true"]')).not.toBeNull();
     });
   });
 
@@ -452,7 +468,7 @@ describe('CommsLink Component', () => {
       );
 
       const link = screen.getByRole('link');
-      expect(link).toHaveAttribute('aria-label', 'Phone: 555-123-4567');
+      expect(link).toHaveAttribute('aria-label', 'Phone: 555 123 4567');
     });
 
     test('phone link with extension has descriptive aria-label', () => {
@@ -469,7 +485,7 @@ describe('CommsLink Component', () => {
       );
 
       const link = screen.getByRole('link');
-      expect(link).toHaveAttribute('aria-label', 'Phone: 555-123-4567 extension 123');
+      expect(link).toHaveAttribute('aria-label', 'Phone: 555 123 4567 extension 123');
     });
 
     test.each([

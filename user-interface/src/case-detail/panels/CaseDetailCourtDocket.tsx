@@ -96,15 +96,14 @@ export default function CaseDetailCourtDocket(props: CaseDetailCourtDocketProps)
                 data-testid={`docket-entry-${idx}`}
               >
                 <div className="grid-row">
-                  <div
-                    className="grid-col-1 document-number-column"
-                    aria-label={
-                      docketEntry.documentNumber
-                        ? `Docket Number ${docketEntry.documentNumber}`
-                        : undefined
-                    }
-                  >
-                    {docketEntry.documentNumber}
+                  <div className="grid-col-1 document-number-column">
+                    {docketEntry.documentNumber ? (
+                      <>
+                        {/* Screen readers ignore aria-label on a plain div, so the label is text. */}
+                        <span className="usa-sr-only">Docket Number </span>
+                        {docketEntry.documentNumber}
+                      </>
+                    ) : null}
                   </div>
                   <div className="grid-col-11">
                     <h4

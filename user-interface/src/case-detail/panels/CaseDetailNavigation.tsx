@@ -12,6 +12,16 @@ export enum CaseNavState {
   CASE_NOTES,
 }
 
+export const CASE_NAV_LABELS: Record<CaseNavState, string> = {
+  [CaseNavState.CASE_OVERVIEW]: 'Case Overview',
+  [CaseNavState.TRUSTEE_AND_ASSIGNED_STAFF]: 'Assigned Staff',
+  [CaseNavState.TRUSTEE_INFO]: 'Trustee',
+  [CaseNavState.COURT_DOCKET]: 'Court Docket',
+  [CaseNavState.AUDIT_HISTORY]: 'Change History',
+  [CaseNavState.ASSOCIATED_CASES]: 'Associated Cases',
+  [CaseNavState.CASE_NOTES]: 'Case Notes',
+};
+
 export const mapNavState = createNavStateMapper<CaseNavState>(
   {
     'court-docket': CaseNavState.COURT_DOCKET,
@@ -58,7 +68,7 @@ export default function CaseDetailNavigation({
               title="View basic details about the current case"
               end
             >
-              Case Overview
+              {CASE_NAV_LABELS[CaseNavState.CASE_OVERVIEW]}
             </NavLink>
           </li>
           <li className="usa-sidenav__item">
@@ -73,7 +83,7 @@ export default function CaseDetailNavigation({
               title="View trustee and assigned staff details for the current case"
               end
             >
-              Assigned Staff
+              {CASE_NAV_LABELS[CaseNavState.TRUSTEE_AND_ASSIGNED_STAFF]}
             </NavLink>
           </li>
           <li className="usa-sidenav__item">
@@ -85,7 +95,7 @@ export default function CaseDetailNavigation({
               title="View trustee contact information"
               end
             >
-              Trustee
+              {CASE_NAV_LABELS[CaseNavState.TRUSTEE_INFO]}
             </NavLink>
           </li>
           <li className="usa-sidenav__item">
@@ -96,7 +106,7 @@ export default function CaseDetailNavigation({
               onClick={() => setActiveNav(CaseNavState.COURT_DOCKET)}
               title="View court docket entries"
             >
-              Court Docket
+              {CASE_NAV_LABELS[CaseNavState.COURT_DOCKET]}
             </NavLink>
           </li>
           <li className="usa-sidenav__item">
@@ -107,7 +117,7 @@ export default function CaseDetailNavigation({
               onClick={() => setActiveNav(CaseNavState.CASE_NOTES)}
               title="View case notes"
             >
-              Case Notes
+              {CASE_NAV_LABELS[CaseNavState.CASE_NOTES]}
             </NavLink>
           </li>
           {showAssociatedCasesList && (
@@ -121,7 +131,7 @@ export default function CaseDetailNavigation({
                 onClick={() => setActiveNav(CaseNavState.ASSOCIATED_CASES)}
                 title="View associated cases"
               >
-                Associated Cases
+                {CASE_NAV_LABELS[CaseNavState.ASSOCIATED_CASES]}
               </NavLink>
             </li>
           )}
@@ -135,7 +145,7 @@ export default function CaseDetailNavigation({
               onClick={() => setActiveNav(CaseNavState.AUDIT_HISTORY)}
               title="View case audit history"
             >
-              Change History
+              {CASE_NAV_LABELS[CaseNavState.AUDIT_HISTORY]}
             </NavLink>
           </li>
         </ul>
