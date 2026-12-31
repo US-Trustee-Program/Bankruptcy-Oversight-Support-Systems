@@ -383,12 +383,8 @@ describe('Case Detail screen tests', () => {
     test('should not make the panel content a live region', async () => {
       await renderWithRoutes(defaultTestCaseDetail);
 
-      const content = await waitFor(() => {
-        const element = document.querySelector('.record-detail-content');
-        expect(element).toBeInTheDocument();
-        return element;
-      });
-      expect(content).not.toHaveAttribute('aria-live');
+      const panelContent = await screen.findByTestId('case-detail-filed-date');
+      expect(panelContent.closest('[aria-live]')).toBeNull();
     });
 
     test('should announce nothing when the screen first loads', async () => {
@@ -408,6 +404,14 @@ describe('Case Detail screen tests', () => {
       await waitFor(() => {
         expect(screen.getByTestId('case-detail-panel-announcement')).toHaveTextContent(
           'Showing Court Docket',
+        );
+      });
+
+      await userEvent.click(screen.getByTestId('case-overview-link'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('case-detail-panel-announcement')).toHaveTextContent(
+          'Showing Case Overview',
         );
       });
     });

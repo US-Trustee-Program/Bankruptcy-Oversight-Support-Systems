@@ -224,7 +224,7 @@ export default function CaseDetailScreen(props: Readonly<CaseDetailProps>) {
   const [documentNumber, setDocumentNumber] = useState<number | null>(null);
   const [docketSortDirection, setDocketSortDirection] = useState<SortDirection>('Newest');
   const location = useLocation();
-  const [navState, setNavState] = useState<number>(mapNavState(location.pathname));
+  const [navState, setNavState] = useState<CaseNavState>(mapNavState(location.pathname));
   const [panelAnnouncement, setPanelAnnouncement] = useState('');
   const [selectedDateRange, setSelectedDateRange] = useState<DateRange>({});
   const [documentRange, setDocumentRange] = useState<DocumentRange>({ first: 0, last: 0 });
@@ -403,7 +403,7 @@ export default function CaseDetailScreen(props: Readonly<CaseDetailProps>) {
   useEffect(() => {
     const nextNavState = mapNavState(location.pathname);
     if (nextNavState !== navState) {
-      setPanelAnnouncement(`Showing ${CASE_NAV_LABELS[nextNavState as CaseNavState]}`);
+      setPanelAnnouncement(`Showing ${CASE_NAV_LABELS[nextNavState]}`);
     }
     setNavState(nextNavState);
     if (navState !== CaseNavState.COURT_DOCKET) {

@@ -124,8 +124,8 @@ describe('court docket panel tests', () => {
     expect(document1NumberColumn).toHaveTextContent(`Docket Number ${document1Number}`);
     expect(document2NumberColumn).toBeEmptyDOMElement();
     expect(document3NumberColumn).toHaveTextContent(`Docket Number ${document3Number}`);
-    expect(document1NumberColumn).not.toHaveAttribute('aria-label');
-    expect(screen.getAllByText('Docket Number')[0]).toHaveClass('usa-sr-only');
+    expect(document1NumberColumn?.querySelector('.usa-sr-only')).toHaveTextContent('Docket Number');
+    expect(document3NumberColumn?.querySelector('.usa-sr-only')).toHaveTextContent('Docket Number');
   });
 
   describe('No docket entry alert tests', () => {
