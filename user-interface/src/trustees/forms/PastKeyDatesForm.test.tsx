@@ -1041,6 +1041,17 @@ describe('PastKeyDatesForm', () => {
     });
   });
 
+  test('explains an appointment lookup failure without blaming key dates', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({ data: populatedDocument });
+    vi.spyOn(Api2, 'getTrusteeAppointments').mockRejectedValue(new Error('network error'));
+
+    renderComponent();
+
+    expect(await screen.findByText(/Unable to load this appointment's data/)).toBeInTheDocument();
+    expect(screen.queryByText(/Unable to load key dates/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('button-save-past-key-dates')).toBeDisabled();
+  });
+
   test('Save button stays disabled when the initial load fails', async () => {
     vi.spyOn(Api2, 'getUpcomingKeyDates').mockRejectedValue(new Error('network error'));
 

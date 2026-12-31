@@ -8,6 +8,7 @@ import Api2 from '@/lib/models/api2';
 import { useGlobalAlert } from '@/lib/hooks/UseGlobalAlert';
 import useCanManageTrustees from '@/lib/hooks/UseCanManageTrustees';
 import useDateFieldErrors from '@/lib/hooks/UseDateFieldErrors';
+import type { KeyDatesLoadFailureSource } from './KeyDatesLoadErrorAlert';
 
 export interface UseKeyDatesFormShellArgs<TForm> {
   emptyForm: TForm;
@@ -38,6 +39,8 @@ export interface UseKeyDatesFormShellResult<TForm> {
    *  as the legitimate "no document yet" case, so callers that skip checking
    *  this would silently wipe every field they don't own on save. */
   loadFailed: boolean;
+  /** Which request failed, so the alert names the right thing. Meaningful only when loadFailed. */
+  loadFailureSource: KeyDatesLoadFailureSource;
   canManage: boolean;
   form: TForm;
   setForm: Dispatch<SetStateAction<TForm>>;
@@ -70,6 +73,7 @@ export function useKeyDatesFormShell<TForm>(
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [loadFailureSource, setLoadFailureSource] = useState<KeyDatesLoadFailureSource>('keyDates');
   const [form, setForm] = useState<TForm>(args.emptyForm);
   const [original, setOriginal] = useState<TrusteeUpcomingKeyDates | null>(null);
 
@@ -85,10 +89,18 @@ export function useKeyDatesFormShell<TForm>(
     setOriginal(null);
     setForm(args.emptyForm);
 
-    Promise.all([
-      Api2.getUpcomingKeyDates(trusteeId!, appointmentId!),
-      args.extraLoad?.() ?? Promise.resolve(),
-    ])
+    // The first request to fail decides which message the alert shows.
+    let failureSource: KeyDatesLoadFailureSource | null = null;
+    const keyDatesLoad = Api2.getUpcomingKeyDates(trusteeId!, appointmentId!).catch((err) => {
+      failureSource = failureSource ?? 'keyDates';
+      throw err;
+    });
+    const extraLoad = (args.extraLoad?.() ?? Promise.resolve()).catch((err) => {
+      failureSource = failureSource ?? 'appointment';
+      throw err;
+    });
+
+    Promise.all([keyDatesLoad, extraLoad])
       .then(([response]) => {
         if (isStale) return;
         const data = response.data;
@@ -100,6 +112,7 @@ export function useKeyDatesFormShell<TForm>(
       .catch((err) => {
         if (isStale) return;
         setLoadFailed(true);
+        setLoadFailureSource(failureSource ?? 'keyDates');
         globalAlert?.error(`Failed to load ${args.errorLabel}: ${(err as Error).message}`);
       })
       .finally(() => {
@@ -142,6 +155,7 @@ export function useKeyDatesFormShell<TForm>(
     isLoading,
     isSaving,
     loadFailed,
+    loadFailureSource,
     canManage,
     form,
     setForm,

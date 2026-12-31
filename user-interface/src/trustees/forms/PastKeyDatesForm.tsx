@@ -161,6 +161,7 @@ export default function PastKeyDatesForm() {
       isSaving={shell.isSaving}
       isSaveDisabled={hasAnyDateError}
       loadFailed={shell.loadFailed}
+      loadFailureSource={shell.loadFailureSource}
       onSave={shell.handleSave}
       onCancel={shell.handleCancel}
     >

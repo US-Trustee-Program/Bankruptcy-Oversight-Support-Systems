@@ -2,7 +2,7 @@ import { ReactNode } from 'react';
 import { LoadingSpinner } from '@/lib/components/LoadingSpinner';
 import Button, { UswdsButtonStyle } from '@/lib/components/uswds/Button';
 import { Stop } from '@/lib/components/Stop';
-import KeyDatesLoadErrorAlert from './KeyDatesLoadErrorAlert';
+import KeyDatesLoadErrorAlert, { KeyDatesLoadFailureSource } from './KeyDatesLoadErrorAlert';
 
 export interface KeyDatesFormShellProps {
   isLoading: boolean;
@@ -24,6 +24,8 @@ export interface KeyDatesFormShellProps {
   /** True when the initial load failed. Save is then disabled and an error explains why,
    *  because the form has no stored dates to merge with and saving would erase the rest. */
   loadFailed: boolean;
+  /** Which request failed; the alert names it. Defaults to the key dates. */
+  loadFailureSource?: KeyDatesLoadFailureSource;
   onSave: () => void;
   onCancel: () => void;
   children: ReactNode;
@@ -49,6 +51,7 @@ export function KeyDatesFormShell(props: Readonly<KeyDatesFormShellProps>) {
     isSaving,
     isSaveDisabled,
     loadFailed,
+    loadFailureSource,
     onSave,
     onCancel,
     children,
@@ -65,7 +68,9 @@ export function KeyDatesFormShell(props: Readonly<KeyDatesFormShellProps>) {
   return (
     <div className={containerClassName ?? 'edit-upcoming-key-dates'} data-testid={containerTestId}>
       <h3>{title}</h3>
-      {loadFailed && <KeyDatesLoadErrorAlert id={`${idBase}-load-error`} />}
+      {loadFailed && (
+        <KeyDatesLoadErrorAlert id={`${idBase}-load-error`} source={loadFailureSource} />
+      )}
       {children}
       <div className="usa-button-group">
         <Button
@@ -73,6 +78,7 @@ export function KeyDatesFormShell(props: Readonly<KeyDatesFormShellProps>) {
           data-testid={withTestIds ? `button-save-${idBase}` : undefined}
           onClick={onSave}
           disabled={isSaving || isSaveDisabled || loadFailed}
+          aria-describedby={loadFailed ? `${idBase}-load-error` : undefined}
         >
           {isSaving ? 'Saving...' : 'Save'}
         </Button>

@@ -333,16 +333,6 @@ describe('TrusteePerformanceReportForm', () => {
     );
   });
 
-  test('disables Save when key dates fail to load, so a save cannot null out the shared document', async () => {
-    vi.spyOn(Api2, 'getUpcomingKeyDates').mockRejectedValue(new Error('Network error'));
-
-    renderComponent();
-
-    await waitFor(() => {
-      expect(screen.getByTestId('button-save-chapter7-panel-tpr')).toBeDisabled();
-    });
-  });
-
   test('shows error alert when save fails and re-enables save button', async () => {
     vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({ data: populatedDocument });
     vi.spyOn(Api2, 'putUpcomingKeyDates').mockRejectedValue(new Error('Server error'));
@@ -1041,7 +1031,12 @@ describe('TrusteePerformanceReportForm after a failed load or an appointment cha
       await screen.findByText(/Unable to load key dates for this appointment/),
     ).toBeInTheDocument();
     expect(screen.getByText(/Reload the page to try again/)).toBeInTheDocument();
-    expect(screen.getByTestId('button-save-chapter7-panel-tpr')).toBeDisabled();
+    const save = screen.getByTestId('button-save-chapter7-panel-tpr');
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute('aria-describedby', 'chapter7-panel-tpr-load-error');
+    expect(document.getElementById('chapter7-panel-tpr-load-error')).toHaveTextContent(
+      /Unable to load key dates/,
+    );
   });
 
   test('shows no load error alert when key dates load', async () => {

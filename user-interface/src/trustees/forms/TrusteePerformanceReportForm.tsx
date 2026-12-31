@@ -436,6 +436,7 @@ export default function TrusteePerformanceReportForm(
           data-testid={`button-save-${variant}-tpr`}
           onClick={handleSave}
           disabled={isSaveDisabled}
+          aria-describedby={loadFailed ? `${variant}-tpr-load-error` : undefined}
         >
           {isSaving ? 'Saving...' : 'Save'}
         </Button>

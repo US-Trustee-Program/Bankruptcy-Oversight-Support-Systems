@@ -34,6 +34,25 @@ describe('KeyDatesFormShell', () => {
     expect(screen.queryByText(/Unable to load key dates/)).not.toBeInTheDocument();
   });
 
+  test('links the disabled Save button to the load error alert', () => {
+    renderShell({ loadFailed: true });
+
+    const describedBy = screen
+      .getByTestId('button-save-test-shell')
+      .getAttribute('aria-describedby');
+    expect(describedBy).toBe('test-shell-load-error');
+    expect(document.getElementById(describedBy!)).toHaveTextContent(
+      /Unable to load key dates for this appointment/,
+    );
+  });
+
+  test('shows the appointment wording when only the appointment failed to load', () => {
+    renderShell({ loadFailed: true, loadFailureSource: 'appointment' });
+
+    expect(screen.getByText(/Unable to load this appointment's data/)).toBeInTheDocument();
+    expect(screen.queryByText(/Unable to load key dates/)).not.toBeInTheDocument();
+  });
+
   test('disables Save and shows a lasting error when the load failed', () => {
     renderShell({ loadFailed: true });
 
