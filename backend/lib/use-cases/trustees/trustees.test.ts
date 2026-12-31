@@ -730,6 +730,7 @@ describe('TrusteesUseCase tests', () => {
         expect(call[2]).toEqual(
           expect.objectContaining({ success: true, properties: { contactType: 'internal' } }),
         );
+        expect(call[3]).toEqual({ logger: context.logger });
       });
     });
 

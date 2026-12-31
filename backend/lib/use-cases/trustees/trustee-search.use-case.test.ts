@@ -269,8 +269,6 @@ describe('TrusteeSearchUseCase', () => {
     const useCase = new TrusteeSearchUseCase();
     await useCase.searchTrustees(context, 'smith', '081');
 
-    // Asserts only the event name, properties/measurements payload, and logger, so this test
-    // doesn't break on an unrelated change to completeTrace's options.
     const [, eventName, eventBody, options] = completeSpy.mock.calls[0];
     expect(eventName).toBe('TrusteeManualSearchPerformed');
     expect(eventBody).toEqual(
