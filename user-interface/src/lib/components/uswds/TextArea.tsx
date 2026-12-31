@@ -117,11 +117,14 @@ function TextArea_(props: TextAreaProps, ref: React.Ref<TextAreaRef>) {
           ref={inputRef}
         ></textarea>
       </div>
-      {errorMessage && errorMessage.length > 0 && (
-        <div id={errorMessageId} className="cams-field-error-message" aria-live="polite">
-          {errorMessage}
-        </div>
-      )}
+      {/* Always rendered: a live region added along with its text is often not announced. */}
+      <div
+        id={hasError ? errorMessageId : undefined}
+        className={hasError ? 'cams-field-error-message' : undefined}
+        aria-live="polite"
+      >
+        {errorMessage}
+      </div>
     </div>
   );
 }

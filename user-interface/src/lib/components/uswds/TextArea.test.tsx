@@ -366,6 +366,16 @@ describe('TextArea error announcement and required indicator', () => {
     expect(screen.getByText('Too long.')).toHaveAttribute('aria-live', 'polite');
   });
 
+  test('should put a new error into a live region that is already on the page', () => {
+    const { container, rerender } = render(<TextArea id="notes" label="Notes" />);
+    const liveRegion = container.querySelector('[aria-live="polite"]');
+    expect(liveRegion).toBeEmptyDOMElement();
+
+    rerender(<TextArea id="notes" label="Notes" errorMessage="Too long." />);
+
+    expect(liveRegion).toHaveTextContent('Too long.');
+  });
+
   test('should describe the field by the error alone when there is no hint', () => {
     render(<TextArea id="notes" label="Notes" errorMessage="Too long." />);
 
