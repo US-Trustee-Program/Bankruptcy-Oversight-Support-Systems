@@ -143,6 +143,9 @@ describe('UserAccessUseCase', () => {
       { filter: { name: 'a' }, expected: ['Alice Adams', 'Bob Baker', 'Charlie Carter'] },
       { filter: { email: 'Bob.Baker@' }, expected: ['Bob Baker'] },
       { filter: { name: 'alice', email: 'charlie' }, expected: [] },
+      { filter: { name: 'baker bob' }, expected: ['Bob Baker'] },
+      { filter: { name: 'Baker, Bob' }, expected: ['Bob Baker'] },
+      { filter: { name: 'bob adams' }, expected: [] },
     ])('should filter members case-insensitively by $filter', async ({ filter, expected }) => {
       spyOnMembers();
 
@@ -2218,8 +2221,8 @@ describe('UserAccessUseCase', () => {
         .mockResolvedValue({ metadata: { total }, data });
     }
 
-    // CAMS-941 Slice 4: the name matches CAMS users as the CAMS Users list does (any part of the
-    // name, ignoring case), then the audit search keeps only those users' changes.
+    // CAMS-941 Slice 4: the name matches CAMS users as the CAMS Users list does (each word in any
+    // part of the name, ignoring case), then the audit search keeps only those users' changes.
     test('should search only the changes of every CAMS user whose name matches, ignoring case', async () => {
       // "Alice Adams" and "Alicia Diaz" match "ALI"; "Charlie Carter" has "li" but not "ali".
       // "Eve Evans" matches only by email, so a search on email would return three ids.
@@ -2241,6 +2244,24 @@ describe('UserAccessUseCase', () => {
       expect(search).toEqual({ limit: 20, offset: 0, userIds: expect.any(Array) });
       expect(search.userIds).toHaveLength(2);
       expect(search.userIds).toEqual(expect.arrayContaining(['user-a', 'user-d']));
+    });
+
+    test('should match the words of the name in any order', async () => {
+      spyOnMembers();
+      const searchSpy = spyOnAudits([]);
+
+      await useCase.getPermissionChanges(context, { limit: 20, offset: 0, name: 'Adams, Alice' });
+
+      expect(searchSpy.mock.calls[0][0].userIds).toEqual(['user-a']);
+    });
+
+    test('should match no one when the words belong to different members', async () => {
+      spyOnMembers();
+      const searchSpy = spyOnAudits([]);
+
+      await useCase.getPermissionChanges(context, { limit: 20, offset: 0, name: 'bob adams' });
+
+      expect(searchSpy.mock.calls[0][0].userIds).toEqual([]);
     });
 
     // CAMS-941 Slice 5: the use case passes the Region and Offices selections to the audit search
@@ -2652,6 +2673,16 @@ describe('UserAccessUseCase', () => {
         resetCamsUsersCache();
 
         const bob = await rowsFor('baker');
+        expect(bob.totalCount).toEqual(1);
+        expect(bob.data.map((row) => row.userId)).toEqual(['user-b']);
+      });
+
+      test("filtered by the words of a former member's name in another order: their history is found", async () => {
+        await grant(manhattan, 'user-b');
+        spyOnMembers(members.filter((member) => member.id !== 'user-b'));
+        resetCamsUsersCache();
+
+        const bob = await rowsFor('Baker, Bob');
         expect(bob.totalCount).toEqual(1);
         expect(bob.data.map((row) => row.userId)).toEqual(['user-b']);
       });

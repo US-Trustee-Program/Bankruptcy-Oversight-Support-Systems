@@ -10,7 +10,7 @@ import {
 import { ApplicationContext } from '../../types/basic';
 import { BaseMongoRepository } from './utils/base-mongo-repository';
 import QueryPipeline from '../../../query/query-pipeline';
-import { escapeRegex } from '@common/string-helper';
+import { escapeRegex, searchWords } from '@common/string-helper';
 
 const MODULE_NAME = 'ROLE-ASSIGNMENT-AUDIT-MONGO-REPOSITORY';
 const COLLECTION_NAME = 'role-assignment-audit';
@@ -133,11 +133,14 @@ export class RoleAssignmentAuditMongoRepository
     }
   }
 
+  /** The users of rows whose name contains every word of `name` (see searchWords), in any order. */
   async findDistinctUserIdsByName(name: string): Promise<string[]> {
     try {
       const query = and(
         doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
-        doc('userName').regex(new RegExp(escapeRegex(name), 'i')),
+        ...searchWords(name).map((word) =>
+          doc('userName').regex(new RegExp(escapeRegex(word), 'i')),
+        ),
       );
       const records = await this.getAdapter<RoleAssignmentAuditEntry>().find(
         query,

@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 import { ApplicationContext } from '../../types/basic';
 import { createMockApplicationContext } from '../../../testing/testing-utilities';
 import { closeDeferred } from '../../../deferrable/defer-close';
-import QueryBuilder, { Condition, pick, using } from '../../../query/query-builder';
+import QueryBuilder, { pick, using } from '../../../query/query-builder';
 import { CamsPaginationResponse } from '../../../use-cases/gateways.types';
 import { MongoCollectionAdapter } from './utils/mongo-adapter';
 import { RoleAssignmentAuditMongoRepository } from './role-assignment-audit.mongo.repository';
@@ -274,13 +274,49 @@ describe('RoleAssignmentAuditMongoRepository', () => {
 
       await repo.findDistinctUserIdsByName('Jo.n (Jr)');
 
-      const [query] = find.mock.calls[0] as unknown as [
-        { values: Condition<RoleAssignmentAuditEntry>[] },
-      ];
-      const regex = query.values[1].rightOperand as RegExp;
-      expect(regex.source).toContain('Jo\\.n');
-      expect(regex.source).toContain('\\(Jr\\)');
-      expect(regex.flags).toContain('i');
+      const doc = using<RoleAssignmentAuditEntry>();
+      expect(find).toHaveBeenCalledWith(
+        and(
+          doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
+          doc('userName').regex(/Jo\.n/i),
+          doc('userName').regex(/\(Jr\)/i),
+        ),
+        undefined,
+        undefined,
+        pick<RoleAssignmentAuditEntry>('userId'),
+      );
+    });
+
+    test('should require each search word to appear in userName, ignoring case', async () => {
+      const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
+
+      await repo.findDistinctUserIdsByName('james, brooks');
+
+      const doc = using<RoleAssignmentAuditEntry>();
+      expect(find).toHaveBeenCalledWith(
+        and(
+          doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
+          doc('userName').regex(/james/i),
+          doc('userName').regex(/brooks/i),
+        ),
+        undefined,
+        undefined,
+        pick<RoleAssignmentAuditEntry>('userId'),
+      );
+    });
+
+    test('should match every audit row when the name has no words', async () => {
+      const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
+
+      await repo.findDistinctUserIdsByName(' , ');
+
+      const doc = using<RoleAssignmentAuditEntry>();
+      expect(find).toHaveBeenCalledWith(
+        and(doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT')),
+        undefined,
+        undefined,
+        pick<RoleAssignmentAuditEntry>('userId'),
+      );
     });
 
     test('should throw a CamsError when the query fails', async () => {

@@ -27,7 +27,7 @@ import { UstpOfficeDetails } from '@common/cams/offices';
 import { CamsUserReference } from '@common/cams/users';
 import { AD_OFFBOARDING_USER_REFERENCE } from '@common/cams/auditable';
 import { getCamsUserReference } from '@common/cams/session';
-import { includesIgnoringCase } from '@common/string-helper';
+import { includesAllWordsIgnoringCase, includesIgnoringCase } from '@common/string-helper';
 import { flatten, validateObject, ValidationSpec } from '@common/cams/validation';
 import { ApplicationContext } from '../../adapters/types/basic';
 import { BadRequestError } from '../../common-errors/bad-request';
@@ -215,7 +215,7 @@ export class UserAccessUseCase {
     const members = (await this.getMembers(context)).filter(
       (member) =>
         (!holderIds || holderIds.has(member.id)) &&
-        includesIgnoringCase(member.name, predicate.name) &&
+        includesAllWordsIgnoringCase(member.name, predicate.name) &&
         includesIgnoringCase(member.email, predicate.email),
     );
     const page = members.slice(predicate.offset, predicate.offset + predicate.limit);
@@ -545,7 +545,7 @@ export class UserAccessUseCase {
   private async matchingUserIds(context: ApplicationContext, name: string): Promise<string[]> {
     const members = await this.getMembers(context);
     const currentMatchIds = members
-      .filter((member) => includesIgnoringCase(member.name, name))
+      .filter((member) => includesAllWordsIgnoringCase(member.name, name))
       .map((member) => member.id);
     const currentMemberIds = new Set(members.map((member) => member.id));
     const auditMatchIds = await this.auditRepository.findDistinctUserIdsByName(name);
