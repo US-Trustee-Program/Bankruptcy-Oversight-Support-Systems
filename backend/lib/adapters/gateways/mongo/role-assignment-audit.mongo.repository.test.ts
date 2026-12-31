@@ -277,10 +277,27 @@ describe('RoleAssignmentAuditMongoRepository', () => {
       const [query] = find.mock.calls[0] as unknown as [
         { values: Condition<RoleAssignmentAuditEntry>[] },
       ];
-      const regex = query.values[1].rightOperand as RegExp;
-      expect(regex.source).toContain('Jo\\.n');
-      expect(regex.source).toContain('\\(Jr\\)');
-      expect(regex.flags).toContain('i');
+      const regexes = query.values.slice(1).map((condition) => condition.rightOperand as RegExp);
+      expect(regexes.map((regex) => regex.source)).toEqual(['Jo\\.n', '\\(Jr\\)']);
+      expect(regexes.every((regex) => regex.flags.includes('i'))).toBe(true);
+    });
+
+    test('should match rows whose name has every word of the search, in any order', async () => {
+      const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
+
+      await repo.findDistinctUserIdsByName('james, brooks');
+
+      const doc = using<RoleAssignmentAuditEntry>();
+      expect(find).toHaveBeenCalledWith(
+        and(
+          doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT'),
+          doc('userName').regex(/james/i),
+          doc('userName').regex(/brooks/i),
+        ),
+        undefined,
+        undefined,
+        pick<RoleAssignmentAuditEntry>('userId'),
+      );
     });
 
     test('should throw a CamsError when the query fails', async () => {

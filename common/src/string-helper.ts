@@ -21,6 +21,23 @@ export function includesIgnoringCase(
   return !search || (value ?? '').toLowerCase().includes(search.toLowerCase());
 }
 
+/** The words of a name search: the text split on whitespace and commas, with empty pieces dropped. */
+export function searchWords(search: string | undefined): string[] {
+  return (search ?? '').split(/[\s,]+/).filter(Boolean);
+}
+
+/**
+ * Whether `value` contains every word of `search` (see searchWords), ignoring case and order, so
+ * "james brooks" matches "Brooks, James". A search with no words matches everything, and a missing
+ * value matches only that.
+ */
+export function includesAllWordsIgnoringCase(
+  value: string | undefined,
+  search: string | undefined,
+): boolean {
+  return searchWords(search).every((word) => includesIgnoringCase(value ?? '', word));
+}
+
 /**
  * Escapes special regex characters in a string for safe use in RegExp.
  */
