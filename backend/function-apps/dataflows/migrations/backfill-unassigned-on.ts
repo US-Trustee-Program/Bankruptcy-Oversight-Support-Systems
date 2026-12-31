@@ -10,7 +10,11 @@ import {
 import BackfillUnassignedOnUseCase, {
   BackfillAppointment,
 } from '../../../lib/use-cases/dataflows/backfill-unassigned-on';
-import { buildQueueError } from '../../../lib/use-cases/dataflows/queue-types';
+import {
+  buildQueueError,
+  isQueueError,
+  QueueError,
+} from '../../../lib/use-cases/dataflows/queue-types';
 import { STORAGE_QUEUE_CONNECTION } from '../../../lib/storage-queues';
 import ModuleNames from '../module-names';
 
@@ -124,10 +128,21 @@ async function handlePage(cursor: CursorMessage, invocationContext: InvocationCo
 }
 
 /**
- * Routes failed events to the retry queue.
+ * Routes failed events to the retry queue; a QueueError goes to HARD_STOP.
  */
-async function handleError(event: BackfillRetryMessage, invocationContext: InvocationContext) {
+async function handleError(
+  event: BackfillRetryMessage | QueueError,
+  invocationContext: InvocationContext,
+) {
   const logger = ApplicationContextCreator.getLogger(invocationContext);
+  if (isQueueError(event)) {
+    logger.error(
+      MODULE_NAME,
+      `Queue error from ${event.module} ${event.activityName}: ${event.error.message}`,
+    );
+    invocationContext.extraOutputs.set(HARD_STOP, [event]);
+    return;
+  }
 
   logger.error(
     MODULE_NAME,
@@ -185,7 +200,7 @@ function setup() {
     connection: STORAGE_QUEUE_CONNECTION,
     queueName: DLQ.queueName,
     handler: handleError,
-    extraOutputs: [RETRY],
+    extraOutputs: [RETRY, HARD_STOP],
   });
 
   app.storageQueue(HANDLE_RETRY, {
@@ -196,6 +211,7 @@ function setup() {
   });
 }
 
+export { handleError };
 export default {
   MODULE_NAME,
   setup,
