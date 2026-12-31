@@ -55,7 +55,7 @@ export class CaseNotesController implements CamsController {
         this.validateArchiveRequestParameters({ id: noteId, caseId });
         await caseNotesUseCase.archiveCaseNote(archiveNote);
         return httpSuccess({
-          statusCode: HttpStatusCodes.CREATED,
+          statusCode: HttpStatusCodes.NO_CONTENT,
         });
       } else if (context.request.method === 'PUT') {
         const note = context.request.body;
@@ -73,7 +73,7 @@ export class CaseNotesController implements CamsController {
 
         const newNote = await caseNotesUseCase.editCaseNote(request);
         return httpSuccess({
-          statusCode: HttpStatusCodes.CREATED,
+          statusCode: HttpStatusCodes.OK,
           body: {
             data: [newNote],
           },
@@ -82,7 +82,7 @@ export class CaseNotesController implements CamsController {
         const caseNotes = await caseNotesUseCase.getCaseNotes(context.request.params.caseId);
         return httpSuccess({
           body: { data: caseNotes },
-          statusCode: HttpStatusCodes.CREATED,
+          statusCode: HttpStatusCodes.OK,
         });
       }
     } catch (originalError) {

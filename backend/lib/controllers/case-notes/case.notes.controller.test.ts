@@ -15,6 +15,7 @@ import { getCamsError } from '../../common-errors/error-utilities';
 import { randomUUID } from 'crypto';
 import { CaseNoteDeleteRequest, CaseNoteInput } from '@common/cams/cases';
 import { getCamsUserReference } from '@common/cams/session';
+import HttpStatusCodes from '@common/api/http-status-codes';
 
 describe('Case note controller tests', () => {
   let applicationContext: ApplicationContext<CaseNoteInput>;
@@ -53,9 +54,10 @@ describe('Case note controller tests', () => {
       body,
     });
     const controller = new CaseNotesController(applicationContext);
-    await controller.handleRequest(applicationContext);
+    const response = await controller.handleRequest(applicationContext);
 
     expect(createSpy).toHaveBeenCalled();
+    expect(response.statusCode).toEqual(HttpStatusCodes.CREATED);
   });
 
   test('should call getCaseNotes for a case if GET', async () => {
@@ -71,9 +73,10 @@ describe('Case note controller tests', () => {
       },
     });
     const controller = new CaseNotesController(applicationContext);
-    await controller.handleRequest(applicationContext);
+    const response = await controller.handleRequest(applicationContext);
 
     expect(getSpy).toHaveBeenCalled();
+    expect(response.statusCode).toEqual(HttpStatusCodes.OK);
   });
 
   test('should throw error when no caseId is provided', async () => {
@@ -207,8 +210,9 @@ describe('Case note controller tests', () => {
       },
     });
     const controller = new CaseNotesController(applicationContext);
-    await controller.handleRequest(applicationContext);
+    const response = await controller.handleRequest(applicationContext);
     expect(archiveSpy).toHaveBeenCalledWith(expectedRequest);
+    expect(response.statusCode).toEqual(HttpStatusCodes.NO_CONTENT);
   });
 
   test('should throw error when updateCaseNote throws an error', async () => {
@@ -285,8 +289,9 @@ describe('Case note controller tests', () => {
       },
     });
     const controller = new CaseNotesController(applicationContext);
-    await controller.handleRequest(applicationContext);
+    const response = await controller.handleRequest(applicationContext);
 
     expect(editSpy).toHaveBeenCalled();
+    expect(response.statusCode).toEqual(HttpStatusCodes.OK);
   });
 });
