@@ -470,8 +470,7 @@ async function putBackOrLose(run: LaneRun, page: OpenPage, unfinished: PageEvent
       },
       measurements: { caseCount: events.length },
     },
-    undefined,
-    run.context.logger,
+    { logger: run.context.logger },
   );
 }
 

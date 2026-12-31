@@ -52,16 +52,18 @@ describe('completeDataflowTrace', () => {
         success: true,
         measurements: { documentsWritten: 5, documentsFailed: 2 },
       }),
-      expect.arrayContaining([
-        { name: 'DataflowDuration', value: expect.any(Number) },
-        { name: 'DataflowDocumentsWritten', value: 5 },
-        { name: 'DataflowDocumentsFailed', value: 2 },
-      ]),
-      mockLogger,
+      {
+        metrics: expect.arrayContaining([
+          { name: 'DataflowDuration', value: expect.any(Number) },
+          { name: 'DataflowDocumentsWritten', value: 5 },
+          { name: 'DataflowDocumentsFailed', value: 2 },
+        ]),
+        logger: mockLogger,
+      },
     );
 
     const metricsArg = (mockObservability.completeTrace as ReturnType<typeof vi.fn>).mock
-      .calls[0][3];
+      .calls[0][3]?.metrics;
     expect(metricsArg).toHaveLength(3);
   });
 
@@ -86,7 +88,7 @@ describe('completeDataflowTrace', () => {
     );
 
     const metricsArg = (mockObservability.completeTrace as ReturnType<typeof vi.fn>).mock
-      .calls[0][3];
+      .calls[0][3]?.metrics;
     expect(metricsArg).toHaveLength(5);
     expect(metricsArg).toEqual(
       expect.arrayContaining([
@@ -113,7 +115,7 @@ describe('completeDataflowTrace', () => {
     );
 
     const metricsArg = (mockObservability.completeTrace as ReturnType<typeof vi.fn>).mock
-      .calls[0][3];
+      .calls[0][3]?.metrics;
     expect(metricsArg).toHaveLength(3);
   });
 

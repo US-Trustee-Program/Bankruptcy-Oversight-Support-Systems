@@ -87,8 +87,7 @@ function emitSignInEvent(context: ApplicationContext, user: CamsUser) {
       trace,
       SIGN_IN_EVENT_NAME,
       { success: true, properties: buildSignInEventProperties(user), measurements: {} },
-      undefined,
-      context.logger,
+      { logger: context.logger },
     );
   } catch (error) {
     context.logger.error(MODULE_NAME, `Failed to emit sign-in telemetry event: ${error?.message}`);

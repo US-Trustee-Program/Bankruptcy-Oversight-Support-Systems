@@ -548,8 +548,7 @@ describe('TrusteesUseCase tests', () => {
         expect.anything(),
         'Trustee Name Edited',
         expect.objectContaining({ success: true }),
-        undefined,
-        context.logger,
+        { logger: context.logger },
       );
       expect(historyCreateSpy).not.toHaveBeenCalledWith(
         expect.objectContaining({ updatedBy: context.session.user }),

@@ -42,8 +42,7 @@ async function handler(
         },
         measurements: {},
       },
-      undefined,
-      context.logger,
+      { logger: context.logger },
     );
     if (summary.failed > 0) {
       invocationContext.extraOutputs.set(TRUSTEE_CHANGE_NOTIFICATION_DLQ, {
@@ -71,8 +70,7 @@ async function handler(
         properties: {},
         measurements: {},
       },
-      undefined,
-      context.logger,
+      { logger: context.logger },
     );
     invocationContext.extraOutputs.set(TRUSTEE_CHANGE_NOTIFICATION_DLQ, {
       event,

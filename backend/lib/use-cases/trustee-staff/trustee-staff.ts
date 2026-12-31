@@ -226,8 +226,7 @@ export class TrusteeStaffUseCase {
         trace,
         'Phone Number Added',
         { success: true, properties: { contactType: 'staff' }, measurements: {} },
-        undefined,
-        context.logger,
+        { logger: context.logger },
       );
     }
   }

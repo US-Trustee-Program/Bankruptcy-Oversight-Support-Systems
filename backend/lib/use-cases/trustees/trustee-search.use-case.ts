@@ -76,8 +76,7 @@ export class TrusteeSearchUseCase {
             totalResultCount: results.length,
           },
         },
-        undefined,
-        context.logger,
+        { logger: context.logger },
       );
 
       return results;
@@ -93,8 +92,7 @@ export class TrusteeSearchUseCase {
           },
           measurements: {},
         },
-        undefined,
-        context.logger,
+        { logger: context.logger },
       );
       throw getCamsError(originalError, MODULE_NAME);
     }

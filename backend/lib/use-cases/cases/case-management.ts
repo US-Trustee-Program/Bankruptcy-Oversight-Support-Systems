@@ -116,12 +116,14 @@ export default class CaseManagement {
         measurements,
         error,
       },
-      [
-        { name: 'SearchDuration', value: Date.now() - trace.startTime },
-        { name: 'SearchResultCount', value: resultCount },
-        { name: 'SearchTotalCount', value: totalCount },
-      ],
-      context.logger,
+      {
+        metrics: [
+          { name: 'SearchDuration', value: Date.now() - trace.startTime },
+          { name: 'SearchResultCount', value: resultCount },
+          { name: 'SearchTotalCount', value: totalCount },
+        ],
+        logger: context.logger,
+      },
     );
   }
 
