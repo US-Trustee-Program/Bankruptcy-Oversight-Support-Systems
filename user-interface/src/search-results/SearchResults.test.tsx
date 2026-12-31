@@ -137,7 +137,7 @@ describe('SearchResults component tests', () => {
     });
   });
 
-  test('should call onResultsChanged with hasResults true, closedCasesCount and the result count when results are returned', async () => {
+  test('should call onResultsChanged with hasResults true, closedCasesCount and the total count when results are returned', async () => {
     const onResultsChanged = vi.fn();
     vi.spyOn(Api2, 'searchCases').mockResolvedValue({
       meta: { self: 'self-link' },
@@ -146,6 +146,7 @@ describe('SearchResults component tests', () => {
         limit: DEFAULT_SEARCH_LIMIT,
         count: caseList.length,
         closedCasesCount: 3,
+        totalCount: 150,
       } as CasesPagination,
       data: caseList,
     });
@@ -153,7 +154,7 @@ describe('SearchResults component tests', () => {
     renderWithProps({ onResultsChanged });
 
     await waitFor(() => {
-      expect(onResultsChanged).toHaveBeenCalledWith(true, 3, caseList.length);
+      expect(onResultsChanged).toHaveBeenCalledWith(true, 3, 150);
     });
   });
 

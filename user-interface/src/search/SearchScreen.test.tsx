@@ -1231,16 +1231,59 @@ describe('search screen', () => {
 
       await userEvent.click(getSearchButton());
 
-      await waitFor(() => expect(resultCount()).toHaveTextContent('2 cases found'));
+      await waitFor(() => expect(resultCount().textContent).toBe('2 cases found'));
     });
 
-    test('should announce nothing in the count region when a search finds no cases', async () => {
-      searchCasesSpy.mockResolvedValue(emptySearchResponseBody);
+    test('should announce the total count across pages, not the count on this page', async () => {
+      searchCasesSpy.mockResolvedValue({
+        ...searchResponseBody,
+        pagination: { ...searchResponseBody.pagination!, totalCount: 1234 },
+      });
       renderWithoutProps();
 
       await userEvent.click(getSearchButton());
 
-      await waitFor(() => expect(document.querySelector('#no-results-alert')).toBeVisible());
+      await waitFor(() => expect(resultCount().textContent).toBe('1,234 cases found'));
+    });
+
+    test('should clear the announcement while a new search is running', async () => {
+      renderWithoutProps();
+      await userEvent.click(getSearchButton());
+      await waitFor(() => expect(resultCount().textContent).toBe('2 cases found'));
+
+      searchCasesSpy.mockReturnValue(new Promise(() => {}));
+      await searchByCaseNumber('00-11111');
+
+      await waitFor(() => expect(resultCount()).toBeEmptyDOMElement());
+    });
+
+    test('should announce "No Open cases found" from the persistent status region', async () => {
+      searchCasesSpy.mockResolvedValue(emptySearchResponseBody);
+      renderWithoutProps();
+      const region = resultCount();
+
+      await userEvent.click(getSearchButton());
+
+      await waitFor(() => expect(region.textContent).toBe('No Open cases found'));
+    });
+
+    test('should announce "No cases found" from the persistent status region', async () => {
+      searchCasesSpy.mockResolvedValue(emptySearchResponseBody);
+      renderWithoutProps();
+      const region = resultCount();
+
+      await searchByCaseNumber('00-11111');
+
+      await waitFor(() => expect(region.textContent).toBe('No cases found'));
+    });
+
+    test('should not announce a result message when a search fails', async () => {
+      searchCasesSpy.mockRejectedValue({ message: 'some error' });
+      renderWithoutProps();
+
+      await searchByCaseNumber('00-00000');
+
+      await waitForFailedSearchToEnd();
       expect(resultCount()).toBeEmptyDOMElement();
     });
 
