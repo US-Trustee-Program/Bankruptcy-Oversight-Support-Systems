@@ -70,6 +70,7 @@ describe('includesAllWordsIgnoringCase', () => {
     { value: 'Brooks, James', search: '  ', expected: true },
     { value: 'Brooks, James', search: undefined, expected: true },
     { value: undefined, search: 'james', expected: false },
+    { value: undefined, search: undefined, expected: true },
   ])('should return $expected for "$value" matching "$search"', ({ value, search, expected }) => {
     expect(includesAllWordsIgnoringCase(value, search)).toBe(expected);
   });

@@ -305,6 +305,20 @@ describe('RoleAssignmentAuditMongoRepository', () => {
       );
     });
 
+    test('should match every audit row when the name has no words', async () => {
+      const find = vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockResolvedValue([]);
+
+      await repo.findDistinctUserIdsByName(' , ');
+
+      const doc = using<RoleAssignmentAuditEntry>();
+      expect(find).toHaveBeenCalledWith(
+        and(doc('documentType').equals('ROLE_ASSIGNMENT_AUDIT')),
+        undefined,
+        undefined,
+        pick<RoleAssignmentAuditEntry>('userId'),
+      );
+    });
+
     test('should throw a CamsError when the query fails', async () => {
       vi.spyOn(MongoCollectionAdapter.prototype, 'find').mockRejectedValue(
         new Error('connection error'),

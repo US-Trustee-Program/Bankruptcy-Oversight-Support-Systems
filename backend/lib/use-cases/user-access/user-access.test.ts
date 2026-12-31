@@ -2683,6 +2683,7 @@ describe('UserAccessUseCase', () => {
         resetCamsUsersCache();
 
         const bob = await rowsFor('Baker, Bob');
+        expect(bob.totalCount).toEqual(1);
         expect(bob.data.map((row) => row.userId)).toEqual(['user-b']);
       });
 
