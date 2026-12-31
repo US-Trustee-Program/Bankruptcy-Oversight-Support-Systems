@@ -672,7 +672,7 @@ describe('Export and Load Case Tests', () => {
       vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockRejectedValue(
         new NotFoundError('TEST'),
       );
-      vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(syncedCase);
+      vi.spyOn(MockMongoRepository.prototype, 'getCaseOrMovedCase').mockResolvedValue(syncedCase);
       vi.spyOn(CasesLocalGateway.prototype, 'searchCases').mockResolvedValue([dxtrCase]);
 
       const [result] = await ExportAndLoadCase.exportAndLoad(context, [event]);
@@ -696,7 +696,7 @@ describe('Export and Load Case Tests', () => {
 
       const notFoundError = new NotFoundError('TEST');
       vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockRejectedValue(notFoundError);
-      vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(syncedCase);
+      vi.spyOn(MockMongoRepository.prototype, 'getCaseOrMovedCase').mockResolvedValue(syncedCase);
       vi.spyOn(CasesLocalGateway.prototype, 'searchCases').mockResolvedValue([dxtrCase]);
 
       const [result] = await ExportAndLoadCase.exportAndLoad(context, [event]);
@@ -716,7 +716,7 @@ describe('Export and Load Case Tests', () => {
 
       const notFoundError = new NotFoundError('TEST');
       vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockRejectedValue(notFoundError);
-      vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(syncedCase);
+      vi.spyOn(MockMongoRepository.prototype, 'getCaseOrMovedCase').mockResolvedValue(syncedCase);
       vi.spyOn(CasesLocalGateway.prototype, 'searchCases').mockResolvedValue([]);
 
       const [result] = await ExportAndLoadCase.exportAndLoad(context, [event]);
@@ -725,13 +725,13 @@ describe('Export and Load Case Tests', () => {
       expect(result.error).toBeDefined();
     });
 
-    test('should set error when getCaseDetail throws NotFoundError and getSyncedCase throws', async () => {
+    test('should set error when getCaseDetail throws NotFoundError and the case lookup throws', async () => {
       const caseId = '121-26-13490';
       const event = mockCaseSyncEvent({ caseId });
 
       const notFoundError = new NotFoundError('TEST');
       vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockRejectedValue(notFoundError);
-      vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockRejectedValue(
+      vi.spyOn(MockMongoRepository.prototype, 'getCaseOrMovedCase').mockRejectedValue(
         new Error('Cosmos lookup failed'),
       );
 
@@ -751,7 +751,7 @@ describe('Export and Load Case Tests', () => {
 
       const notFoundError = new NotFoundError('TEST');
       vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockRejectedValue(notFoundError);
-      vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(syncedCase);
+      vi.spyOn(MockMongoRepository.prototype, 'getCaseOrMovedCase').mockResolvedValue(syncedCase);
       vi.spyOn(CasesLocalGateway.prototype, 'searchCases').mockRejectedValue(
         new Error('DXTR search failed'),
       );
@@ -799,7 +799,7 @@ describe('Export and Load Case Tests', () => {
       vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockRejectedValue(
         new NotFoundError('TEST'),
       );
-      vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(syncedCase);
+      vi.spyOn(MockMongoRepository.prototype, 'getCaseOrMovedCase').mockResolvedValue(syncedCase);
       vi.spyOn(CasesLocalGateway.prototype, 'searchCases').mockResolvedValue([
         firstDxtrCase,
         secondDxtrCase,
@@ -1176,6 +1176,46 @@ describe('Export and Load Case Tests', () => {
         error: transientError,
       });
     });
+
+    test('should skip an already-moved case without an error or division change', async () => {
+      const caseId = '121-26-13490';
+      const movedCase = MockData.getSyncedCase({
+        override: { caseId, movedToCaseId: '081-26-13490' },
+      });
+      const event = mockCaseSyncEvent({ caseId });
+
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockRejectedValue(
+        new NotFoundError('TEST'),
+      );
+      vi.spyOn(MockMongoRepository.prototype, 'getCaseOrMovedCase').mockResolvedValue(movedCase);
+      const searchSpy = vi.spyOn(CasesLocalGateway.prototype, 'searchCases');
+      const infoSpy = vi.spyOn(context.logger, 'info');
+
+      const [result] = await ExportAndLoadCase.exportAndLoad(context, [event]);
+
+      expect(result.error).toBeUndefined();
+      expect(result.divisionChange).toBeUndefined();
+      expect(searchSpy).not.toHaveBeenCalled();
+      expect(infoSpy).toHaveBeenCalledWith(
+        'EXPORT-AND-LOAD',
+        expect.stringContaining(`${caseId} already moved to 081-26-13490`),
+      );
+    });
+
+    test('should set error when getCaseDetail throws NotFoundError and no synced case exists', async () => {
+      const caseId = '121-26-13490';
+      const event = mockCaseSyncEvent({ caseId });
+
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockRejectedValue(
+        new NotFoundError('TEST'),
+      );
+      vi.spyOn(MockMongoRepository.prototype, 'getCaseOrMovedCase').mockResolvedValue(null);
+
+      const [result] = await ExportAndLoadCase.exportAndLoad(context, [event]);
+
+      expect(result.divisionChange).toBeUndefined();
+      expect(result.error).toBeDefined();
+    });
   });
 
   describe('exportAndLoad - transient infra error propagation', () => {
@@ -1309,7 +1349,7 @@ describe('Export and Load Case Tests', () => {
       { label: 'TooManyRequestsError', build: () => new TooManyRequestsError('TEST') },
       { label: 'GatewayTimeoutError', build: () => new GatewayTimeoutError('TEST') },
     ])(
-      'rethrows when the not-found division-change lookup throws a $label from getSyncedCase',
+      'rethrows when the not-found division-change lookup throws a $label from the case lookup',
       async ({ build }) => {
         const event = mockCaseSyncEvent();
         const transientError = build();
@@ -1317,7 +1357,9 @@ describe('Export and Load Case Tests', () => {
         vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockRejectedValue(
           new NotFoundError('TEST'),
         );
-        vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockRejectedValue(transientError);
+        vi.spyOn(MockMongoRepository.prototype, 'getCaseOrMovedCase').mockRejectedValue(
+          transientError,
+        );
 
         await expect(ExportAndLoadCase.exportAndLoad(context, [event])).rejects.toThrow(
           transientError,
@@ -1341,7 +1383,7 @@ describe('Export and Load Case Tests', () => {
         vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockRejectedValue(
           new NotFoundError('TEST'),
         );
-        vi.spyOn(MockMongoRepository.prototype, 'getSyncedCase').mockResolvedValue(syncedCase);
+        vi.spyOn(MockMongoRepository.prototype, 'getCaseOrMovedCase').mockResolvedValue(syncedCase);
         vi.spyOn(CasesLocalGateway.prototype, 'searchCases').mockRejectedValue(transientError);
 
         await expect(ExportAndLoadCase.exportAndLoad(context, [event])).rejects.toThrow(

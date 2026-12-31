@@ -270,7 +270,17 @@ async function exportAndLoad(
       }
       if (isNotFoundError(originalError)) {
         try {
-          const existing = await casesRepo.getSyncedCase(event.caseId);
+          // Includes a case division-change cleanup already marked as moved, so a replay of its
+          // old ID is skipped instead of reported as a failure.
+          const existing = await casesRepo.getCaseOrMovedCase(event.caseId);
+          if (existing?.movedToCaseId) {
+            context.logger.info(
+              MODULE_NAME,
+              `Case ${event.caseId} already moved to ${existing.movedToCaseId}; skipping its orphaned sync event.`,
+            );
+            continue;
+          }
+          if (!existing) throw originalError;
           const results = await casesGateway.searchCases(context, {
             dxtrId: existing.dxtrId,
             courtId: existing.courtId,
