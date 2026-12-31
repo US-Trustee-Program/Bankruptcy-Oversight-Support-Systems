@@ -1195,11 +1195,44 @@ describe('Export and Load Case Tests', () => {
 
       expect(result.error).toBeUndefined();
       expect(result.divisionChange).toBeUndefined();
+      expect(result.skipped).toBe(true);
       expect(searchSpy).not.toHaveBeenCalled();
       expect(infoSpy).toHaveBeenCalledWith(
         'EXPORT-AND-LOAD',
         expect.stringContaining(`${caseId} already moved to 081-26-13490`),
       );
+    });
+
+    test('should drop a division change left by an earlier attempt when the case has moved', async () => {
+      const caseId = '121-26-13490';
+      const event = mockCaseSyncEvent({
+        caseId,
+        divisionChange: { orphanedCaseId: '001-26-13490', currentCaseId: caseId },
+      });
+
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockRejectedValue(
+        new NotFoundError('TEST'),
+      );
+      vi.spyOn(MockMongoRepository.prototype, 'getCaseOrMovedCase').mockResolvedValue(
+        MockData.getSyncedCase({ override: { caseId, movedToCaseId: '081-26-13490' } }),
+      );
+
+      const [result] = await ExportAndLoadCase.exportAndLoad(context, [event]);
+
+      expect(result.divisionChange).toBeUndefined();
+    });
+
+    test('should clear the skipped marker left by an earlier attempt', async () => {
+      const event = mockCaseSyncEvent({ skipped: true });
+
+      vi.spyOn(CasesLocalGateway.prototype, 'getCaseDetail').mockRejectedValue(
+        new NotFoundError('TEST'),
+      );
+      vi.spyOn(MockMongoRepository.prototype, 'getCaseOrMovedCase').mockResolvedValue(null);
+
+      const [result] = await ExportAndLoadCase.exportAndLoad(context, [event]);
+
+      expect(result.skipped).toBeUndefined();
     });
 
     test('should set error when getCaseDetail throws NotFoundError and no synced case exists', async () => {
@@ -1210,11 +1243,16 @@ describe('Export and Load Case Tests', () => {
         new NotFoundError('TEST'),
       );
       vi.spyOn(MockMongoRepository.prototype, 'getCaseOrMovedCase').mockResolvedValue(null);
+      const warnSpy = vi.spyOn(context.logger, 'warn');
 
       const [result] = await ExportAndLoadCase.exportAndLoad(context, [event]);
 
       expect(result.divisionChange).toBeUndefined();
       expect(result.error).toBeDefined();
+      expect(warnSpy).not.toHaveBeenCalledWith(
+        'EXPORT-AND-LOAD',
+        expect.stringContaining('lookup failed'),
+      );
     });
   });
 

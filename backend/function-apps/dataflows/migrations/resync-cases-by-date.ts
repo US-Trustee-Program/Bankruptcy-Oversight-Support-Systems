@@ -547,7 +547,7 @@ async function syncNextCase(run: LaneRun, page: OpenPage): Promise<number | 'rat
   page.nextIndex += 1;
   if (result.error) {
     run.casesFailed += 1;
-  } else if (result.divisionChange === undefined) {
+  } else if (result.divisionChange === undefined && !result.skipped) {
     run.casesWritten += 1;
   }
   return caseDurationMs;
@@ -807,7 +807,7 @@ export async function handleRetry(event: CaseSyncEvent, invocationContext: Invoc
 
   logger.info(MODULE_NAME, `Successfully retried to sync ${event.caseId}`);
   completeDataflowTrace(context.observability, trace, MODULE_NAME, 'handleRetry', logger, {
-    documentsWritten: 1,
+    documentsWritten: processed.skipped ? 0 : 1,
     documentsFailed: 0,
     success: true,
     details: { disposition: 'retry-succeeded', retryCount: String(event.retryCount) },

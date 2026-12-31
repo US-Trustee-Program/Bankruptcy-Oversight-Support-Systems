@@ -244,7 +244,8 @@ async function handlePage(range: RangeMessage, invocationContext: InvocationCont
 
     const failedEvents = processedEvents.filter((event) => !!event.error);
     appContext.extraOutputs.set(DLQ, failedEvents);
-    const successCount = processedEvents.length - failedEvents.length;
+    const skippedCount = processedEvents.filter((event) => event.skipped).length;
+    const successCount = processedEvents.length - failedEvents.length - skippedCount;
     completeDataflowTrace(
       appContext.observability,
       trace,

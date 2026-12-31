@@ -57,6 +57,8 @@ export type CaseSyncEvent = {
    * case already synced and does not patch again, so this keeps the failure on the event.
    */
   appointmentPatchFailed?: boolean;
+  /** Set when nothing was synced because the case already moved, so it is not counted as written. */
+  skipped?: boolean;
 };
 
 /**

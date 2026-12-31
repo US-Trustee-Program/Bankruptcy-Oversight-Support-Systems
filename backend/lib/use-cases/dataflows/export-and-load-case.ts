@@ -178,6 +178,7 @@ async function exportAndLoad(
   for (const event of events) {
     const appointmentPatchFailedEarlier = event.appointmentPatchFailed === true;
     delete event.error;
+    delete event.skipped;
     try {
       const caseDetail = await casesGateway.getCaseDetail(context, event.caseId);
       const caseWithPhoneticTokens = addPhoneticTokens(caseDetail);
@@ -278,25 +279,31 @@ async function exportAndLoad(
               MODULE_NAME,
               `Case ${event.caseId} already moved to ${existing.movedToCaseId}; skipping its orphaned sync event.`,
             );
+            // A change left by an earlier attempt would point cleanup at the moved case.
+            delete event.divisionChange;
+            event.skipped = true;
             continue;
           }
-          if (!existing) throw originalError;
-          const results = await casesGateway.searchCases(context, {
-            dxtrId: existing.dxtrId,
-            courtId: existing.courtId,
-          });
-          if (results.length > 1) {
-            context.logger.warn(
-              MODULE_NAME,
-              `Ambiguous DXTR results for orphaned case ${event.caseId}: ${results.length} candidates`,
-            );
-          }
-          if (results.length > 0 && results[0].caseId !== event.caseId) {
-            event.divisionChange = {
-              orphanedCaseId: event.caseId,
-              currentCaseId: results[0].caseId,
-            };
-            continue;
+          if (!existing) {
+            context.logger.info(MODULE_NAME, `Case ${event.caseId} was not found in CAMS.`);
+          } else {
+            const results = await casesGateway.searchCases(context, {
+              dxtrId: existing.dxtrId,
+              courtId: existing.courtId,
+            });
+            if (results.length > 1) {
+              context.logger.warn(
+                MODULE_NAME,
+                `Ambiguous DXTR results for orphaned case ${event.caseId}: ${results.length} candidates`,
+              );
+            }
+            if (results.length > 0 && results[0].caseId !== event.caseId) {
+              event.divisionChange = {
+                orphanedCaseId: event.caseId,
+                currentCaseId: results[0].caseId,
+              };
+              continue;
+            }
           }
         } catch (lookupError) {
           if (isTransientInfraError(lookupError)) {
