@@ -38,7 +38,7 @@ export type TrusteeDocument = Trustee & {
 
 // Type augmentation for dot-notation queries on nested fields
 type TrusteeDocumentQueryable = TrusteeDocument & {
-  'legacy.truIds'?: string[]; // truthful type — callers wrap single values in an array before passing to contains()
+  'legacy.truIds'?: string[];
   'public.address.state'?: string;
   phoneticTokens?: string[];
 };
