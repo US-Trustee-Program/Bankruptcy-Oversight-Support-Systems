@@ -53,7 +53,7 @@
     "express": "5.3.0",
     "jsonwebtoken": "9.0.3",
     "mongodb": "7.10.1",
-    "mssql": "12.8.5",
+    "mssql": "12.8.6",
     "name-match": "1.0.4",
     "natural": "8.2.6"
   },
