@@ -350,9 +350,9 @@ describe('resync-terminal-transaction-cases handleError', () => {
           'RESYNC-TERMINAL-TRANSACTION-CASES',
           'handlePage',
         ),
-        correlationId: 'cursor-1',
+        correlationId: 'correlation-1',
         retryCount: 10,
-        message: { type: 'MIGRATION', caseId: '001-25-00001' },
+        message: { events: [{ type: 'MIGRATION', caseId: '001-25-00001' }], retryCount: 10 },
       }),
     );
     const expected = structuredClone(queueError);
