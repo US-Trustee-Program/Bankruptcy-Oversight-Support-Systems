@@ -147,6 +147,14 @@ function Input_(props: InputProps, ref: React.Ref<InputRef>) {
 
   useImperativeHandle(ref, () => ({ clearValue, resetValue, setValue, getValue, disable, focus }));
 
+  const hasError = !!errorMessage && errorMessage.length > 0;
+  // The error is in the description as well as aria-errormessage, so it is read when the field is
+  // focused again; aria-errormessage alone is not reliably announced.
+  const describedBy =
+    [hasAriaDescription(ariaDescription) && hintId, hasError && `${baseId}-field-error-message`]
+      .filter(Boolean)
+      .join(' ') || undefined;
+
   return (
     <div className={`usa-form-group ${props.className ?? ''}`}>
       <label className="usa-label" id={baseId + '-label'} htmlFor={baseId}>
@@ -189,7 +197,7 @@ function Input_(props: InputProps, ref: React.Ref<InputRef>) {
           data-testid={baseId}
           disabled={inputDisabled}
           value={inputValue}
-          aria-describedby={hasAriaDescription(ariaDescription) ? hintId : undefined}
+          aria-describedby={describedBy}
           ref={inputRef}
         />
         {includeClearButton && !inputDisabled && inputValue.length > 0 && (

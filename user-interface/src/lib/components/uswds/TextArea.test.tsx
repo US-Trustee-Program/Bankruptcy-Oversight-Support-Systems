@@ -350,3 +350,31 @@ describe('TextArea error handling tests', () => {
     expect(textareaGroup).not.toHaveClass('usa-textarea-group--error');
   });
 });
+
+describe('TextArea error announcement and required indicator', () => {
+  test('should describe the field by the hint, then the error, and announce the error', () => {
+    render(
+      <TextArea
+        id="notes"
+        label="Notes"
+        ariaDescription="Keep it short."
+        errorMessage="Too long."
+      />,
+    );
+
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription('Keep it short. Too long.');
+    expect(screen.getByText('Too long.')).toHaveAttribute('aria-live', 'polite');
+  });
+
+  test('should describe the field by the error alone when there is no hint', () => {
+    render(<TextArea id="notes" label="Notes" errorMessage="Too long." />);
+
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription('Too long.');
+  });
+
+  test('should show an asterisk when required', () => {
+    render(<TextArea id="notes" label="Notes" required={true} />);
+
+    expect(document.querySelector('.required-form-field')).toHaveTextContent('*');
+  });
+});
