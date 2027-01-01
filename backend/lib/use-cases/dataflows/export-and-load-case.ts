@@ -271,8 +271,6 @@ async function exportAndLoad(
       }
       if (isNotFoundError(originalError)) {
         try {
-          // Includes a case division-change cleanup already marked as moved, so a replay of its
-          // old ID is skipped instead of reported as a failure.
           const existing = await casesRepo.getCaseOrMovedCase(event.caseId);
           if (existing?.movedToCaseId) {
             context.logger.info(
@@ -285,7 +283,7 @@ async function exportAndLoad(
             continue;
           }
           if (!existing) {
-            context.logger.info(MODULE_NAME, `Case ${event.caseId} was not found in CAMS.`);
+            context.logger.warn(MODULE_NAME, `Case ${event.caseId} was not found in CAMS.`);
           } else {
             const results = await casesGateway.searchCases(context, {
               dxtrId: existing.dxtrId,

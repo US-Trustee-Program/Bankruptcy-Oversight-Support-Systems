@@ -1249,6 +1249,10 @@ describe('Export and Load Case Tests', () => {
 
       expect(result.divisionChange).toBeUndefined();
       expect(result.error).toBeDefined();
+      expect(warnSpy).toHaveBeenCalledWith(
+        'EXPORT-AND-LOAD',
+        `Case ${caseId} was not found in CAMS.`,
+      );
       expect(warnSpy).not.toHaveBeenCalledWith(
         'EXPORT-AND-LOAD',
         expect.stringContaining('lookup failed'),
