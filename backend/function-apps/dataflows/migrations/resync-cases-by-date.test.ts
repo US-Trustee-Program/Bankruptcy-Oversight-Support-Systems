@@ -1,6 +1,7 @@
 import { describe, test, expect, vi, beforeEach, afterEach, MockInstance } from 'vitest';
 import { InvocationContext } from '@azure/functions';
 import * as ExportAndLoadCaseModule from '../../../lib/use-cases/dataflows/export-and-load-case';
+import * as DataflowTelemetry from '../../../lib/use-cases/dataflows/dataflow-telemetry';
 import * as SyncCasesModule from '../../../lib/use-cases/dataflows/sync-cases';
 import { TooManyRequestsError } from '../../../lib/common-errors/too-many-requests-error';
 import { GatewayTimeoutError } from '../../../lib/common-errors/gateway-timeout';
@@ -883,6 +884,23 @@ describe('resync-cases-by-date handleWriter', () => {
     );
   });
 
+  test('does not count a skipped case as written', async () => {
+    const { handleWriter } = await import('./resync-cases-by-date');
+    const queues = stubQueues();
+    const context = await givenContext();
+    const completeTraceSpy = vi.spyOn(context.observability, 'completeTrace');
+    seedPage(queues, { events: [caseEvent(CASE_A), caseEvent(CASE_B)] });
+    stubExportAndLoad((event) => {
+      if (event.caseId === CASE_B) event.skipped = true;
+    });
+
+    await handleWriter(writerMessage, makeInvocationContext());
+
+    expect(writerTraceResult(completeTraceSpy)).toEqual(
+      expect.objectContaining({ measurements: { documentsWritten: 1, documentsFailed: 0 } }),
+    );
+  });
+
   test('routes an event carrying both a division change and an error to DLQ, not FIX', async () => {
     const { handleWriter } = await import('./resync-cases-by-date');
     const queues = stubQueues();
@@ -1431,6 +1449,31 @@ describe('resync-cases-by-date handleStart page splitting', () => {
     expect(pages.every((page) => page.messageTimeToLive === -1)).toBe(true);
     expect(JSON.parse(pages[2].text).events.map((event: CaseSyncEvent) => event.caseId)).toEqual(
       events.slice(200).map((event) => event.caseId),
+    );
+  });
+});
+
+describe('resync-cases-by-date handleRetry skipped events', () => {
+  test('does not count a skipped case as written', async () => {
+    const { handleRetry } = await import('./resync-cases-by-date');
+    const event: CaseSyncEvent = { type: 'CASE_CHANGED', caseId: '001-25-00001' };
+    vi.spyOn(ExportAndLoadCaseModule.default, 'exportAndLoad').mockResolvedValue([
+      { ...event, skipped: true },
+    ]);
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
+      await createMockApplicationContext(),
+    );
+    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+
+    await handleRetry(event, makeInvocationContext());
+
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'RESYNC-CASES-BY-DATE',
+      'handleRetry',
+      expect.anything(),
+      expect.objectContaining({ documentsWritten: 0, documentsFailed: 0 }),
     );
   });
 });

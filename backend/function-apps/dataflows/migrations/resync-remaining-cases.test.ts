@@ -1,6 +1,7 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { InvocationContext } from '@azure/functions';
 import * as ExportAndLoadCaseModule from '../../../lib/use-cases/dataflows/export-and-load-case';
+import * as DataflowTelemetry from '../../../lib/use-cases/dataflows/dataflow-telemetry';
 import * as ResyncRemainingCasesModule from '../../../lib/use-cases/dataflows/resync-remaining-cases';
 import { TooManyRequestsError } from '../../../lib/common-errors/too-many-requests-error';
 import { GatewayTimeoutError } from '../../../lib/common-errors/gateway-timeout';
@@ -404,5 +405,65 @@ describe('resync-remaining-cases handleRetry', () => {
     );
 
     await expect(handleRetry(event, invocationContext)).rejects.toThrow('boom');
+  });
+});
+
+describe('resync-remaining-cases handlePage skipped events', () => {
+  test('does not count a skipped case as written', async () => {
+    process.env.AzureWebJobsDataflowsStorage = 'DefaultEndpointsProtocol=https://test';
+    const { handlePage } = await import('./resync-remaining-cases');
+    vi.spyOn(
+      ResyncRemainingCasesModule.default,
+      'getPageOfRemainingCasesByCursor',
+    ).mockResolvedValue({
+      data: { caseIds: ['001-25-00001', '001-25-00002'], lastId: 'cursor-2', hasMore: false },
+    });
+    vi.spyOn(ExportAndLoadCaseModule.default, 'exportAndLoad').mockResolvedValue([
+      { type: 'MIGRATION', caseId: '001-25-00001' },
+      { type: 'MIGRATION', caseId: '001-25-00002', skipped: true },
+    ]);
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
+      await createMockApplicationContext(),
+    );
+    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+
+    await handlePage(
+      { cutoffDate: '2024-01-01', lastId: null, remainingCount: 0 },
+      makeInvocationContext(),
+    );
+
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'RESYNC-REMAINING-CASES',
+      'handlePage',
+      expect.anything(),
+      expect.objectContaining({ documentsWritten: 1, documentsFailed: 0 }),
+    );
+  });
+});
+
+describe('resync-remaining-cases handleRetry skipped events', () => {
+  test('does not count a skipped case as written', async () => {
+    const { handleRetry } = await import('./resync-remaining-cases');
+    const event: CaseSyncEvent = { type: 'MIGRATION', caseId: '001-25-00001' };
+    vi.spyOn(ExportAndLoadCaseModule.default, 'exportAndLoad').mockResolvedValue([
+      { ...event, skipped: true },
+    ]);
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
+      await createMockApplicationContext(),
+    );
+    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+
+    await handleRetry(event, makeInvocationContext());
+
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'RESYNC-REMAINING-CASES',
+      'handleRetry',
+      expect.anything(),
+      expect.objectContaining({ documentsWritten: 0, documentsFailed: 0 }),
+    );
   });
 });

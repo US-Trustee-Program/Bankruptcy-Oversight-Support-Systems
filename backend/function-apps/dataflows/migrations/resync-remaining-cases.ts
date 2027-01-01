@@ -261,6 +261,10 @@ export async function handlePage(
     invocationContext.extraOutputs.set(DLQ, failedEvents);
   }
 
+  const skippedCount = processedEvents.filter((event) => event.skipped).length;
+  const successCount =
+    processedEvents.length - failedEvents.length - divisionChanges.length - skippedCount;
+
   if (hasMore) {
     const nextCursor: ResyncRemainingCursorMessage = {
       lastId: newLastId,
@@ -269,14 +273,12 @@ export async function handlePage(
     };
     invocationContext.extraOutputs.set(PAGE, nextCursor);
   } else {
-    const successCount = processedEvents.length - failedEvents.length - divisionChanges.length;
     logger.info(
       MODULE_NAME,
       `REMAINING_CASES_TOTAL=${remainingCount} — Resync complete. ${successCount} succeeded, ${failedEvents.length} failed, ${divisionChanges.length} division changes queued.`,
     );
   }
 
-  const successCount = processedEvents.length - failedEvents.length - divisionChanges.length;
   completeDataflowTrace(context.observability, trace, MODULE_NAME, 'handlePage', logger, {
     documentsWritten: successCount,
     documentsFailed: failedEvents.length,
@@ -407,7 +409,7 @@ async function handleRetry(event: CaseSyncEvent, invocationContext: InvocationCo
 
   logger.info(MODULE_NAME, `Successfully retried to sync ${filterToExtendedAscii(event.caseId)}`);
   completeDataflowTrace(context.observability, trace, MODULE_NAME, 'handleRetry', logger, {
-    documentsWritten: 1,
+    documentsWritten: processed.skipped ? 0 : 1,
     documentsFailed: 0,
     success: true,
     details: { disposition: 'retry-succeeded', retryCount: String(event.retryCount) },

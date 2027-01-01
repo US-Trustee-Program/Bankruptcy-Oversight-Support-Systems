@@ -781,3 +781,42 @@ describe('migrate-cases failed retry keeps debtor data out of queue writes', () 
     expect(allWrites).not.toContain('REDACTION-PROBE');
   });
 });
+
+describe('migrate-cases handlePage skipped events', () => {
+  test('does not count a skipped case as written', async () => {
+    process.env.AzureWebJobsDataflowsStorage = 'DefaultEndpointsProtocol=https://test';
+    const { handlePage } = (await import('./migrate-cases')) as unknown as {
+      handlePage: (
+        range: { start: number; end: number },
+        invocationContext: InvocationContext,
+      ) => Promise<void>;
+    };
+    const events: CaseSyncEvent[] = [
+      { type: 'MIGRATION', caseId: '001-25-00001' },
+      { type: 'MIGRATION', caseId: '001-25-00002' },
+    ];
+    vi.spyOn(MigrateCasesModule.default, 'getPageOfCaseEvents').mockResolvedValue({
+      events,
+      error: undefined,
+    });
+    vi.spyOn(ExportAndLoadCaseModule.default, 'exportAndLoad').mockResolvedValue([
+      events[0],
+      { ...events[1], skipped: true },
+    ]);
+    vi.spyOn(ApplicationContextCreator, 'getApplicationContext').mockResolvedValue(
+      await createMockApplicationContext(),
+    );
+    const telemetrySpy = vi.spyOn(DataflowTelemetry, 'completeDataflowTrace');
+
+    await handlePage({ start: 1, end: 100 }, makeInvocationContext());
+
+    expect(telemetrySpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'MIGRATE-CASES',
+      'handlePage',
+      expect.anything(),
+      expect.objectContaining({ documentsWritten: 1, documentsFailed: 0 }),
+    );
+  });
+});
