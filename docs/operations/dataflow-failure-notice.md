@@ -119,8 +119,8 @@ blob. In either case, a message that is not saved and reported within 7 days of 
 expires from its queue and is lost. If a message cannot be removed after its notice is sent, it is
 read and reported again on the next run, and it is written to that run's blob.
 
-A notice lists only the messages that run kept. A message is reported once, unless its removal fails
-or its notice is not sent.
+A notice lists every message that run read. A message is reported once, unless its removal fails or
+its notice is not sent.
 
 A failed removal does not add a Slack message. The message is already in the notice that was sent.
 The count of messages that could not be removed is added to the run's `documentsFailed` in the
