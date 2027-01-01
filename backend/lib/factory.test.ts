@@ -2,10 +2,68 @@ import { vi, beforeEach, afterEach, describe, test, expect } from 'vitest';
 import { ApplicationContext } from './adapters/types/basic';
 import { createMockApplicationContext } from './testing/testing-utilities';
 import { UNSUPPORTED_AUTHENTICATION_PROVIDER } from './common-errors/server-config-error';
-
-beforeEach(() => {
-  vi.restoreAllMocks();
-});
+import { AcmsGatewayImpl } from './adapters/gateways/acms/acms.gateway';
+import { ApiToDataflowsGatewayImpl } from './adapters/gateways/api-to-dataflows/api-to-dataflows.gateway';
+import { AtsGatewayImpl } from './adapters/gateways/ats/ats.gateway';
+import { MockAtsGateway } from './adapters/gateways/ats/ats.mock.gateway';
+import { CasesLocalGateway } from './adapters/gateways/cases.local.gateway';
+import { DnsDomainVerificationGateway } from './adapters/gateways/dns/dns-domain-verification.gateway';
+import CasesDxtrGateway from './adapters/gateways/dxtr/cases.dxtr.gateway';
+import OfficesDxtrGateway from './adapters/gateways/dxtr/offices.dxtr.gateway';
+import DxtrOrdersGateway from './adapters/gateways/dxtr/orders.dxtr.gateway';
+import { ArchivedCasesMongoRepository } from './adapters/gateways/mongo/archived-cases.mongo.repository';
+import { BankruptcySoftwareMongoRepository } from './adapters/gateways/mongo/bankruptcy-software.mongo.repository';
+import { BanksMongoRepository } from './adapters/gateways/mongo/banks.mongo.repository';
+import { CaseAssignmentMongoRepository } from './adapters/gateways/mongo/case-assignment.mongo.repository';
+import { CaseNotesMongoRepository } from './adapters/gateways/mongo/case-notes.mongo.repository';
+import { CasesMongoRepository } from './adapters/gateways/mongo/cases.mongo.repository';
+import ConsolidationOrdersMongoRepository from './adapters/gateways/mongo/consolidations.mongo.repository';
+import { EmailNotificationArchiveMongoRepository } from './adapters/gateways/mongo/email-notification-archive.mongo.repository';
+import { ListsMongoRepository } from './adapters/gateways/mongo/lists.mongo.repository';
+import { NotificationRoutingMongoRepository } from './adapters/gateways/mongo/notification-routing.mongo.repository';
+import { OfficeAssigneeMongoRepository } from './adapters/gateways/mongo/office-assignee.mongo.repository';
+import { OfficesMongoRepository } from './adapters/gateways/mongo/offices.mongo.repository';
+import { OrdersMongoRepository } from './adapters/gateways/mongo/orders.mongo.repository';
+import { RoleAssignmentAuditMongoRepository } from './adapters/gateways/mongo/role-assignment-audit.mongo.repository';
+import { RuntimeStateMongoRepository } from './adapters/gateways/mongo/runtime-state.mongo.repository';
+import { TrusteeAppointmentVerificationMongoRepository } from './adapters/gateways/mongo/trustee-appointment-verification.mongo.repository';
+import { TrusteeAppointmentsMongoRepository } from './adapters/gateways/mongo/trustee-appointments.mongo.repository';
+import { TrusteeCaseAppointmentsMongoRepository } from './adapters/gateways/mongo/trustee-case-appointments.mongo.repository';
+import { TrusteeDataReportMongoRepository } from './adapters/gateways/mongo/trustee-data-report.mongo.repository';
+import { TrusteeMatchVerificationMongoRepository } from './adapters/gateways/mongo/trustee-match-verification.mongo.repository';
+import { TrusteeNotesMongoRepository } from './adapters/gateways/mongo/trustee-notes.mongo.repository';
+import { TrusteeProfessionalIdsMongoRepository } from './adapters/gateways/mongo/trustee-professional-ids.mongo.repository';
+import { TrusteeStaffMongoRepository } from './adapters/gateways/mongo/trustee-staff.mongo.repository';
+import { TrusteeUpcomingKeyDatesMongoRepository } from './adapters/gateways/mongo/trustee-upcoming-key-dates.mongo.repository';
+import { TrusteeVariationMongoRepository } from './adapters/gateways/mongo/trustee-variation.mongo.repository';
+import { TrusteesMongoRepository } from './adapters/gateways/mongo/trustees.mongo.repository';
+import { UserGroupsMongoRepository } from './adapters/gateways/mongo/user-groups.mongo.repository';
+import { UserRoleAssignmentMongoRepository } from './adapters/gateways/mongo/user-role-assignment.mongo.repository';
+import { UserSessionCacheMongoRepository } from './adapters/gateways/mongo/user-session-cache.mongo.repository';
+import { AcsNotificationGateway } from './adapters/gateways/notifications/acs-notification.gateway';
+import { SlackWebhookFailureNoticeGateway } from './adapters/gateways/notifications/slack-webhook.gateway';
+import OktaGateway from './adapters/gateways/okta/okta-gateway';
+import OktaUserGroupGateway from './adapters/gateways/okta/okta-user-group-gateway';
+import { AzureBlobObjectStorageGateway } from './adapters/gateways/storage/azure-blob-object-storage.gateway';
+import { AzureFailureQueueGateway } from './adapters/gateways/storage/azure-failure-queue.gateway';
+import LocalStorageGateway from './adapters/gateways/storage/local-storage-gateway';
+import { LoggerImpl } from './adapters/services/logger.service';
+import { AppInsightsObservability, NoOpObservability } from './adapters/services/observability';
+import factory from './factory';
+import OktaHumble from './humble-objects/okta-humble';
+import { MockFailureNoticeGateway } from './testing/mock-gateways/mock-failure-notice.gateway';
+import { MockFailureQueueGateway } from './testing/mock-gateways/mock-failure-queue.gateway';
+import { MockMongoRepository } from './testing/mock-gateways/mock-mongo.repository';
+import { MockNotificationGateway } from './testing/mock-gateways/mock-notification.gateway';
+import MockOpenIdConnectGateway from './testing/mock-gateways/mock-oauth2-gateway';
+import { MockObjectStorageGateway } from './testing/mock-gateways/mock-object-storage.gateway';
+import MockUserGroupGateway from './testing/mock-gateways/mock-user-group-gateway';
+import { MockUserSessionUseCase } from './testing/mock-gateways/mock-user-session-use-case';
+import { MockOfficesGateway } from './testing/mock-gateways/mock.offices.gateway';
+import { MockOrdersGateway } from './testing/mock-gateways/mock.orders.gateway';
+import { CaseDocketUseCase } from './use-cases/case-docket/case-docket';
+import { UserSessionUseCase } from './use-cases/user-session/user-session';
+import { QueueServiceClient } from '@azure/storage-queue';
 
 function restoreEnv(name: string, value: string | undefined) {
   if (value === undefined) {
@@ -14,63 +72,6 @@ function restoreEnv(name: string, value: string | undefined) {
     process.env[name] = value;
   }
 }
-
-// Static imports are used only for type declarations.
-// Values are re-imported dynamically in each beforeEach after vi.resetModules()
-// because factory.ts holds module-level singletons that must be cleared between tests.
-import type OktaGatewayType from './adapters/gateways/okta/okta-gateway';
-import type MockOpenIdConnectGatewayType from './testing/mock-gateways/mock-oauth2-gateway';
-import type { UserSessionUseCase as UserSessionUseCaseType } from './use-cases/user-session/user-session';
-import type { MockUserSessionUseCase as MockUserSessionUseCaseType } from './testing/mock-gateways/mock-user-session-use-case';
-import type { CaseDocketUseCase as CaseDocketUseCaseType } from './use-cases/case-docket/case-docket';
-import type { CasesLocalGateway as CasesLocalGatewayType } from './adapters/gateways/cases.local.gateway';
-import type { MockOrdersGateway as MockOrdersGatewayType } from './testing/mock-gateways/mock.orders.gateway';
-import type { MockOfficesGateway as MockOfficesGatewayType } from './testing/mock-gateways/mock.offices.gateway';
-import type { MockMongoRepository as MockMongoRepositoryType } from './testing/mock-gateways/mock-mongo.repository';
-import type { MockAtsGateway as MockAtsGatewayType } from './adapters/gateways/ats/ats.mock.gateway';
-import type CasesDxtrGatewayType from './adapters/gateways/dxtr/cases.dxtr.gateway';
-import type DxtrOrdersGatewayType from './adapters/gateways/dxtr/orders.dxtr.gateway';
-import type OfficesDxtrGatewayType from './adapters/gateways/dxtr/offices.dxtr.gateway';
-import type { UserRoleAssignmentMongoRepository as UserRoleAssignmentMongoRepositoryType } from './adapters/gateways/mongo/user-role-assignment.mongo.repository';
-import type { RoleAssignmentAuditMongoRepository as RoleAssignmentAuditMongoRepositoryType } from './adapters/gateways/mongo/role-assignment-audit.mongo.repository';
-import type { EmailNotificationArchiveMongoRepository as EmailNotificationArchiveMongoRepositoryType } from './adapters/gateways/mongo/email-notification-archive.mongo.repository';
-import type { TrusteeDataReportMongoRepository as TrusteeDataReportMongoRepositoryType } from './adapters/gateways/mongo/trustee-data-report.mongo.repository';
-import type { TrusteeVariationMongoRepository as TrusteeVariationMongoRepositoryType } from './adapters/gateways/mongo/trustee-variation.mongo.repository';
-import type { DnsDomainVerificationGateway as DnsDomainVerificationGatewayType } from './adapters/gateways/dns/dns-domain-verification.gateway';
-import type { AtsGatewayImpl as AtsGatewayImplType } from './adapters/gateways/ats/ats.gateway';
-import type { AzureBlobObjectStorageGateway as AzureBlobObjectStorageGatewayType } from './adapters/gateways/storage/azure-blob-object-storage.gateway';
-import type { MockObjectStorageGateway as MockObjectStorageGatewayType } from './testing/mock-gateways/mock-object-storage.gateway';
-import type { AcmsGatewayImpl as AcmsGatewayImplType } from './adapters/gateways/acms/acms.gateway';
-import type { ApiToDataflowsGatewayImpl as ApiToDataflowsGatewayImplType } from './adapters/gateways/api-to-dataflows/api-to-dataflows.gateway';
-import type { OfficesMongoRepository as OfficesMongoRepositoryType } from './adapters/gateways/mongo/offices.mongo.repository';
-import type { CaseNotesMongoRepository as CaseNotesMongoRepositoryType } from './adapters/gateways/mongo/case-notes.mongo.repository';
-import type { TrusteeNotesMongoRepository as TrusteeNotesMongoRepositoryType } from './adapters/gateways/mongo/trustee-notes.mongo.repository';
-import type { OrdersMongoRepository as OrdersMongoRepositoryType } from './adapters/gateways/mongo/orders.mongo.repository';
-import type ConsolidationOrdersMongoRepositoryType from './adapters/gateways/mongo/consolidations.mongo.repository';
-import type { ArchivedCasesMongoRepository as ArchivedCasesMongoRepositoryType } from './adapters/gateways/mongo/archived-cases.mongo.repository';
-import type { UserSessionCacheMongoRepository as UserSessionCacheMongoRepositoryType } from './adapters/gateways/mongo/user-session-cache.mongo.repository';
-import type { RuntimeStateMongoRepository as RuntimeStateMongoRepositoryType } from './adapters/gateways/mongo/runtime-state.mongo.repository';
-import type { OfficeAssigneeMongoRepository as OfficeAssigneeMongoRepositoryType } from './adapters/gateways/mongo/office-assignee.mongo.repository';
-import type { UserGroupsMongoRepository as UserGroupsMongoRepositoryType } from './adapters/gateways/mongo/user-groups.mongo.repository';
-import type { TrusteesMongoRepository as TrusteesMongoRepositoryType } from './adapters/gateways/mongo/trustees.mongo.repository';
-import type { TrusteeAppointmentsMongoRepository as TrusteeAppointmentsMongoRepositoryType } from './adapters/gateways/mongo/trustee-appointments.mongo.repository';
-import type { TrusteeStaffMongoRepository as TrusteeStaffMongoRepositoryType } from './adapters/gateways/mongo/trustee-staff.mongo.repository';
-import type { ListsMongoRepository as ListsMongoRepositoryType } from './adapters/gateways/mongo/lists.mongo.repository';
-import type { TrusteeUpcomingKeyDatesMongoRepository as TrusteeUpcomingKeyDatesMongoRepositoryType } from './adapters/gateways/mongo/trustee-upcoming-key-dates.mongo.repository';
-import type { TrusteeMatchVerificationMongoRepository as TrusteeMatchVerificationMongoRepositoryType } from './adapters/gateways/mongo/trustee-match-verification.mongo.repository';
-import type { TrusteeAppointmentVerificationMongoRepository as TrusteeAppointmentVerificationMongoRepositoryType } from './adapters/gateways/mongo/trustee-appointment-verification.mongo.repository';
-import type { TrusteeProfessionalIdsMongoRepository as TrusteeProfessionalIdsMongoRepositoryType } from './adapters/gateways/mongo/trustee-professional-ids.mongo.repository';
-import type { BanksMongoRepository as BanksMongoRepositoryType } from './adapters/gateways/mongo/banks.mongo.repository';
-import type { BankruptcySoftwareMongoRepository as BankruptcySoftwareMongoRepositoryType } from './adapters/gateways/mongo/bankruptcy-software.mongo.repository';
-import type { TrusteeCaseAppointmentsMongoRepository as TrusteeCaseAppointmentsMongoRepositoryType } from './adapters/gateways/mongo/trustee-case-appointments.mongo.repository';
-import type { NotificationRoutingMongoRepository as NotificationRoutingMongoRepositoryType } from './adapters/gateways/mongo/notification-routing.mongo.repository';
-import type { CaseAssignmentMongoRepository as CaseAssignmentMongoRepositoryType } from './adapters/gateways/mongo/case-assignment.mongo.repository';
-import type { CasesMongoRepository as CasesMongoRepositoryType } from './adapters/gateways/mongo/cases.mongo.repository';
-import type { AcsNotificationGateway as AcsNotificationGatewayType } from './adapters/gateways/notifications/acs-notification.gateway';
-
-type Factory = typeof import('./factory').default;
-type Constructor<T> = new (...args: unknown[]) => T;
-type Singleton<T> = { prototype: T };
 
 function cloneContext(
   base: ApplicationContext,
@@ -89,55 +90,10 @@ function cloneContext(
 
 describe('Factory real implementations (DATABASE_MOCK=false)', () => {
   let context: ApplicationContext;
-  let factory: Factory;
-
-  let CasesDxtrGateway: Constructor<CasesDxtrGatewayType>;
-  let DxtrOrdersGateway: Constructor<DxtrOrdersGatewayType>;
-  let OfficesDxtrGateway: Constructor<OfficesDxtrGatewayType>;
-  let CaseDocketUseCase: Constructor<CaseDocketUseCaseType>;
-  let CaseNotesMongoRepository: Constructor<CaseNotesMongoRepositoryType>;
-  let TrusteeNotesMongoRepository: Constructor<TrusteeNotesMongoRepositoryType>;
-  let OrdersMongoRepository: Singleton<OrdersMongoRepositoryType>;
-  let ConsolidationOrdersMongoRepository: Constructor<ConsolidationOrdersMongoRepositoryType>;
-  let ArchivedCasesMongoRepository: Constructor<ArchivedCasesMongoRepositoryType>;
-  let UserSessionCacheMongoRepository: Constructor<UserSessionCacheMongoRepositoryType>;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let RuntimeStateMongoRepository: Singleton<RuntimeStateMongoRepositoryType<any>>;
-  let OfficeAssigneeMongoRepository: Singleton<OfficeAssigneeMongoRepositoryType>;
-  let UserGroupsMongoRepository: Constructor<UserGroupsMongoRepositoryType>;
-  let TrusteesMongoRepository: Constructor<TrusteesMongoRepositoryType>;
-  let TrusteeAppointmentsMongoRepository: Constructor<TrusteeAppointmentsMongoRepositoryType>;
-  let TrusteeStaffMongoRepository: Constructor<TrusteeStaffMongoRepositoryType>;
-  let ListsMongoRepository: Constructor<ListsMongoRepositoryType>;
-  let TrusteeUpcomingKeyDatesMongoRepository: Constructor<TrusteeUpcomingKeyDatesMongoRepositoryType>;
-  let TrusteeMatchVerificationMongoRepository: Constructor<TrusteeMatchVerificationMongoRepositoryType>;
-  let TrusteeAppointmentVerificationMongoRepository: Constructor<TrusteeAppointmentVerificationMongoRepositoryType>;
-  let TrusteeProfessionalIdsMongoRepository: Constructor<TrusteeProfessionalIdsMongoRepositoryType>;
-  let AzureBlobObjectStorageGateway: Constructor<AzureBlobObjectStorageGatewayType>;
-  let AcmsGatewayImpl: Constructor<AcmsGatewayImplType>;
-  let AtsGatewayImpl: Constructor<AtsGatewayImplType>;
-  let ApiToDataflowsGatewayImpl: Constructor<ApiToDataflowsGatewayImplType>;
-  let OfficesMongoRepository: Constructor<OfficesMongoRepositoryType>;
-  let OktaGateway: typeof OktaGatewayType;
-  let UserSessionUseCase: Constructor<UserSessionUseCaseType>;
-  let BanksMongoRepository: Constructor<BanksMongoRepositoryType>;
-  let BankruptcySoftwareMongoRepository: Constructor<BankruptcySoftwareMongoRepositoryType>;
-  let TrusteeCaseAppointmentsMongoRepository: Constructor<TrusteeCaseAppointmentsMongoRepositoryType>;
-  let NotificationRoutingMongoRepository: Constructor<NotificationRoutingMongoRepositoryType>;
-  let CaseAssignmentMongoRepository: Constructor<CaseAssignmentMongoRepositoryType>;
-  let CasesMongoRepository: Singleton<CasesMongoRepositoryType>;
-  let AcsNotificationGateway: Constructor<AcsNotificationGatewayType>;
-  let UserRoleAssignmentMongoRepository: Singleton<UserRoleAssignmentMongoRepositoryType>;
-  let RoleAssignmentAuditMongoRepository: Singleton<RoleAssignmentAuditMongoRepositoryType>;
-  let EmailNotificationArchiveMongoRepository: Singleton<EmailNotificationArchiveMongoRepositoryType>;
-  let TrusteeDataReportMongoRepository: Singleton<TrusteeDataReportMongoRepositoryType>;
-  let TrusteeVariationMongoRepository: Singleton<TrusteeVariationMongoRepositoryType>;
-  let DnsDomainVerificationGateway: Constructor<DnsDomainVerificationGatewayType>;
-  let LocalStorageGateway: unknown;
 
   beforeEach(async () => {
-    vi.resetModules();
-    factory = (await import('./factory')).default;
+    factory.resetCachedInstances();
+
     context = await createMockApplicationContext({
       env: {
         CAMS_LOGIN_PROVIDER: 'okta',
@@ -147,80 +103,6 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
           'url=https://fake.url|clientId=mock|keyId=mock|privateKey={"foo": "bar"}}',
       },
     });
-
-    CasesDxtrGateway = (await import('./adapters/gateways/dxtr/cases.dxtr.gateway')).default;
-    DxtrOrdersGateway = (await import('./adapters/gateways/dxtr/orders.dxtr.gateway')).default;
-    OfficesDxtrGateway = (await import('./adapters/gateways/dxtr/offices.dxtr.gateway')).default;
-    ({ CaseDocketUseCase } = await import('./use-cases/case-docket/case-docket'));
-    ({ CaseNotesMongoRepository } =
-      await import('./adapters/gateways/mongo/case-notes.mongo.repository'));
-    ({ TrusteeNotesMongoRepository } =
-      await import('./adapters/gateways/mongo/trustee-notes.mongo.repository'));
-    ({ OrdersMongoRepository } = await import('./adapters/gateways/mongo/orders.mongo.repository'));
-    ConsolidationOrdersMongoRepository = (
-      await import('./adapters/gateways/mongo/consolidations.mongo.repository')
-    ).default;
-    ({ ArchivedCasesMongoRepository } =
-      await import('./adapters/gateways/mongo/archived-cases.mongo.repository'));
-    ({ UserSessionCacheMongoRepository } =
-      await import('./adapters/gateways/mongo/user-session-cache.mongo.repository'));
-    ({ RuntimeStateMongoRepository } =
-      await import('./adapters/gateways/mongo/runtime-state.mongo.repository'));
-    ({ OfficeAssigneeMongoRepository } =
-      await import('./adapters/gateways/mongo/office-assignee.mongo.repository'));
-    ({ UserGroupsMongoRepository } =
-      await import('./adapters/gateways/mongo/user-groups.mongo.repository'));
-    ({ TrusteesMongoRepository } =
-      await import('./adapters/gateways/mongo/trustees.mongo.repository'));
-    ({ TrusteeAppointmentsMongoRepository } =
-      await import('./adapters/gateways/mongo/trustee-appointments.mongo.repository'));
-    ({ TrusteeStaffMongoRepository } =
-      await import('./adapters/gateways/mongo/trustee-staff.mongo.repository'));
-    ({ ListsMongoRepository } = await import('./adapters/gateways/mongo/lists.mongo.repository'));
-    ({ TrusteeUpcomingKeyDatesMongoRepository } =
-      await import('./adapters/gateways/mongo/trustee-upcoming-key-dates.mongo.repository'));
-    ({ TrusteeMatchVerificationMongoRepository } =
-      await import('./adapters/gateways/mongo/trustee-match-verification.mongo.repository'));
-    ({ TrusteeAppointmentVerificationMongoRepository } =
-      await import('./adapters/gateways/mongo/trustee-appointment-verification.mongo.repository'));
-    ({ TrusteeProfessionalIdsMongoRepository } =
-      await import('./adapters/gateways/mongo/trustee-professional-ids.mongo.repository'));
-    ({ AzureBlobObjectStorageGateway } =
-      await import('./adapters/gateways/storage/azure-blob-object-storage.gateway'));
-    ({ AcmsGatewayImpl } = await import('./adapters/gateways/acms/acms.gateway'));
-    ({ AtsGatewayImpl } = await import('./adapters/gateways/ats/ats.gateway'));
-    ({ ApiToDataflowsGatewayImpl } =
-      await import('./adapters/gateways/api-to-dataflows/api-to-dataflows.gateway'));
-    ({ OfficesMongoRepository } =
-      await import('./adapters/gateways/mongo/offices.mongo.repository'));
-    OktaGateway = (await import('./adapters/gateways/okta/okta-gateway')).default;
-    ({ UserSessionUseCase } = await import('./use-cases/user-session/user-session'));
-    ({ BanksMongoRepository } = await import('./adapters/gateways/mongo/banks.mongo.repository'));
-    ({ BankruptcySoftwareMongoRepository } =
-      await import('./adapters/gateways/mongo/bankruptcy-software.mongo.repository'));
-    ({ TrusteeCaseAppointmentsMongoRepository } =
-      await import('./adapters/gateways/mongo/trustee-case-appointments.mongo.repository'));
-    ({ NotificationRoutingMongoRepository } =
-      await import('./adapters/gateways/mongo/notification-routing.mongo.repository'));
-    ({ CaseAssignmentMongoRepository } =
-      await import('./adapters/gateways/mongo/case-assignment.mongo.repository'));
-    ({ CasesMongoRepository } = await import('./adapters/gateways/mongo/cases.mongo.repository'));
-    ({ AcsNotificationGateway } =
-      await import('./adapters/gateways/notifications/acs-notification.gateway'));
-    ({ UserRoleAssignmentMongoRepository } =
-      await import('./adapters/gateways/mongo/user-role-assignment.mongo.repository'));
-    ({ RoleAssignmentAuditMongoRepository } =
-      await import('./adapters/gateways/mongo/role-assignment-audit.mongo.repository'));
-    ({ EmailNotificationArchiveMongoRepository } =
-      await import('./adapters/gateways/mongo/email-notification-archive.mongo.repository'));
-    ({ TrusteeDataReportMongoRepository } =
-      await import('./adapters/gateways/mongo/trustee-data-report.mongo.repository'));
-    ({ TrusteeVariationMongoRepository } =
-      await import('./adapters/gateways/mongo/trustee-variation.mongo.repository'));
-    ({ DnsDomainVerificationGateway } =
-      await import('./adapters/gateways/dns/dns-domain-verification.gateway'));
-    LocalStorageGateway = (await import('./adapters/gateways/storage/local-storage-gateway'))
-      .default;
   });
 
   test.each([
@@ -360,9 +242,6 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
       }) as never;
 
     test('returns a SlackWebhookFailureNoticeGateway when the database is live', async () => {
-      const { SlackWebhookFailureNoticeGateway } =
-        await import('./adapters/gateways/notifications/slack-webhook.gateway');
-
       expect(factory.getFailureNoticeGateway(withDbMock(false), webhookUrl)).toBeInstanceOf(
         SlackWebhookFailureNoticeGateway,
       );
@@ -377,8 +256,6 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
     });
 
     test('returns MockFailureNoticeGateway when dbMock is set, so nothing is posted', async () => {
-      const { MockFailureNoticeGateway } =
-        await import('./testing/mock-gateways/mock-failure-notice.gateway');
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
 
       const gateway = factory.getFailureNoticeGateway(withDbMock(true), webhookUrl);
@@ -421,40 +298,10 @@ describe('Factory real implementations (DATABASE_MOCK=false)', () => {
 
 describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
   let context: ApplicationContext;
-  let factory: Factory;
-
-  let CasesLocalGateway: Constructor<CasesLocalGatewayType>;
-  let MockOrdersGateway: Constructor<MockOrdersGatewayType>;
-  let MockOfficesGateway: Constructor<MockOfficesGatewayType>;
-  let CaseDocketUseCase: Constructor<CaseDocketUseCaseType>;
-  let MockMongoRepository: Constructor<MockMongoRepositoryType>;
-  let MockAtsGateway: Singleton<MockAtsGatewayType>;
-  let MockObjectStorageGateway: Constructor<MockObjectStorageGatewayType>;
-  let AcmsGatewayImpl: Constructor<AcmsGatewayImplType>;
-  let ApiToDataflowsGatewayImpl: Constructor<ApiToDataflowsGatewayImplType>;
-  let MockOpenIdConnectGateway: typeof MockOpenIdConnectGatewayType;
-  let MockUserSessionUseCase: Constructor<MockUserSessionUseCaseType>;
-
   beforeEach(async () => {
-    vi.resetModules();
-    factory = (await import('./factory')).default;
-    context = await createMockApplicationContext();
+    factory.resetCachedInstances();
 
-    ({ CasesLocalGateway } = await import('./adapters/gateways/cases.local.gateway'));
-    ({ MockOrdersGateway } = await import('./testing/mock-gateways/mock.orders.gateway'));
-    ({ MockOfficesGateway } = await import('./testing/mock-gateways/mock.offices.gateway'));
-    ({ CaseDocketUseCase } = await import('./use-cases/case-docket/case-docket'));
-    ({ MockMongoRepository } = await import('./testing/mock-gateways/mock-mongo.repository'));
-    ({ MockAtsGateway } = await import('./adapters/gateways/ats/ats.mock.gateway'));
-    ({ MockObjectStorageGateway } =
-      await import('./testing/mock-gateways/mock-object-storage.gateway'));
-    ({ AcmsGatewayImpl } = await import('./adapters/gateways/acms/acms.gateway'));
-    ({ ApiToDataflowsGatewayImpl } =
-      await import('./adapters/gateways/api-to-dataflows/api-to-dataflows.gateway'));
-    MockOpenIdConnectGateway = (await import('./testing/mock-gateways/mock-oauth2-gateway'))
-      .default;
-    ({ MockUserSessionUseCase } =
-      await import('./testing/mock-gateways/mock-user-session-use-case'));
+    context = await createMockApplicationContext();
   });
 
   test('getTrusteeNotificationLogGateway holds no email records', async () => {
@@ -517,11 +364,7 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
       'DefaultEndpointsProtocol=https;AccountName=test;AccountKey=dGVzdGtleQ==;EndpointSuffix=core.windows.net';
     vi.stubEnv('AzureWebJobsDataflowsStorage', connectionString);
     try {
-      vi.resetModules();
-      const { QueueServiceClient } = await import('@azure/storage-queue');
-      const { AzureFailureQueueGateway } =
-        await import('./adapters/gateways/storage/azure-failure-queue.gateway');
-      const { default: freshFactory } = await import('./factory');
+      factory.resetCachedInstances();
       const liveContext = {
         ...context,
         config: {
@@ -537,7 +380,7 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
           },
         } as never);
 
-      const gateway = freshFactory.getFailureQueueGateway(liveContext);
+      const gateway = factory.getFailureQueueGateway(liveContext);
 
       expect(gateway).toBeInstanceOf(AzureFailureQueueGateway);
       await expect(gateway.listQueues()).resolves.toEqual(['sync-cases-dlq']);
@@ -548,14 +391,10 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
   });
 
   test('getFailureQueueGateway returns MockFailureQueueGateway when dbMock is set', async () => {
-    const { MockFailureQueueGateway } =
-      await import('./testing/mock-gateways/mock-failure-queue.gateway');
     expect(factory.getFailureQueueGateway(context)).toBeInstanceOf(MockFailureQueueGateway);
   });
 
   test('getNotificationGateway returns MockNotificationGateway for mock provider', async () => {
-    const { MockNotificationGateway } =
-      await import('./testing/mock-gateways/mock-notification.gateway');
     expect(factory.getNotificationGateway(context)).toBeInstanceOf(MockNotificationGateway);
   });
 
@@ -584,11 +423,6 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
   });
 
   describe('getUserGroupGateway', () => {
-    let f: Factory;
-    let OktaHumble: typeof import('./humble-objects/okta-humble').default;
-    let OktaUserGroupGateway: typeof import('./adapters/gateways/okta/okta-user-group-gateway').default;
-    let MockUserGroupGateway: typeof import('./testing/mock-gateways/mock-user-group-gateway').default;
-
     function makeOktaUserGroupContext(base: ApplicationContext): ApplicationContext {
       return cloneContext(
         base,
@@ -604,27 +438,21 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
     }
 
     beforeEach(async () => {
-      vi.resetModules();
-      f = (await import('./factory')).default;
-      OktaHumble = (await import('./humble-objects/okta-humble')).default;
-      OktaUserGroupGateway = (await import('./adapters/gateways/okta/okta-user-group-gateway'))
-        .default;
-      MockUserGroupGateway = (await import('./testing/mock-gateways/mock-user-group-gateway'))
-        .default;
+      factory.resetCachedInstances();
     });
 
     test('returns OktaUserGroupGateway for okta provider', async () => {
       const ctx = makeOktaUserGroupContext(context);
       vi.spyOn(OktaHumble.prototype, 'init').mockImplementation(vi.fn());
-      expect(await f.getUserGroupGateway(ctx)).toBeInstanceOf(OktaUserGroupGateway);
+      expect(await factory.getUserGroupGateway(ctx)).toBeInstanceOf(OktaUserGroupGateway);
     });
 
     test('reuses the cached okta gateway instance on repeated calls without re-initializing', async () => {
       const ctx = makeOktaUserGroupContext(context);
       const initSpy = vi.spyOn(OktaHumble.prototype, 'init').mockImplementation(vi.fn());
 
-      const first = await f.getUserGroupGateway(ctx);
-      const second = await f.getUserGroupGateway(ctx);
+      const first = await factory.getUserGroupGateway(ctx);
+      const second = await factory.getUserGroupGateway(ctx);
 
       expect(second).toBe(first);
       expect(initSpy).toHaveBeenCalledTimes(1);
@@ -632,13 +460,13 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
 
     test('returns MockUserGroupGateway for mock provider', async () => {
       const ctx = cloneContext(context, { provider: 'mock' }, { provider: 'mock' });
-      expect(await f.getUserGroupGateway(ctx)).toBeInstanceOf(MockUserGroupGateway);
+      expect(await factory.getUserGroupGateway(ctx)).toBeInstanceOf(MockUserGroupGateway);
     });
 
     test('throws when init fails', async () => {
       const ctx = makeOktaUserGroupContext(context);
       vi.spyOn(OktaUserGroupGateway.prototype, 'init').mockRejectedValue(new Error('init failed'));
-      await expect(f.getUserGroupGateway(ctx)).rejects.toMatchObject({
+      await expect(factory.getUserGroupGateway(ctx)).rejects.toMatchObject({
         camsStack: [
           expect.objectContaining({
             message: 'Identity provider API Gateway failed to initialize.',
@@ -649,25 +477,17 @@ describe('Factory mock implementations (DATABASE_MOCK=true)', () => {
 
     test('throws for unsupported provider', async () => {
       await expect(
-        f.getUserGroupGateway(cloneContext(context, { provider: 'unsupported' })),
+        factory.getUserGroupGateway(cloneContext(context, { provider: 'unsupported' })),
       ).rejects.toThrow(UNSUPPORTED_AUTHENTICATION_PROVIDER);
     });
   });
 });
 
 describe('Factory getObservability', () => {
-  let factory: Factory;
-  let AppInsightsObservability: Constructor<
-    import('./adapters/services/observability').AppInsightsObservability
-  >;
-  let NoOpObservability: Constructor<import('./adapters/services/observability').NoOpObservability>;
   const originalDatabaseMock = process.env.DATABASE_MOCK;
 
   beforeEach(async () => {
-    vi.resetModules();
-    factory = (await import('./factory')).default;
-    ({ AppInsightsObservability, NoOpObservability } =
-      await import('./adapters/services/observability'));
+    factory.resetCachedInstances();
   });
 
   afterEach(() => {
@@ -685,7 +505,6 @@ describe('Factory getObservability', () => {
   });
 
   test('accepts an optional logger without an application context', async () => {
-    const { LoggerImpl } = await import('./adapters/services/logger.service');
     const logger = new LoggerImpl('invocation-id');
     expect(factory.getObservability(logger)).toBeDefined();
   });

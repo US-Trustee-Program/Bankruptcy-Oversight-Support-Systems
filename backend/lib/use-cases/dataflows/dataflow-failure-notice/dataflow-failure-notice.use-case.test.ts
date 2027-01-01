@@ -3,10 +3,14 @@ import factory from '../../../factory';
 import { createMockApplicationContext } from '../../../testing/testing-utilities';
 import { MockFailureNoticeGateway } from '../../../testing/mock-gateways/mock-failure-notice.gateway';
 import { MockFailureQueueGateway } from '../../../testing/mock-gateways/mock-failure-queue.gateway';
-import { MockMongoRepository } from '../../../testing/mock-gateways/mock-mongo.repository';
 import { MockObjectStorageGateway } from '../../../testing/mock-gateways/mock-object-storage.gateway';
 import { NotFoundError } from '../../../common-errors/not-found-error';
 import { FailureQueueMessage } from '../../gateways.types';
+import {
+  getSystemConfigStatus,
+  recordDataflowFailureNoticeFailure,
+  updateSystemConfig,
+} from '../../admin/system-config';
 import {
   DataflowFailureNoticeUseCase,
   MAX_MESSAGES_PER_QUEUE,
@@ -14,7 +18,6 @@ import {
 
 const SYNC_CASES_DLQ = 'sync-cases-dlq';
 const OTHER_DLQ = 'backfill-case-appointment-dates-dlq-poison';
-const LAST_FAILURE_KEY = 'DATAFLOW_FAILURE_NOTICE_LAST_FAILURE';
 const SAME_SECOND = '2026-12-11T00:00:00Z';
 const RECORD_NAME = '2026-12-22T10-00-00Z.jsonl';
 const RECORD_CONTAINER = 'dataflow-failures';
@@ -38,47 +41,52 @@ describe('DataflowFailureNoticeUseCase', () => {
   let context: ApplicationContext;
   let queues: MockFailureQueueGateway;
   let notices: MockFailureNoticeGateway;
-  let store: Map<string, unknown>;
+  let states: Map<string, { documentType: string }>;
   let objectStorage: MockObjectStorageGateway;
 
   beforeEach(async () => {
-    vi.restoreAllMocks();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-22T10:00:00Z'));
     context = await createMockApplicationContext();
     queues = new MockFailureQueueGateway();
     notices = new MockFailureNoticeGateway();
-    store = new Map();
+    states = new Map([
+      ['SYSTEM_CONFIG', { documentType: 'SYSTEM_CONFIG', dataflowFailureNoticeEnabled: true }],
+    ]);
     objectStorage = new MockObjectStorageGateway();
 
     vi.spyOn(factory, 'getFailureQueueGateway').mockReturnValue(queues);
     vi.spyOn(factory, 'getFailureNoticeGateway').mockReturnValue(notices);
     vi.spyOn(factory, 'getObjectStorageGateway').mockReturnValue(objectStorage);
-    vi.spyOn(MockMongoRepository.prototype, 'read').mockImplementation(async (documentType) => {
-      const state = store.get(documentType as string);
-      if (!state && documentType === 'SYSTEM_CONFIG') {
-        return { documentType, dataflowFailureNoticeEnabled: true } as never;
-      }
-      if (!state) throw new NotFoundError('state');
-      return state as never;
-    });
-    vi.spyOn(MockMongoRepository.prototype, 'upsert').mockImplementation(async (state) => {
-      store.set((state as { documentType: string }).documentType, state);
-      return state as never;
-    });
-    vi.spyOn(MockMongoRepository.prototype, 'delete').mockImplementation(async (documentType) => {
-      store.delete(documentType as string);
-    });
+    const runtimeState = {
+      read: async (documentType: string) => {
+        const state = states.get(documentType);
+        if (!state) throw new NotFoundError(documentType);
+        return state;
+      },
+      upsert: async (state: { documentType: string }) => {
+        states.set(state.documentType, state);
+        return state;
+      },
+      delete: async (documentType: string) => {
+        states.delete(documentType);
+      },
+    };
+    vi.spyOn(factory, 'getRuntimeStateRepository').mockReturnValue(runtimeState as never);
   });
 
   afterEach(() => {
     vi.useRealTimers();
   });
 
+  async function lastFailure() {
+    return (await getSystemConfigStatus(context)).dataflowFailureNoticeLastFailure;
+  }
+
   test('does nothing and reads no queues when the failure notice is disabled', async () => {
-    store.set('SYSTEM_CONFIG', {
-      documentType: 'SYSTEM_CONFIG',
+    await updateSystemConfig(context, {
       dataflowFailureNoticeEnabled: false,
+      dataflowFailureNoticeWebhookUrl: '',
     });
     vi.spyOn(notices, 'configStatus').mockReturnValue('configured');
     const scan = vi.spyOn(queues, 'scanQueue');
@@ -115,8 +123,7 @@ describe('DataflowFailureNoticeUseCase', () => {
   });
 
   test('builds the gateway from the stored webhook URL', async () => {
-    store.set('SYSTEM_CONFIG', {
-      documentType: 'SYSTEM_CONFIG',
+    await updateSystemConfig(context, {
       dataflowFailureNoticeEnabled: true,
       dataflowFailureNoticeWebhookUrl: 'https://hooks.slack.com/services/T000/B000/notice-test', // pragma: allowlist secret
     });
@@ -177,12 +184,12 @@ describe('DataflowFailureNoticeUseCase', () => {
   });
 
   test('names the deployed environment in the notice header', async () => {
-    Object.assign(context.config, { deployedEnvironmentName: 'staging' });
+    Object.assign(context.config, { deployedEnvironmentName: 'uat-west' });
     queues.seed(SYNC_CASES_DLQ, [at('a')]);
 
     await new DataflowFailureNoticeUseCase().run(context);
 
-    expect(notices.sent[0].split('\n')[0]).toMatch(/^Failed dataflow work from staging/);
+    expect(notices.sent[0].split('\n')[0]).toMatch(/^Failed dataflow work from uat-west/);
   });
 
   test.each(['invalid-url', 'not-configured'] as const)(
@@ -194,9 +201,7 @@ describe('DataflowFailureNoticeUseCase', () => {
       const failed = await new DataflowFailureNoticeUseCase().run(context);
 
       expect(failed).toEqual({ outcome: 'send-failed', messages: 1, undeleted: 0 });
-      expect(store.get(LAST_FAILURE_KEY)).toEqual(
-        expect.objectContaining({ kind: 'send', reason }),
-      );
+      expect(await lastFailure()).toEqual(expect.objectContaining({ kind: 'send', reason }));
     },
   );
 
@@ -300,7 +305,7 @@ describe('DataflowFailureNoticeUseCase', () => {
       expect.any(String),
       expect.stringContaining(`could not be saved to ${RECORD_LOCATION}`),
     );
-    expect(store.get(LAST_FAILURE_KEY)).toEqual(
+    expect(await lastFailure()).toEqual(
       expect.objectContaining({ kind: 'capture', reason: 'storage unavailable' }),
     );
   });
@@ -316,7 +321,7 @@ describe('DataflowFailureNoticeUseCase', () => {
 
     expect(failed).toEqual({ outcome: 'send-failed', messages: 1, undeleted: 0 });
     expect(queues.deleted).toEqual([]);
-    expect(store.get(LAST_FAILURE_KEY)).toEqual(
+    expect(await lastFailure()).toEqual(
       expect.objectContaining({ kind: 'send', reason: 'http-refused, HTTP 500' }),
     );
     expect(error).toHaveBeenCalledWith(
@@ -339,12 +344,7 @@ describe('DataflowFailureNoticeUseCase', () => {
   });
 
   test('clears a recorded failure after a successful send', async () => {
-    store.set(LAST_FAILURE_KEY, {
-      documentType: LAST_FAILURE_KEY,
-      failedAt: '2026-12-10T00:00:00.000Z',
-      kind: 'send',
-      reason: 'http-refused, HTTP 500',
-    });
+    await recordDataflowFailureNoticeFailure(context, 'send', 'http-refused, HTTP 500');
     queues.seed(SYNC_CASES_DLQ, [at('a')]);
 
     await expect(new DataflowFailureNoticeUseCase().run(context)).resolves.toEqual({
@@ -353,16 +353,11 @@ describe('DataflowFailureNoticeUseCase', () => {
       undeleted: 0,
     });
 
-    expect(store.has(LAST_FAILURE_KEY)).toBe(false);
+    expect(await lastFailure()).toBeUndefined();
   });
 
   test('clears a recorded failure when no failures are left to report', async () => {
-    store.set(LAST_FAILURE_KEY, {
-      documentType: LAST_FAILURE_KEY,
-      failedAt: '2026-12-10T00:00:00.000Z',
-      kind: 'send',
-      reason: 'http-refused, HTTP 500',
-    });
+    await recordDataflowFailureNoticeFailure(context, 'send', 'http-refused, HTTP 500');
 
     await expect(new DataflowFailureNoticeUseCase().run(context)).resolves.toEqual({
       outcome: 'empty',
@@ -370,7 +365,7 @@ describe('DataflowFailureNoticeUseCase', () => {
       undeleted: 0,
     });
 
-    expect(store.has(LAST_FAILURE_KEY)).toBe(false);
+    expect(await lastFailure()).toBeUndefined();
   });
 
   test('reports the other queues when one queue cannot be scanned, and keeps the read failure recorded', async () => {
@@ -388,7 +383,7 @@ describe('DataflowFailureNoticeUseCase', () => {
     expect(summary).toEqual({ outcome: 'read-failed', messages: 1, undeleted: 0 });
     expect(notices.sent[0]).toContain(OTHER_DLQ);
     expect(queues.deleted).toEqual([{ queueName: OTHER_DLQ, messageId: 'b' }]);
-    expect(store.get(LAST_FAILURE_KEY)).toEqual(
+    expect(await lastFailure()).toEqual(
       expect.objectContaining({ kind: 'read', reason: '1 failure queue(s)' }),
     );
     expect(error).toHaveBeenCalledWith(
@@ -406,7 +401,7 @@ describe('DataflowFailureNoticeUseCase', () => {
 
     expect(summary).toEqual({ outcome: 'read-failed', messages: 0, undeleted: 0 });
     expect(notices.sent).toHaveLength(0);
-    expect(store.get(LAST_FAILURE_KEY)).toEqual(
+    expect(await lastFailure()).toEqual(
       expect.objectContaining({ kind: 'read', reason: '2 failure queue(s)' }),
     );
   });
@@ -420,7 +415,7 @@ describe('DataflowFailureNoticeUseCase', () => {
 
     expect(summary).toEqual({ outcome: 'list-failed', messages: 0, undeleted: 0 });
     expect(notices.sent).toHaveLength(0);
-    expect(store.get(LAST_FAILURE_KEY)).toEqual(
+    expect(await lastFailure()).toEqual(
       expect.objectContaining({ kind: 'list', reason: 'HTTP 403' }),
     );
   });
@@ -433,7 +428,7 @@ describe('DataflowFailureNoticeUseCase', () => {
     const summary = await new DataflowFailureNoticeUseCase().run(context);
 
     expect(summary).toEqual({ outcome: 'list-failed', messages: 0, undeleted: 0 });
-    expect(store.get(LAST_FAILURE_KEY)).toEqual(
+    expect(await lastFailure()).toEqual(
       expect.objectContaining({
         kind: 'list',
         reason: 'Missing required environment variable: AzureWebJobsDataflowsStorage',

@@ -24,10 +24,6 @@ function mountScreen() {
 }
 
 describe('SystemConfiguration', () => {
-  beforeEach(() => {
-    vi.restoreAllMocks();
-  });
-
   test('shows the stored setting and webhook URL and saves the whole page', async () => {
     vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
       apiResponse({
