@@ -100,32 +100,21 @@ describe('fix-chapter-7-appointments', () => {
       const invocationContext = makeInvocationContext();
 
       const { readerSendMessage } = mockQueuesByName();
+      // The lowest roll, a middle roll, and the highest roll.
+      vi.spyOn(Math, 'random')
+        .mockReturnValueOnce(0)
+        .mockReturnValueOnce(0.5)
+        .mockReturnValueOnce(0.999);
 
       await handleStart({}, invocationContext);
 
       expect(readerSendMessage).toHaveBeenCalledTimes(4);
       const visibilityTimeouts = readerSendMessage.mock.calls.map((call) => call[1]);
 
-      // First message: no delay.
-      expect(visibilityTimeouts[0]).toBeUndefined();
-
-      // Remaining 3: each gets a flat 30s base plus a random 0-59s jitter
-      // (30-89s total) so they don't all query Mongo at the same instant
-      // (and, by extension, don't all get RU-throttled and retry in
-      // lockstep). The base ensures even the low end of the roll still
-      // lands well clear of the first (immediate) message.
-      for (const timeout of visibilityTimeouts.slice(1)) {
-        expect(typeof timeout).toBe('number');
-        expect(timeout as number).toBeGreaterThanOrEqual(30);
-        expect(timeout as number).toBeLessThanOrEqual(89);
-      }
-
-      // Not required to differ (random collision is theoretically possible),
-      // but with 3 independent draws from a 60-value range, asserting the set
-      // isn't degenerately identical guards against a broken jitter that
-      // always returns the same value.
-      const distinctTimeouts = new Set(visibilityTimeouts.slice(1));
-      expect(distinctTimeouts.size).toBeGreaterThan(1);
+      // The first message has no delay. Each of the other 3 gets a 30s base plus
+      // 0-59s of jitter, so they don't all query Mongo at the same instant (and
+      // get RU-throttled and retry in lockstep).
+      expect(visibilityTimeouts).toEqual([undefined, 30, 60, 89]);
     });
 
     test('logs each enqueued stream (operation/matchChapter) alongside its jitter offset', async () => {

@@ -53,6 +53,7 @@ function Radio_(props: RadioProps, ref: React.Ref<RadioRef>) {
     if (inputRef.current) {
       inputRef.current.checked = value;
     }
+    setCheckedState(value);
   }
 
   function handleInputChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -62,6 +63,8 @@ function Radio_(props: RadioProps, ref: React.Ref<RadioRef>) {
   function handleOnClick(
     _ev: React.MouseEvent<HTMLButtonElement> | React.KeyboardEvent<HTMLButtonElement>,
   ) {
+    if (isDisabled) return;
+
     // clicking a radio button should always select it.  You should not be able to unselect by clicking a selected radio.
     if (inputRef.current?.checked !== undefined) {
       inputRef.current.checked = true;
@@ -109,6 +112,8 @@ function Radio_(props: RadioProps, ref: React.Ref<RadioRef>) {
         required={props.required}
         onChange={handleInputChange}
         tabIndex={-1}
+        // The role="radio" button below is the radio assistive technology sees, as in Checkbox.
+        aria-hidden={true}
         ref={inputRef}
       />
       <label htmlFor={radioTestId}>
@@ -120,6 +125,7 @@ function Radio_(props: RadioProps, ref: React.Ref<RadioRef>) {
           onKeyDown={handleKeyDown}
           role="radio"
           aria-checked={checkedState ? 'true' : 'false'}
+          aria-disabled={isDisabled}
         >
           {props.label}
         </Button>

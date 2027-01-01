@@ -58,8 +58,6 @@ export function buildAuditFieldExamKeyDatesInput(
 }
 
 export default function Chapter7PanelAuditFieldExamForm() {
-  const upcomingYearOptions = buildYearOptions('forward', 11);
-
   const shell = useKeyDatesFormShell<Chapter7PanelAuditFieldExamFormState>({
     emptyForm: EMPTY_FORM,
     mapDataToForm: (data) => ({
@@ -74,6 +72,15 @@ export default function Chapter7PanelAuditFieldExamForm() {
     buildInput: buildAuditFieldExamKeyDatesInput,
     errorLabel: 'Audit/Field Exam key dates',
   });
+
+  // A saved year that has passed stays selectable, so the form shows what is stored
+  // instead of a blank Year that blocks Save.
+  const yearsFromNow = buildYearOptions('forward', 11);
+  const savedUpcomingYear = shell.original?.upcomingExamOrAuditYear;
+  const upcomingYearOptions =
+    savedUpcomingYear && savedUpcomingYear < yearsFromNow[0]
+      ? [savedUpcomingYear, ...yearsFromNow]
+      : yearsFromNow;
 
   function handleDateChange(field: 'pastAudit' | 'pastFieldExam') {
     return (ev: React.ChangeEvent<HTMLInputElement>) => {

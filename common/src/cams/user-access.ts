@@ -186,7 +186,8 @@ export type RoleAssignmentGrantResult = {
 };
 
 /**
- * One page of CAMS users. `name` and `email` filter by case-insensitive contains. `scopes` and
+ * One page of CAMS users. `name` keeps users whose name contains every word of it, ignoring case
+ * and order (see includesAllWordsIgnoringCase); `email` filters by case-insensitive contains. `scopes` and
  * `roles` keep users holding a permission that matches any selected scope (see matchesScopeFilter)
  * and any selected role, and only those permissions; with both, the same permission must match
  * both. All combine with AND.
@@ -201,7 +202,8 @@ export type CamsUsersPredicate = {
 };
 
 /**
- * One page of Change History. `name` matches the member's current name; `scopes` keeps changes
+ * One page of Change History. `name` matches the member's current name word by word, as the CAMS
+ * Users list does; `scopes` keeps changes
  * whose previous or next permission matches any selection (see matchesScopeFilter). Both combine
  * with AND.
  */
