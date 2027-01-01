@@ -1,5 +1,5 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { BrowserRouter } from 'react-router-dom';
 import Chapter7PanelAuditFieldExamForm, {
   buildAuditFieldExamKeyDatesInput,
@@ -72,11 +72,17 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
     mockNavigate.mockClear();
     mockGlobalAlertRef.current.error.mockClear();
     mockUseNavigate.mockReturnValue(mockNavigate);
     TestingUtilities.setUserWithRoles([CamsRole.TrusteeAdmin]);
     userEvent = TestingUtilities.setupUserEvent();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   test('shows forbidden message when user lacks TrusteeAdmin role', async () => {
