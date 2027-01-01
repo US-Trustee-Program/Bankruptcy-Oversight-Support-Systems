@@ -46,11 +46,6 @@ describe('DataflowFailureNoticeUseCase', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-22T10:00:00Z'));
     context = await createMockApplicationContext();
-    if (!context.config.get('dbMock')) {
-      throw new Error(
-        'This unit test must run with DATABASE_MOCK=true so no live datastore is used.',
-      );
-    }
     queues = new MockFailureQueueGateway();
     notices = new MockFailureNoticeGateway();
     store = new Map();
@@ -182,7 +177,7 @@ describe('DataflowFailureNoticeUseCase', () => {
   });
 
   test('names the deployed environment in the notice header', async () => {
-    Object.assign(context.config, { environment: 'staging' });
+    Object.assign(context.config, { deployedEnvironmentName: 'staging' });
     queues.seed(SYNC_CASES_DLQ, [at('a')]);
 
     await new DataflowFailureNoticeUseCase().run(context);

@@ -464,4 +464,14 @@ describe('SystemConfiguration', () => {
 
     expect(await screen.findByText(/could not be loaded: network down/)).toBeTruthy();
   });
+
+  test('shows an error when the response has no configuration', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      {} as Awaited<ReturnType<typeof Api2.getSystemConfig>>,
+    );
+
+    mountScreen();
+
+    expect(await screen.findByText(/could not be loaded: No configuration returned/)).toBeTruthy();
+  });
 });

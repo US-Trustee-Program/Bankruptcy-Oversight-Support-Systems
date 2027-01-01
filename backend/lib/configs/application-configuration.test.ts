@@ -186,13 +186,13 @@ describe('Testing that database configuration is loaded correctly based on envir
     process.env.CAMS_LAUNCH_DARKLY_ENV = 'staging';
 
     const appConfig = new ApplicationConfiguration();
-    expect(appConfig.environment).toBe('staging');
+    expect(appConfig.deployedEnvironmentName).toBe('staging');
   });
 
   test('should leave the environment name undefined when CAMS_LAUNCH_DARKLY_ENV is blank', () => {
     process.env.CAMS_LAUNCH_DARKLY_ENV = '  ';
 
     const appConfig = new ApplicationConfiguration();
-    expect(appConfig.environment).toBeUndefined();
+    expect(appConfig.deployedEnvironmentName).toBeUndefined();
   });
 });
