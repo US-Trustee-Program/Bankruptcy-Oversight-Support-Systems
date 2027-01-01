@@ -1203,6 +1203,132 @@ describe('search screen', () => {
       expect(trackEventMock).toHaveBeenCalledWith(linkEvent, { msFromFirstSearch: 3000 });
     });
   });
+  describe('screen reader announcements', () => {
+    const resultCount = () => screen.getByTestId('search-result-count');
+    const alertRole = (id: string) => screen.getByTestId(`alert-${id}`).getAttribute('role');
+
+    async function searchByCaseNumber(caseNumber: string) {
+      const caseNumberInput = getCaseNumberInput();
+      await waitFor(() => expect(caseNumberInput).toBeEnabled());
+      await userEvent.type(caseNumberInput, caseNumber);
+      await userEvent.click(getSearchButton());
+    }
+
+    test('should not make the whole results panel a live region', () => {
+      renderWithoutProps();
+
+      const panel = document.querySelector('.search-results-panel');
+      expect(panel).not.toHaveAttribute('role');
+      expect(panel).not.toHaveAttribute('aria-live');
+    });
+
+    test('should announce only the result count once results load', async () => {
+      renderWithoutProps();
+
+      expect(resultCount()).toHaveAttribute('role', 'status');
+      expect(resultCount()).toHaveClass('usa-sr-only');
+      expect(resultCount()).toBeEmptyDOMElement();
+
+      await userEvent.click(getSearchButton());
+
+      await waitFor(() => expect(resultCount().textContent).toBe('2 cases found'));
+    });
+
+    test('should announce the total count across pages, not the count on this page', async () => {
+      searchCasesSpy.mockResolvedValue({
+        ...searchResponseBody,
+        pagination: { ...searchResponseBody.pagination!, totalCount: 1234 },
+      });
+      renderWithoutProps();
+
+      await userEvent.click(getSearchButton());
+
+      await waitFor(() => expect(resultCount().textContent).toBe('1,234 cases found'));
+    });
+
+    test('should clear the announcement while a new search is running', async () => {
+      renderWithoutProps();
+      await userEvent.click(getSearchButton());
+      await waitFor(() => expect(resultCount().textContent).toBe('2 cases found'));
+
+      searchCasesSpy.mockReturnValue(new Promise(() => {}));
+      await searchByCaseNumber('00-11111');
+
+      await waitFor(() => expect(resultCount()).toBeEmptyDOMElement());
+    });
+
+    test('should announce "No Open cases found" from the persistent status region', async () => {
+      searchCasesSpy.mockResolvedValue(emptySearchResponseBody);
+      renderWithoutProps();
+      const region = resultCount();
+
+      await userEvent.click(getSearchButton());
+
+      await waitFor(() => expect(region.textContent).toBe('No Open cases found'));
+    });
+
+    test('should announce "No cases found" from the persistent status region', async () => {
+      searchCasesSpy.mockResolvedValue(emptySearchResponseBody);
+      renderWithoutProps();
+      const region = resultCount();
+
+      await searchByCaseNumber('00-11111');
+
+      await waitFor(() => expect(region.textContent).toBe('No cases found'));
+    });
+
+    test('should not announce a result message when a search fails', async () => {
+      searchCasesSpy.mockRejectedValue({ message: 'some error' });
+      renderWithoutProps();
+
+      await searchByCaseNumber('00-00000');
+
+      await waitForFailedSearchToEnd();
+      expect(resultCount()).toBeEmptyDOMElement();
+    });
+
+    test('should announce "Enter search terms" politely', () => {
+      renderWithoutProps();
+
+      expect(alertRole('default-state-alert')).toBe('status');
+    });
+
+    test('should announce "No Open cases found" politely', async () => {
+      searchCasesSpy.mockResolvedValue(emptySearchResponseBody);
+      renderWithoutProps();
+
+      await userEvent.click(getSearchButton());
+
+      await waitFor(() =>
+        expect(screen.getByTestId('alert-no-results-alert')).toHaveTextContent(
+          'No Open cases found',
+        ),
+      );
+      expect(alertRole('no-results-alert')).toBe('status');
+    });
+
+    test('should announce "No cases found" politely', async () => {
+      searchCasesSpy.mockResolvedValue(emptySearchResponseBody);
+      renderWithoutProps();
+
+      await searchByCaseNumber('00-11111');
+
+      await waitFor(() =>
+        expect(screen.getByTestId('alert-no-results-alert')).toHaveTextContent('No cases found'),
+      );
+      expect(alertRole('no-results-alert')).toBe('status');
+    });
+
+    test('should still announce a search error assertively', async () => {
+      searchCasesSpy.mockRejectedValue({ message: 'some error' });
+      renderWithoutProps();
+
+      await searchByCaseNumber('00-00000');
+
+      await waitForFailedSearchToEnd();
+      expect(alertRole('search-error-alert')).toBe('alert');
+    });
+  });
 });
 
 describe('validateFormData function', () => {

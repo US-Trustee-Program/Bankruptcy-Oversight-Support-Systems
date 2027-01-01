@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { RadioRef } from '@/lib/type-declarations/input-fields';
 import Radio, { RadioProps } from './Radio';
 import testingUtilities from '@/lib/testing/testing-utilities';
@@ -140,5 +141,54 @@ describe('Tests for USWDS Input component.', () => {
     // The component should not crash and should handle the undefined/null case
     const checkedValueDiv = screen.getByTestId('checked-value');
     expect(checkedValueDiv).toBeInTheDocument();
+  });
+
+  test('should expose exactly one radio, named by its label', () => {
+    renderWithoutProps();
+
+    const radios = screen.getAllByRole('radio');
+    expect(radios).toHaveLength(1);
+    expect(radios[0]).toHaveAccessibleName('RadioLabelText');
+  });
+
+  test('should expose each option in a group exactly once', () => {
+    render(
+      <>
+        <Radio {...defaultProps} id="1" label="First" />
+        <Radio {...defaultProps} id="2" label="Second" />
+      </>,
+    );
+
+    const radios = screen.getAllByRole('radio');
+    expect(radios).toHaveLength(2);
+    expect(radios[0]).toHaveAccessibleName('First');
+    expect(radios[1]).toHaveAccessibleName('Second');
+  });
+
+  test('should report the selection made through the ref to assistive technology', () => {
+    renderWithoutProps();
+    const radio = screen.getByRole('radio');
+
+    act(() => ref.current?.check(true));
+    expect(radio).toBeChecked();
+
+    act(() => ref.current?.check(false));
+    expect(radio).not.toBeChecked();
+  });
+
+  test('should report a disabled radio as disabled and ignore clicks on it', async () => {
+    renderWithoutProps();
+    const radio = screen.getByRole('radio');
+    onChangeHandlerSpy.mockClear();
+
+    act(() => ref.current?.disable(true));
+    expect(radio).toHaveAttribute('aria-disabled', 'true');
+
+    await userEvent.click(radio);
+    expect(onChangeHandlerSpy).not.toHaveBeenCalled();
+    expect(radio).not.toBeChecked();
+
+    act(() => ref.current?.disable(false));
+    expect(radio).toHaveAttribute('aria-disabled', 'false');
   });
 });

@@ -49,7 +49,7 @@ export type SearchResultsProps = {
   trackResultClicks?: boolean;
   onStartSearching?: () => void;
   onEndSearching?: () => void;
-  onResultsChanged?: (hasResults: boolean, closedCasesCount?: number) => void;
+  onResultsChanged?: (hasResults: boolean, closedCasesCount?: number, totalCount?: number) => void;
   onSearchError?: (error: unknown) => void;
   header: (props: SearchResultsHeaderProps) => JSX.Element;
   row: (props: SearchResultsRowProps) => JSX.Element;
@@ -93,6 +93,7 @@ function SearchResults(props: SearchResultsProps) {
       onResultsChanged?.(
         response.data.length > 0,
         (response.pagination as CasesPagination | undefined)?.closedCasesCount,
+        response.pagination?.totalCount ?? response.data.length,
       );
     } else {
       setSearchResults(null);
