@@ -55,6 +55,33 @@ except `security-scan`: its runbook sets the repository secret `AZ_SECURITY_SCAN
 both security-scan workflows read. `deploy-security-scan-storage.yml` also reads the repository
 secrets `AZ_SECURITY_SCAN_RG` and `AZ_SECURITY_SCAN_STORAGE_NAME`.
 
+## Deployment branch policies
+
+A branch runs its own copy of the workflow YAML and could edit a job's `environment:` to select a
+`*-main` environment. The federated credential's subject has no branch, so the GitHub environment's
+deployment branch policy is what stops that. The reason is recorded in the
+[ADR](../../../../docs/architecture/decision-records/GithubActionsOidcLeastPrivilege.md#deployment-branch-policies).
+
+Checked against GitHub on 2027-01-01:
+
+- **Allow `main` only:** every `*-main` environment (`build-frontend-main`, `build-info-main`,
+  `dast-main`, `deploy-code-main`, `deploy-main`, `e2e-main`, `endpoint-test-main`,
+  `infrastructure-deploy-main`), plus `remove-branch`, `dora-metrics`, `dora-metrics-read`,
+  `Main-Gov` and `github-pages`.
+- **No policy:** every `*-branch` environment, `security-scan`, `Develop`, `chatops`, `copilot` and
+  the leftover `deploy-branch-narrow-test` (see [Open work](#open-work)).
+- Every environment lets admins bypass its policy.
+
+To list the policies again:
+
+```sh
+gh api repos/US-Trustee-Program/Bankruptcy-Oversight-Support-Systems/environments/ENV-NAME/deployment-branch-policies \
+  --jq '[.branch_policies[].name]'
+```
+
+Create a new `*-main` environment with its policy before any workflow run reaches it. GitHub creates
+a missing environment with no branch policy.
+
 ## Identities and roles
 
 | GitHub environment        | App registration                                | Runbook                                               | Primary role                                | Scope                                                                                                            |
@@ -144,12 +171,11 @@ these grants from `deploy-branch` and was validated by a full branch deploy (`ca
 `cams-xxxx` IDs are beads; run `bd show <id>` to read one.
 
 - [#3211](https://github.com/US-Trustee-Program/Bankruptcy-Oversight-Support-Systems/issues/3211)
-  (`cams-usehy`) tracks closing two paths from repository write access to Azure access: `-branch`
-  identities with subscription-scope roles (`infrastructure-deploy-branch`, `e2e-branch`,
-  `deploy-code-branch`, `endpoint-test-branch`, `dast-branch`), and branch YAML selecting a `*-main`
-  environment, none of which has a deployment branch policy. It also covers narrowing the `-main`
-  identities and removing `Main-Gov`'s policy entry for the deleted
-  `CAMS-760-least-privilege-gha-permissions` branch.
+  (`cams-usehy`) tracks narrowing the `-branch` identities that still hold subscription-scope roles
+  (`infrastructure-deploy-branch`, `e2e-branch`, `deploy-code-branch`, `endpoint-test-branch`,
+  `dast-branch`) and the `-main` identities. Its other path, branch YAML selecting a `*-main`
+  environment, is closed by [deployment branch policies](#deployment-branch-policies). Whether
+  admins keep the ability to bypass them on `*-main` environments is still open.
 - `deploy-main` keeps subscription-scope Contributor because main deploys create resource groups.
   Narrowing it is tracked in `cams-y8s2`.
 - `deploy-branch`'s Contributor on `rg-analytics` and `bankruptcy-oversight-support-systems` covers
@@ -163,6 +189,7 @@ these grants from `deploy-branch` and was validated by a full branch deploy (`ca
   `deploy-branch` cutover. Its runbook comment still gives the old per-commit reason. Tracked in
   `cams-q0dq4`.
 - The `deploy-branch-narrow-test` GitHub environment and the `cams-deploy-branch-narrow-test-oidc`
-  app registration, left from testing the cutover, still existed on 2026-11-02. The environment has
-  no deployment branch policy, and the app registration still holds Contributor on four resource
-  groups shared with main. Deleting both is tracked in `cams-8mu2p`.
+  app registration, left from testing the cutover, still existed on 2026-11-02, and the environment
+  still existed on 2027-01-01. The environment has no deployment branch policy, and the app
+  registration still held Contributor on four resource groups shared with main when last checked.
+  Deleting both is tracked in `cams-8mu2p`.

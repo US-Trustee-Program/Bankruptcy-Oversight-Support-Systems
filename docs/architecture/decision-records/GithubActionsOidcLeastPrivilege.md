@@ -82,6 +82,18 @@ Each reusable workflow that requires Azure access is assigned a dedicated GitHub
 
 These GitHub environments hold **no variables and exactly one secret**: `AZ_CLIENT_ID`, the client ID of the app registration that environment's federated credential is attached to. It must live at environment scope precisely because it differs per environment — that is what makes the environment an OIDC anchor. Everything shared across environments (`AZ_TENANT_ID`, `AZ_SUBSCRIPTION_ID`, `AZURE_ENVIRONMENT`) stays at repository scope. `security-scan` is the exception: its environment holds nothing, and its workflows read the repository-level `AZ_SECURITY_SCAN_CLIENT_ID` instead.
 
+### Deployment Branch Policies
+
+The subject template carries no branch, and a branch runs its own copy of the workflow YAML. A branch that edits a job's `environment:` expression could therefore select a `*-main` environment and receive that identity's token. A GitHub deployment branch policy closes this: every environment whose identity may act on main's resources allows only `main`, and GitHub does not start a job that names that environment on any other ref, so the job never requests a token.
+
+- Every `*-main` environment, `remove-branch`, `dora-metrics`, `dora-metrics-read` and `Main-Gov` has a branch policy allowing `main` only.
+- `*-branch` environments and `security-scan` have no branch policy, because every branch uses them. Their bound is their role and scope, which is why no `-branch` identity should hold a subscription-scope role.
+- Create an environment, with its policy, before any workflow run reaches it. If a job names an environment that does not exist, GitHub creates it with no branch policy.
+- Testing a change to a `*-main` path from a branch needs a temporary policy entry for that branch. Remove the entry when the test ends: a policy naming a deleted branch admits anyone who recreates that branch.
+- Admins can bypass environment policies. For an admin, only narrowing an identity's role and scope limits what a `*-main` identity can do.
+
+The current policies are listed in the [OIDC identity inventory](../../../ops/scripts/utility/federated-credentials/README.md#deployment-branch-policies).
+
 ### Azure Federated Credentials
 
 Each GitHub environment maps to one Azure federated credential on a dedicated app registration. Least privilege is expressed primarily through **role choice**: each identity gets the narrowest Azure role that covers its workflow's work, and where no built-in role is narrow enough, a custom role holding only the needed actions is preferred over a broader built-in. For example, deploying or deleting an Azure Deployment Stack created with `--deny-settings-mode denyDelete` requires `Microsoft.Resources/deploymentStacks/manageDenySetting/action`, which belongs to neither Contributor nor the built-in Deployment Stack Contributor role — only to Deployment Stack Owner, which is far broader — so a custom role grants that one action instead.
@@ -136,7 +148,8 @@ Accepted
 - GitHub environments hold no variables and no secret other than `AZ_CLIENT_ID` (`security-scan`'s holds nothing); all other environment-specific configuration lives in Azure Key Vault
 - Two Key Vaults are maintained (main and branch) with identical secret names; any change to a vault secret is a two-step operation — update main vault, then branch vault
 - A compromise of one vault cannot affect the other environment
-- Adding a new workflow that requires Azure access requires: creating a GitHub environment holding only `AZ_CLIENT_ID`, creating an Azure app registration with a federated credential, granting the narrowest Azure role that covers its work, and granting Key Vault Secrets User access to the specific secrets needed in each vault
+- Branch policies, not the OIDC subject, keep branch workflows from obtaining `*-main` identities. They are GitHub settings outside the repository, so a change to them is not reviewed in a pull request, and admins can bypass them
+- Adding a new workflow that requires Azure access requires: creating a GitHub environment holding only `AZ_CLIENT_ID` (a `*-main` environment with a branch policy allowing `main` only, created before any run reaches it), creating an Azure app registration with a federated credential, granting the narrowest Azure role that covers its work, and granting Key Vault Secrets User access to the specific secrets needed in each vault
 - Adding a Bicep module that creates a role assignment additionally requires granting the deploying identity `roleAssignments/write` at that assignment's scope; omitting it fails at deploy time with no earlier signal
 - The `PGP_SIGNING_PASSPHRASE` encrypted-input pattern is no longer needed once Key Vault migration is complete
 - Non-deployment workflows (security scan, DAST) that previously had no GitHub environment can now be given stable OIDC subjects without branch constraints
