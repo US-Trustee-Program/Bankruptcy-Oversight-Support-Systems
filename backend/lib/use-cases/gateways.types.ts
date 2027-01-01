@@ -63,6 +63,7 @@ import {
   TrusteeSummary,
   ZoomInfo,
 } from '@common/cams/trustees';
+import { PublicContactInformation } from '@common/cams/contact';
 import { TrusteeNote } from '@common/cams/trustee-notes';
 import {
   CaseAppointment,
@@ -748,6 +749,15 @@ export interface TrusteesRepository extends Reads<Trustee>, Releasable {
   countTrusteesByBankAndSoftware(softwareId: string, bankId: string): Promise<number>;
   setPhoneticTokens(trusteeId: string, tokens: string[]): Promise<void>;
   setZoomInfo(trusteeId: string, zoomInfo: ZoomInfo): Promise<void>;
+  /**
+   * Replaces only the public contact, and only if the trustee has not been saved since updatedOn.
+   * Returns false, changing nothing, when it has.
+   */
+  setPublicContactIfUnchanged(
+    trusteeId: string,
+    updatedOn: string,
+    publicContact: PublicContactInformation,
+  ): Promise<boolean>;
   deleteAll(): Promise<number>;
 }
 

@@ -1,5 +1,6 @@
 import { ApplicationContext } from '../../types/basic';
 import { createAuditRecord } from '@common/cams/auditable';
+import { PublicContactInformation } from '@common/cams/contact';
 import { getCamsErrorWithStack } from '../../../common-errors/error-utilities';
 import { CamsPaginationResponse, TrusteesRepository } from '../../../use-cases/gateways.types';
 import { BaseMongoRepository } from './utils/base-mongo-repository';
@@ -664,6 +665,28 @@ export class TrusteesMongoRepository extends BaseMongoRepository implements Trus
     } catch (originalError) {
       throw getCamsErrorWithStack(originalError, MODULE_NAME, {
         message: `Failed to set zoom info for trustee ${trusteeId}.`,
+      });
+    }
+  }
+
+  async setPublicContactIfUnchanged(
+    trusteeId: string,
+    updatedOn: string,
+    publicContact: PublicContactInformation,
+  ): Promise<boolean> {
+    try {
+      const doc = using<TrusteeDocument>();
+      const query = and(
+        doc('documentType').equals('TRUSTEE'),
+        doc('trusteeId').equals(trusteeId),
+        doc('updatedOn').equals(updatedOn),
+      );
+      await this.getAdapter<TrusteeDocument>().updateOne(query, { public: publicContact });
+      return true;
+    } catch (originalError) {
+      if (isNotFoundError(originalError)) return false;
+      throw getCamsErrorWithStack(originalError, MODULE_NAME, {
+        message: `Failed to set public contact for trustee ${trusteeId}.`,
       });
     }
   }

@@ -87,39 +87,59 @@ CAMS (`trustees`, `trustee-appointments`). Run the report from Admin → Trustee
 TOD and CAMS trustees in the environment add to the counts. All appointments are in the Southern
 District of New York (0208); TOD rows use district `Southern`, serving state `New York`.
 
-| CAMS trustee (TOD ID)                  | Profile result                                                                                    | Appointment result                                                                                                              |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| **Avery Exact** (9900010)              | No difference                                                                                     | Ch 7 panel matches; Ch 13 standing covers only division 081 in CAMS: "Divisions narrowed in CAMS"                               |
-| **Robert Brown** (9900021)             | Name differs                                                                                      | Ch 7 matches; Ch 13 standing is in TOD only                                                                                     |
-| **Jamie Firm** (9900022)               | Company name differs                                                                              | Ch 13 standing is in CAMS only; the TOD row's district can't be mapped: 1 TOD appointment not translated                        |
-| **Kai Mover** (9900023)                | Public address differs                                                                            | Ch 7 panel in TOD is off-panel in CAMS: one appointment in TOD only and one in CAMS only                                        |
-| **Lane Backoffice** (9900024)          | Internal address differs                                                                          | Ch 7 status differs (active in TOD, voluntarily suspended in CAMS)                                                              |
-| **Morgan Caller** (9900025)            | Phone differs                                                                                     | Ch 7 appointed date differs                                                                                                     |
-| **Noel Mailer** (9900026)              | Email differs                                                                                     | Ch 7 status effective date differs                                                                                              |
-| **Sam Splitstreet** (9900027)          | No difference: TOD has `2700 Split Ave, Suite 3` on one line, CAMS has it on two                  | Ch 7 panel matches                                                                                                              |
-| **Jude Apptmerged** (9900069, 9900070) | No difference (merged from two TOD records)                                                       | No difference: Ch 7 panel matches 9900069's, the first in truIds, not 9900070's resigned one; Ch 13 standing comes from 9900070 |
-| **Vale Pageorder** (9900041, 9900501)  | No difference: CAMS holds 9900041's contact; 9900501 only adds a company                          | Ch 7 panel matches                                                                                                              |
-| **Lark Mixed** (9900055, 9900506)      | No difference: 9900506's public contact, 9900055's internal address; the records' emails disagree | Ch 7 panel matches                                                                                                              |
-| **Moss Twin** (9900057, 9900058)       | No difference: CAMS matches 9900057; 9900058's email was edited, so the records' emails disagree  | Ch 7 panel matches                                                                                                              |
-| **Nell Twooffice** (9900059, 9900507)  | No difference: CAMS holds 9900507's office; the records' address and phone disagree               | Ch 7 panel matches                                                                                                              |
-| **Arlo Faxdiffers** (9900080)          | Fax differs                                                                                       | Ch 7 panel matches                                                                                                              |
-| **Bryn Faxcamsonly** (9900081)         | Fax differs: only CAMS has a number                                                               | Ch 7 panel matches                                                                                                              |
-| **Cleo Faxtodonly** (9900082)          | Fax differs: only TOD has a number                                                                | Ch 7 panel matches                                                                                                              |
-| **Faye Faxleadingone** (9900085)       | No difference: TOD has the same fax with a leading 1                                              | Ch 7 panel matches                                                                                                              |
-| **Greer Faxzeros** (9900086)           | No difference: TOD fax `000-000-0000` counts as no number                                         | Ch 7 panel matches                                                                                                              |
-| **Kerry Faxtie** (9900091, 9900092)    | No difference: CAMS holds 9900092's fax; the records' faxes disagree                              | Ch 7 panel matches                                                                                                              |
-| TOD only: 9900030, 9900051, 9900054    | In TOD only (9900051 flagged "In TOD only, status missing (needs review)")                        | Not compared                                                                                                                    |
-| **Xen Native** (TOD ID 9900099)        | In CAMS only                                                                                      | Not compared                                                                                                                    |
+| CAMS trustee (TOD ID)                      | Profile result                                                                                      | Appointment result                                                                                                              |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Avery Exact** (9900010)                  | No difference                                                                                       | Ch 7 panel matches; Ch 13 standing covers only division 081 in CAMS: "Divisions narrowed in CAMS"                               |
+| **Robert Brown** (9900021)                 | Name differs                                                                                        | Ch 7 matches; Ch 13 standing is in TOD only                                                                                     |
+| **Jamie Firm** (9900022)                   | Company name differs                                                                                | Ch 13 standing is in CAMS only; the TOD row's district can't be mapped: 1 TOD appointment not translated                        |
+| **Kai Mover** (9900023)                    | Public address differs                                                                              | Ch 7 panel in TOD is off-panel in CAMS: one appointment in TOD only and one in CAMS only                                        |
+| **Lane Backoffice** (9900024)              | Internal address differs                                                                            | Ch 7 status differs (active in TOD, voluntarily suspended in CAMS)                                                              |
+| **Morgan Caller** (9900025)                | Phone differs                                                                                       | Ch 7 appointed date differs                                                                                                     |
+| **Noel Mailer** (9900026)                  | Email differs                                                                                       | Ch 7 status effective date differs                                                                                              |
+| **Sam Splitstreet** (9900027)              | No difference: TOD has `2700 Split Ave, Suite 3` on one line, CAMS has it on two                    | Ch 7 panel matches                                                                                                              |
+| **Jude Apptmerged** (9900069, 9900070)     | No difference (merged from two TOD records)                                                         | No difference: Ch 7 panel matches 9900069's, the first in truIds, not 9900070's resigned one; Ch 13 standing comes from 9900070 |
+| **Vale Pageorder** (9900041, 9900501)      | No difference: CAMS holds 9900041's contact; 9900501 only adds a company                            | Ch 7 panel matches                                                                                                              |
+| **Lark Mixed** (9900055, 9900506)          | No difference: 9900506's public contact, 9900055's internal address; the records' emails disagree   | Ch 7 panel matches                                                                                                              |
+| **Moss Twin** (9900057, 9900058)           | No difference: CAMS matches 9900057; 9900058's email was edited, so the records' emails disagree    | Ch 7 panel matches                                                                                                              |
+| **Nell Twooffice** (9900059, 9900507)      | No difference: CAMS holds 9900507's office; the records' address and phone disagree                 | Ch 7 panel matches                                                                                                              |
+| **Arlo Faxdiffers** (9900080)              | Fax differs                                                                                         | Ch 7 panel matches                                                                                                              |
+| **Bryn Faxcamsonly** (9900081)             | Fax differs: only CAMS has a number                                                                 | Ch 7 panel matches                                                                                                              |
+| **Cleo Faxtodonly** (9900082)              | Fax differs: only TOD has a number                                                                  | Ch 7 panel matches                                                                                                              |
+| **Faye Faxleadingone** (9900085)           | No difference: TOD has the same fax with a leading 1                                                | Ch 7 panel matches                                                                                                              |
+| **Greer Faxzeros** (9900086)               | No difference: TOD fax `000-000-0000` counts as no number                                           | Ch 7 panel matches                                                                                                              |
+| **Kerry Faxtie** (9900091, 9900092)        | No difference: CAMS holds 9900092's fax; the records' faxes disagree                                | Ch 7 panel matches                                                                                                              |
+| **Linden Faxundecided** (9900095, 9900096) | Fax differs: only TOD has numbers. The two records match CAMS equally well and their faxes disagree | Ch 7 panel matches                                                                                                              |
+| **Marlow Faxelsewhere** (9900097, 9900098) | No difference: CAMS matches 9900097, which has no fax; the records' emails disagree                 | Ch 7 panel matches                                                                                                              |
+| TOD only: 9900030, 9900051, 9900054        | In TOD only (9900051 flagged "In TOD only, status missing (needs review)")                          | Not compared                                                                                                                    |
+| **Xen Native** (TOD ID 9900099)            | In CAMS only                                                                                        | Not compared                                                                                                                    |
 
 Fax numbers are compared only when the feature flag `trustee-public-office-fax` is on. The seed
 writes the TOD column `TRUSTEES.FAX`, so it fails in an environment whose TOD lacks it.
 
-Totals from these trustees, with the flag on: 19 compared, 3 in TOD only, 1 in CAMS only, 9 profile
-differences (3 of them fax), 4 with linked TOD records that disagree (Lark Mixed, Moss Twin, Nell
-Twooffice, Kerry Faxtie); with the flag off, 6 profile differences and 3 that disagree. Either way:
-2 appointments in TOD only, 2 in CAMS only, 3 appointment differences, 1 divisions narrowed, 1 TOD
-appointment not translated. SDNY's divisions come from DXTR; if dev lists other than 081, 084 and
-087 for 0208, the seeded full-district appointments are also noted as narrowed.
+Totals from these trustees, with the flag on: 21 compared, 3 in TOD only, 1 in CAMS only, 10 profile
+differences (4 of them fax), 6 with linked TOD records that disagree (Lark Mixed, Moss Twin, Nell
+Twooffice, Kerry Faxtie, Linden Faxundecided, Marlow Faxelsewhere); with the flag off, 6 profile
+differences and 4 that disagree. Either way: 2 appointments in TOD only, 2 in CAMS only, 3
+appointment differences, 1 divisions narrowed, 1 TOD appointment not translated. SDNY's divisions
+come from DXTR; if dev lists other than 081, 084 and 087 for 0208, the seeded full-district
+appointments are also noted as narrowed.
+
+**Fax load.** These trustees also serve the one-time load of fax numbers from TOD
+([runbook](/operations/load-tod-fax-numbers.md)). A first run after seeding gives:
+
+| Trustee                                                     | Result                                                                                                                   |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Cleo Faxtodonly**                                         | Loaded: `312-555-0182`. The report then shows no fax difference                                                          |
+| **Linden Faxundecided**                                     | To review: the closest TOD records have different numbers                                                                |
+| **Marlow Faxelsewhere**                                     | To review: the closest TOD record has no number, but the other has one                                                   |
+| **Greer Faxzeros**                                          | Unusable in TOD                                                                                                          |
+| **Arlo Faxdiffers**, **Bryn Faxcamsonly**, **Kerry Faxtie** | Already had a fax                                                                                                        |
+| **Faye Faxleadingone**                                      | History added: CAMS already holds TOD's number, with no history saying who added it, which looks like an unfinished load |
+| **Xen Native**                                              | TOD record missing                                                                                                       |
+| Everyone else                                               | No fax in TOD                                                                                                            |
+
+To repeat a first run, unseed and seed again. Seeding alone keeps the load's history, so Cleo would
+be listed for review as removed in CAMS.
 
 **Causes.** The original load wrote no trustee history, so a difference has a CAMS cause only where
 the scenario seeds history (`AUDIT_*` documents in `trustees`, all by the seeded editor **Casey
@@ -137,7 +157,7 @@ Clerk**, on 2026-11-25 unless noted). Every other row with a cause reads "Differ
 | TOD only, not translated, linked TOD records disagree | None                                               | No cause (nothing in CAMS to attribute them to)                                  |
 
 Cause totals from these trustees: 4 changed or created in CAMS (Morgan's phone, Lane's status,
-Jamie's company name, Xen) and 12 differed since load (7 other profile differences, 3 of them fax, 2
+Jamie's company name, Xen) and 13 differed since load (8 other profile differences, 4 of them fax, 2
 appointments in CAMS only, 2 other appointment differences, 1 divisions narrowed).
 
 **Notification email outcomes.** Each row changed or created in CAMS shows whether the trustee

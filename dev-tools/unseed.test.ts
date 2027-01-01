@@ -235,4 +235,10 @@ describe('cosmosUnseedFilter', () => {
   test('does not match by trustee in collections the app never writes for seeded candidates', () => {
     expect(cosmosUnseedFilter('trustees').$or).not.toContainEqual(seededTrusteeCondition);
   });
+
+  test('also matches history the TOD fax load wrote for a seeded trustee', () => {
+    expect(cosmosUnseedFilter('trustees').$or).toContainEqual({
+      trusteeId: { $regex: '^seed-trustee-data-report-' },
+    });
+  });
 });

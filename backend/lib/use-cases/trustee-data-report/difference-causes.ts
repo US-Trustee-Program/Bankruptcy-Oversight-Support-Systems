@@ -6,11 +6,19 @@ import {
   TrusteeDataDifference,
   TrusteeProfileField,
 } from '@common/cams/trustee-data-report';
-import { ACMS_SYSTEM_USER_REFERENCE, SYSTEM_USER_REFERENCE } from '@common/cams/auditable';
+import {
+  ACMS_SYSTEM_USER_REFERENCE,
+  SYSTEM_USER_REFERENCE,
+  TOD_FAX_LOAD_USER_REFERENCE,
+} from '@common/cams/auditable';
 import { normalizeForComparison, ProfileSource, profileValue } from './compare-trustee-profiles';
 import { fieldValue } from './compare-trustee-appointments';
 
-const SYSTEM_USER_IDS = [SYSTEM_USER_REFERENCE.id, ACMS_SYSTEM_USER_REFERENCE.id];
+const SYSTEM_USER_IDS = [
+  SYSTEM_USER_REFERENCE.id,
+  ACMS_SYSTEM_USER_REFERENCE.id,
+  TOD_FAX_LOAD_USER_REFERENCE.id,
+];
 
 const SINCE_LOAD: TrusteeDataCause = { type: 'since-load' };
 
@@ -159,7 +167,7 @@ function assertNever(kind: never): never {
 
 /**
  * Adds a cause to each row that CAMS can be blamed for. An edit is the cause of a field row only
- * when it changed that field; edits by the system and ACMS are not CAMS user changes. The latest
+ * when it changed that field; edits by the system, ACMS and the TOD fax load are not CAMS user changes. The latest
  * qualifying edit names the user and date. Rows only TOD has get no cause.
  *
  * @param history - trustee history entries, for any trustees; each row uses its own trustee's.

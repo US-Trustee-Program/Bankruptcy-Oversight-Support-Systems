@@ -160,6 +160,8 @@ describe('trustee-data-report scenario', () => {
       ['fax-leading-one', []],
       ['fax-unusable', []],
       ['merged-fax', []],
+      ['fax-load-tied', []],
+      ['fax-load-closest-none', []],
     ])('should give the %s trustee exactly the findings %j', async (slug, expected) => {
       expect(await findings(slug)).toEqual(expected);
     });
@@ -242,6 +244,18 @@ describe('trustee-data-report scenario', () => {
       expect(trustee.internal?.address).toEqual(internalAddressOf(first));
     });
 
+    test('should give the fax-load-closest-none trustee a fax only in the record it does not match', async () => {
+      const { trustee, first, second } = await seeded('fax-load-closest-none');
+
+      expect(trustee.public).toEqual(publicContactOf(first));
+      expect(first.FAX).toBeNull();
+      expect(second.FAX).toBe('312-555-0198');
+      expect(publicContactOf(second)).toEqual({
+        ...publicContactOf(first),
+        email: 'marlow.old@example.com',
+      });
+    });
+
     test('should hold every field of the untouched record, whose twin has another email', async () => {
       const { trustee, first, second } = await seeded('merged-twin-edited');
 
@@ -275,6 +289,7 @@ describe('trustee-data-report scenario', () => {
       ['fax-leading-one', ['312-555-0185'], ['1-312-555-0185']],
       ['fax-unusable', [], ['000-000-0000']],
       ['merged-fax', ['312-555-0192'], ['312-555-0191', '312-555-0192']],
+      ['fax-load-tied', [], ['312-555-0195', '312-555-0196']],
     ])(
       'should give the %s trustee CAMS fax %j and TOD fax %j, and nothing else that differs',
       async (slug, camsFaxes, todFaxes) => {
@@ -296,12 +311,21 @@ describe('trustee-data-report scenario', () => {
       },
     );
 
+    test('should give every trustee the date it was saved, without which the fax load skips it', async () => {
+      const trustees = rowsOf(await generate(), 'trustees').filter(
+        (doc) => doc.documentType === 'TRUSTEE',
+      );
+
+      expect(trustees.length).toBeGreaterThan(0);
+      trustees.forEach((trustee) => expect(trustee.updatedOn).toEqual(expect.any(String)));
+    });
+
     test('should leave every other trustee without a fax number, in TOD and in CAMS', async () => {
       const ops = await generate();
       const todWithFax = rowsOf(ops, 'TRUSTEES').filter((row) => row.FAX !== null);
       const camsWithFax = trusteesOf(ops).filter(({ public: contact }) => faxesOf(contact).length);
 
-      expect(todWithFax).toHaveLength(6);
+      expect(todWithFax).toHaveLength(9);
       expect(camsWithFax.map(({ id }) => id.replace('seed-trustee-data-report-', ''))).toEqual([
         'fax',
         'fax-cams-only',
@@ -311,7 +335,7 @@ describe('trustee-data-report scenario', () => {
     });
   });
 
-  test('should link 19 CAMS trustees to TOD, leave 3 TOD trustees unlinked, and add 1 CAMS-only trustee', async () => {
+  test('should link 21 CAMS trustees to TOD, leave 3 TOD trustees unlinked, and add 1 CAMS-only trustee', async () => {
     const ops = await generate();
     const todIds = new Set(rowsOf(ops, 'TRUSTEES').map((row) => String(row.ID)));
     const cams = trusteesOf(ops);
@@ -319,7 +343,7 @@ describe('trustee-data-report scenario', () => {
     const camsOnly = cams.filter((trustee) => !linked.includes(trustee));
     const linkedTodIds = new Set(linked.flatMap((trustee) => trustee.legacy.truIds));
 
-    expect(linked).toHaveLength(19);
+    expect(linked).toHaveLength(21);
     expect([...todIds].filter((id) => !linkedTodIds.has(id))).toHaveLength(3);
     expect(camsOnly.map((trustee) => trustee.legacy.truIds)).toEqual([[String(MISSING_TOD_ID)]]);
   });
