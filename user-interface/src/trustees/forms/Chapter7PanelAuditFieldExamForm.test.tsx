@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { BrowserRouter } from 'react-router-dom';
 import Chapter7PanelAuditFieldExamForm, {
@@ -25,6 +25,14 @@ vi.mock('react-router-dom', async () => {
   };
 });
 
+// Years are relative to today, so the fixtures stay inside the form's year lists.
+const CURRENT_YEAR = new Date().getFullYear();
+const UPCOMING_YEAR = CURRENT_YEAR + 1;
+const CHANGED_UPCOMING_YEAR = CURRENT_YEAR + 2;
+const FISCAL_YEAR = CURRENT_YEAR - 4;
+const CHANGED_LAST_AUDIT_FISCAL_YEAR = CURRENT_YEAR - 5;
+const CHANGED_COMPLETION_YEAR = CURRENT_YEAR - 3;
+
 const populatedDocument: TrusteeUpcomingKeyDates = {
   id: 'doc-001',
   documentType: 'TRUSTEE_UPCOMING_REPORT_DATES',
@@ -34,12 +42,12 @@ const populatedDocument: TrusteeUpcomingKeyDates = {
   createdOn: '2026-01-01T00:00:00.000Z',
   updatedBy: SYSTEM_USER_REFERENCE,
   updatedOn: '2026-01-01T00:00:00.000Z',
-  upcomingExamOrAuditYear: 2026,
+  upcomingExamOrAuditYear: UPCOMING_YEAR,
   upcomingExamOrAuditType: 'Audit',
   pastAudit: '2023-02-04',
-  lastAuditFiscalYear: 2023,
+  lastAuditFiscalYear: FISCAL_YEAR,
   pastFieldExam: '2025-04-12',
-  auditCompletionYear: 2023,
+  auditCompletionYear: FISCAL_YEAR,
   auditCompletionStatus: 'CLOSED',
   pastBackgroundQuestion: '2023-06-03',
 };
@@ -79,6 +87,17 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
     userEvent = TestingUtilities.setupUserEvent();
   });
 
+  function upcomingYearOptionValues() {
+    return within(screen.getByTestId('upcoming-exam-audit-year'))
+      .getAllByRole('option')
+      .map((option) => (option as HTMLOptionElement).value)
+      .filter(Boolean); // drops the "- Select -" placeholder, whose value is ''
+  }
+
+  function yearsFrom(firstYear: number, count: number) {
+    return Array.from({ length: count }, (_, i) => String(firstYear + i));
+  }
+
   test('shows forbidden message when user lacks TrusteeAdmin role', async () => {
     TestingUtilities.setUserWithRoles([CamsRole.CaseAssignmentManager]);
     vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({ data: null });
@@ -108,14 +127,54 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
     renderComponent();
 
     await waitFor(() => {
-      expect(screen.getByTestId('upcoming-exam-audit-year')).toHaveValue('2026');
+      expect(screen.getByTestId('upcoming-exam-audit-year')).toHaveValue(String(UPCOMING_YEAR));
     });
+    expect(upcomingYearOptionValues()).toEqual(yearsFrom(CURRENT_YEAR, 11));
     expect(screen.getByTestId('upcoming-exam-audit-type')).toHaveValue('Audit');
     expect(screen.getByTestId('past-audit')).toHaveValue('2023-02-04');
-    expect(screen.getByTestId('last-audit-fiscal-year')).toHaveValue('2023');
+    expect(screen.getByTestId('last-audit-fiscal-year')).toHaveValue(String(FISCAL_YEAR));
     expect(screen.getByTestId('past-field-exam')).toHaveValue('2025-04-12');
-    expect(screen.getByTestId('audit-completion-status-year')).toHaveValue('2023');
+    expect(screen.getByTestId('audit-completion-status-year')).toHaveValue(String(FISCAL_YEAR));
     expect(screen.getByTestId('audit-completion-status-status')).toHaveValue('CLOSED');
+  });
+
+  test('keeps a saved upcoming exam/audit year that has passed, ahead of the years from this year on', async () => {
+    const pastYear = CURRENT_YEAR - 3;
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({
+      data: { ...populatedDocument, upcomingExamOrAuditYear: pastYear },
+    });
+
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('upcoming-exam-audit-year')).toHaveValue(String(pastYear));
+    });
+    expect(upcomingYearOptionValues()).toEqual([String(pastYear), ...yearsFrom(CURRENT_YEAR, 11)]);
+    expect(screen.getByTestId('button-save-chapter7-panel-audit-field-exam')).toBeEnabled();
+  });
+
+  test('lists a saved upcoming exam/audit year equal to the current year only once', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({
+      data: { ...populatedDocument, upcomingExamOrAuditYear: CURRENT_YEAR },
+    });
+
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('upcoming-exam-audit-year')).toHaveValue(String(CURRENT_YEAR));
+    });
+    expect(upcomingYearOptionValues()).toEqual(yearsFrom(CURRENT_YEAR, 11));
+  });
+
+  test('offers upcoming exam/audit years from this year on when no past year is saved', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({ data: null });
+
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('edit-chapter7-panel-audit-field-exam')).toBeInTheDocument();
+    });
+    expect(upcomingYearOptionValues()).toEqual(yearsFrom(CURRENT_YEAR, 11));
   });
 
   test('shows empty inputs when API returns null', async () => {
@@ -213,12 +272,12 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
         expect.objectContaining({
           trusteeId: 'trustee-001',
           appointmentId: 'appointment-001',
-          upcomingExamOrAuditYear: 2026,
+          upcomingExamOrAuditYear: UPCOMING_YEAR,
           upcomingExamOrAuditType: 'Audit',
           pastAudit: '2023-02-04',
-          lastAuditFiscalYear: 2023,
+          lastAuditFiscalYear: FISCAL_YEAR,
           pastFieldExam: '2025-04-12',
-          auditCompletionYear: 2023,
+          auditCompletionYear: FISCAL_YEAR,
           auditCompletionStatus: 'CLOSED',
           pastBackgroundQuestion: '2023-06-03',
         }),
@@ -235,19 +294,34 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
 
     await waitFor(() => expect(screen.getByTestId('past-audit')).toHaveValue('2023-02-04'));
 
-    await userEvent.selectOptions(screen.getByTestId('upcoming-exam-audit-year'), '2027');
+    await userEvent.selectOptions(
+      screen.getByTestId('upcoming-exam-audit-year'),
+      String(CHANGED_UPCOMING_YEAR),
+    );
     await userEvent.selectOptions(screen.getByTestId('upcoming-exam-audit-type'), 'Field Exam');
-    await userEvent.selectOptions(screen.getByTestId('last-audit-fiscal-year'), '2022');
-    await userEvent.selectOptions(screen.getByTestId('audit-completion-status-year'), '2024');
+    await userEvent.selectOptions(
+      screen.getByTestId('last-audit-fiscal-year'),
+      String(CHANGED_LAST_AUDIT_FISCAL_YEAR),
+    );
+    await userEvent.selectOptions(
+      screen.getByTestId('audit-completion-status-year'),
+      String(CHANGED_COMPLETION_YEAR),
+    );
     await userEvent.selectOptions(
       screen.getByTestId('audit-completion-status-status'),
       'NOT_CLOSED',
     );
 
-    expect(screen.getByTestId('upcoming-exam-audit-year')).toHaveValue('2027');
+    expect(screen.getByTestId('upcoming-exam-audit-year')).toHaveValue(
+      String(CHANGED_UPCOMING_YEAR),
+    );
     expect(screen.getByTestId('upcoming-exam-audit-type')).toHaveValue('Field Exam');
-    expect(screen.getByTestId('last-audit-fiscal-year')).toHaveValue('2022');
-    expect(screen.getByTestId('audit-completion-status-year')).toHaveValue('2024');
+    expect(screen.getByTestId('last-audit-fiscal-year')).toHaveValue(
+      String(CHANGED_LAST_AUDIT_FISCAL_YEAR),
+    );
+    expect(screen.getByTestId('audit-completion-status-year')).toHaveValue(
+      String(CHANGED_COMPLETION_YEAR),
+    );
     expect(screen.getByTestId('audit-completion-status-status')).toHaveValue('NOT_CLOSED');
 
     await userEvent.click(screen.getByTestId('button-save-chapter7-panel-audit-field-exam'));
@@ -257,10 +331,10 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
         'trustee-001',
         'appointment-001',
         expect.objectContaining({
-          upcomingExamOrAuditYear: 2027,
+          upcomingExamOrAuditYear: CHANGED_UPCOMING_YEAR,
           upcomingExamOrAuditType: 'Field Exam',
-          lastAuditFiscalYear: 2022,
-          auditCompletionYear: 2024,
+          lastAuditFiscalYear: CHANGED_LAST_AUDIT_FISCAL_YEAR,
+          auditCompletionYear: CHANGED_COMPLETION_YEAR,
           auditCompletionStatus: 'NOT_CLOSED',
         }),
       );
@@ -366,7 +440,7 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
   });
 
   test.each([
-    ['audit-completion-status-year', '2023'],
+    ['audit-completion-status-year', String(FISCAL_YEAR)],
     ['audit-completion-status-status', 'CLOSED'],
   ])(
     'Save button is disabled and shows a message when only %s is cleared',
@@ -397,7 +471,9 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
 
     renderComponent();
 
-    await waitFor(() => expect(screen.getByTestId('upcoming-exam-audit-year')).toHaveValue('2026'));
+    await waitFor(() =>
+      expect(screen.getByTestId('upcoming-exam-audit-year')).toHaveValue(String(UPCOMING_YEAR)),
+    );
 
     await userEvent.selectOptions(screen.getByTestId('upcoming-exam-audit-year'), '');
 
@@ -441,7 +517,9 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
 
     renderComponent();
 
-    await waitFor(() => expect(screen.getByTestId('upcoming-exam-audit-year')).toHaveValue('2026'));
+    await waitFor(() =>
+      expect(screen.getByTestId('upcoming-exam-audit-year')).toHaveValue(String(UPCOMING_YEAR)),
+    );
 
     const yearSelect = screen.getByTestId('upcoming-exam-audit-year');
     const typeSelect = screen.getByTestId('upcoming-exam-audit-type');
@@ -458,7 +536,7 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
     renderComponent();
 
     await waitFor(() =>
-      expect(screen.getByTestId('audit-completion-status-year')).toHaveValue('2023'),
+      expect(screen.getByTestId('audit-completion-status-year')).toHaveValue(String(FISCAL_YEAR)),
     );
 
     await userEvent.selectOptions(screen.getByTestId('audit-completion-status-year'), '');
