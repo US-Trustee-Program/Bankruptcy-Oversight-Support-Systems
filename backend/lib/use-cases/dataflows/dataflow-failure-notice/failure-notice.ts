@@ -56,7 +56,8 @@ export function formatFailureNotice(
       group.messageIds.length > MAX_IDS_PER_QUEUE
         ? `, and ${group.messageIds.length - MAX_IDS_PER_QUEUE} more`
         : '';
-    return `${group.queue}: ${group.count}${group.complete ? '' : '+'} failed messages, earliest ${group.earliest.toISOString()}, latest ${group.latest.toISOString()}, message ids ${shown}${more}`;
+    const noun = group.complete && group.count === 1 ? 'message' : 'messages';
+    return `${group.queue}: ${group.count}${group.complete ? '' : '+'} failed ${noun}, earliest ${group.earliest.toISOString()}, latest ${group.latest.toISOString()}, message ids ${shown}${more}`;
   });
 
   const source = environment ? ` from ${environment}` : '';

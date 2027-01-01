@@ -420,6 +420,18 @@ describe('DataflowFailureNoticeUseCase', () => {
     );
   });
 
+  test('logs a listing failure that is not an Error as its string form', async () => {
+    vi.spyOn(queues, 'listQueues').mockRejectedValue('queue service unavailable');
+    const error = vi.spyOn(context.logger, 'error');
+
+    await new DataflowFailureNoticeUseCase().run(context);
+
+    expect(error).toHaveBeenCalledWith(
+      expect.any(String),
+      'Failure queues could not be listed: queue service unavailable',
+    );
+  });
+
   test('records a failed queue listing with its error message when there is no status code', async () => {
     vi.spyOn(queues, 'listQueues').mockRejectedValue(
       new Error('Missing required environment variable: AzureWebJobsDataflowsStorage'),

@@ -289,6 +289,26 @@ describe('SystemConfiguration', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 
+  test('shows the save error, not a crash, when a save returns no configuration', async () => {
+    vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
+      apiResponse({
+        dataflowFailureNoticeEnabled: true,
+        dataflowFailureNoticeWebhookUrl: WEBHOOK_URL,
+        dataflowFailureNoticeWebhookStatus: 'configured',
+      }),
+    );
+    vi.spyOn(Api2, 'updateSystemConfig').mockResolvedValue({} as never);
+
+    mountScreen();
+
+    const field = (await screen.findByLabelText('Slack webhook URL')) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: `${WEBHOOK_URL}/changed` } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText(/Changes could not be saved/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Slack webhook URL')).toBeInTheDocument();
+  });
+
   test('states the required URL format in the webhook field hint', async () => {
     vi.spyOn(Api2, 'getSystemConfig').mockResolvedValue(
       apiResponse({

@@ -110,6 +110,7 @@ function SystemConfigurationForm({ initialConfig }: { initialConfig: SystemConfi
         dataflowFailureNoticeEnabled: failureNoticeEnabled && webhookUrl.trim() !== '',
         dataflowFailureNoticeWebhookUrl: webhookUrl.trim(),
       });
+      if (!response.data) throw new Error('No configuration returned');
       applyConfig(response.data as SystemConfigStatus);
       globalAlert?.success('System configuration saved.');
     } catch (error) {

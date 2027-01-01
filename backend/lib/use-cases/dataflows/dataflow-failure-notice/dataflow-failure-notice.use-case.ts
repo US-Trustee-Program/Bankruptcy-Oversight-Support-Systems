@@ -61,7 +61,7 @@ export class DataflowFailureNoticeUseCase {
     } catch (error) {
       context.logger.error(
         MODULE_NAME,
-        `Failure queues could not be listed: ${(error as Error).message}`,
+        `Failure queues could not be listed: ${describeError(error)}`,
       );
       await recordDataflowFailureNoticeFailure(context, 'list', describeStorageError(error));
       return { outcome: 'list-failed', messages: 0, undeleted: 0 };
@@ -76,7 +76,7 @@ export class DataflowFailureNoticeUseCase {
         // An unreadable queue must not stop the notice for the others.
         context.logger.error(
           MODULE_NAME,
-          `Queue ${queue} could not be read: ${(error as Error).message}`,
+          `Queue ${queue} could not be read: ${describeError(error)}`,
         );
         unreadable.push(queue);
         scan = { messages: [], complete: false };
@@ -118,7 +118,7 @@ export class DataflowFailureNoticeUseCase {
     } catch (error) {
       context.logger.error(
         MODULE_NAME,
-        `Failed messages could not be saved to ${recordLocation} (${(error as Error).message}): ${messages} messages across ${groups.length} queue(s). No notice was sent and the messages stay in their queues.`,
+        `Failed messages could not be saved to ${recordLocation} (${describeError(error)}):${messages} messages across ${groups.length} queue(s). No notice was sent and the messages stay in their queues.`,
       );
       await recordDataflowFailureNoticeFailure(context, 'capture', describeStorageError(error));
       return { outcome: 'capture-failed', messages, undeleted: 0 };
@@ -168,7 +168,7 @@ async function removeFromQueues(
         undeleted++;
         context.logger.error(
           MODULE_NAME,
-          `Message ${message.messageId} in ${queue} could not be removed after its notice was sent (${(error as Error).message}). It will be reported again.`,
+          `Message ${message.messageId} in ${queue} could not be removed after its notice was sent (${describeError(error)}). It will be reported again.`,
         );
       }
     }
@@ -176,12 +176,16 @@ async function removeFromQueues(
   return undeleted;
 }
 
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function describeStorageError(error: unknown): string {
   const status = (error as { statusCode?: unknown }).statusCode;
   if (typeof status === 'number') {
     return `HTTP ${status}`;
   }
-  return error instanceof Error ? error.message : String(error);
+  return describeError(error);
 }
 
 function describeSendFailure(result: Extract<FailureNoticeSendResult, { sent: false }>): string {

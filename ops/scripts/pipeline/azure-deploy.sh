@@ -146,7 +146,7 @@ function az_stack_deploy_func() {
 # failure-record rule is merged into the account's current policy here rather than declared in Bicep.
 # Only the rule named below is replaced; every other rule on the account is kept.
 FAILURE_RECORD_RULE_NAME='expire-dataflow-failures'
-FAILURE_RECORD_RETENTION_DAYS=60
+FAILURE_RECORD_RETENTION_DAYS="${FAILURE_RECORD_RETENTION_DAYS:-60}"
 
 function apply_failure_record_retention_func() {
     local rg=$1
@@ -155,6 +155,11 @@ function apply_failure_record_retention_func() {
 
     if [[ -z "${account}" ]]; then
         echo "ERROR: deployment did not output dataflowsFailureRecordStorageAccountName; failure record retention was not applied." >&2
+        exit 1
+    fi
+
+    if [[ ! "${FAILURE_RECORD_RETENTION_DAYS}" =~ ^[0-9]+$ ]] || (( 10#${FAILURE_RECORD_RETENTION_DAYS} < 8 )); then
+        echo "ERROR: FAILURE_RECORD_RETENTION_DAYS must be a whole number of at least 8, because it must exceed the 7-day queue message expiry; got '${FAILURE_RECORD_RETENTION_DAYS}'." >&2
         exit 1
     fi
 

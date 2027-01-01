@@ -111,6 +111,16 @@ describe('AzureFailureQueueGateway', () => {
     expect(receiveMessages).toHaveBeenCalledTimes(3);
   });
 
+  test('reports a scan as incomplete when the count says messages remain but a receive comes back empty', async () => {
+    getProperties.mockResolvedValue(properties(3));
+    receiveMessages.mockResolvedValueOnce(batch([]));
+
+    const scan = await new AzureFailureQueueGateway(CONNECTION_STRING).scanQueue(QUEUE, 1000);
+
+    expect(scan).toEqual({ messages: [], complete: false });
+    expect(receiveMessages).toHaveBeenCalledTimes(1);
+  });
+
   test('reads an empty queue as complete without receiving', async () => {
     getProperties.mockResolvedValue(properties(0));
 

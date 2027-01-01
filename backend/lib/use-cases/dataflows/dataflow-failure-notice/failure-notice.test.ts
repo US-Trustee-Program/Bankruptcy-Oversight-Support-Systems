@@ -84,6 +84,24 @@ describe('formatFailureNotice', () => {
     expect(text).toContain('sync-cases-dlq: 2+ failed messages,');
   });
 
+  test('says message in the singular for exactly one complete message', () => {
+    const text = formatFailureNotice(
+      groupFailures([scan(SYNC_CASES_DLQ, [at('a', '2026-12-08T09:30:00Z')], true)]),
+      RECORD,
+    );
+
+    expect(text).toContain('sync-cases-dlq: 1 failed message,');
+  });
+
+  test('keeps messages in the plural for one message from a scan that stopped early', () => {
+    const text = formatFailureNotice(
+      groupFailures([scan(SYNC_CASES_DLQ, [at('a', '2026-12-08T09:30:00Z')], false)]),
+      RECORD,
+    );
+
+    expect(text).toContain('sync-cases-dlq: 1+ failed messages,');
+  });
+
   test('names the site in the header when one is given', () => {
     const text = formatFailureNotice(
       groupFailures([scan(SYNC_CASES_DLQ, [at('a', '2026-12-08T09:30:00Z')])]),
