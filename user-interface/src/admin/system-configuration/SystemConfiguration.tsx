@@ -45,6 +45,7 @@ export function SystemConfiguration() {
     (async () => {
       try {
         const response = await Api2.getSystemConfig();
+        if (!response.data) throw new Error('No configuration returned');
         if (!active) return;
         setInitialConfig(response.data as SystemConfigStatus);
       } catch (error) {
