@@ -87,6 +87,17 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
     userEvent = TestingUtilities.setupUserEvent();
   });
 
+  function upcomingYearOptionValues() {
+    return within(screen.getByTestId('upcoming-exam-audit-year'))
+      .getAllByRole('option')
+      .map((option) => (option as HTMLOptionElement).value)
+      .filter(Boolean); // drops the "- Select -" placeholder, whose value is ''
+  }
+
+  function yearsFrom(firstYear: number, count: number) {
+    return Array.from({ length: count }, (_, i) => String(firstYear + i));
+  }
+
   test('shows forbidden message when user lacks TrusteeAdmin role', async () => {
     TestingUtilities.setUserWithRoles([CamsRole.CaseAssignmentManager]);
     vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({ data: null });
@@ -127,17 +138,6 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
     expect(screen.getByTestId('audit-completion-status-status')).toHaveValue('CLOSED');
   });
 
-  function upcomingYearOptionValues() {
-    return within(screen.getByTestId('upcoming-exam-audit-year'))
-      .getAllByRole('option')
-      .map((option) => (option as HTMLOptionElement).value)
-      .filter(Boolean); // drops the "- Select -" placeholder, whose value is ''
-  }
-
-  function yearsFrom(firstYear: number, count: number) {
-    return Array.from({ length: count }, (_, i) => String(firstYear + i));
-  }
-
   test('keeps a saved upcoming exam/audit year that has passed, ahead of the years from this year on', async () => {
     const pastYear = CURRENT_YEAR - 3;
     vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({
@@ -151,6 +151,19 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
     });
     expect(upcomingYearOptionValues()).toEqual([String(pastYear), ...yearsFrom(CURRENT_YEAR, 11)]);
     expect(screen.getByTestId('button-save-chapter7-panel-audit-field-exam')).toBeEnabled();
+  });
+
+  test('lists a saved upcoming exam/audit year equal to the current year only once', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({
+      data: { ...populatedDocument, upcomingExamOrAuditYear: CURRENT_YEAR },
+    });
+
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('upcoming-exam-audit-year')).toHaveValue(String(CURRENT_YEAR));
+    });
+    expect(upcomingYearOptionValues()).toEqual(yearsFrom(CURRENT_YEAR, 11));
   });
 
   test('offers upcoming exam/audit years from this year on when no past year is saved', async () => {
