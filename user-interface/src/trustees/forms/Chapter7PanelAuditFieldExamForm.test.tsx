@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { BrowserRouter } from 'react-router-dom';
 import Chapter7PanelAuditFieldExamForm, {
@@ -116,6 +116,44 @@ describe('Chapter7PanelAuditFieldExamForm', () => {
     expect(screen.getByTestId('past-field-exam')).toHaveValue('2025-04-12');
     expect(screen.getByTestId('audit-completion-status-year')).toHaveValue('2023');
     expect(screen.getByTestId('audit-completion-status-status')).toHaveValue('CLOSED');
+  });
+
+  function upcomingYearOptionValues() {
+    return within(screen.getByTestId('upcoming-exam-audit-year'))
+      .getAllByRole('option')
+      .map((option) => (option as HTMLOptionElement).value)
+      .filter(Boolean);
+  }
+
+  function yearsFrom(firstYear: number, count: number) {
+    return Array.from({ length: count }, (_, i) => String(firstYear + i));
+  }
+
+  test('keeps a saved upcoming exam/audit year that has passed, ahead of the years from this year on', async () => {
+    const currentYear = new Date().getFullYear();
+    const pastYear = currentYear - 3;
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({
+      data: { ...populatedDocument, upcomingExamOrAuditYear: pastYear },
+    });
+
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('upcoming-exam-audit-year')).toHaveValue(String(pastYear));
+    });
+    expect(upcomingYearOptionValues()).toEqual([String(pastYear), ...yearsFrom(currentYear, 11)]);
+    expect(screen.getByRole('button', { name: /save/i })).toBeEnabled();
+  });
+
+  test('offers upcoming exam/audit years from this year on when no past year is saved', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({ data: null });
+
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('edit-chapter7-panel-audit-field-exam')).toBeInTheDocument();
+    });
+    expect(upcomingYearOptionValues()).toEqual(yearsFrom(new Date().getFullYear(), 11));
   });
 
   test('shows empty inputs when API returns null', async () => {
