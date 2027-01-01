@@ -402,6 +402,8 @@ export default function CaseDetailScreen(props: Readonly<CaseDetailProps>) {
 
   useEffect(() => {
     const nextNavState = mapNavState(location.pathname);
+    // navState is still the panel we are leaving: it changes only below. The announcement and
+    // the facet reset depend on that, so keep this effect keyed on location alone.
     if (nextNavState !== navState) {
       setPanelAnnouncement(`Showing ${CASE_NAV_LABELS[nextNavState]}`);
     }
@@ -499,6 +501,11 @@ export default function CaseDetailScreen(props: Readonly<CaseDetailProps>) {
   return (
     <MainContent className="record-detail" data-testid="case-detail">
       <DocumentTitle name={`Case ${getCaseNumber(caseId)}`} />
+      {/* A live region around the whole panel breaks NVDA's "say all", so announce only the panel change. */}
+      {/* Mounted during loading too: screen readers can miss a region that appears already filled. */}
+      <div role="status" className="usa-sr-only" data-testid="case-detail-panel-announcement">
+        {panelAnnouncement}
+      </div>
       {isLoading && (
         <>
           <CaseDetailHeader isLoading={isLoading} caseId={caseId} />
@@ -674,14 +681,6 @@ export default function CaseDetailScreen(props: Readonly<CaseDetailProps>) {
               </div>
             </div>
             <div className="grid-col-10 record-detail-content">
-              {/* A live region around the whole panel breaks NVDA's "say all", so announce only the panel change. */}
-              <div
-                role="status"
-                className="usa-sr-only"
-                data-testid="case-detail-panel-announcement"
-              >
-                {panelAnnouncement}
-              </div>
               <Suspense fallback={<LoadingSpinner />}>
                 <Routes>
                   <Route

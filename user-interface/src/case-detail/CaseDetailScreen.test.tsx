@@ -395,6 +395,28 @@ describe('Case Detail screen tests', () => {
       expect(announcement).toBeEmptyDOMElement();
     });
 
+    test('should announce a panel switch made while the case is still loading', async () => {
+      const userEvent = TestingUtilities.setupUserEvent();
+      let finishLoading: () => void = () => {};
+      vi.spyOn(Api2, 'getCaseDetail').mockReturnValue(
+        new Promise((resolve) => {
+          finishLoading = () => resolve({ data: defaultTestCaseDetail });
+        }),
+      );
+      await renderWithRoutes();
+      const announcement = screen.getByTestId('case-detail-panel-announcement');
+
+      await userEvent.click(screen.getByTestId('court-docket-link'));
+
+      await waitFor(() => expect(announcement).toHaveTextContent('Showing Court Docket'));
+
+      finishLoading();
+
+      // The same node must survive loading, or screen readers miss later announcements.
+      await screen.findByTestId('case-detail-heading-title');
+      expect(screen.getByTestId('case-detail-panel-announcement')).toBe(announcement);
+    });
+
     test('should announce the panel the side navigation switches to', async () => {
       const userEvent = TestingUtilities.setupUserEvent();
       await renderWithRoutes(defaultTestCaseDetail);

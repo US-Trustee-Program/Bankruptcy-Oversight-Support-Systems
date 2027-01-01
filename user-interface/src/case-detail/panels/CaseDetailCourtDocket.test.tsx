@@ -128,6 +128,26 @@ describe('court docket panel tests', () => {
     expect(document3NumberColumn?.querySelector('.usa-sr-only')).toHaveTextContent('Docket Number');
   });
 
+  test('should read a docket number of zero with its label', () => {
+    render(
+      <BrowserRouter>
+        <CaseDetailCourtDocket
+          caseId="081-12-12345"
+          docketEntries={[{ ...docketEntries[firstIndex], documentNumber: 0 }]}
+          searchString=""
+          hasDocketEntries={true}
+          isDocketLoading={false}
+        />
+      </BrowserRouter>,
+    );
+
+    const numberColumn = screen
+      .getByTestId('docket-entry-0')
+      .querySelector('.document-number-column');
+
+    expect(numberColumn).toHaveTextContent('Docket Number 0');
+  });
+
   describe('No docket entry alert tests', () => {
     test('should display alert when no docket entries are found', async () => {
       render(

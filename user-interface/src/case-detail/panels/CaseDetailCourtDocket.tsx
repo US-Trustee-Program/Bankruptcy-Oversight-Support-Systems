@@ -97,13 +97,11 @@ export default function CaseDetailCourtDocket(props: CaseDetailCourtDocketProps)
               >
                 <div className="grid-row">
                   <div className="grid-col-1 document-number-column">
-                    {docketEntry.documentNumber ? (
-                      <>
-                        {/* Screen readers ignore aria-label on a plain div, so the label is text. */}
-                        <span className="usa-sr-only">Docket Number </span>
-                        {docketEntry.documentNumber}
-                      </>
-                    ) : null}
+                    {/* Screen readers ignore aria-label on a plain div, so the label is text. */}
+                    {docketEntry.documentNumber != null && (
+                      <span className="usa-sr-only">Docket Number </span>
+                    )}
+                    {docketEntry.documentNumber}
                   </div>
                   <div className="grid-col-11">
                     <h4
