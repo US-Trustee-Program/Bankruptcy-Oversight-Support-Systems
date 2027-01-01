@@ -98,7 +98,7 @@ describe('court docket panel tests', () => {
     );
   });
 
-  test('should not render docket number if no docket number exists and aria-label should only be present if there is a docket number', () => {
+  test('should read each docket number with its label, and nothing when there is no number', () => {
     const document1Number = docketEntries[firstIndex].documentNumber;
     const document3Number = docketEntries[firstIndex + 2].documentNumber;
     render(
@@ -121,9 +121,31 @@ describe('court docket panel tests', () => {
     const document2NumberColumn = docketEntry2.querySelector('.document-number-column');
     const document3NumberColumn = docketEntry3.querySelector('.document-number-column');
 
-    expect(document1NumberColumn).toHaveAttribute('aria-label', `Docket Number ${document1Number}`);
-    expect(document2NumberColumn).not.toHaveAttribute('aria-label');
-    expect(document3NumberColumn).toHaveAttribute('aria-label', `Docket Number ${document3Number}`);
+    expect(document1NumberColumn).toHaveTextContent(`Docket Number ${document1Number}`);
+    expect(document2NumberColumn).toBeEmptyDOMElement();
+    expect(document3NumberColumn).toHaveTextContent(`Docket Number ${document3Number}`);
+    expect(document1NumberColumn?.querySelector('.usa-sr-only')).toHaveTextContent('Docket Number');
+    expect(document3NumberColumn?.querySelector('.usa-sr-only')).toHaveTextContent('Docket Number');
+  });
+
+  test('should read a docket number of zero with its label', () => {
+    render(
+      <BrowserRouter>
+        <CaseDetailCourtDocket
+          caseId="081-12-12345"
+          docketEntries={[{ ...docketEntries[firstIndex], documentNumber: 0 }]}
+          searchString=""
+          hasDocketEntries={true}
+          isDocketLoading={false}
+        />
+      </BrowserRouter>,
+    );
+
+    const numberColumn = screen
+      .getByTestId('docket-entry-0')
+      .querySelector('.document-number-column');
+
+    expect(numberColumn).toHaveTextContent('Docket Number 0');
   });
 
   describe('No docket entry alert tests', () => {

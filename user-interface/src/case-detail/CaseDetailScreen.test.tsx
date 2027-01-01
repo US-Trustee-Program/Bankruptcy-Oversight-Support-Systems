@@ -378,4 +378,64 @@ describe('Case Detail screen tests', () => {
     const trusteePanel = await screen.findByTestId('case-detail-trustee-panel');
     expect(trusteePanel).toBeInTheDocument();
   });
+
+  describe('screen reader announcements', () => {
+    test('should not make the panel content a live region', async () => {
+      await renderWithRoutes(defaultTestCaseDetail);
+
+      const panelContent = await screen.findByTestId('case-detail-filed-date');
+      expect(panelContent.closest('[aria-live]')).toBeNull();
+    });
+
+    test('should announce nothing when the screen first loads', async () => {
+      await renderWithRoutes(defaultTestCaseDetail);
+
+      const announcement = await screen.findByTestId('case-detail-panel-announcement');
+      expect(announcement).toHaveAttribute('role', 'status');
+      expect(announcement).toBeEmptyDOMElement();
+    });
+
+    test('should announce a panel switch made while the case is still loading', async () => {
+      const userEvent = TestingUtilities.setupUserEvent();
+      let finishLoading: () => void = () => {};
+      vi.spyOn(Api2, 'getCaseDetail').mockReturnValue(
+        new Promise((resolve) => {
+          finishLoading = () => resolve({ data: defaultTestCaseDetail });
+        }),
+      );
+      await renderWithRoutes();
+      const announcement = screen.getByTestId('case-detail-panel-announcement');
+
+      await userEvent.click(screen.getByTestId('court-docket-link'));
+
+      await waitFor(() => expect(announcement).toHaveTextContent('Showing Court Docket'));
+
+      finishLoading();
+
+      // The same node must survive loading, or screen readers miss later announcements.
+      await screen.findByTestId('case-detail-heading-title');
+      expect(screen.getByTestId('case-detail-panel-announcement')).toBe(announcement);
+    });
+
+    test('should announce the panel the side navigation switches to', async () => {
+      const userEvent = TestingUtilities.setupUserEvent();
+      await renderWithRoutes(defaultTestCaseDetail);
+
+      await userEvent.click(await screen.findByTestId('court-docket-link'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('case-detail-panel-announcement')).toHaveTextContent(
+          'Showing Court Docket',
+        );
+      });
+
+      await userEvent.click(screen.getByTestId('case-overview-link'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('case-detail-panel-announcement')).toHaveTextContent(
+          'Showing Case Overview',
+        );
+      });
+    });
+  });
 });
