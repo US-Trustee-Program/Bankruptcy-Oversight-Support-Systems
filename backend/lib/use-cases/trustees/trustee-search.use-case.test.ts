@@ -269,10 +269,7 @@ describe('TrusteeSearchUseCase', () => {
     const useCase = new TrusteeSearchUseCase();
     await useCase.searchTrustees(context, 'smith', '081');
 
-    // Asserts only the event name, properties/measurements payload, and logger -- not the
-    // 4th positional arg (always undefined in this use case today), so this test doesn't
-    // break on an unrelated change to completeTrace's exact parameter signature.
-    const [, eventName, eventBody, , logger] = completeSpy.mock.calls[0];
+    const [, eventName, eventBody, options] = completeSpy.mock.calls[0];
     expect(eventName).toBe('TrusteeManualSearchPerformed');
     expect(eventBody).toEqual(
       expect.objectContaining({
@@ -286,7 +283,7 @@ describe('TrusteeSearchUseCase', () => {
         }),
       }),
     );
-    expect(logger).toBe(context.logger);
+    expect(options?.logger).toBe(context.logger);
   });
 
   describe('division/chapter filtering', () => {
@@ -420,9 +417,9 @@ describe('TrusteeSearchUseCase', () => {
 
     await expect(useCase.searchTrustees(context, 'smith')).rejects.toThrow();
 
-    const [, eventName, eventBody, , logger] = completeSpy.mock.calls[0];
+    const [, eventName, eventBody, options] = completeSpy.mock.calls[0];
     expect(eventName).toBe('TrusteeManualSearchPerformed');
     expect(eventBody).toEqual(expect.objectContaining({ success: false }));
-    expect(logger).toBe(context.logger);
+    expect(options?.logger).toBe(context.logger);
   });
 });

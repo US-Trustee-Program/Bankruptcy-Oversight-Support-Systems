@@ -560,8 +560,10 @@ describe('TrusteeMatchVerificationUseCase', () => {
             candidateCount: 2,
           }),
         }),
-        [{ name: 'TrusteeVerificationResolutionMs', value: expect.any(Number) }],
-        context.logger,
+        {
+          metrics: [{ name: 'TrusteeVerificationResolutionMs', value: expect.any(Number) }],
+          logger: context.logger,
+        },
       );
     });
 
@@ -577,8 +579,7 @@ describe('TrusteeMatchVerificationUseCase', () => {
             resolutionPath: 'manual-search',
           }),
         }),
-        expect.anything(),
-        context.logger,
+        { metrics: expect.anything(), logger: context.logger },
       );
     });
 
@@ -598,8 +599,7 @@ describe('TrusteeMatchVerificationUseCase', () => {
         expect.objectContaining({
           properties: expect.objectContaining({ wasPreselectedConfirmed: 'true' }),
         }),
-        expect.anything(),
-        context.logger,
+        { metrics: expect.anything(), logger: context.logger },
       );
     });
 
@@ -618,8 +618,7 @@ describe('TrusteeMatchVerificationUseCase', () => {
           properties: expect.objectContaining({ wasPreselectedConfirmed: 'false' }),
           measurements: expect.objectContaining({ candidateCount: 0 }),
         }),
-        expect.anything(),
-        context.logger,
+        { metrics: expect.anything(), logger: context.logger },
       );
     });
 
@@ -634,8 +633,7 @@ describe('TrusteeMatchVerificationUseCase', () => {
         expect.objectContaining({
           measurements: expect.objectContaining({ resolutionMs: 0 }),
         }),
-        expect.anything(),
-        context.logger,
+        { metrics: expect.anything(), logger: context.logger },
       );
     });
 
@@ -681,8 +679,7 @@ describe('TrusteeMatchVerificationUseCase', () => {
           expect.anything(),
           'TrusteeMatchVerificationResolved',
           expect.objectContaining({ success: false, properties: { action: 'approve' } }),
-          undefined,
-          context.logger,
+          { logger: context.logger },
         );
       });
 

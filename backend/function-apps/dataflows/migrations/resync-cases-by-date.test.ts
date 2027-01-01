@@ -1028,8 +1028,7 @@ describe('resync-cases-by-date handleWriter', () => {
         properties: expect.objectContaining({ caseIds: `${CASE_B},${CASE_C}` }),
         measurements: { caseCount: 2 },
       }),
-      undefined,
-      expect.anything(),
+      { logger: expect.anything() },
     );
   });
 
@@ -1375,8 +1374,7 @@ describe('resync-cases-by-date handleWriter', () => {
         properties: expect.objectContaining({ caseIds: `${CASE_A},${CASE_B}` }),
         measurements: { caseCount: 2 },
       }),
-      undefined,
-      expect.anything(),
+      { logger: expect.anything() },
     );
   });
 

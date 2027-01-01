@@ -62,7 +62,6 @@ export function completeDataflowTrace(
       measurements,
       error: result.error,
     },
-    metrics,
-    logger,
+    { metrics, logger },
   );
 }

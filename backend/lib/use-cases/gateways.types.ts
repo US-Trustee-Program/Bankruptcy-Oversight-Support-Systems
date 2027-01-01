@@ -1151,14 +1151,18 @@ export interface TraceCompletion {
   error?: string;
 }
 
+export type TraceCompletionOptions = {
+  metrics?: { name: string; value: number }[];
+  logger?: LoggerImpl;
+};
+
 export interface ObservabilityGateway {
   startTrace(invocationId: string): ObservabilityTrace;
   completeTrace(
     trace: ObservabilityTrace,
     eventName: string,
     completion: TraceCompletion,
-    metrics?: { name: string; value: number }[],
-    logger?: LoggerImpl,
+    options?: TraceCompletionOptions,
   ): void;
 }
 

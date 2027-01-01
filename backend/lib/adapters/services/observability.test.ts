@@ -103,7 +103,7 @@ describe('AppInsightsObservability', () => {
         { name: 'MetricB', value: 7 },
       ];
 
-      gatewayWithLogger.completeTrace(trace, 'TestEvent', completion, metrics);
+      gatewayWithLogger.completeTrace(trace, 'TestEvent', completion, { metrics });
 
       expect(mockTrackMetric).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'MetricA', value: 42 }),
@@ -152,13 +152,9 @@ describe('AppInsightsObservability', () => {
       const trace = gatewayWithCachedLogger.startTrace(TEST_INVOCATION_ID);
       const completion: TraceCompletion = { success: false, properties: {}, measurements: {} };
 
-      gatewayWithCachedLogger.completeTrace(
-        trace,
-        'TestEvent',
-        completion,
-        undefined,
-        callTimeLogger,
-      );
+      gatewayWithCachedLogger.completeTrace(trace, 'TestEvent', completion, {
+        logger: callTimeLogger,
+      });
 
       expect(vi.mocked(callTimeLogger.error)).toHaveBeenCalledWith(
         expect.any(String),

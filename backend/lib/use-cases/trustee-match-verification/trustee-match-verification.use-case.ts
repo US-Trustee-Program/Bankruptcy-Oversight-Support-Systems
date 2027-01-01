@@ -547,8 +547,10 @@ export class TrusteeMatchVerificationUseCase {
             candidateCount: rankedTrusteeIds.length,
           },
         },
-        [{ name: 'TrusteeVerificationResolutionMs', value: resolutionMs }],
-        context.logger,
+        {
+          metrics: [{ name: 'TrusteeVerificationResolutionMs', value: resolutionMs }],
+          logger: context.logger,
+        },
       );
     } catch (originalError) {
       context.observability.completeTrace(
@@ -559,8 +561,7 @@ export class TrusteeMatchVerificationUseCase {
           properties: { action: 'approve' },
           measurements: {},
         },
-        undefined,
-        context.logger,
+        { logger: context.logger },
       );
       throw getCamsError(originalError, MODULE_NAME);
     }

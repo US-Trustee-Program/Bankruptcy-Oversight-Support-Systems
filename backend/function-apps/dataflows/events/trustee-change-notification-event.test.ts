@@ -58,8 +58,7 @@ describe('trustee-change-notification-event handler', () => {
         success: true,
         properties: { attempted: '2', failed: '0' },
       }),
-      undefined,
-      context.logger,
+      { logger: context.logger },
     );
   });
 
@@ -90,8 +89,7 @@ describe('trustee-change-notification-event handler', () => {
         success: false,
         properties: { attempted: '2', failed: '1' },
       }),
-      undefined,
-      context.logger,
+      { logger: context.logger },
     );
     expect(extraOutputsSetSpy).toHaveBeenCalledWith(TRUSTEE_CHANGE_NOTIFICATION_DLQ, {
       event,
@@ -142,8 +140,7 @@ describe('trustee-change-notification-event handler', () => {
       expect.anything(),
       'Trustee Change Notification',
       expect.objectContaining({ success: false }),
-      undefined,
-      context.logger,
+      { logger: context.logger },
     );
     expect(extraOutputsSetSpy).toHaveBeenCalledWith(TRUSTEE_CHANGE_NOTIFICATION_DLQ, {
       event,

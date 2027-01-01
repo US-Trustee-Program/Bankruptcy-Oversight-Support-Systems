@@ -4,6 +4,7 @@ import {
   ObservabilityGateway,
   ObservabilityTrace,
   TraceCompletion,
+  TraceCompletionOptions,
 } from '../../use-cases/gateways.types';
 
 const mongoConnectionStringPattern = /(?:mongodb(?:\+srv)?:\/\/)\S+/gi;
@@ -118,13 +119,12 @@ export class AppInsightsObservability implements ObservabilityGateway {
     trace: ObservabilityTrace,
     eventName: string,
     completion: TraceCompletion,
-    metrics?: { name: string; value: number }[],
-    logger?: LoggerImpl,
+    options?: TraceCompletionOptions,
   ): void {
     // Prefer the per-invocation logger passed at call time. This gateway is a
     // process-wide singleton, so the constructor-cached logger belongs to the
     // first invocation and would mislabel diagnostics in a warm worker.
-    const activeLogger = logger ?? this.logger;
+    const activeLogger = options?.logger ?? this.logger;
     const durationMs = Date.now() - trace.startTime;
 
     const properties: Record<string, string> = {
@@ -159,8 +159,8 @@ export class AppInsightsObservability implements ObservabilityGateway {
       measurements,
     });
 
-    if (metrics) {
-      for (const metric of metrics) {
+    if (options?.metrics) {
+      for (const metric of options.metrics) {
         client.trackMetric({
           name: metric.name,
           value: metric.value,

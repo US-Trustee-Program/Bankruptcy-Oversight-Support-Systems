@@ -680,12 +680,14 @@ describe('Case management tests', () => {
               totalCount: 1,
             }),
           }),
-          expect.arrayContaining([
-            expect.objectContaining({ name: 'SearchDuration' }),
-            expect.objectContaining({ name: 'SearchResultCount', value: 1 }),
-            expect.objectContaining({ name: 'SearchTotalCount', value: 1 }),
-          ]),
-          applicationContext.logger,
+          {
+            metrics: expect.arrayContaining([
+              expect.objectContaining({ name: 'SearchDuration' }),
+              expect.objectContaining({ name: 'SearchResultCount', value: 1 }),
+              expect.objectContaining({ name: 'SearchTotalCount', value: 1 }),
+            ]),
+            logger: applicationContext.logger,
+          },
         );
       });
 
@@ -712,8 +714,7 @@ describe('Case management tests', () => {
               debtorNameUsed: 'true',
             }),
           }),
-          expect.anything(),
-          applicationContext.logger,
+          { metrics: expect.anything(), logger: applicationContext.logger },
         );
       });
 
@@ -732,8 +733,7 @@ describe('Case management tests', () => {
             success: false,
             error: expect.stringContaining('test error'),
           }),
-          expect.anything(),
-          applicationContext.logger,
+          { metrics: expect.anything(), logger: applicationContext.logger },
         );
       });
 
@@ -756,8 +756,7 @@ describe('Case management tests', () => {
               debtorNameUsed: 'true',
             }),
           }),
-          expect.anything(),
-          applicationContext.logger,
+          { metrics: expect.anything(), logger: applicationContext.logger },
         );
       });
 
@@ -776,8 +775,7 @@ describe('Case management tests', () => {
               debtorNameUsed: 'false',
             }),
           }),
-          expect.anything(),
-          applicationContext.logger,
+          { metrics: expect.anything(), logger: applicationContext.logger },
         );
       });
 
@@ -809,8 +807,7 @@ describe('Case management tests', () => {
                 totalCount: 0,
               }),
             }),
-            expect.anything(),
-            applicationContext.logger,
+            { metrics: expect.anything(), logger: applicationContext.logger },
           );
         },
       );
@@ -843,8 +840,7 @@ describe('Case management tests', () => {
               excludeClosedCases: 'true',
             }),
           }),
-          expect.anything(),
-          applicationContext.logger,
+          { metrics: expect.anything(), logger: applicationContext.logger },
         );
       });
     });

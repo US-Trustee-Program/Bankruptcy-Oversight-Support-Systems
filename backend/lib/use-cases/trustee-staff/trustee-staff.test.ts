@@ -21,8 +21,7 @@ function expectPhoneAddedEvents(spy: MockInstance, count: number, contactType: s
       expect.anything(),
       'Phone Number Added',
       expect.objectContaining({ success: true, properties: { contactType } }),
-      undefined,
-      expect.anything(),
+      { logger: expect.anything() },
     );
   }
 }

@@ -528,13 +528,9 @@ describe('user-session.gateway test', () => {
     }
 
     function expectSignInEvent(spy: MockInstance, completion: unknown) {
-      expect(spy).toHaveBeenCalledWith(
-        expect.anything(),
-        SIGN_IN_EVENT,
-        completion,
-        undefined,
-        context.logger,
-      );
+      expect(spy).toHaveBeenCalledWith(expect.anything(), SIGN_IN_EVENT, completion, {
+        logger: context.logger,
+      });
     }
 
     function givenNewSessionWithGroups(groups: string[], user: CamsUserReference = mockUser) {
@@ -601,8 +597,7 @@ describe('user-session.gateway test', () => {
           },
           measurements: {},
         },
-        undefined,
-        context.logger,
+        { logger: context.logger },
       );
     });
 

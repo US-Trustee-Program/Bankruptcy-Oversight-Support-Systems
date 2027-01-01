@@ -714,8 +714,7 @@ export class UserAccessUseCase {
           },
           measurements: {},
         },
-        undefined,
-        context.logger,
+        { logger: context.logger },
       );
     } catch (error) {
       context.logger.error(MODULE_NAME, `RoleAssignmentAudit telemetry failed: ${error.message}`, {

@@ -626,8 +626,7 @@ describe('UserAccessUseCase', () => {
             replacedByAssignmentId: '',
           }),
         }),
-        undefined,
-        expect.anything(),
+        { logger: expect.anything() },
       );
       const { properties } = traceSpy.mock.calls[0][2];
       expect(properties).not.toHaveProperty('userName');
@@ -850,8 +849,7 @@ describe('UserAccessUseCase', () => {
         expect.anything(),
         'RoleAssignmentAudit',
         expect.objectContaining({ success: false }),
-        undefined,
-        expect.anything(),
+        { logger: expect.anything() },
       );
     });
 
@@ -1804,8 +1802,7 @@ describe('UserAccessUseCase', () => {
             replacedByAssignmentId: '',
           }),
         }),
-        undefined,
-        expect.anything(),
+        { logger: expect.anything() },
       );
     });
 

@@ -548,8 +548,7 @@ describe('TrusteesUseCase tests', () => {
         expect.anything(),
         'Trustee Name Edited',
         expect.objectContaining({ success: true }),
-        undefined,
-        context.logger,
+        { logger: context.logger },
       );
       expect(historyCreateSpy).not.toHaveBeenCalledWith(
         expect.objectContaining({ updatedBy: context.session.user }),
@@ -731,6 +730,7 @@ describe('TrusteesUseCase tests', () => {
         expect(call[2]).toEqual(
           expect.objectContaining({ success: true, properties: { contactType: 'internal' } }),
         );
+        expect(call[3]).toEqual({ logger: context.logger });
       });
     });
 

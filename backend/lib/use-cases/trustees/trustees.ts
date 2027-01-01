@@ -439,8 +439,7 @@ export class TrusteesUseCase {
           properties: { isMigrated: String(isMigrated) },
           measurements: {},
         },
-        undefined,
-        context.logger,
+        { logger: context.logger },
       );
     }
 
@@ -555,8 +554,7 @@ export class TrusteesUseCase {
         trace,
         'Phone Number Added',
         { success: true, properties: { contactType }, measurements: {} },
-        undefined,
-        context.logger,
+        { logger: context.logger },
       );
     }
   }
