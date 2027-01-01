@@ -77,6 +77,7 @@ export default function SearchScreen() {
   const [searchPredicate, setSearchPredicate] = useState<CasesSearchPredicate>({});
   const [hasResults, setHasResults] = useState<boolean | null>(null);
   const [closedCasesCount, setClosedCasesCount] = useState<number>(0);
+  const [resultCount, setResultCount] = useState<number>(0);
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [searchError, setSearchError] = useState<{ title: string; message: string } | null>(null);
 
@@ -93,10 +94,11 @@ export default function SearchScreen() {
     });
   }
 
-  function handleResultsChanged(hasResults: boolean, count?: number) {
+  function handleResultsChanged(hasResults: boolean, count?: number, totalCount?: number) {
     setSearchError(null);
     setHasResults(hasResults);
     setClosedCasesCount(count ?? 0);
+    setResultCount(totalCount ?? 0);
   }
 
   const showNoResultsOpenOnlyHint =
@@ -129,6 +131,17 @@ export default function SearchScreen() {
 
   const closedCasesCountMessage = `${closedCasesCount} closed ${closedCasesCount === 1 ? 'case matches' : 'cases match'} your search filters.`;
   const closedCasesGenericMessage = 'There may be closed cases that match your search filters.';
+
+  function getResultAnnouncement() {
+    if (isSearching || searchError || hasResults === null) return '';
+    if (hasResults) {
+      const formattedCount = new Intl.NumberFormat('en-US').format(resultCount);
+      return `${formattedCount} ${resultCount === 1 ? 'case' : 'cases'} found`;
+    }
+    return showNoResultsOpenOnlyHint || showNoResultsWithCountHint
+      ? 'No Open cases found'
+      : 'No cases found';
+  }
 
   const [showCaseNumberError, setShowCaseNumberError] = useState<boolean>(false);
   const [showDebtorNameError, setShowDebtorNameError] = useState<boolean>(false);
@@ -476,8 +489,14 @@ export default function SearchScreen() {
                 </div>
               </form>
             </div>
-            <div className="search-results-panel" role="status" aria-live="polite">
+            <div className="search-results-panel">
               <h2>Results</h2>
+              {/* Stays mounted so screen readers notice its text change; an alert that mounts
+                  already filled can go unannounced. Wrapping the whole panel in a live region
+                  would ask screen readers to read every alert and the full results table. */}
+              <div role="status" className="usa-sr-only" data-testid="search-result-count">
+                {getResultAnnouncement()}
+              </div>
               {!isValidSearchPredicate(searchPredicate) && (
                 <div className="search-alert">
                   <Alert
@@ -487,7 +506,7 @@ export default function SearchScreen() {
                     type={UswdsAlertStyle.Info}
                     show={true}
                     inline={true}
-                    role="alert"
+                    role="status"
                   ></Alert>
                 </div>
               )}
@@ -521,7 +540,7 @@ export default function SearchScreen() {
                           type={UswdsAlertStyle.Info}
                           show={true}
                           inline={true}
-                          role="alert"
+                          role="status"
                         ></Alert>
                       </div>
                     )}
@@ -534,7 +553,7 @@ export default function SearchScreen() {
                         type={UswdsAlertStyle.Info}
                         show={true}
                         inline={true}
-                        role="alert"
+                        role="status"
                       >
                         <ClosedCasesHintMessage
                           message={closedCasesGenericMessage}
@@ -552,7 +571,7 @@ export default function SearchScreen() {
                         type={UswdsAlertStyle.Info}
                         show={true}
                         inline={true}
-                        role="alert"
+                        role="status"
                       >
                         <ClosedCasesHintMessage
                           message={closedCasesCountMessage}
