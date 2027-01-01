@@ -176,6 +176,7 @@ describe('Chapter7PanelOtherKeyDatesForm', () => {
     expect(mockGlobalAlertRef.current.error).toHaveBeenCalledWith(
       'Failed to load Other key dates: Network error',
     );
+    expect(screen.getByTestId('button-save-chapter7-panel-other')).toBeDisabled();
   });
 
   test('shows error alert when save fails and re-enables save button', async () => {

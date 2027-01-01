@@ -105,9 +105,8 @@ export default function Chapter7PanelAuditFieldExamForm() {
       isLoading={shell.isLoading}
       canManage={shell.canManage}
       isSaving={shell.isSaving}
-      isSaveDisabled={
-        shell.loadFailed || hasAnyDateError || !!examOrAuditPairError || !!completionPairError
-      }
+      isSaveDisabled={hasAnyDateError || !!examOrAuditPairError || !!completionPairError}
+      loadFailed={shell.loadFailed}
       onSave={shell.handleSave}
       onCancel={shell.handleCancel}
     >

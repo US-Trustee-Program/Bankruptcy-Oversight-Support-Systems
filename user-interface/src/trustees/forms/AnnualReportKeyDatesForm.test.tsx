@@ -394,6 +394,48 @@ describe('AnnualReportKeyDatesForm', () => {
     expect(screen.getByTestId('annual-report-completion-status')).toHaveValue('COMPLETE');
   });
 
+  test('shows an empty form when the newly selected appointment has no stored key dates', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockImplementation(async (_trusteeId, appointmentId) => ({
+      data: appointmentId === 'appointment-002' ? null : storedDocument,
+    }));
+
+    const { rerender } = renderForm();
+    expect(await screen.findByTestId('annual-report-completion-status')).toHaveValue('INCOMPLETE');
+
+    mockUseParams.mockReturnValue({ trusteeId: 'trustee-001', appointmentId: 'appointment-002' });
+    rerender(formTree());
+
+    expect(await screen.findByTestId('annual-report-completion-status')).toHaveValue('');
+  });
+
+  test('ignores a failed load of the previous appointment while the newly selected one loads', async () => {
+    let rejectPrevious!: (reason: Error) => void;
+    let resolveSelected!: (value: { data: null }) => void;
+    const previousResponse = new Promise<{ data: null }>((_resolve, reject) => {
+      rejectPrevious = reject;
+    });
+    const selectedResponse = new Promise<{ data: null }>((resolve) => {
+      resolveSelected = resolve;
+    });
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockImplementation((_trusteeId, appointmentId) =>
+      appointmentId === 'appointment-002' ? selectedResponse : previousResponse,
+    );
+
+    const { rerender } = renderForm();
+    mockUseParams.mockReturnValue({ trusteeId: 'trustee-001', appointmentId: 'appointment-002' });
+    rerender(formTree());
+
+    await act(async () => {
+      rejectPrevious(new Error('network error'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.getByTestId('edit-annual-report-key-dates-loading')).toBeInTheDocument();
+
+    resolveSelected({ data: null });
+    expect(await screen.findByTestId('button-save-annual-report-key-dates')).toBeEnabled();
+    expect(mockGlobalAlertRef.current.error).not.toHaveBeenCalled();
+  });
+
   test('Save button is enabled when no key dates are stored yet', async () => {
     vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({ data: null });
 

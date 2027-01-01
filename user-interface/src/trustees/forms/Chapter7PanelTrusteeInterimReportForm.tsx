@@ -186,11 +186,11 @@ export default function Chapter7PanelTrusteeInterimReportForm() {
       canManage={shell.canManage}
       isSaving={shell.isSaving}
       isSaveDisabled={
-        shell.loadFailed ||
         !!tirPeriodPairError ||
         !!completionPairError ||
         shell.hasErrorAmong(['past-tpr-submission'])
       }
+      loadFailed={shell.loadFailed}
       onSave={shell.handleSave}
       onCancel={shell.handleCancel}
     >

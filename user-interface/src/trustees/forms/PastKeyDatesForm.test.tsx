@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { BrowserRouter } from 'react-router-dom';
 import PastKeyDatesForm from './PastKeyDatesForm';
@@ -104,14 +104,18 @@ const mockGlobalAlertRef = {
   },
 };
 
-function renderComponent() {
-  return render(
+function formTree() {
+  return (
     <BrowserRouter>
       <GlobalAlertContext.Provider value={mockGlobalAlertRef}>
         <PastKeyDatesForm />
       </GlobalAlertContext.Provider>
-    </BrowserRouter>,
+    </BrowserRouter>
   );
+}
+
+function renderComponent() {
+  return render(formTree());
 }
 
 describe('PastKeyDatesForm', () => {
@@ -123,6 +127,7 @@ describe('PastKeyDatesForm', () => {
     mockNavigate.mockClear();
     mockGlobalAlertRef.current.error.mockClear();
     mockUseNavigate.mockReturnValue(mockNavigate);
+    mockUseParams.mockReturnValue({ trusteeId: 'trustee-001', appointmentId: 'appointment-001' });
     TestingUtilities.setUserWithRoles([CamsRole.TrusteeAdmin]);
     vi.spyOn(Api2, 'getTrusteeAppointments').mockResolvedValue({ data: [ch12StandingAppointment] });
     userEvent = TestingUtilities.setupUserEvent();
@@ -989,11 +994,79 @@ describe('PastKeyDatesForm', () => {
     });
   });
 
+  test('keeps the selected appointment heading when a late response for the previous appointment arrives', async () => {
+    // Select a non-default variant: if the late write drops the selected entry,
+    // the heading falls back to the default (Chapter 12 standing) and this fails.
+    const previousAppointment: TrusteeAppointment = {
+      ...ch12StandingAppointment,
+      id: 'appointment-001',
+    };
+    const selectedAppointment: TrusteeAppointment = {
+      ...subvAppointment,
+      id: 'appointment-002',
+    };
+    let resolvePrevious!: (value: { data: TrusteeAppointment[] }) => void;
+    const previousResponse = new Promise<{ data: TrusteeAppointment[] }>((resolve) => {
+      resolvePrevious = resolve;
+    });
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({ data: null });
+    vi.spyOn(Api2, 'getTrusteeAppointments')
+      .mockReturnValueOnce(previousResponse)
+      .mockResolvedValueOnce({ data: [selectedAppointment] });
+
+    const { rerender } = renderComponent();
+    mockUseParams.mockReturnValue({ trusteeId: 'trustee-001', appointmentId: 'appointment-002' });
+    rerender(formTree());
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Edit Other Key Dates' })).toBeInTheDocument();
+    });
+
+    await act(async () => {
+      resolvePrevious({ data: [previousAppointment] });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByRole('heading', { name: 'Edit Other Key Dates' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Edit Past Key Dates' })).not.toBeInTheDocument();
+  });
+
+  test('Save button stays disabled when only the appointments load fails', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({ data: populatedDocument });
+    vi.spyOn(Api2, 'getTrusteeAppointments').mockRejectedValue(new Error('network error'));
+
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('button-save-past-key-dates')).toBeDisabled();
+    });
+  });
+
+  test('explains an appointment lookup failure without blaming key dates', async () => {
+    vi.spyOn(Api2, 'getUpcomingKeyDates').mockResolvedValue({ data: populatedDocument });
+    vi.spyOn(Api2, 'getTrusteeAppointments').mockRejectedValue(new Error('network error'));
+
+    renderComponent();
+
+    expect(await screen.findByText(/Unable to load this appointment's data/)).toBeInTheDocument();
+    expect(screen.queryByText(/Unable to load key dates/)).not.toBeInTheDocument();
+    expect(mockGlobalAlertRef.current.error).toHaveBeenCalledWith(
+      "Failed to load this appointment's data: network error",
+    );
+    expect(screen.getByTestId('button-save-past-key-dates')).toBeDisabled();
+  });
+
   test('Save button stays disabled when the initial load fails', async () => {
     vi.spyOn(Api2, 'getUpcomingKeyDates').mockRejectedValue(new Error('network error'));
 
     renderComponent();
 
+    expect(
+      await screen.findByText(/Unable to load key dates for this appointment/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Unable to load this appointment's data/)).not.toBeInTheDocument();
+    expect(mockGlobalAlertRef.current.error).toHaveBeenCalledWith(
+      'Failed to load past key dates: network error',
+    );
     await waitFor(() => {
       expect(screen.getByTestId('button-save-past-key-dates')).toBeDisabled();
     });

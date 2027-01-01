@@ -36,7 +36,7 @@ export default function Chapter7PanelOtherKeyDatesForm() {
     errorLabel: 'Other key dates',
   });
 
-  const isSaveDisabled = shell.loadFailed || shell.hasErrorAmong(['past-background-question']);
+  const isSaveDisabled = shell.hasErrorAmong(['past-background-question']);
 
   return (
     <KeyDatesFormShell
@@ -50,6 +50,7 @@ export default function Chapter7PanelOtherKeyDatesForm() {
       canManage={shell.canManage}
       isSaving={shell.isSaving}
       isSaveDisabled={isSaveDisabled}
+      loadFailed={shell.loadFailed}
       onSave={shell.handleSave}
       onCancel={shell.handleCancel}
     >
