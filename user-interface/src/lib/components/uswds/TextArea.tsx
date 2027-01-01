@@ -78,6 +78,11 @@ function TextArea_(props: TextAreaProps, ref: React.Ref<TextAreaRef>) {
 
   useImperativeHandle(ref, () => ({ clearValue, resetValue, setValue, getValue, disable, focus }));
 
+  const hasError = !!errorMessage && errorMessage.length > 0;
+  const describedBy =
+    [ariaDescription && ariaDescribedBy(), hasError && errorMessageId].filter(Boolean).join(' ') ||
+    undefined;
+
   return (
     <div className={`usa-form-group textarea-container ${props.className ?? ''}`}>
       <label
@@ -87,7 +92,7 @@ function TextArea_(props: TextAreaProps, ref: React.Ref<TextAreaRef>) {
         className={'usa-label' + (props.className && ` ${props.className}-label`)}
       >
         {label}
-        {required && <span className="required-form-field" />}
+        {required && <span className="required-form-field">*</span>}
       </label>
       {ariaDescription && (
         <div className="usa-hint" id={ariaDescribedBy()}>
@@ -108,15 +113,18 @@ function TextArea_(props: TextAreaProps, ref: React.Ref<TextAreaRef>) {
           value={inputValue}
           aria-invalid={errorMessage && errorMessage.length > 0 ? 'true' : undefined}
           aria-errormessage={errorMessage && errorMessage.length > 0 ? errorMessageId : undefined}
-          aria-describedby={ariaDescription ? ariaDescribedBy() : undefined}
+          aria-describedby={describedBy}
           ref={inputRef}
         ></textarea>
       </div>
-      {errorMessage && errorMessage.length > 0 && (
-        <div id={errorMessageId} className="cams-field-error-message">
-          {errorMessage}
-        </div>
-      )}
+      {/* Always rendered: a live region added along with its text is often not announced. */}
+      <div
+        id={hasError ? errorMessageId : undefined}
+        className={hasError ? 'cams-field-error-message' : undefined}
+        aria-live="polite"
+      >
+        {errorMessage}
+      </div>
     </div>
   );
 }

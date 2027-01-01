@@ -190,4 +190,16 @@ describe('Test Checkbox component', async () => {
     fireEvent.click(button, { detail: 1 });
     expect(checkboxOnClick).toHaveBeenCalled();
   });
+
+  test.each([
+    { required: true, expected: 'true' },
+    { required: false, expected: null },
+  ])(
+    'should set aria-required to $expected when required is $required',
+    ({ required, expected }) => {
+      renderWithProps({ label: 'Agree', required });
+
+      expect(screen.getByRole('checkbox').getAttribute('aria-required')).toBe(expected);
+    },
+  );
 });

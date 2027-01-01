@@ -144,6 +144,7 @@ function Checkbox_(props: CheckboxProps, ref: React.Ref<CheckboxRef>) {
         role="checkbox"
         aria-checked={isChecked}
         aria-disabled={props.disabled}
+        aria-required={props.required || undefined}
         tabIndex={props.disabled ? -1 : 0}
       >
         {props.label ?? <>&nbsp;</>}

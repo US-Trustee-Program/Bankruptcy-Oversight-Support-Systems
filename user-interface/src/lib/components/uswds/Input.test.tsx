@@ -390,3 +390,36 @@ describe('Input additional coverage tests', () => {
     expect(inputEl).toHaveClass(`usa-input usa-tooltip ${customClass}`);
   });
 });
+
+describe('Input error description', () => {
+  test.each([
+    {
+      name: 'the error alone',
+      props: { errorMessage: 'Name is required.' },
+      expected: 'input-1-field-error-message',
+    },
+    {
+      name: 'the hint, then the error',
+      props: { errorMessage: 'Name is required.', ariaDescription: 'Your legal name.' },
+      expected: 'input-hint-input-1 input-1-field-error-message',
+    },
+    {
+      name: 'the hint alone',
+      props: { ariaDescription: 'Your legal name.' },
+      expected: 'input-hint-input-1',
+    },
+  ])('should describe the field by $name', ({ props, expected }) => {
+    render(<Input id="input-1" label="Name" {...props} />);
+
+    expect(screen.getByTestId('input-1')).toHaveAttribute('aria-describedby', expected);
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription(
+      [props.ariaDescription, props.errorMessage].filter(Boolean).join(' '),
+    );
+  });
+
+  test('should have no description with no hint and no error', () => {
+    render(<Input id="input-1" label="Name" />);
+
+    expect(screen.getByTestId('input-1')).not.toHaveAttribute('aria-describedby');
+  });
+});

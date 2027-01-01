@@ -57,4 +57,22 @@ test.describe('Trustees', () => {
     const errorScanResults = await createAxeBuilder(trusteeProfilePage).analyze();
     expect(errorScanResults.violations).toEqual([]);
   });
+
+  test('public contact form showing required-field errors should not have accessibility issues', async ({
+    page,
+    context,
+  }) => {
+    const trusteeProfilePage = await openFirstTrusteeProfileInNewTab(page, context);
+    await trusteeProfilePage.getByRole('button', { name: /edit trustee public overview/i }).click();
+
+    // The mock trustee has no first or last name, so saving shows an error on both Input fields.
+    await trusteeProfilePage.getByRole('button', { name: /save/i }).click();
+    await expect(trusteeProfilePage.getByTestId('trustee-first-name')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    await trusteeProfilePage.waitForTimeout(ANALYZE_DELAY);
+    const errorScanResults = await createAxeBuilder(trusteeProfilePage).analyze();
+    expect(errorScanResults.violations).toEqual([]);
+  });
 });
