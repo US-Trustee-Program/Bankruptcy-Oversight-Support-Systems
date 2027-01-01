@@ -10,7 +10,11 @@ import {
 import BackfillPhoneticTokensUseCase, {
   BackfillCase,
 } from '../../../lib/use-cases/dataflows/backfill-phonetic-tokens';
-import { buildQueueError } from '../../../lib/use-cases/dataflows/queue-types';
+import {
+  buildQueueError,
+  isQueueError,
+  QueueError,
+} from '../../../lib/use-cases/dataflows/queue-types';
 import { CamsError } from '../../../lib/common-errors/cams-error';
 import { STORAGE_QUEUE_CONNECTION } from '../../../lib/storage-queues';
 import ModuleNames from '../module-names';
@@ -241,10 +245,21 @@ async function handlePage(cursor: CursorMessage, invocationContext: InvocationCo
 /**
  * handleError
  *
- * Route failed events to the retry queue for another attempt.
+ * Route failed events to the retry queue for another attempt; a QueueError goes to HARD_STOP.
  */
-async function handleError(event: BackfillEvent, invocationContext: InvocationContext) {
+async function handleError(
+  event: BackfillEvent | QueueError,
+  invocationContext: InvocationContext,
+) {
   const logger = ApplicationContextCreator.getLogger(invocationContext);
+  if (isQueueError(event)) {
+    logger.error(
+      MODULE_NAME,
+      `Queue error from ${event.module} ${event.activityName}: ${event.error.message}`,
+    );
+    invocationContext.extraOutputs.set(HARD_STOP, [event]);
+    return;
+  }
 
   logger.error(
     MODULE_NAME,
@@ -315,7 +330,7 @@ function setup() {
     connection: STORAGE_QUEUE_CONNECTION,
     queueName: DLQ.queueName,
     handler: handleError,
-    extraOutputs: [RETRY],
+    extraOutputs: [RETRY, HARD_STOP],
   });
 
   app.storageQueue(HANDLE_RETRY, {
@@ -326,6 +341,7 @@ function setup() {
   });
 }
 
+export { handleError };
 export default {
   MODULE_NAME,
   setup,
