@@ -199,6 +199,7 @@ describe('TrusteeDataReportMongoRepository', () => {
         publicAddress: 0,
         internalAddress: 0,
         phone: 2,
+        fax: 0,
         email: 0,
       },
       appointmentsTodOnly: 0,

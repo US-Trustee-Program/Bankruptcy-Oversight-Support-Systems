@@ -4,6 +4,7 @@ import {
   parseTodStatus,
   getDivisionOfficeName,
   formatPhoneNumber,
+  formatTodFax,
   formatZipCode,
   transformTrusteeRecord,
   transformAppointmentRecord,
@@ -187,6 +188,29 @@ describe('ATS Mappings', () => {
     });
   });
 
+  describe('formatTodFax', () => {
+    test.each(['212-555-0199', '(212) 555-0199', '2125550199', '1-212-555-0199'])(
+      'should format the usable fax number "%s"',
+      (fax) => {
+        expect(formatTodFax(fax)).toBe('212-555-0199');
+      },
+    );
+
+    test.each([
+      undefined,
+      '',
+      '   ',
+      'none',
+      '000-000-0000',
+      '1-000-000-0000',
+      '555-0199',
+      '212-555-0199 204',
+      '2-212-555-0199',
+    ])('should return undefined for the unusable fax number "%s"', (fax) => {
+      expect(formatTodFax(fax)).toBeUndefined();
+    });
+  });
+
   describe('formatPhoneNumber', () => {
     test('should format 10-digit phone numbers', () => {
       expect(formatPhoneNumber('5551234567')).toBe('555-123-4567');
@@ -241,6 +265,14 @@ describe('ATS Mappings', () => {
   });
 
   describe('transformTrusteeRecord', () => {
+    test('should not carry the TOD fax number, which the original load never read', () => {
+      const record: AtsTrusteeRecord = { ID: 1, LAST_NAME: 'Example', TELEPHONE: '2125550100' };
+
+      expect(transformTrusteeRecord({ ...record, FAX: '2125550199' })).toEqual(
+        transformTrusteeRecord(record),
+      );
+    });
+
     test('should transform complete trustee record', () => {
       const atsTrustee: AtsTrusteeRecord = {
         ID: 123,

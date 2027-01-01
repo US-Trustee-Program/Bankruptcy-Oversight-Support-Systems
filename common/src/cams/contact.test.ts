@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import {
+  getFaxPhone,
   getOfficePhone,
   getPhonesToDisplay,
   normalizeContactPhones,
@@ -105,6 +106,15 @@ describe('public contact phones', () => {
       expect(getOfficePhone(contact)).toStrictEqual(expected);
     },
   );
+
+  test.each([
+    ['typed phones', { phones: [office, fax] }, { number: '202-555-0101' }],
+    ['an office only', { phones: [office] }, undefined],
+    ['an untyped phone', { phone: untypedPhone }, undefined],
+    ['no contact', undefined, undefined],
+  ])('should read the Fax number, without its type, of %s', (_description, contact, expected) => {
+    expect(getFaxPhone(contact)).toStrictEqual(expected);
+  });
 
   test('should put the Office number first without changing the stored list', () => {
     const stored = [fax, office];

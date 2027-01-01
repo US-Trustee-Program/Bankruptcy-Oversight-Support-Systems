@@ -5,10 +5,11 @@
 -- serves; the matching CAMS trustees and every expected result are in
 -- scripts/trustee-data-report-fixtures.ts.
 --
--- ID layout: the report reads TOD 100 trustees per page in ID order. Scenario rows are 10-59,
--- filler rows 200-299 (03-seed-filler.sql), and 500-503, 506 and 507 hold the later records of
--- merged trustees, so those land on page 2 while their first records are on page 1. 504 and 505
--- are scenarios that live only on page 2, so a defect in a later page's results shows up.
+-- ID layout: the report reads TOD 100 trustees per page in ID order. Scenario rows are 10-59
+-- and 80-94 (60-70 are in 05-seed-appointments.sql), filler rows 200-299 (03-seed-filler.sql), and
+-- 500-503, 506 and 507 hold the later records of merged trustees, so those land on page 2 while
+-- their first records are on page 1. 504 and 505 are scenarios that live only on page 2, so a
+-- defect in a later page's results shows up.
 
 DELETE FROM CHAPTER_DETAILS
 GO
@@ -235,4 +236,53 @@ VALUES
   (505, 'Pagetwo', 'Sage', NULL, NULL,
    '5050 Second Pg', NULL, 'Springfield', 'IL', '62701', NULL, 'Y', 'N',
    NULL, NULL, NULL, NULL, NULL, NULL, '217-555-0155', 'sage.pagetwo@example.com')
+GO
+
+-- Fax scenarios (CAMS-998), S77-S88. Every other row has no fax number.
+INSERT INTO TRUSTEES
+  (ID, LAST_NAME, FIRST_NAME, STREET, CITY, STATE, ZIP, DISP_ON_WEB, DISP_ON_WEB_A2,
+   TELEPHONE, FAX, EMAIL_ADDRESS)
+VALUES
+  -- S77 fax differs
+  (80, 'Faxdiffers', 'Arlo', '8000 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0180', '312-555-0180', 'arlo.faxdiffers@example.com'),
+  -- S78 no fax in TOD; CAMS has one
+  (81, 'Faxcamsonly', 'Bryn', '8100 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0181', NULL, 'bryn.faxcamsonly@example.com'),
+  -- S79 fax in TOD; CAMS has none
+  (82, 'Faxtodonly', 'Cleo', '8200 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0182', '312-555-0182', 'cleo.faxtodonly@example.com'),
+  -- S80 the same fax with parentheses
+  (83, 'Faxformat', 'Dale', '8300 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0183', '(312) 555-0183', 'dale.faxformat@example.com'),
+  -- S81 the same fax with no punctuation
+  (84, 'Faxplain', 'Ezra', '8400 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0184', '3125550184', 'ezra.faxplain@example.com'),
+  -- S82 the same fax with a leading 1
+  (85, 'Faxleadingone', 'Faye', '8500 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0185', '1-312-555-0185', 'faye.faxleadingone@example.com'),
+  -- S83 fax of all zeros
+  (86, 'Faxzeros', 'Greer', '8600 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0186', '000-000-0000', 'greer.faxzeros@example.com'),
+  -- S84 fax with no area code
+  (87, 'Faxshort', 'Hollis', '8700 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0187', '555-0187', 'hollis.faxshort@example.com'),
+  -- S85 fax with extra digits after the number
+  (88, 'Faxextra', 'Ira', '8800 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0188', '312-555-0188 204', 'ira.faxextra@example.com'),
+  -- S86 two records with their own office and fax; CAMS holds the second (90)
+  (89, 'Faxoffices', 'Joss', '8900 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0189', '312-555-0189', 'joss.faxoffices@example.com'),
+  (90, 'Faxoffices', 'Joss', '9000 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0190', '312-555-0190', 'joss.faxoffices@example.com'),
+  -- S87 two records that differ only in fax; CAMS holds the second's (92)
+  (91, 'Faxtie', 'Kerry', '9100 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0191', '312-555-0191', 'kerry.faxtie@example.com'),
+  (92, 'Faxtie', 'Kerry', '9100 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0191', '312-555-0192', 'kerry.faxtie@example.com'),
+  -- S88 two records, only the first with a fax; CAMS has none
+  (93, 'Faxmissing', 'Lane', '9300 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0193', '312-555-0193', 'lane.faxmissing@example.com'),
+  (94, 'Faxmissing', 'Lane', '9300 Fax St', 'Springfield', 'IL', '62701', 'Y', 'N',
+   '217-555-0193', NULL, 'lane.faxmissing@example.com')
 GO

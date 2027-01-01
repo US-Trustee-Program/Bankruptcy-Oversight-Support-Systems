@@ -39,6 +39,7 @@ const TRUSTEE_COLUMNS = `
         T.ZIP_A2,
         T.ZIP_PLUS_A2,
         T.TELEPHONE,
+        T.FAX,
         T.EMAIL_ADDRESS`;
 
 const APPOINTMENT_COLUMNS = `

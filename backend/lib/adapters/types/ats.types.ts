@@ -33,6 +33,7 @@ export interface AtsTrusteeRecord {
   ZIP_PLUS_A2?: string;
   // Contact fields
   TELEPHONE?: string;
+  FAX?: string;
   EMAIL_ADDRESS?: string;
 }
 

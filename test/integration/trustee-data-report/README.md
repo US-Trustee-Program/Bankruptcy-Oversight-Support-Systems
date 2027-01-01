@@ -156,6 +156,19 @@ ones with their values.
 | S71 | No Log Analytics workspace is set; the November 2026 changes (S61, S64)           | The run records email records not available; those rows have no outcome     | Pass            |
 | S72 | Every other difference (since load, or only in TOD)                               | No email outcome                                                            | Pass            |
 | S73 | The whole run                                                                     | Rows by email outcome add up                                                | Pass            |
+| S77 | Fax differs                                                                       | One `fax` difference with both values                                       | Pass            |
+| S78 | Only CAMS has a fax                                                               | One `fax` difference with the CAMS value only                               | Pass            |
+| S79 | Only TOD has a fax                                                                | One `fax` difference with the TOD value only                                | Pass            |
+| S80 | TOD fax `(312) 555-0183`; CAMS has the same number                                | Nothing reported                                                            | Pass            |
+| S81 | TOD fax `3125550184`; CAMS has the same number                                    | Nothing reported                                                            | Pass            |
+| S82 | TOD fax `1-312-555-0185`; CAMS has the ten-digit number                           | Nothing reported                                                            | Pass            |
+| S83 | TOD fax `000-000-0000`; CAMS has none                                             | Nothing reported                                                            | Pass            |
+| S84 | TOD fax has too few digits; CAMS has none                                         | Nothing reported                                                            | Pass            |
+| S85 | TOD fax `312-555-0188 204`; CAMS has none                                         | Nothing reported                                                            | Pass            |
+| S86 | Merged; CAMS holds one record's office and fax                                    | No profile difference; differing address, phone and fax listed              | Pass            |
+| S87 | Merged; the records differ only in fax                                            | Compared against the one with CAMS's fax; differing faxes listed            | Pass            |
+| S88 | Merged; one record has a fax, CAMS has none                                       | One `fax` difference with the TOD value only                                | Pass            |
+| S89 | The run and the drill-in read, filtered to fax                                    | The run records that it compared fax; only fax rows are returned            | Pass            |
 | L1  | A run started through the start use case                                          | Completes on real infrastructure                                            | Pass            |
 | L2  | A run completes                                                                   | The lock is released                                                        | Pass            |
 | L3  | A second start while a run is active                                              | Refused with 409                                                            | Pass            |
@@ -197,6 +210,12 @@ ones with their values.
   record can then match an untouched one (S75), every trustee whose linked records hold different
   values is also listed (`tod-records-disagree`), as the Office of Oversight asked. A value on one
   record and none on another is not a disagreement; a partial address against a full one is.
+- **Fax (S77-S89, CAMS-998).** Fax is compared only when the feature flag
+  `trustee-public-office-fax` is on. The harness sets no LaunchDarkly key, so the test flags apply
+  and it is on; the backend unit tests cover a run with it off. A TOD fax is usable only if it has
+  ten digits after dropping a leading 1 and is not all zeros; anything else counts as no number. Fax
+  decides which linked record is closest only to break a tie, and only when CAMS has a fax:
+  otherwise a record with no fax would win and hide the number CAMS is missing (S88).
 - **S07 and S29 (product decisions, passing).** Confirmed by the product owner (2026-11-18): a
   linked TOD record with no name (3 in ATS_SUB) is compared as "Unknown" and flagged with a `name`
   difference, and a CAMS-native trustee with no TOD IDs is reported as CAMS only.

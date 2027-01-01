@@ -154,6 +154,12 @@ describe('trustee-data-report scenario', () => {
       ['merged-internal-address', []],
       ['merged-twin-edited', []],
       ['merged-two-offices', []],
+      ['fax', []],
+      ['fax-cams-only', []],
+      ['fax-tod-only', []],
+      ['fax-leading-one', []],
+      ['fax-unusable', []],
+      ['merged-fax', []],
     ])('should give the %s trustee exactly the findings %j', async (slug, expected) => {
       expect(await findings(slug)).toEqual(expected);
     });
@@ -179,35 +185,35 @@ describe('trustee-data-report scenario', () => {
     });
   });
 
+  // A simple reading of a TOD row, not the load's mapping. An empty TOD column is left out, and the
+  // CAMS key must then be absent too (checked with toEqual below).
+  const present = (key: string, value: unknown) => (value ? { [key]: value } : {});
+  const publicContactOf = (row: Row) => ({
+    address: {
+      countryCode: 'US',
+      address1: row.STREET,
+      ...present('address2', row.STREET1),
+      city: row.CITY,
+      state: row.STATE,
+      zipCode: row.ZIP,
+    },
+    phones: [{ number: row.TELEPHONE, type: 'office' }],
+    email: row.EMAIL_ADDRESS,
+    ...present('companyName', row.COMPANY),
+  });
+  const internalAddressOf = (row: Row) => ({
+    countryCode: 'US',
+    address1: row.STREET_A2,
+    ...present('address2', row.STREET1_A2),
+    city: row.CITY_A2,
+    state: row.STATE_A2,
+    zipCode: row.ZIP_A2,
+  });
+
   describe('merged trustees whose linked TOD records differ', () => {
     // These check the seed data only: CAMS equals the TOD record it should match, column by
-    // column. The helpers below are a simple reading of a TOD row, not the load's mapping, so
-    // that the report finds no profile difference for these trustees is checked by the
-    // integration harness scenarios S27 and S74-S76, not here. An empty TOD column is left out,
-    // and the CAMS key must then be absent too (checked with toEqual below).
-    const present = (key: string, value: unknown) => (value ? { [key]: value } : {});
-    const publicContactOf = (row: Row) => ({
-      address: {
-        countryCode: 'US',
-        address1: row.STREET,
-        ...present('address2', row.STREET1),
-        city: row.CITY,
-        state: row.STATE,
-        zipCode: row.ZIP,
-      },
-      phones: [{ number: row.TELEPHONE, type: 'office' }],
-      email: row.EMAIL_ADDRESS,
-      ...present('companyName', row.COMPANY),
-    });
-    const internalAddressOf = (row: Row) => ({
-      countryCode: 'US',
-      address1: row.STREET_A2,
-      ...present('address2', row.STREET1_A2),
-      city: row.CITY_A2,
-      state: row.STATE_A2,
-      zipCode: row.ZIP_A2,
-    });
-
+    // column. That the report finds no profile difference for these trustees is checked by the
+    // integration harness scenarios S27 and S74-S76, not here.
     async function seeded(slug: string) {
       const ops = await generate();
       const trustee = trusteeBySlug(ops, slug);
@@ -256,7 +262,56 @@ describe('trustee-data-report scenario', () => {
     });
   });
 
-  test('should link 13 CAMS trustees to TOD, leave 3 TOD trustees unlinked, and add 1 CAMS-only trustee', async () => {
+  describe('fax cases', () => {
+    const faxesOf = (contact: CamsTrustee['public']) =>
+      (contact.phones ?? []).filter(({ type }) => type === 'fax').map(({ number }) => number);
+
+    // These check the seed data only, as above; the harness scenarios in the scenario's comments
+    // check what the report makes of them.
+    test.each([
+      ['fax', ['312-555-0100'], ['312-555-0180']],
+      ['fax-cams-only', ['312-555-0181'], [null]],
+      ['fax-tod-only', [], ['312-555-0182']],
+      ['fax-leading-one', ['312-555-0185'], ['1-312-555-0185']],
+      ['fax-unusable', [], ['000-000-0000']],
+      ['merged-fax', ['312-555-0192'], ['312-555-0191', '312-555-0192']],
+    ])(
+      'should give the %s trustee CAMS fax %j and TOD fax %j, and nothing else that differs',
+      async (slug, camsFaxes, todFaxes) => {
+        const ops = await generate();
+        const { legacy, name, public: contact, internal } = trusteeBySlug(ops, slug);
+        const todRows = legacy.truIds.map((id) => todRowById(ops, id));
+
+        expect(faxesOf(contact)).toEqual(camsFaxes);
+        expect(internal).toBeUndefined();
+        expect(todRows.map((row) => row.FAX)).toEqual(todFaxes);
+        todRows.forEach((row) => {
+          expect(`${row.FIRST_NAME} ${row.LAST_NAME}`).toBe(name);
+          expect({
+            ...contact,
+            phones: contact.phones?.filter(({ type }) => type !== 'fax'),
+          }).toEqual(publicContactOf(row));
+          expect(row.STREET_A2).toBeNull();
+        });
+      },
+    );
+
+    test('should leave every other trustee without a fax number, in TOD and in CAMS', async () => {
+      const ops = await generate();
+      const todWithFax = rowsOf(ops, 'TRUSTEES').filter((row) => row.FAX !== null);
+      const camsWithFax = trusteesOf(ops).filter(({ public: contact }) => faxesOf(contact).length);
+
+      expect(todWithFax).toHaveLength(6);
+      expect(camsWithFax.map(({ id }) => id.replace('seed-trustee-data-report-', ''))).toEqual([
+        'fax',
+        'fax-cams-only',
+        'fax-leading-one',
+        'merged-fax',
+      ]);
+    });
+  });
+
+  test('should link 19 CAMS trustees to TOD, leave 3 TOD trustees unlinked, and add 1 CAMS-only trustee', async () => {
     const ops = await generate();
     const todIds = new Set(rowsOf(ops, 'TRUSTEES').map((row) => String(row.ID)));
     const cams = trusteesOf(ops);
@@ -264,7 +319,7 @@ describe('trustee-data-report scenario', () => {
     const camsOnly = cams.filter((trustee) => !linked.includes(trustee));
     const linkedTodIds = new Set(linked.flatMap((trustee) => trustee.legacy.truIds));
 
-    expect(linked).toHaveLength(13);
+    expect(linked).toHaveLength(19);
     expect([...todIds].filter((id) => !linkedTodIds.has(id))).toHaveLength(3);
     expect(camsOnly.map((trustee) => trustee.legacy.truIds)).toEqual([[String(MISSING_TOD_ID)]]);
   });

@@ -25,6 +25,7 @@ const SUMMARY: TrusteeDataReportSummary = {
     publicAddress: 4,
     internalAddress: 5,
     phone: 6,
+    fax: 0,
     email: 8,
   },
   appointmentsTodOnly: 9,

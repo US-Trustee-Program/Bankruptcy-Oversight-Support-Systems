@@ -9,6 +9,7 @@ export const TRUSTEE_PROFILE_FIELDS = [
   'publicAddress',
   'internalAddress',
   'phone',
+  'fax',
   'email',
 ] as const;
 export type TrusteeProfileField = (typeof TRUSTEE_PROFILE_FIELDS)[number];
@@ -93,8 +94,14 @@ type CountsAddedLater =
   | 'todRecordsDisagree'; // 2026-12-22
 
 /** A summary as stored on a run, which may predate some counts. */
-export type StoredTrusteeDataReportSummary = Omit<TrusteeDataReportSummary, CountsAddedLater> &
-  Partial<Pick<TrusteeDataReportSummary, CountsAddedLater>>;
+export type StoredTrusteeDataReportSummary = Omit<
+  TrusteeDataReportSummary,
+  CountsAddedLater | 'fieldDifferencesByField'
+> &
+  Partial<Pick<TrusteeDataReportSummary, CountsAddedLater>> & {
+    /** Fax was added with CAMS-998. */
+    fieldDifferencesByField: Omit<Record<TrusteeProfileField, number>, 'fax'> & { fax?: number };
+  };
 
 export type TrusteeDataReportRun = {
   runId: string;
@@ -107,6 +114,11 @@ export type TrusteeDataReportRun = {
   summary?: StoredTrusteeDataReportSummary;
   /** Set when the run starts. Absent on runs started before Slice 4. */
   emailRecords?: TrusteeDataEmailRecords;
+  /**
+   * Whether the run compares public Fax numbers. Set when the run starts, so every page of a run
+   * does the same. Absent on runs started before CAMS-998, which did not.
+   */
+  comparesFax?: boolean;
 };
 
 export const TRUSTEE_DATA_DIFFERENCE_KINDS = [
@@ -218,5 +230,7 @@ export type TrusteeDataDifferenceCategory = {
 export type TrusteeDataReportRows = {
   runId?: string;
   finishedAt?: string;
+  /** Whether the run compared public Fax numbers. */
+  comparesFax?: boolean;
   rows: TrusteeDataDifference[];
 };

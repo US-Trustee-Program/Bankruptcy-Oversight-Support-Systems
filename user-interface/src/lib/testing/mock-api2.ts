@@ -3787,7 +3787,8 @@ const MOCK_TRUSTEE_DATA_REPORT_SUMMARY: TrusteeDataReportSummary = {
     companyName: 1,
     publicAddress: 5,
     internalAddress: 1,
-    phone: 4,
+    phone: 2,
+    fax: 2,
     email: 1,
   },
   appointmentsTodOnly: 8,
@@ -3820,6 +3821,7 @@ let mockTrusteeDataReport: TrusteeDataReportStatus = {
     finishedAt: '2026-11-16T14:03:40.000Z',
     summary: MOCK_TRUSTEE_DATA_REPORT_SUMMARY,
     emailRecords: { available: true, from: '2026-09-07T00:00:00.000Z' },
+    comparesFax: true,
   },
 };
 
@@ -3838,6 +3840,7 @@ async function getTrusteeDataReport(): Promise<ResponseBody<TrusteeDataReportSta
         finishedAt: new Date().toISOString(),
         summary: MOCK_TRUSTEE_DATA_REPORT_SUMMARY,
         emailRecords: { available: true, from: '2026-09-07T00:00:00.000Z' },
+        comparesFax: true,
       },
     };
   }
@@ -4014,7 +4017,12 @@ async function getTrusteeDataReportDifferences(
     withMockEmailOutcome(mockDifferenceRow(category, offset + i), offset + i),
   );
   return {
-    data: { runId: run?.runId, finishedAt: run?.finishedAt, rows },
+    data: {
+      runId: run?.runId,
+      finishedAt: run?.finishedAt,
+      comparesFax: run?.comparesFax,
+      rows,
+    },
     pagination: {
       count: rows.length,
       totalCount,

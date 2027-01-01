@@ -676,6 +676,158 @@ describe('RunTrusteeDataReport', () => {
     });
   });
 
+  describe('fax', () => {
+    const TOD_FAX = '212-555-0188';
+    /** Matches TOD 1 except for its Fax number. */
+    const changedFax = migrated(1);
+    changedFax.public = {
+      ...changedFax.public,
+      phones: [...changedFax.public.phones!, { number: '212-555-0199', type: 'fax' }],
+    };
+    const faxRows = () => reportRepo.rowsFor(RUN_ID).filter((row) => row.field === 'fax');
+
+    beforeEach(() => {
+      vi.unstubAllEnvs();
+      camsTrustees = [changedFax, changedPhone];
+      vi.spyOn(ats, 'getTrusteesPage').mockImplementation(async (_context, cursor) =>
+        cursor === null
+          ? [{ ...mockAtsTrusteeRecord(1), FAX: TOD_FAX }, mockAtsTrusteeRecord(2)]
+          : [],
+      );
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    test('should list and count fax differences when the run starts with the flag on', async () => {
+      context.featureFlags['trustee-public-office-fax'] = true;
+
+      await runToCompletion(100);
+
+      expect(faxRows()).toEqual([
+        expect.objectContaining({
+          camsTrusteeId: changedFax.trusteeId,
+          camsValue: '212-555-0199',
+          todValue: TOD_FAX,
+        }),
+      ]);
+      const run = await reportRepo.readRun(RUN_ID);
+      expect(run?.comparesFax).toBe(true);
+      expect(run?.summary).toEqual(
+        expect.objectContaining({
+          fieldDifferences: 2,
+          fieldDifferencesByField: expect.objectContaining({ fax: 1, phone: 1 }),
+        }),
+      );
+    });
+
+    test('should leave fax out of a run started with the flag off, even if it goes on mid-run', async () => {
+      context.featureFlags['trustee-public-office-fax'] = false;
+      await RunTrusteeDataReport.startRun(context, RUN_ID);
+      context.featureFlags['trustee-public-office-fax'] = true;
+
+      await RunTrusteeDataReport.processPage(context, RUN_ID, null);
+      await RunTrusteeDataReport.processPage(context, RUN_ID, 2);
+
+      expect(faxRows()).toEqual([]);
+      const run = await reportRepo.readRun(RUN_ID);
+      expect(run?.comparesFax).toBe(false);
+      expect(run?.summary).toEqual(
+        expect.objectContaining({
+          fieldDifferences: 1,
+          fieldDifferencesByField: expect.objectContaining({ fax: 0, phone: 1 }),
+        }),
+      );
+    });
+
+    test('should leave fax out of a run started before runs recorded whether they compare it', async () => {
+      context.featureFlags['trustee-public-office-fax'] = true;
+      await reportRepo.upsertRun({ ...queuedRun(), status: 'running' });
+
+      await RunTrusteeDataReport.processPage(context, RUN_ID, null);
+
+      expect(reportRepo.rowsFor(RUN_ID).filter((row) => row.kind === 'field')).toEqual([
+        expect.objectContaining({ camsTrusteeId: changedPhone.trusteeId, field: 'phone' }),
+      ]);
+    });
+
+    test.each([
+      { flag: true, expected: [['fax']] },
+      { flag: false, expected: [] },
+    ])(
+      'should list TOD records that disagree only on fax when the flag is on, not off: $flag',
+      async ({ flag, expected }) => {
+        context.featureFlags['trustee-public-office-fax'] = flag;
+        camsTrustees = [migrated(1, { legacy: { truIds: ['1', '2'] } })];
+        vi.spyOn(ats, 'getTrusteesPage').mockImplementation(async (_context, cursor) =>
+          cursor === null
+            ? [
+                { ...mockAtsTrusteeRecord(1), FAX: TOD_FAX },
+                { ...mockAtsTrusteeRecord(1), ID: 2, FAX: '212-555-0177' },
+              ]
+            : [],
+        );
+
+        await runToCompletion(100);
+
+        const disagreeing = reportRepo
+          .rowsFor(RUN_ID)
+          .filter((row) => row.kind === 'tod-records-disagree');
+        expect(disagreeing.map((row) => row.disagreeingFields)).toEqual(expected);
+        const run = await reportRepo.readRun(RUN_ID);
+        expect(run?.summary?.todRecordsDisagree).toBe(expected.length);
+      },
+    );
+
+    test('should show who changed the fax number and whether the Office of Oversight was emailed', async () => {
+      const changedOn = '2026-11-25T15:00:00.000Z';
+      context.featureFlags['trustee-public-office-fax'] = true;
+      vi.stubEnv('ANALYTICS_WORKSPACE_CUSTOMER_ID', 'workspace-guid');
+      vi.spyOn(factory, 'getTrusteeNotificationLogGateway').mockReturnValue({
+        findEarliestRecordTime: async () => '2026-10-01T00:00:00.000Z',
+        findNotificationRecords: async () => [
+          {
+            trusteeId: changedFax.trusteeId,
+            loggedAt: '2026-11-25T15:02:00.000Z',
+            attempted: 1,
+            failed: 0,
+          },
+        ],
+      });
+      vi.spyOn(trusteesRepo, 'listTrusteeHistoryForTrustees').mockResolvedValue([
+        {
+          id: 'history-fax',
+          trusteeId: changedFax.trusteeId,
+          documentType: 'AUDIT_PUBLIC_CONTACT',
+          updatedBy: { id: 'alex', name: 'Alex Admin' },
+          updatedOn: changedOn,
+          before: migrated(1).public,
+          after: changedFax.public,
+        } as TrusteeHistory,
+        // A later edit of another public contact field, which does not explain the fax.
+        {
+          id: 'history-email',
+          trusteeId: changedFax.trusteeId,
+          documentType: 'AUDIT_PUBLIC_CONTACT',
+          updatedBy: { id: 'blair', name: 'Blair Admin' },
+          updatedOn: '2026-11-26T15:00:00.000Z',
+          before: { ...changedFax.public, email: 'before@example.com' },
+          after: changedFax.public,
+        } as TrusteeHistory,
+      ]);
+
+      await runToCompletion(100);
+
+      expect(faxRows()).toEqual([
+        expect.objectContaining({
+          cause: { type: 'changed-in-cams', updatedBy: 'Alex Admin', updatedOn: changedOn },
+          emailOutcome: 'sent',
+        }),
+      ]);
+    });
+  });
+
   describe('appointments', () => {
     const panel = todAppointment();
     const standing = todAppointment({ chapter: '13', appointmentType: 'standing' });
@@ -1220,6 +1372,7 @@ describe('RunTrusteeDataReport', () => {
           trusteesCompared: 4,
           todOnly: 1,
           fieldDifferences: 2,
+          fieldDifferencesByField: expect.objectContaining({ phone: 2, fax: 0 }),
           appointmentsTodOnly: 0,
           appointmentFieldDifferences: 0,
           appointmentFieldDifferencesByField: { status: 0, appointedDate: 0, effectiveDate: 0 },

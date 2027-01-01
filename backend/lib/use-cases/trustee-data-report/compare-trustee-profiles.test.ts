@@ -515,6 +515,118 @@ describe('compareTrusteeProfile', () => {
   });
 });
 
+describe('compareTrusteeProfile with fax compared', () => {
+  const CAMS_FAX = '212-555-0199';
+
+  function withFax(trustee: Trustee, number: string | undefined): Trustee {
+    if (!number) return trustee;
+    return {
+      ...trustee,
+      public: { ...trustee.public, phones: [...trustee.public.phones!, { number, type: 'fax' }] },
+    };
+  }
+
+  test.each([
+    ['both systems differ', CAMS_FAX, '2125550188', CAMS_FAX, '212-555-0188'],
+    ['only CAMS has one', CAMS_FAX, undefined, CAMS_FAX, undefined],
+    ['only TOD has one', undefined, '2125550188', undefined, '212-555-0188'],
+    ['TOD has an unusable one', CAMS_FAX, '000-000-0000', CAMS_FAX, undefined],
+  ])(
+    'should report only a fax difference when %s',
+    (_description, camsFax, todFax, camsValue, todValue) => {
+      const tod = todRecord({ FAX: todFax });
+      const cams = withFax(migratedTrustee(tod, ['101']), camsFax);
+
+      expect(compareTrusteeProfile(cams, [tod], true)).toEqual([
+        expect.objectContaining({
+          kind: 'field',
+          field: 'fax',
+          comparedTodId: '101',
+          camsValue,
+          todValue,
+        }),
+      ]);
+    },
+  );
+
+  test.each(['(212) 555-0199', '2125550199', '1-212-555-0199'])(
+    'should report nothing when the TOD fax "%s" differs only in how it is written',
+    (todFax) => {
+      const tod = todRecord({ FAX: todFax });
+      const cams = withFax(migratedTrustee(tod, ['101']), CAMS_FAX);
+
+      expect(compareTrusteeProfile(cams, [tod], true)).toEqual([]);
+    },
+  );
+
+  test.each([undefined, '', '000-000-0000', '555-0199', '212-555-0199 204'])(
+    'should report nothing for the unusable TOD fax "%s" when CAMS has none',
+    (todFax) => {
+      const tod = todRecord({ FAX: todFax });
+
+      expect(compareTrusteeProfile(migratedTrustee(tod, ['101']), [tod], true)).toEqual([]);
+    },
+  );
+
+  test('should report a TOD fax for a trustee with no phone in either system', () => {
+    const tod = todRecord({ TELEPHONE: undefined, FAX: '2125550188' });
+
+    expect(compareTrusteeProfile(migratedTrustee(tod, ['101']), [tod], true)).toEqual([
+      expect.objectContaining({ field: 'fax', todValue: '212-555-0188' }),
+    ]);
+  });
+
+  test('should not let a matching fax outweigh a closer record', () => {
+    // The closest record has the higher TOD ID, so it would lose a tie.
+    const faxMatches = todRecord({ ID: 101, FAX: CAMS_FAX, EMAIL_ADDRESS: 'other@example.com' });
+    const closest = todRecord({ ID: 102, FAX: '2125550188' });
+    const cams = withFax(migratedTrustee(closest, ['101', '102']), CAMS_FAX);
+
+    expect(compareTrusteeProfile(cams, [faxMatches, closest], true)).toEqual([
+      expect.objectContaining({ field: 'fax', comparedTodId: '102' }),
+    ]);
+  });
+
+  test('should prefer a matching internal address to a matching fax', () => {
+    const faxMatches = todRecord({ ID: 101, FAX: CAMS_FAX, STREET_A2: '300 Other St' });
+    const internalMatches = todRecord({ ID: 102, FAX: '2125550188' });
+    const cams = withFax(migratedTrustee(internalMatches, ['101', '102']), CAMS_FAX);
+
+    expect(compareTrusteeProfile(cams, [faxMatches, internalMatches], true)).toEqual([
+      expect.objectContaining({ field: 'fax', comparedTodId: '102' }),
+    ]);
+  });
+
+  describe('between equally close records', () => {
+    const lower = todRecord({ ID: 101, FAX: '2125550188', EMAIL_ADDRESS: 'lower@example.com' });
+    const higher = todRecord({ ID: 102, FAX: CAMS_FAX, EMAIL_ADDRESS: 'higher@example.com' });
+    const base = migratedTrustee(todRecord({ EMAIL_ADDRESS: 'cams@example.com' }), ['101', '102']);
+
+    test('should prefer the record whose fax matches CAMS, whatever their order', () => {
+      const cams = withFax(base, CAMS_FAX);
+      const expected = [expect.objectContaining({ field: 'email', comparedTodId: '102' })];
+
+      expect(compareTrusteeProfile(cams, [lower, higher], true)).toEqual(expected);
+      expect(compareTrusteeProfile(cams, [higher, lower], true)).toEqual(expected);
+    });
+
+    test('should not favor a record without a fax when CAMS has none', () => {
+      const withoutFax = todRecord({ ID: 102, EMAIL_ADDRESS: 'higher@example.com' });
+
+      expect(compareTrusteeProfile(base, [lower, withoutFax], true)).toEqual([
+        expect.objectContaining({ field: 'fax', comparedTodId: '101', todValue: '212-555-0188' }),
+        expect.objectContaining({ field: 'email', comparedTodId: '101' }),
+      ]);
+    });
+
+    test('should ignore fax in the choice, and list no fax row, when fax is not compared', () => {
+      expect(compareTrusteeProfile(withFax(base, CAMS_FAX), [lower, higher], false)).toEqual([
+        expect.objectContaining({ field: 'email', comparedTodId: '101' }),
+      ]);
+    });
+  });
+});
+
 describe('findDisagreeingTodRecords', () => {
   const cams = (truIds: string[]) =>
     MockData.getTrustee({ trusteeId: 'trustee-1', name: 'Pat Q Example', legacy: { truIds } });
@@ -576,6 +688,30 @@ describe('findDisagreeingTodRecords', () => {
     );
   });
 
+  test.each([
+    { comparesFax: true, expected: [['phone', 'fax']] },
+    { comparesFax: false, expected: [['phone']] },
+  ])(
+    'should list a fax disagreement only when fax is compared: $comparesFax',
+    ({ comparesFax, expected }) => {
+      const first = todRecord({ ID: 101, FAX: '2125550188' });
+      const second = todRecord({ ID: 102, FAX: '2125550199', TELEPHONE: '555-010-0102' });
+
+      expect(
+        findDisagreeingTodRecords(cams(['101', '102']), [first, second], comparesFax).map(
+          ({ disagreeingFields }) => disagreeingFields,
+        ),
+      ).toEqual(expected);
+    },
+  );
+
+  test('should count an unusable fax as no value', () => {
+    const first = todRecord({ ID: 101, FAX: '2125550188' });
+    const second = todRecord({ ID: 102, FAX: '000-000-0000' });
+
+    expect(findDisagreeingTodRecords(cams(['101', '102']), [first, second], true)).toEqual([]);
+  });
+
   test('should leave out a value a record does not have', () => {
     const first = todRecord({ ID: 101, COMPANY: 'First LLC' });
     const second = todRecord({ ID: 102, COMPANY: 'Second LLC' });
@@ -600,6 +736,7 @@ describe('normalizeForComparison', () => {
     ['phone', '(555) 010-0100', '5550100100'],
     ['phone', '555-1234', '5551234'],
     ['phone', '555-9999', '5559999'],
+    ['fax', '1 (212) 555-0199', '2125550199'],
     ['email', ' PAT@Example.COM ', 'pat@example.com'],
     ['name', null, ''],
     ['email', undefined, ''],
@@ -731,6 +868,7 @@ describe('summarize', () => {
         publicAddress: 0,
         internalAddress: 0,
         phone: 1,
+        fax: 0,
         email: 2,
       },
       appointmentsTodOnly: 0,
