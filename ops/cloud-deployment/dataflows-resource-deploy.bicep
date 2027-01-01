@@ -61,6 +61,9 @@ param loginProviderConfig string
 
 param loginProvider string
 
+@description('Deployed environment name, shown in failure notices. Empty leaves the environment unnamed.')
+param launchDarklyEnvironment string = ''
+
 @description('Is ustp deployment')
 param isUstpDeployment bool
 
@@ -225,6 +228,17 @@ module dataflowsObjectContainer './lib/storage/storage-blob-container.bicep' = {
   params: {
     storageAccountName: dataflowsFunctionStorageName
     containerName: objectContainerName
+  }
+  dependsOn: [
+    dataflowsFunctionStorageAccount
+  ]
+}
+
+// Failed dataflow message records for every environment; runtime use is gated by the dataflowFailureNoticeEnabled system configuration toggle.
+module dataflowsFailureRecords './lib/storage/storage-failure-records.bicep' = {
+  name: 'dataflows-failure-records-module'
+  params: {
+    storageAccountName: dataflowsFunctionStorageName
   }
   dependsOn: [
     dataflowsFunctionStorageAccount
@@ -481,6 +495,10 @@ var baseApplicationSettings = concat(
       value: loginProvider
     }
     {
+      name: 'CAMS_LAUNCH_DARKLY_ENV'
+      value: launchDarklyEnvironment
+    }
+    {
       name: 'STARTING_MONTH'
       value: '-70'
     }
@@ -647,6 +665,7 @@ var dataflowsSlotBaseAppSettingsObject = union(
     FUNCTIONS_WORKER_RUNTIME: functionsRuntime
     CAMS_LOGIN_PROVIDER_CONFIG: loginProviderConfig
     CAMS_LOGIN_PROVIDER: loginProvider
+    CAMS_LAUNCH_DARKLY_ENV: launchDarklyEnvironment
     STARTING_MONTH: '-70'
     ADMIN_KEY: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=ADMIN-KEY)'
     MONGO_CONNECTION_STRING: '@Microsoft.KeyVault(VaultName=${kvAppConfigName};SecretName=MONGO-CONNECTION-STRING)'
@@ -828,5 +847,6 @@ module dataflowWorkbooks 'lib/workbooks/dataflow-workbooks.bicep' = if (createAp
 }
 
 output dataflowsStorageConnectionString string = dataflowsFunctionStorageAccount.outputs.connectionString
+output dataflowsFailureRecordStorageAccountName string = dataflowsFunctionStorageName
 output dataflowsSlotStorageConnectionString string = dataflowsFunctionSlotStorageAccount.outputs.connectionString
 output appInsightsId string = createApplicationInsights ? dataflowsFunctionAppInsights.outputs.id : ''

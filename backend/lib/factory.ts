@@ -62,6 +62,7 @@ import ConsolidationOrdersMongoRepository from './adapters/gateways/mongo/consol
 import { ArchivedCasesMongoRepository } from './adapters/gateways/mongo/archived-cases.mongo.repository';
 import { MockMongoRepository } from './testing/mock-gateways/mock-mongo.repository';
 import { MockFailureQueueGateway } from './testing/mock-gateways/mock-failure-queue.gateway';
+import { MockObjectStorageGateway } from './testing/mock-gateways/mock-object-storage.gateway';
 import { MockFailureNoticeGateway } from './testing/mock-gateways/mock-failure-notice.gateway';
 import { RuntimeStateMongoRepository } from './adapters/gateways/mongo/runtime-state.mongo.repository';
 import { UserSessionCacheMongoRepository } from './adapters/gateways/mongo/user-session-cache.mongo.repository';
@@ -131,30 +132,32 @@ import { LoggerImpl } from './adapters/services/logger.service';
 import { UserRoleAssignmentMongoRepository } from './adapters/gateways/mongo/user-role-assignment.mongo.repository';
 import { RoleAssignmentAuditMongoRepository } from './adapters/gateways/mongo/role-assignment-audit.mongo.repository';
 
-let casesGateway: CasesInterface;
-let ordersGateway: OrdersGateway;
-let storageGateway: StorageGateway;
-let objectStorageGateway: ObjectStorageGateway;
-let failureQueueGateway: FailureQueueGateway;
-let acmsGateway: AcmsGateway;
-let atsGateway: AtsGateway;
-let idpApiGateway: UserGroupGateway & Initializer<UserGroupGatewayConfig | ApplicationContext>;
+let casesGateway: CasesInterface | undefined;
+let ordersGateway: OrdersGateway | undefined;
+let storageGateway: StorageGateway | undefined;
+let objectStorageGateway: ObjectStorageGateway | undefined;
+let failureQueueGateway: FailureQueueGateway | undefined;
+let acmsGateway: AcmsGateway | undefined;
+let atsGateway: AtsGateway | undefined;
+let idpApiGateway:
+  (UserGroupGateway & Initializer<UserGroupGatewayConfig | ApplicationContext>) | null | undefined;
 let notificationEmailClient: EmailClient | undefined;
 let notificationSenderAddress: string | undefined;
 let domainVerificationGateway: DomainVerificationGateway | undefined;
-let observabilityGateway: ObservabilityGateway;
+let observabilityGateway: ObservabilityGateway | undefined;
 
-let orderSyncStateRepo: RuntimeStateRepository<OrderSyncState>;
-let casesSyncStateRepo: RuntimeStateRepository<CasesSyncState>;
-let officeStaffSyncStateRepo: RuntimeStateRepository<OfficeStaffSyncState>;
-let phoneticBackfillStateRepo: RuntimeStateRepository<PhoneticBackfillState>;
-let caseAppointmentDateBackfillStateRepo: RuntimeStateRepository<CaseAppointmentDateBackfillState>;
-let trusteeNotesMetricsSyncStateRepo: RuntimeStateRepository<TrusteeNotesMetricsState>;
+let orderSyncStateRepo: RuntimeStateRepository<OrderSyncState> | undefined;
+let casesSyncStateRepo: RuntimeStateRepository<CasesSyncState> | undefined;
+let officeStaffSyncStateRepo: RuntimeStateRepository<OfficeStaffSyncState> | undefined;
+let phoneticBackfillStateRepo: RuntimeStateRepository<PhoneticBackfillState> | undefined;
+let caseAppointmentDateBackfillStateRepo:
+  RuntimeStateRepository<CaseAppointmentDateBackfillState> | undefined;
+let trusteeNotesMetricsSyncStateRepo: RuntimeStateRepository<TrusteeNotesMetricsState> | undefined;
 
-let mockOrdersRepository: MockMongoRepository;
-let mockConsolidationsRepository: MockMongoRepository;
-let mockCasesRepository: MockMongoRepository;
-let mockUserSessionCacheRepository: MockMongoRepository;
+let mockOrdersRepository: MockMongoRepository | undefined;
+let mockConsolidationsRepository: MockMongoRepository | undefined;
+let mockCasesRepository: MockMongoRepository | undefined;
+let mockUserSessionCacheRepository: MockMongoRepository | undefined;
 
 const getUserGroupsRepository = (context: ApplicationContext): UserGroupsRepository => {
   if (context.config.get('dbMock')) {
@@ -433,9 +436,11 @@ const getStorageGateway = (_context: ApplicationContext): StorageGateway => {
   return storageGateway;
 };
 
-const getObjectStorageGateway = (_context: ApplicationContext): ObjectStorageGateway => {
+const getObjectStorageGateway = (context: ApplicationContext): ObjectStorageGateway => {
   if (!objectStorageGateway) {
-    objectStorageGateway = new AzureBlobObjectStorageGateway();
+    objectStorageGateway = context.config.get('dbMock')
+      ? new MockObjectStorageGateway()
+      : new AzureBlobObjectStorageGateway();
   }
   return objectStorageGateway;
 };
@@ -647,6 +652,30 @@ const resetNotificationGateway = () => {
   notificationSenderAddress = undefined;
 };
 
+const resetCachedInstances = () => {
+  casesGateway = undefined;
+  ordersGateway = undefined;
+  storageGateway = undefined;
+  objectStorageGateway = undefined;
+  failureQueueGateway = undefined;
+  acmsGateway = undefined;
+  atsGateway = undefined;
+  idpApiGateway = undefined;
+  domainVerificationGateway = undefined;
+  observabilityGateway = undefined;
+  orderSyncStateRepo = undefined;
+  casesSyncStateRepo = undefined;
+  officeStaffSyncStateRepo = undefined;
+  phoneticBackfillStateRepo = undefined;
+  caseAppointmentDateBackfillStateRepo = undefined;
+  trusteeNotesMetricsSyncStateRepo = undefined;
+  mockOrdersRepository = undefined;
+  mockConsolidationsRepository = undefined;
+  mockCasesRepository = undefined;
+  mockUserSessionCacheRepository = undefined;
+  resetNotificationGateway();
+};
+
 const getTrusteeUpcomingKeyDatesRepository = (
   context: ApplicationContext,
 ): TrusteeUpcomingKeyDatesRepository => {
@@ -779,6 +808,7 @@ const factory = {
   getEmailNotificationArchiveRepository,
   getTrusteeDataReportRepository,
   resetNotificationGateway,
+  resetCachedInstances,
   getUserGroupsRepository,
   getApiToDataflowsGateway,
   getObservability,

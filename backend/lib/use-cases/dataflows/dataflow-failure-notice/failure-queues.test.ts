@@ -7,12 +7,13 @@ describe('failure queue rule', () => {
     ['some-dataflow-hard-stop', true],
     ['some-dataflow-start', false],
     ['sync-cases-dlq-poison', true],
+    ['migrate-trustees-dlq', true],
+    ['migrate-trustees-new-step-poison', true],
+    ['mydlq', false],
+    ['dlq', false],
+    ['sync-cases-dlq-extra', false],
+    ['sync-cases-poison-queue', false],
   ])('%s is reported: %s', (queue, reported) => {
     expect(isReportedFailureQueue(queue)).toBe(reported);
-  });
-
-  test('every MIGRATE-TRUSTEES queue is not reported, including ones added later', () => {
-    expect(isReportedFailureQueue('migrate-trustees-dlq')).toBe(false);
-    expect(isReportedFailureQueue('migrate-trustees-new-step-poison')).toBe(false);
   });
 });

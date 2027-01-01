@@ -30,7 +30,7 @@ requiredUSTPParams=("--enabledDataflows" "--mssqlRequestTimeout" "--migrateCaseA
 requiredFlexionParams=("--enabledDataflows" "--mssqlRequestTimeout" "--migrateCaseAppointmentsFetchSize" "--resource-group" "--file" "--stackName" "--slotName" "--gitSha" "--networkResourceGroupName" "--kvAppConfigName" "--kvAppConfigResourceGroupName" "--virtualNetworkName" "--analyticsResourceGroupName" "--idKeyvaultAppConfiguration" "--cosmosDatabaseName" "--ustpIssueCollectorHash" "--createAlerts" "--createMainHubPeering" "--deployAppInsights" "--loginProvider" "--loginProviderConfig" "--sqlServerName" "--sqlServerResourceGroupName" "--sqlServerIdentityName" "--actionGroupName" "--oktaUrl" "--e2eDatabaseName" "--e2eSqlDatabaseName")
 
 # shellcheck disable=SC2034 # REASON: to have a reference for all possible parameters
-allParams=("--enabledDataflows" "--mssqlRequestTimeout" "--migrateCaseAppointmentsFetchSize" "--isUstpDeployment" "--resource-group" "--file" "--stackName" "--slotName" "--gitSha" "--networkResourceGroupName" "--virtualNetworkName" "--analyticsWorkspaceId" "--idKeyvaultAppConfiguration" "--kvAppConfigName" "--cosmosDatabaseName" "--deployVnet" "--ustpIssueCollectorHash" "--createAlerts" "--createMainHubPeering" "--deployAppInsights" "--apiFunctionPlanName" "--dataflowsFunctionPlanName" "--webappPlanType" "--functionsPlanType" "--loginProvider" "--loginProviderConfig" "--sqlServerName" "--sqlServerResourceGroupName" "--sqlServerIdentityResourceGroupName" "--sqlServerIdentityName" "--sqlServerIdentitySubscriptionId" "--actionGroupName" "--defaultNotificationRecipient" "--oktaUrl" "--location" "--webappSubnetName" "--apiFunctionSubnetName" "--privateEndpointSubnetName" "--webappSubnetAddressPrefix" "--apiFunctionSubnetAddressPrefix" "--dataflowsSubnetName" "--dataflowsSubnetAddressPrefix" "--vnetAddressPrefix" "--linkVnetIds" "--privateDnsZoneName" "--privateDnsZoneResourceGroup" "--privateDnsZoneSubscriptionId" "--analyticsResourceGroupName" "--analyticsSubscriptionId" "--kvAppConfigResourceGroupName" "--deployDns" "--e2eDatabaseName" "--e2eSqlDatabaseName" "--customDomain" "--useSqlPrivateLink")
+allParams=("--enabledDataflows" "--mssqlRequestTimeout" "--migrateCaseAppointmentsFetchSize" "--isUstpDeployment" "--resource-group" "--file" "--stackName" "--slotName" "--gitSha" "--networkResourceGroupName" "--virtualNetworkName" "--analyticsWorkspaceId" "--idKeyvaultAppConfiguration" "--kvAppConfigName" "--cosmosDatabaseName" "--deployVnet" "--ustpIssueCollectorHash" "--createAlerts" "--createMainHubPeering" "--deployAppInsights" "--apiFunctionPlanName" "--dataflowsFunctionPlanName" "--webappPlanType" "--functionsPlanType" "--loginProvider" "--loginProviderConfig" "--launchDarklyEnvironment" "--sqlServerName" "--sqlServerResourceGroupName" "--sqlServerIdentityResourceGroupName" "--sqlServerIdentityName" "--sqlServerIdentitySubscriptionId" "--actionGroupName" "--defaultNotificationRecipient" "--oktaUrl" "--location" "--webappSubnetName" "--apiFunctionSubnetName" "--privateEndpointSubnetName" "--webappSubnetAddressPrefix" "--apiFunctionSubnetAddressPrefix" "--dataflowsSubnetName" "--dataflowsSubnetAddressPrefix" "--vnetAddressPrefix" "--linkVnetIds" "--privateDnsZoneName" "--privateDnsZoneResourceGroup" "--privateDnsZoneSubscriptionId" "--analyticsResourceGroupName" "--analyticsSubscriptionId" "--kvAppConfigResourceGroupName" "--deployDns" "--e2eDatabaseName" "--e2eSqlDatabaseName" "--customDomain" "--useSqlPrivateLink")
 
 
 function validateParameters() {
@@ -140,6 +140,51 @@ function az_stack_deploy_func() {
         --tag isBranchDeployment=true branchName="${branch_name}" branchHashId="${branch_hash_id}" \
         --yes \
         -o json --query properties.outputs | tee outputs.json
+}
+
+# Azure keeps one lifecycle management policy per storage account and replaces it as a whole, so the
+# failure-record rule is merged into the account's current policy here rather than declared in Bicep.
+# Only the rule named below is replaced; every other rule on the account is kept.
+FAILURE_RECORD_RULE_NAME='expire-dataflow-failures'
+FAILURE_RECORD_RETENTION_DAYS=60
+
+function apply_failure_record_retention_func() {
+    local rg=$1
+    local account=$2
+    local current rule merged errorFile
+
+    if [[ -z "${account}" ]]; then
+        echo "ERROR: deployment did not output dataflowsFailureRecordStorageAccountName; failure record retention was not applied." >&2
+        exit 1
+    fi
+
+    errorFile="$(mktemp)"
+    if current="$(az storage account management-policy show --account-name "${account}" --resource-group "${rg}" --query policy -o json 2>"${errorFile}")"; then
+        :
+    elif grep -qE 'ResourceNotFound|ManagementPolicyNotFound' "${errorFile}"; then
+        current='null'
+    else
+        cat "${errorFile}" >&2
+        rm -f "${errorFile}"
+        echo "ERROR: could not read the lifecycle policy of ${account}; it was not changed." >&2
+        exit 1
+    fi
+    rm -f "${errorFile}"
+
+    rule="$(jq -n --arg name "${FAILURE_RECORD_RULE_NAME}" --argjson days "${FAILURE_RECORD_RETENTION_DAYS}" '{
+        enabled: true,
+        name: $name,
+        type: "Lifecycle",
+        definition: {
+            actions: { baseBlob: { delete: { daysAfterCreationGreaterThan: $days } } },
+            filters: { blobTypes: ["blockBlob"], prefixMatch: ["dataflow-failures/"] }
+        }
+    }')"
+    merged="$(jq --arg name "${FAILURE_RECORD_RULE_NAME}" --argjson rule "${rule}" \
+        '.rules = ([(.rules // [])[] | select(.name != $name)] + [$rule])' <<< "${current}")"
+
+    echo "Applying failure record retention of ${FAILURE_RECORD_RETENTION_DAYS} days to ${account}, keeping its other lifecycle rules"
+    az storage account management-policy create --account-name "${account}" --resource-group "${rg}" --policy "${merged}" -o none
 }
 
 while [[ $# -gt 0 ]]; do
@@ -481,6 +526,15 @@ while [[ $# -gt 0 ]]; do
         deployment_parameters="${deployment_parameters} ${login_provider_config_param}"
         shift 2
         ;;
+    --launchDarklyEnvironment)
+        if [[ ! "${2}" =~ ^[A-Za-z0-9._-]*$ ]]; then
+            echo "ERROR: --launchDarklyEnvironment may contain only letters, digits, '.', '_' and '-'; it was not set." >&2
+            exit 1
+        fi
+        launch_darkly_environment_param="launchDarklyEnvironment=${2}"
+        deployment_parameters="${deployment_parameters} ${launch_darkly_environment_param}"
+        shift 2
+        ;;
     --enabledDataflows)
         inputParams+=("${1}")
         enabled_dataflows_param="enabledDataflows=${2}"
@@ -640,3 +694,6 @@ if [[ "${is_branch_deployment:-false}" == "true" ]]; then
 else
     az_deploy_func "${app_rg}" "${deployment_file}" "${deployment_parameters}"
 fi
+
+failure_record_account="$(jq -r '.dataflowsFailureRecordStorageAccountName.value // empty' outputs.json)"
+apply_failure_record_retention_func "${app_rg}" "${failure_record_account}"

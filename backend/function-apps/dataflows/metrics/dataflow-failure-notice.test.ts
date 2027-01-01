@@ -18,7 +18,6 @@ describe('dataflow-failure-notice timerTrigger', () => {
   });
 
   beforeEach(async () => {
-    vi.restoreAllMocks();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-07-01T15:00:00Z'));
 
@@ -52,6 +51,7 @@ describe('dataflow-failure-notice timerTrigger', () => {
     vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockResolvedValue({
       outcome: 'sent',
       messages: 3,
+      undeleted: 0,
     });
 
     await timerTrigger({} as Timer, invocationContext);
@@ -76,6 +76,7 @@ describe('dataflow-failure-notice timerTrigger', () => {
     vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockResolvedValue({
       outcome: 'send-failed',
       messages: 2,
+      undeleted: 0,
     });
 
     await timerTrigger({} as Timer, invocationContext);
@@ -94,10 +95,34 @@ describe('dataflow-failure-notice timerTrigger', () => {
     );
   });
 
+  test('counts messages whose queue delete failed toward documents failed, and the run as unsuccessful', async () => {
+    vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockResolvedValue({
+      outcome: 'sent',
+      messages: 3,
+      undeleted: 2,
+    });
+
+    await timerTrigger({} as Timer, invocationContext);
+
+    expect(DataflowTelemetry.completeDataflowTrace).toHaveBeenCalledWith(
+      expect.any(Object),
+      mockTrace,
+      ModuleNames.DATAFLOW_FAILURE_NOTICE,
+      'timerTrigger',
+      expect.any(Object),
+      expect.objectContaining({
+        documentsWritten: 3,
+        documentsFailed: 2,
+        success: false,
+      }),
+    );
+  });
+
   test('traces a failed queue listing as an unsuccessful run with no documents', async () => {
     vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockResolvedValue({
       outcome: 'list-failed',
       messages: 0,
+      undeleted: 0,
     });
 
     await timerTrigger({} as Timer, invocationContext);
@@ -122,6 +147,7 @@ describe('dataflow-failure-notice timerTrigger', () => {
       vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockResolvedValue({
         outcome,
         messages: 0,
+        undeleted: 0,
       });
 
       await timerTrigger({} as Timer, invocationContext);
@@ -134,6 +160,7 @@ describe('dataflow-failure-notice timerTrigger', () => {
     vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockResolvedValue({
       outcome: 'invalid-url',
       messages: 0,
+      undeleted: 0,
     });
 
     await timerTrigger({} as Timer, invocationContext);
@@ -191,6 +218,16 @@ describe('dataflow-failure-notice timerTrigger', () => {
       },
     },
     {
+      outcome: 'capture-failed',
+      messages: 2,
+      expected: {
+        documentsWritten: 0,
+        documentsFailed: 2,
+        success: false,
+        details: { outcome: 'capture-failed' },
+      },
+    },
+    {
       outcome: 'read-failed',
       messages: 2,
       expected: {
@@ -225,6 +262,7 @@ describe('dataflow-failure-notice timerTrigger', () => {
     vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockResolvedValue({
       outcome,
       messages,
+      undeleted: 0,
     } as never);
 
     await timerTrigger({} as Timer, invocationContext);
@@ -236,6 +274,21 @@ describe('dataflow-failure-notice timerTrigger', () => {
       'timerTrigger',
       expect.any(Object),
       expected,
+    );
+  });
+
+  test('records a non-Error rejection as its string form and still rethrows it', async () => {
+    vi.spyOn(DataflowFailureNoticeUseCase.prototype, 'run').mockRejectedValue('plain failure');
+
+    await expect(timerTrigger({} as Timer, invocationContext)).rejects.toBe('plain failure');
+
+    expect(DataflowTelemetry.completeDataflowTrace).toHaveBeenCalledWith(
+      expect.any(Object),
+      mockTrace,
+      ModuleNames.DATAFLOW_FAILURE_NOTICE,
+      'timerTrigger',
+      expect.any(Object),
+      expect.objectContaining({ success: false, error: 'plain failure' }),
     );
   });
 
