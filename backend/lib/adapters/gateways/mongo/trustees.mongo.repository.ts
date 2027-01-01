@@ -38,7 +38,7 @@ export type TrusteeDocument = Trustee & {
 
 // Type augmentation for dot-notation queries on nested fields
 type TrusteeDocumentQueryable = TrusteeDocument & {
-  'legacy.truIds'?: string[]; // truthful type — callers wrap single values in an array before passing to contains()
+  'legacy.truIds'?: string[];
   'public.address.state'?: string;
   phoneticTokens?: string[];
 };
@@ -320,21 +320,6 @@ export class TrusteesMongoRepository extends BaseMongoRepository implements Trus
     }
   }
 
-  async searchTrusteesByPhoneticTokens(tokens: string[]): Promise<Trustee[]> {
-    try {
-      const doc = using<TrusteeDocumentQueryable>();
-      const query = and(
-        doc('documentType').equals('TRUSTEE'),
-        doc('phoneticTokens').contains(tokens),
-      );
-      return await this.getAdapter<TrusteeDocument>().find(query);
-    } catch (originalError) {
-      throw getCamsErrorWithStack(originalError, MODULE_NAME, {
-        message: `Failed to search trustees by phonetic tokens.`,
-      });
-    }
-  }
-
   async searchTrusteesByNameScored(name: string): Promise<Trustee[]> {
     try {
       const structured = generateStructuredQueryTokens(name);
@@ -432,24 +417,6 @@ export class TrusteesMongoRepository extends BaseMongoRepository implements Trus
       }
       throw getCamsErrorWithStack(originalError, MODULE_NAME, {
         message: `Failed to find trustee by name and state.`,
-      });
-    }
-  }
-
-  async findTrusteeByLegacyTruId(trusteeId: string): Promise<Trustee | null> {
-    try {
-      const doc = using<TrusteeDocumentQueryable>();
-      const query = and(
-        doc('documentType').equals('TRUSTEE'),
-        doc('legacy.truIds').contains([trusteeId]),
-      );
-      return await this.getAdapter<TrusteeDocumentQueryable>().findOne(query);
-    } catch (originalError) {
-      if (isNotFoundError(originalError)) {
-        return null;
-      }
-      throw getCamsErrorWithStack(originalError, MODULE_NAME, {
-        message: `Failed to find trustee by legacy TRU_ID ${trusteeId}.`,
       });
     }
   }

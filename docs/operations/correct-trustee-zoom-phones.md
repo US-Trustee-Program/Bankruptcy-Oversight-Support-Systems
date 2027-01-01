@@ -150,13 +150,13 @@ name or phone. The report below adds those for flagged trustees.
 
 **Flagged phones report:** the trustees whose phone could not be converted are written to
 `correct-trustee-zoom-phones-flagged.csv` in the object storage container named by
-`CAMS_OBJECT_CONTAINER` (`migration-files` by default), in the same storage account as the Zoom Info
-Import report. Download it from the portal (storage account → Containers → `migration-files`) or
-with the CLI:
+`CAMS_OBJECT_CONTAINER` (`migration-files` by default), in the dataflows storage account (`<dataflows-storage-account>`, the
+one in the app's `AzureWebJobsStorage` setting). Download it from the portal (storage account →
+Containers → `migration-files`) or with the CLI:
 
 ```shell
 az storage blob download \
-  --account-name <storage-account> \
+  --account-name <dataflows-storage-account> \
   --container-name migration-files \
   --name correct-trustee-zoom-phones-flagged.csv \
   --file correct-trustee-zoom-phones-flagged.csv \
@@ -178,7 +178,7 @@ done, delete the file so the names and phones do not stay in storage:
 
 ```shell
 az storage blob delete \
-  --account-name <storage-account> \
+  --account-name <dataflows-storage-account> \
   --container-name migration-files \
   --name correct-trustee-zoom-phones-flagged.csv \
   --auth-mode login

@@ -8,7 +8,6 @@ import BackfillPhoneticTokens from './migrations/backfill-phonetic-tokens';
 import BackfillCaseAppointmentDates from './migrations/backfill-case-appointment-dates';
 import BackfillTrusteePhoneticTokens from './migrations/backfill-trustee-phonetic-tokens';
 import CorrectTrusteeZoomPhones from './migrations/correct-trustee-zoom-phones';
-import ImportZoomCsv from './migrations/import-zoom-csv';
 import MigrateAdPermissions from './migrations/migrate-ad-permissions';
 import DivisionChangeCleanup from './migrations/division-change-cleanup';
 import FixChapter7Appointments from './migrations/fix-chapter-7-appointments';
@@ -116,7 +115,6 @@ dataflows.register(
   FixChapter7Appointments,
   HandleMissedDivisionChanges,
   HealSentinelCaseAppointments,
-  ImportZoomCsv,
   MigrateAdPermissions,
   MigrateAssignees,
   MigrateCases,

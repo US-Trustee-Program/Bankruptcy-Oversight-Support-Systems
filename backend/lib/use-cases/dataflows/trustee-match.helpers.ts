@@ -26,7 +26,7 @@ import {
 const MODULE_NAME = 'TRUSTEE-MATCH';
 
 // Re-exported so this module's external consumers (trustees.mongo.repository.ts,
-// migrate-trustees.ts, sync-trustee-case-appointments.ts, import-zoom-csv.ts for normalizeName;
+// migrate-trustees.ts, sync-trustee-case-appointments.ts for normalizeName;
 // trustee-professional-ids.types.ts and trustee-match-pipeline-stages.ts for the other two) can
 // keep importing from this module, even though the normalization logic itself lives in
 // common/cams/trustee-identity-normalization.ts. Only these 3 have callers outside this file; the

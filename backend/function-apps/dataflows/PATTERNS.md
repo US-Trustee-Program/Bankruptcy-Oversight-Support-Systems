@@ -64,14 +64,14 @@ which requeues a whole message rather than waiting inside the invocation.
   operator does next, which is re-run.
 - **Records that need a human go to a CSV.** Written with
   `factory.getObjectStorageGateway(context).writeObject(getMigrationFilesContainerName(), blobName, content)`,
-  as `import-zoom-csv.ts` does for its report. Overwrite the same blob each run so it always
-  reflects the latest run, and write the header alone when nothing needs review so an old report is
-  not mistaken for the current one. The CSV holds only what identifies the record and the bad value.
-  Quote cells containing commas, quotes, or line breaks, and prefix a value starting with `=`, `+`,
-  `-` or `@` with `'` because the data being reported is arbitrary. The one completion log entry
-  also lists each such record's id and reason, so review does not depend on the file alone, and
-  sampling keeps or drops the counts and the list together. A failure to write the report is logged
-  as an Error, and the completion log omits the report location.
+  as `correct-trustee-zoom-phones.ts` does for its report. Overwrite the same blob each run so it
+  always reflects the latest run, and write the header alone when nothing needs review so an old
+  report is not mistaken for the current one. The CSV holds only what identifies the record and the
+  bad value. Quote cells containing commas, quotes, or line breaks, and prefix a value starting with
+  `=`, `+`, `-` or `@` with `'` because the data being reported is arbitrary. The one completion log
+  entry also lists each such record's id and reason, so review does not depend on the file alone,
+  and sampling keeps or drops the counts and the list together. A failure to write the report is
+  logged as an Error, and the completion log omits the report location.
 - **Re-running is the recovery path.** Repaired records are skipped and the report is regenerated,
   so an operator who finds failures, a missing report, or a stuck run starts it again.
 

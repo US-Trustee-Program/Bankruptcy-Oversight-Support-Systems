@@ -703,13 +703,11 @@ export interface TrusteesRepository extends Reads<Trustee>, Releasable {
    */
   listDigestHistoryBetween(start: string, end: string): Promise<TrusteeDigestHistory[]>;
   listTrustees(): Promise<Trustee[]>;
-  findTrusteeByLegacyTruId(truId: string): Promise<Trustee | null>;
   /** Returns every trustee whose legacy truIds contain any of the given TOD trustee IDs. */
   findTrusteesByLegacyTruIds(truIds: string[]): Promise<Trustee[]>;
   findTrusteesByName(name: string): Promise<Trustee[]>;
   findTrusteesByIds(trusteeIds: string[]): Promise<Trustee[]>;
   searchTrusteesByName(name: string): Promise<Trustee[]>;
-  searchTrusteesByPhoneticTokens(tokens: string[]): Promise<Trustee[]>;
   searchTrusteesByNameScored(name: string): Promise<Trustee[]>;
   findTrusteeByNameAndState(
     firstName: string,
@@ -912,7 +910,6 @@ export type RuntimeStateDocumentType =
   | 'TRUSTEE_MIGRATION_STATE'
   | 'TRUSTEE_NOTES_METRICS_STATE'
   | 'DELETED_CASES_SYNC_STATE'
-  | 'ZOOM_CSV_IMPORT_STATE'
   | 'PROFESSIONAL_ID_COUNTER'
   | 'ACMS_PROFESSIONAL_ID_SYNC_STATE'
   | 'ACS_BOUNCE_POLL_STATE'
