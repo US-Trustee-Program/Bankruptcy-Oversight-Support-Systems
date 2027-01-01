@@ -11,7 +11,11 @@ import { getCamsError } from '../../../lib/common-errors/error-utilities';
 import { isNotFoundError } from '../../../lib/common-errors/not-found-error';
 import { isTransientInfraError } from '../../../lib/common-errors/transient-infra-error';
 import { STORAGE_QUEUE_CONNECTION } from '../../../lib/storage-queues';
-import { buildQueueError } from '../../../lib/use-cases/dataflows/queue-types';
+import {
+  buildQueueError,
+  isQueueError,
+  QueueError,
+} from '../../../lib/use-cases/dataflows/queue-types';
 import { filterToExtendedAscii } from '@common/cams/sanitization';
 import { LoggerImpl } from '../../../lib/adapters/services/logger.service';
 import factory from '../../../lib/factory';
@@ -306,10 +310,27 @@ function routeErrorForInitialAttempt(
   invocationContext.extraOutputs.set(RETRY, [event]);
 }
 
-async function handleError(event: CaseSyncEvent, invocationContext: InvocationContext) {
+async function handleError(
+  event: CaseSyncEvent | QueueError,
+  invocationContext: InvocationContext,
+) {
   const logger = ApplicationContextCreator.getLogger(invocationContext);
   const observability = factory.getObservability(logger);
   const trace = observability.startTrace(invocationContext.invocationId);
+  if (isQueueError(event)) {
+    logger.error(
+      MODULE_NAME,
+      `Queue error from ${event.module} ${event.activityName}: ${event.error.message}`,
+    );
+    invocationContext.extraOutputs.set(HARD_STOP, [event]);
+    completeDataflowTrace(observability, trace, MODULE_NAME, 'handleError', logger, {
+      documentsWritten: 0,
+      documentsFailed: 1,
+      success: false,
+      details: { disposition: 'job-failure' },
+    });
+    return;
+  }
   const abandoned = isNotFoundError(event.error);
   routeErrorForInitialAttempt(event, invocationContext, logger);
   completeDataflowTrace(observability, trace, MODULE_NAME, 'handleError', logger, {
@@ -433,7 +454,7 @@ function setup() {
     connection: STORAGE_QUEUE_CONNECTION,
     queueName: DLQ.queueName,
     handler: handleError,
-    extraOutputs: [RETRY],
+    extraOutputs: [RETRY, HARD_STOP],
   });
 
   app.storageQueue(HANDLE_RETRY, {

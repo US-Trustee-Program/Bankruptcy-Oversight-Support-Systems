@@ -12,6 +12,7 @@ import { STORAGE_QUEUE_CONNECTION } from '../../../lib/storage-queues';
 import { filterToExtendedAscii } from '@common/cams/sanitization';
 import { LoggerImpl } from '../../../lib/adapters/services/logger.service';
 import { handleRateLimitRetry } from '../dataflows-rate-limit';
+import { isQueueError, QueueError } from '../../../lib/use-cases/dataflows/queue-types';
 
 const MODULE_NAME = 'RESYNC-TERMINAL-TRANSACTION-CASES';
 const PAGE_SIZE = 100;
@@ -185,10 +186,21 @@ function routeErrorForInitialAttempt(
 /**
  * handleError
  *
- * Route errors to appropriate queue: NotFoundError = abandon, others = retry.
+ * Route errors to appropriate queue: QueueError = hard stop, NotFoundError = abandon, others = retry.
  */
-async function handleError(event: CaseSyncEvent, invocationContext: InvocationContext) {
+async function handleError(
+  event: CaseSyncEvent | QueueError,
+  invocationContext: InvocationContext,
+) {
   const logger = ApplicationContextCreator.getLogger(invocationContext);
+  if (isQueueError(event)) {
+    logger.error(
+      MODULE_NAME,
+      `Queue error from ${event.module} ${event.activityName}: ${event.error.message}`,
+    );
+    invocationContext.extraOutputs.set(HARD_STOP, [event]);
+    return;
+  }
   routeErrorForInitialAttempt(event, invocationContext, logger);
 }
 
@@ -283,7 +295,7 @@ function setup() {
     connection: STORAGE_QUEUE_CONNECTION,
     queueName: DLQ.queueName,
     handler: handleError,
-    extraOutputs: [RETRY],
+    extraOutputs: [RETRY, HARD_STOP],
   });
 
   app.storageQueue(HANDLE_RETRY, {

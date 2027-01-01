@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { InvocationContext } from '@azure/functions';
+import { app, InvocationContext } from '@azure/functions';
 import * as ExportAndLoadCaseModule from '../../../lib/use-cases/dataflows/export-and-load-case';
 import * as ResyncRemainingCasesModule from '../../../lib/use-cases/dataflows/resync-remaining-cases';
 import { TooManyRequestsError } from '../../../lib/common-errors/too-many-requests-error';
@@ -10,6 +10,7 @@ import { StorageQueueHumbleObject } from '../../../lib/humble-objects/storage-qu
 import ApplicationContextCreator from '../../azure/application-context-creator';
 import { createMockApplicationContext } from '../../../lib/testing/testing-utilities';
 import { CaseSyncEvent } from '@common/cams/dataflow-events';
+import { buildQueueError } from '../../../lib/use-cases/dataflows/queue-types';
 
 const makeInvocationContext = (): InvocationContext =>
   ({
@@ -258,6 +259,41 @@ describe('resync-remaining-cases handleError', () => {
     expect(retryOutput).toBeUndefined();
   });
 
+  test('routes a QueueError to HARD_STOP keeping its root cause and does not queue it for retry', async () => {
+    const { handleError } = await import('./resync-remaining-cases');
+    const queueError = JSON.parse(
+      JSON.stringify({
+        ...buildQueueError(
+          new CamsError('TEST', { message: 'root cause' }),
+          'RESYNC-REMAINING-CASES',
+          'handlePage',
+        ),
+        correlationId: 'cursor-1',
+        retryCount: 10,
+        message: { cutoffDate: '2024-01-01', lastId: 'cursor-1', remainingCount: 100 },
+      }),
+    );
+    const expected = structuredClone(queueError);
+    const invocationContext = makeInvocationContext();
+
+    await handleError(queueError, invocationContext);
+
+    const outputs = Array.from(
+      (invocationContext.extraOutputs as unknown as Map<{ queueName: string }, unknown>).entries(),
+    );
+    const hardStopOutput = outputs.find(([key]) => key.queueName?.includes('hard-stop'));
+    expect(hardStopOutput?.[1]).toEqual([expected]);
+    const retryOutput = outputs.find(([key]) => key.queueName?.includes('retry'));
+    expect(retryOutput).toBeUndefined();
+    expect(invocationContext.log).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /^\[ERROR\].*Queue error from RESYNC-REMAINING-CASES handlePage: root cause/,
+        ),
+      ]),
+    );
+  });
+
   test('clears the error and queues the event for retry when the error is not a NotFoundError', async () => {
     const { handleError } = await import('./resync-remaining-cases');
     const event: CaseSyncEvent = {
@@ -404,5 +440,23 @@ describe('resync-remaining-cases handleRetry', () => {
     );
 
     await expect(handleRetry(event, invocationContext)).rejects.toThrow('boom');
+  });
+});
+
+describe('resync-remaining-cases setup', () => {
+  test('registers handleError with RETRY and HARD_STOP as extra outputs', async () => {
+    const storageQueueSpy = vi.spyOn(app, 'storageQueue').mockReturnValue(undefined);
+    const { default: dataflow } = await import('./resync-remaining-cases');
+
+    dataflow.setup();
+
+    const registration = storageQueueSpy.mock.calls.find(([name]) => name.endsWith('handleError'));
+    const queueNames = registration?.[1].extraOutputs?.map(
+      (extraOutput) => (extraOutput as unknown as { queueName: string }).queueName,
+    );
+    expect(queueNames).toEqual([
+      expect.stringContaining('retry'),
+      expect.stringContaining('hard-stop'),
+    ]);
   });
 });
