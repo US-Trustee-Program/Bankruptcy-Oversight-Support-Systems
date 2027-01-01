@@ -18,7 +18,6 @@ describe('dataflow-failure-notice timerTrigger', () => {
   });
 
   beforeEach(async () => {
-    vi.restoreAllMocks();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-07-01T15:00:00Z'));
 

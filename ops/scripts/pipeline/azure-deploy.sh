@@ -527,6 +527,10 @@ while [[ $# -gt 0 ]]; do
         shift 2
         ;;
     --launchDarklyEnvironment)
+        if [[ ! "${2}" =~ ^[A-Za-z0-9._-]*$ ]]; then
+            echo "ERROR: --launchDarklyEnvironment may contain only letters, digits, '.', '_' and '-'; it was not set." >&2
+            exit 1
+        fi
         launch_darkly_environment_param="launchDarklyEnvironment=${2}"
         deployment_parameters="${deployment_parameters} ${launch_darkly_environment_param}"
         shift 2

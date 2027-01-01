@@ -58,7 +58,6 @@ describe('AzureFailureQueueGateway', () => {
   let clearMessages: ReturnType<typeof spyOnQueueClient>['clearMessages'];
 
   beforeEach(() => {
-    vi.restoreAllMocks();
     ({ getProperties, receiveMessages, deleteMessage, updateMessage, clearMessages } =
       spyOnQueueClient());
     getProperties.mockRejectedValue(new Error('unexpected getProperties call'));

@@ -27,7 +27,6 @@ describe('Testing that database configuration is loaded correctly based on envir
   const originalEnv = { ...process.env };
 
   beforeEach(() => {
-    vi.restoreAllMocks();
     vi.resetModules();
     process.env = {};
   });
